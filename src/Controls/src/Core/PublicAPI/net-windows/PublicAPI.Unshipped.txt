@@ -439,3 +439,6 @@ static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Contr
 ~Microsoft.Maui.Controls.Span.class.set -> void
 override Microsoft.Maui.Controls.Border.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
 ~override Microsoft.Maui.Controls.StructuredItemsView.ComputeConstraintForView(Microsoft.Maui.Controls.View view) -> Microsoft.Maui.Controls.LayoutConstraint
+Microsoft.Maui.Controls.Picker.IsClearButtonVisible.get -> bool
+Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
+~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
