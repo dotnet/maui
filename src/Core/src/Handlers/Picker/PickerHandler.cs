@@ -19,6 +19,12 @@ namespace Microsoft.Maui.Handlers
 #endif
 #if __ANDROID__
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
+#elif __IOS__ || MACCATALYST
+			[nameof(IView.IsEnabled)] = static (handler, picker) =>
+			{
+				ViewHandler.MapIsEnabled(handler, picker);
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+			},
 #endif
 #if IOS || MACCATALYST
 			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
@@ -37,6 +43,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IPicker.Items)] = MapItems,
 			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
+			[nameof(IPickerClearButton.IsClearButtonVisible)] = MapIsClearButtonVisible,
 		}.WithFrameworkMappingsSealed();
 
 		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
@@ -71,5 +78,16 @@ namespace Microsoft.Maui.Handlers
 		IPicker IPickerHandler.VirtualView => VirtualView;
 
 		PlatformView IPickerHandler.PlatformView => PlatformView;
+
+		/// <summary>Updates the optional clear-selection affordance.</summary>
+		/// <param name="handler">The picker handler.</param>
+		/// <param name="picker">The picker.</param>
+		public static void MapIsClearButtonVisible(IPickerHandler handler, IPicker picker)
+		{
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler.UpdateClearButton();
+		}
+
+		partial void UpdateClearButton();
 	}
 }
