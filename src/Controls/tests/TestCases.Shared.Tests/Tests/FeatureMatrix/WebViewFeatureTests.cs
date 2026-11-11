@@ -135,7 +135,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		WaitForText(CanGoForwardLabel, "False");
 	}
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/30381
 	[Test, Order(2)]
 	public void WebView_VerifyCanGoBackForward()
 	{
@@ -155,7 +154,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		NavigateAndWait("GoForwardButton");
 		VerifyJavaScriptTitle("Example Domain");
 	}
-#endif
 
 	[Test, Order(3)]
 	public void WebView_SetHtmlSource_VerifyJavaScript()
@@ -414,8 +412,8 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptTitle("Example Domain");
 	}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST // Issue Link: https://github.com/dotnet/maui/issues/30515
-	[Test, Order(13)]
+	[Test]
+	[Category(UITestCategories.WebView)]
 	public void WebView_VerifyReloadFunctionalityForHtmlWebViewSource()
 	{
 		App.WaitForElement(Options);
@@ -426,7 +424,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		NavigateAndWait("ReloadButton");
 		VerifyJavaScriptTitle("HTML WebView Source");
 	}
-#endif
 
 	[Test, Order(14)]
 	public void WebView_TestEvaluateJavaScriptAsync_VerifyJavaScriptExecution()
