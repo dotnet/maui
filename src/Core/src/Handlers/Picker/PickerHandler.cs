@@ -19,15 +19,13 @@ namespace Microsoft.Maui.Handlers
 #endif
 #if __ANDROID__
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
-#elif __IOS__ || MACCATALYST
-			[nameof(IView.IsEnabled)] = static (handler, picker) =>
-			{
-				ViewHandler.MapIsEnabled(handler, picker);
-				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
-			},
 #endif
 #if IOS || MACCATALYST
-			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
+			[nameof(IView.IsEnabled)] = static (handler, picker) =>
+			{
+				MapMenuIsEnabled(handler, picker);
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+			},
 			[nameof(IView.Semantics)] = MapMenuSemantics,
 			[nameof(IView.AutomationId)] = MapMenuAutomationId,
 			[IsInAccessibleTreeKey] = MapMenuIsInAccessibleTree,
