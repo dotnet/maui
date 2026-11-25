@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(SearchBarHandler))]
 #endif
-	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar
+	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar, ISearchBarClearButtonVisibility
 	{
 #if ANDROID
 		internal sealed class SearchBarHandlerAttribute : ElementHandlerAttribute
@@ -62,6 +62,9 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CancelButtonColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchBar), default(Color));
+
+		/// <summary>Bindable property for <see cref="ClearButtonVisibility"/>.</summary>
+		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty.Create(nameof(ClearButtonVisibility), typeof(ClearButtonVisibility), typeof(SearchBar), ClearButtonVisibility.WhileEditing);
 
 		/// <summary>Bindable property for <see cref="SearchIconColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty SearchIconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SearchIconColor), typeof(SearchBar), default(Color));
@@ -140,6 +143,23 @@ namespace Microsoft.Maui.Controls
 			get { return GetValue((BindableProperty<Color>)CancelButtonColorProperty); }
 			set { SetValue((BindableProperty<Color>)CancelButtonColorProperty, value); }
 		}
+
+		/// <summary>
+		/// Gets or sets when the platform's cancel and clear buttons are shown.
+		/// This is a bindable property.
+		/// </summary>
+		/// <value>The default is <see cref="ClearButtonVisibility.WhileEditing"/>.</value>
+		/// <remarks>
+		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons where available.
+		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
+		/// has focus and its text is not null or empty.
+		/// </remarks>
+		public ClearButtonVisibility ClearButtonVisibility
+		{
+			get => (ClearButtonVisibility)GetValue(ClearButtonVisibilityProperty);
+			set => SetValue(ClearButtonVisibilityProperty, value);
+		}
+
 		/// <summary>
 		/// Gets or sets the color of the search icon in the <see cref="SearchBar"/>.
 		/// This is a bindable property.

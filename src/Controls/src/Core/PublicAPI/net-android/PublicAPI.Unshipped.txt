@@ -467,3 +467,6 @@ override Microsoft.Maui.Controls.PromptTextSelection.GetHashCode() -> int
 static Microsoft.Maui.Controls.PromptTextSelection.All.get -> Microsoft.Maui.Controls.PromptTextSelectionPreset
 static Microsoft.Maui.Controls.PromptTextSelection.FromPreset(Microsoft.Maui.Controls.PromptTextSelectionPreset initialSelection) -> Microsoft.Maui.Controls.PromptTextSelection!
 static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Controls.PromptTextSelectionPreset
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
+~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty

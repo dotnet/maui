@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 Microsoft.Maui.Handlers.ContentButtonHandler
 Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler() -> void
 Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
@@ -81,3 +81,8 @@ static Microsoft.Maui.Handlers.PickerHandler2.MapPresentationMode(Microsoft.Maui
 override Microsoft.Maui.Platform.MauiMaterialButton.Dispose(bool disposing) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canvas! canvas) -> void
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.ISearchBarClearButtonVisibility
+Microsoft.Maui.ISearchBarClearButtonVisibility.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+override Microsoft.Maui.Platform.MauiSearchView.OnLayout(bool changed, int left, int top, int right, int bottom) -> void
+static Microsoft.Maui.Handlers.SearchBarHandler.MapClearButtonVisibility(Microsoft.Maui.Handlers.ISearchBarHandler! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
+static Microsoft.Maui.Handlers.SearchBarHandler2.MapClearButtonVisibility(Microsoft.Maui.Handlers.SearchBarHandler2! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
