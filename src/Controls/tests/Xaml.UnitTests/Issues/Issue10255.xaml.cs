@@ -50,7 +50,6 @@ public partial class Issue10255 : ContentPage
 			Assert.Equal(80, workingConverter.FalseObject);
 		}
 
-#if NET11_0_OR_GREATER
 		[Fact]
 		public void ImplicitStringCastWorks()
 		{
@@ -86,7 +85,6 @@ public partial class Issue10255 : ContentPage
 		{
 			Assert.Throws<FormatException>(() => { GridLength gl = "invalid"; });
 		}
-#endif
 	}
 }
 
