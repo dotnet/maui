@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls
 			{ typeof(Easing), new Maui.Converters.EasingTypeConverter() },
 			{ typeof(Maui.Graphics.Color), new ColorTypeConverter() },
 			{ typeof(ImageSource), new ImageSourceConverter() },
-#if NET6_0_OR_GREATER
+#if NET
 			{ typeof(DateTime), new DateTimeTypeConverter() },
 			{ typeof(TimeSpan), new TimeSpanTypeConverter() }
 #endif

@@ -114,7 +114,7 @@ namespace Microsoft.Maui.Hosting
 
 			var tunnel = $"://{devTunnelId}-$1.devtunnels.ms$2";
 
-#if NET7_0_OR_GREATER
+#if NET
 			var replacement = LocalhostRegex().Replace(uri, tunnel);
 #else
 			var replacement = Regex.Replace(uri, LocalhostPattern, tunnel, RegexOptions.Compiled);
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Hosting
 
 		const string LocalhostPattern = @"://localhost\:(\d+)(.*)";
 
-#if NET7_0_OR_GREATER
+#if NET
 		[GeneratedRegex(LocalhostPattern, RegexOptions.IgnoreCase)]
 		private static partial Regex LocalhostRegex();
 #endif

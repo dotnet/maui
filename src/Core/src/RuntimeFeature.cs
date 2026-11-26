@@ -34,7 +34,7 @@ namespace Microsoft.Maui
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 #endif
@@ -43,7 +43,7 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsIVisualAssemblyScanningEnabledByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsShellSearchResultsRendererDisplayMemberNameSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 #endif
@@ -52,7 +52,7 @@ namespace Microsoft.Maui
 				? isSupported
 				: IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsQueryPropertyAttributeSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 #endif
@@ -61,7 +61,7 @@ namespace Microsoft.Maui
 				? isSupported
 				: IsQueryPropertyAttributeSupportedByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImplicitCastOperatorsUsageViaReflectionSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 #endif
@@ -70,7 +70,7 @@ namespace Microsoft.Maui
 				? isSupported
 				: IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreBindingInterceptorsSupported)}")]
 #endif
 		public static bool AreBindingInterceptorsSupported =>
@@ -78,7 +78,7 @@ namespace Microsoft.Maui
 				? areSupported
 				: AreBindingInterceptorsSupportedByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsXamlCBindingWithSourceCompilationEnabled)}")]
 #endif
 		public static bool IsXamlCBindingWithSourceCompilationEnabled =>
@@ -86,7 +86,7 @@ namespace Microsoft.Maui
 				? areSupported
 				: IsXamlCBindingWithSourceCompilationEnabledByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}")]
 #endif
 		public static bool AreNamescopesSupported
@@ -100,7 +100,7 @@ namespace Microsoft.Maui
 		}
 
 		// https://github.com/dotnet/runtime/blob/8c7de742a77ed3919a3f3fe8c4475fce689f5e83/src/libraries/System.Private.CoreLib/src/System/Diagnostics/Tracing/EventSource.cs#L291-L295
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"System.Diagnostics.Metrics.Meter.IsSupported")]
 #endif
 		internal static bool IsMeterSupported { get; } = InitializeIsMeterSupported();
@@ -108,7 +108,7 @@ namespace Microsoft.Maui
 		private static bool InitializeIsMeterSupported() =>
 			AppContext.TryGetSwitch("System.Diagnostics.Metrics.Meter.IsSupported", out bool isSupported) ? isSupported : IsMeterSupportedByDefault;
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableDiagnostics)}")]
 #endif
 		public static bool EnableDiagnostics => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableDiagnostics)}", out bool isEnabled)
@@ -116,7 +116,7 @@ namespace Microsoft.Maui
 				: EnableDiagnosticsByDefault;
 
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}")]
 #endif
 		public static bool EnableMauiDiagnostics
@@ -135,14 +135,14 @@ namespace Microsoft.Maui
 			}
 		}
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}")]
 #endif
 		public static bool EnableMauiAspire => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}", out bool isEnabled)
 				? isEnabled
 				: EnableAspireByDefault;
 
-#if NET10_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsMaterial3Enabled)}")]
 #endif
 		public static bool IsMaterial3Enabled =>
@@ -150,7 +150,7 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsMaterial3EnabledByDefault;
 
-#if NET11_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}")]
 #endif
 		public static bool IsWindowsCollectionView2HandlerEnabled =>
@@ -158,7 +158,7 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
-#if NET11_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
 #endif
 		public static bool IsiOSShellHandlerEnabled =>
@@ -166,7 +166,7 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsiOSShellHandlerEnabledByDefault;
 
-#if NET11_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 		[FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
@@ -176,7 +176,7 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsIncrementalHotReloadEnabledByDefault;
 
-#if NET11_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}")]
 #endif
 		public static bool UseMauiAndroidSystemBarBackgrounds =>
@@ -186,7 +186,7 @@ namespace Microsoft.Maui
 
 #pragma warning restore IL4000
 
-#if NET9_0_OR_GREATER
+#if NET
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}")]
 #endif
 		internal static bool IsCssEnabled =>
