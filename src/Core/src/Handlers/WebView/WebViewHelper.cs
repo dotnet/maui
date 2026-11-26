@@ -13,7 +13,7 @@ internal static partial class WebViewHelper
 		if (js == null)
 			return null;
 
-#if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+#if NET || NETSTANDARD2_1_OR_GREATER
 		bool hasBackslash = js.Contains('\\', StringComparison.Ordinal);
 		bool hasSingleQuote = js.Contains('\'', StringComparison.Ordinal);
 		bool hasNewline = js.Contains('\n', StringComparison.Ordinal);
@@ -33,7 +33,7 @@ internal static partial class WebViewHelper
 			return js;
 
 		var result = js;
-#if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+#if NET || NETSTANDARD2_1_OR_GREATER
 		if (hasBackslash)
 			result = result.Replace("\\", "\\\\", StringComparison.Ordinal);
 		if (hasSingleQuote)

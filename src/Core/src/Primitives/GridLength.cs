@@ -102,7 +102,7 @@ namespace Microsoft.Maui
 			return new GridLength(absoluteValue);
 		}
 
-#if NET11_0_OR_GREATER
+#if NET
 		/// <summary>Converts a string to a GridLength using the type converter.</summary>
 		/// <param name="value">The string value representing a GridLength ("auto", "*", "2*", or a number).</param>
 		/// <returns>A GridLength instance parsed from the string.</returns>

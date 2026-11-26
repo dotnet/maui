@@ -6,7 +6,7 @@ using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
 {
-#if NET11_0_OR_GREATER
+#if NET
 	public
 #endif
 	class AppThemeBinding : BindingBase

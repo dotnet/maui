@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls
 			if (strValue.Length == 0)
 				return new ColumnDefinitionCollection();
 
-#if NET6_0_OR_GREATER
+#if NET
 			var unsplit = (ReadOnlySpan<char>)strValue;
 			var count = unsplit.Count(',') + 1;
 			var definitions = new List<ColumnDefinition>(count);

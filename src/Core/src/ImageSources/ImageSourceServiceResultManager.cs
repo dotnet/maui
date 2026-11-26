@@ -11,7 +11,7 @@ using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
 using PlatformImage = System.Object;
 using PlatformView = System.Object;
 #endif

@@ -7,7 +7,7 @@ using HeaderPairType = System.String;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.WebView2;
 using HeaderPairType = System.String;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
 using PlatformView = System.Object;
 using HeaderPairType = System.String;
 #endif

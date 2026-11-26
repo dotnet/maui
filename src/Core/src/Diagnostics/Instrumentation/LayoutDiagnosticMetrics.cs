@@ -62,7 +62,7 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 
 		if (duration is not null)
 		{
-#if NET9_0_OR_GREATER
+#if NET
 			MeasureHistogram?.Record((int)duration.Value.TotalNanoseconds, tagList);
 #else
 			MeasureHistogram?.Record((int)(duration.Value.TotalMilliseconds * 1_000_000), tagList);
@@ -81,7 +81,7 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 
 		if (duration is not null)
 		{
-#if NET9_0_OR_GREATER
+#if NET
 			ArrangeHistogram?.Record((int)duration.Value.TotalNanoseconds, tagList);
 #else
 			ArrangeHistogram?.Record((int)(duration.Value.TotalMilliseconds * 1_000_000), tagList);

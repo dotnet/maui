@@ -6,7 +6,7 @@ using PlatformView = UIKit.UIScrollView;
 using PlatformView = Microsoft.Maui.Platform.MauiScrollView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ScrollViewer;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
