@@ -494,6 +494,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			return pack;
 		}
 
+		internal static Page GetPageForViewController(UIViewController viewController) =>
+			(viewController as ParentingViewController)?.Child;
+
 		ParentingViewController GetParentingViewController()
 		{
 			if (!ViewControllers.Any())
