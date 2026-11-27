@@ -630,6 +630,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.RequestedScrollStarted();
 		}
 
+		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
+		{
+			if (!IsAttachedToWindow || !IsLaidOut ||
+				ItemsViewAdapter is null || ItemsViewAdapter.ItemsSource is not ObservableGroupedSource source ||
+				GetAdapter() != ItemsViewAdapter)
+				return false;
+
+			int position = source.GetGroupHeaderPosition(groupIndex, group);
+			if (position < 0)
+				return false;
+
+			if (animate)
+			{
+				// The smooth scroller uses physical edges; the immediate path uses the layout's logical start.
+				bool horizontalRtl = GetLayoutManager()?.CanScrollHorizontally() == true && LayoutDirection == global::Android.Views.LayoutDirection.Rtl;
+				ScrollHelper.AnimateScrollToPosition(position, horizontalRtl
+					? Microsoft.Maui.Controls.ScrollToPosition.End
+					: Microsoft.Maui.Controls.ScrollToPosition.Start);
+			}
+			else
+			{
+				ScrollHelper.JumpScrollToPosition(position, Microsoft.Maui.Controls.ScrollToPosition.Start);
+			}
+
+			return true;
+		}
+
 		protected virtual LayoutManager SelectLayoutManager(IItemsLayout layoutSpecification)
 		{
 			switch (layoutSpecification)
