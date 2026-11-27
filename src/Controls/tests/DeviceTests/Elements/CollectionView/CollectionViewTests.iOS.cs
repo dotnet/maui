@@ -23,6 +23,62 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task FirstScrollToGroupAlignsOffscreenHeaderWithMixedItemHeights(bool animate, bool emptyTarget)
+		{
+			SetupBuilder();
+
+			const int targetIndex = 7;
+			var groups = Enumerable.Range(0, 16)
+				.Select(index => emptyTarget && index == targetIndex
+					? Array.Empty<double>()
+					: new[] { 56d, 96d, 144d, 56d, 96d })
+				.ToList();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 320,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { Text = "Item" };
+					label.SetBinding(VisualElement.HeightRequestProperty, ".");
+					return label;
+				}),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				await AssertEventually(() => nativeView.Window is not null &&
+					nativeView.Bounds.Height > 0 && nativeView.NumberOfSections() == groups.Count);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+				Assert.Equal(emptyTarget ? 0 : 5, (int)nativeView.NumberOfItemsInSection(targetIndex));
+				double initialOffset = nativeView.ContentOffset.Y;
+
+				if (animate)
+					collectionView.ScrollToGroup(groups[targetIndex], animate: true);
+				else
+					collectionView.ScrollToGroup(targetIndex, animate: false);
+
+				await AssertEventually(() =>
+				{
+					var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
+					double offset = nativeView.ContentOffset.Y;
+					return header is not null &&
+						offset - initialOffset > (double)nativeView.Bounds.Height &&
+						Math.Abs((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - offset) <= 1;
+				}, timeout: 5000, message: "The first jump should align the target group's realized header with the top of the viewport.");
+			});
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{

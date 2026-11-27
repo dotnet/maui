@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Devices;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -12,6 +13,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 
 			DeviceDisplay.SetCurrent(new MockDeviceDisplay());
+		}
+
+		[Fact]
+		public void ScrollToGroupRoutesEmptyGroupWithoutChangingItemScroll()
+		{
+			var group = Array.Empty<string>();
+			var handler = (IViewHandler)Substitute.For(
+				new[] { typeof(IViewHandler), typeof(IGroupHeaderScrollHandler) }, Array.Empty<object>());
+			var scrollHandler = (IGroupHeaderScrollHandler)handler;
+			var view = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				GroupHeaderTemplate = new DataTemplate(() => new Label()),
+				Handler = handler
+			};
+			ScrollToRequestEventArgs itemRequest = null;
+			view.ScrollToRequested += (_, args) => itemRequest = args;
+
+			view.ScrollToGroup(0);
+			view.ScrollToGroup(group, animate: false);
+
+			scrollHandler.Received(1).TryScrollToGroupHeader(0, null, true);
+			scrollHandler.Received(1).TryScrollToGroupHeader(null, group, false);
+			Assert.Null(itemRequest);
+
+			view.ScrollTo(0);
+
+			Assert.NotNull(itemRequest);
+			Assert.Equal(0, itemRequest.Index);
+			Assert.Equal(-1, itemRequest.GroupIndex);
+		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public void ScrollToGroupDoesNotDispatchWithoutGroupingAndHeader(bool isGrouped, bool hasHeader)
+		{
+			var handler = (IViewHandler)Substitute.For(
+				new[] { typeof(IViewHandler), typeof(IGroupHeaderScrollHandler) }, Array.Empty<object>());
+			var view = new CollectionView
+			{
+				IsGrouped = isGrouped,
+				ItemsSource = new[] { Array.Empty<string>() },
+				GroupHeaderTemplate = hasHeader ? new DataTemplate(() => new Label()) : null,
+				Handler = handler
+			};
+
+			view.ScrollToGroup(0);
+
+			((IGroupHeaderScrollHandler)handler).DidNotReceiveWithAnyArgs().TryScrollToGroupHeader(default, default, default);
 		}
 
 		[Fact]
