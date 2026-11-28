@@ -844,8 +844,8 @@ static class UpdateComponentCodeWriter
 		// A settable content property whose type doesn't accept the child (e.g. a settable
 		// IList<View>, where InitializeComponent adds the child to the collection) can't be
 		// represented by an assignment.
-		if (parentType != null
-			&& (!TryGetContentPropertyPlacement(parentType, contentPropertyName, childType, rootType, compilation, out var adder) || adder != null))
+		if (parentType?.GetAllProperties(contentPropertyName, context: null).FirstOrDefault() is { } contentProperty
+			&& !compilation.ClassifyConversion(childType, contentProperty.Type).IsImplicit)
 			return false;
 
 		var fqName = childType.ToFQDisplayString();
@@ -1328,8 +1328,8 @@ static class UpdateComponentCodeWriter
 		}
 		else
 		{
-			// Content property container — like InitializeComponent, place each element child on its
-			// own: assign it, or add it to a collection content property (see TryGetContentPropertyPlacement).
+			// Content property container — place each element child exactly like InitializeComponent
+			// does (see EmitContentPropertyPlacement).
 			var contentProp = typeSymbol.GetContentPropertyName(context: null);
 			if (contentProp == null)
 			{
@@ -1357,11 +1357,6 @@ static class UpdateComponentCodeWriter
 						continue;
 					}
 
-					// Neither an assignment nor an Add would compile (e.g. a getter-only, non-collection
-					// content property): fail so the caller falls back to a structural reset.
-					if (!TryGetContentPropertyPlacement(typeSymbol, contentProp, childType, rootType, compilation, out var adder))
-						return false;
-
 					var childIdx = addedCounter++;
 					var childVar = $"__na_{childIdx}";
 					codeWriter.WriteLine($"var {childVar} = new {childType.ToFQDisplayString()}();");
@@ -1370,20 +1365,9 @@ static class UpdateComponentCodeWriter
 					if (!EmitNewElementChildren(codeWriter, childElement, childVar, childNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 						return false;
 
-					if (adder != null)
-					{
-						var collection = $"{varName}.{contentProp}";
-						if (adder.ContainingType.TypeKind == TypeKind.Interface)
-							collection = $"(({adder.ContainingType.ToFQDisplayString()}){collection})";
-						// Cast to the chosen overload's parameter type so overload resolution can't be ambiguous.
-						codeWriter.WriteLine($"{collection}.Add(({adder.Parameters[0].Type.ToFQDisplayString()}){childVar});");
-					}
-					else
-					{
-						// Assign the concrete child directly (not cast to IView): a content property is not
-						// IView-typed, so an IView -> View cast would fail with CS0266. See EmitContentPropertyChange.
-						codeWriter.WriteLine($"{varName}.{contentProp} = {childVar};");
-					}
+					if (!EmitContentPropertyPlacement(codeWriter, varName, typeSymbol, contentProp, childElement, childVar, childType,
+						compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+						return false;
 					codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{childNodeId}\", {childVar});");
 				}
 			}
@@ -1393,61 +1377,55 @@ static class UpdateComponentCodeWriter
 	}
 
 	/// <summary>
-	/// Determines how a new child is placed into a content property, mirroring InitializeComponent:
-	/// assigned when the property is settable from <paramref name="rootType"/> and accepts the child,
-	/// otherwise added to the collection the property returns (e.g. a getter-only
-	/// <c>ObservableCollection&lt;View&gt;</c>).
+	/// Places a newly created child into its parent's content property with the same
+	/// <see cref="SetPropertyHelpers.SetPropertyValue"/> call InitializeComponent uses for implicit
+	/// content, so the patch assigns, calls <c>SetValue</c>, or calls <c>Add</c> exactly as a fresh
+	/// instance would.
 	/// </summary>
-	/// <param name="adder">The <c>Add</c> method to call, or <see langword="null"/> to assign.</param>
-	/// <returns><see langword="false"/> when neither an assignment nor an <c>Add</c> call would compile.</returns>
-	static bool TryGetContentPropertyPlacement(
-		INamedTypeSymbol ownerType,
+	/// <returns><see langword="false"/> when InitializeComponent can't place the child either (it
+	/// reports an error for that XAML).</returns>
+	static bool EmitContentPropertyPlacement(
+		IndentedTextWriter codeWriter,
+		string parentVar,
+		INamedTypeSymbol parentType,
 		string contentPropertyName,
-		ITypeSymbol childType,
-		INamedTypeSymbol rootType,
+		ElementNode childElement,
+		string childVar,
+		INamedTypeSymbol childType,
 		Compilation compilation,
-		out IMethodSymbol? adder)
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
 	{
-		adder = null;
-		// Skip explicit interface implementations: they aren't reachable through the owner-typed local.
-		var property = ownerType.GetAllProperties(contentPropertyName, context: null)
-			.FirstOrDefault(p => !p.IsStatic && p.ContainingType.TypeKind != TypeKind.Interface);
-		if (property == null)
+		// InitializeComponent places the value a markup extension or value provider returns, which this
+		// patch doesn't compute; placing the raw instance wouldn't compile.
+		if (childType.AllInterfaces.Any(i => i.OriginalDefinition.ToFQDisplayString() is
+			"global::Microsoft.Maui.Controls.Xaml.IMarkupExtension"
+			or "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<T>"
+			or "global::Microsoft.Maui.Controls.Xaml.IValueProvider"))
 			return false;
 
-		// An override may declare only one accessor and inherit the other.
-		IMethodSymbol? setter = null, getter = null;
-		for (var p = property; p != null && (setter == null || getter == null); p = p.OverriddenProperty)
-		{
-			setter ??= p.SetMethod;
-			getter ??= p.GetMethod;
-		}
+		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
+		using var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
+		// InitializeComponent already reports any diagnostic for this XAML; only record failure here.
+		bool failed = false;
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem,
+			captureWriter, diagnostic => failed |= diagnostic.Severity == DiagnosticSeverity.Error);
+		context.Variables[childElement] = new DirectValue(childType, childVar);
 
-		if (setter is { IsInitOnly: false } && compilation.IsSymbolAccessibleWithin(setter, rootType, ownerType)
-			&& compilation.ClassifyConversion(childType, property.Type).IsImplicit)
-			return true;
+		SetPropertyHelpers.SetPropertyValue(captureWriter, new DirectValue(parentType, parentVar),
+			new XmlName(childElement.NamespaceURI, contentPropertyName), childElement, context);
 
-		if (getter == null || !compilation.IsSymbolAccessibleWithin(getter, rootType, ownerType)
-			|| !property.Type.CanAdd(context: null))
+		captureWriter.Flush();
+		var captured = captureStringWriter.ToString();
+		if (failed || string.IsNullOrWhiteSpace(captured))
 			return false;
 
-		// Like a C# call on the property's type: an Add declared on a class hides interface Adds (often
-		// explicit implementations), which are only used through a cast when the class has none.
-		// Among those, prefer Add(T) for the collection's IEnumerable<T> item type, which is what
-		// InitializeComponent binds to.
-		property.Type.ImplementsGeneric(compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T), out var itemTypes);
-		var itemType = itemTypes.Length == 1 ? itemTypes[0] : null;
-		bool typeIsInterface = property.Type.TypeKind == TypeKind.Interface;
-		adder = property.Type.GetAllMethods("Add", context: null)
-			.Where(m => !m.IsStatic && !m.IsGenericMethod && m.Parameters.Length == 1
-				&& m.Parameters[0].RefKind is RefKind.None or RefKind.In
-				&& compilation.IsSymbolAccessibleWithin(m, rootType, property.Type)
-				&& compilation.ClassifyConversion(childType, m.Parameters[0].Type).IsImplicit)
-			.OrderBy(m => !typeIsInterface && m.ContainingType.TypeKind == TypeKind.Interface)
-			.ThenBy(m => SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, itemType) ? 0
-				: m.Parameters[0].Type.SpecialType == SpecialType.System_Object ? 2 : 1)
-			.FirstOrDefault();
-		return adder != null;
+		foreach (var line in captured.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+			codeWriter.WriteLine(line);
+		return true;
 	}
 
 	/// <summary>

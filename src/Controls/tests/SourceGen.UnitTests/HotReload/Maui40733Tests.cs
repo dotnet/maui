@@ -38,14 +38,17 @@ public class Maui40733Tests
 		}
 
 		[ContentProperty(nameof(Body))]
-		public class BodyBase : ContentView
+		public class BindableBody : ContentView
 		{
-			public virtual View Body { get; set; }
+			public static readonly BindableProperty BodyProperty =
+				BindableProperty.Create(nameof(Body), typeof(View), typeof(BindableBody));
+			public View Body => (View)GetValue(BodyProperty);
 		}
 
-		public class GetterOverride : BodyBase
+		public class RowExtension : Microsoft.Maui.Controls.Xaml.IMarkupExtension<View>
 		{
-			public override View Body => base.Body;
+			public View ProvideValue(System.IServiceProvider serviceProvider) => new Label();
+			object Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(System.IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
 		}
 
 		public interface IRow { }
@@ -155,9 +158,9 @@ public class Maui40733Tests
 	}
 
 	[Theory]
-	[InlineData("RowSection", "View")]
-	[InlineData("ElementSection", "Element")]
-	public void AddingChildMatchingSeveralAddOverloads_BindsTheOverloadInitializeComponentUses(string section, string parameterType)
+	[InlineData("RowSection")]
+	[InlineData("ElementSection")]
+	public void AddingChildMatchingSeveralAddOverloads_BindsTheOverloadInitializeComponentUses(string section)
 	{
 		using var harness = new XamlHotReloadTestHarness(
 			nameof(AddingChildMatchingSeveralAddOverloads_BindsTheOverloadInitializeComponentUses), "Test40733.MainPage", PageSource);
@@ -167,7 +170,22 @@ public class Maui40733Tests
 			        </local:{{section}}>
 			"""));
 
-		Assert.Contains($".Rows.Add((global::Microsoft.Maui.Controls.{parameterType})", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		Assert.Contains(".Rows.Add((global::Microsoft.Maui.Controls.View)", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		harness.Compile(generation[1]);
+	}
+
+	[Fact]
+	public void AddingElementWithBindableContentPropertyWithoutClrSetter_SetsTheBindableProperty()
+	{
+		using var harness = new XamlHotReloadTestHarness(
+			nameof(AddingElementWithBindableContentPropertyWithoutClrSetter_SetsTheBindableProperty), "Test40733.MainPage", PageSource);
+		var generation = harness.Generate(Page(""), Page("""
+			        <local:BindableBody>
+			            <Label Text="A" />
+			        </local:BindableBody>
+			"""));
+
+		Assert.Contains(".SetValue(global::Test40733.BindableBody.BodyProperty, ", generation[1].UpdateComponentSource, StringComparison.Ordinal);
 		harness.Compile(generation[1]);
 	}
 
@@ -195,17 +213,17 @@ public class Maui40733Tests
 	}
 
 	[Fact]
-	public void AddingElementWithGetterOnlyOverrideOfSettableContentProperty_AssignsInheritedSetter()
+	public void AddingElementWithMarkupExtensionContentChild_DiscardsPatch()
 	{
 		using var harness = new XamlHotReloadTestHarness(
-			nameof(AddingElementWithGetterOnlyOverrideOfSettableContentProperty_AssignsInheritedSetter), "Test40733.MainPage", PageSource);
+			nameof(AddingElementWithMarkupExtensionContentChild_DiscardsPatch), "Test40733.MainPage", PageSource);
 		var generation = harness.Generate(Page(""), Page("""
-			        <local:GetterOverride>
-			            <Label Text="A" />
-			        </local:GetterOverride>
+			        <local:FormSection>
+			            <local:RowExtension />
+			        </local:FormSection>
 			"""));
 
-		Assert.Contains(".Body = ", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		AssertPatchDiscarded(generation[1].UpdateComponentSource);
 		harness.Compile(generation[1]);
 	}
 
