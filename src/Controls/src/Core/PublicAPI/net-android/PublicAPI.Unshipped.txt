@@ -387,3 +387,7 @@ Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen(object? part, str
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
 virtual Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>.Invoke(TSource source, ref Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) -> void
+Microsoft.Maui.Controls.BindableProperty<T>
+~Microsoft.Maui.Controls.BindableObject.GetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property) -> T
+~Microsoft.Maui.Controls.BindableObject.SetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property, T value) -> void
+~static Microsoft.Maui.Controls.BindableProperty<T>.Create(string propertyName, System.Type declaringType, T defaultValue = default(T), Microsoft.Maui.Controls.BindingMode defaultBindingMode = Microsoft.Maui.Controls.BindingMode.OneWay, Microsoft.Maui.Controls.BindableProperty.ValidateValueDelegate<T> validateValue = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangedDelegate<T> propertyChanged = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangingDelegate<T> propertyChanging = null, Microsoft.Maui.Controls.BindableProperty.CoerceValueDelegate<T> coerceValue = null, Microsoft.Maui.Controls.BindableProperty.CreateDefaultValueDelegate<Microsoft.Maui.Controls.BindableObject, T> defaultValueCreator = null) -> Microsoft.Maui.Controls.BindableProperty<T>

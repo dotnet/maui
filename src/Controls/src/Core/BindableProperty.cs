@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A BindableProperty is a backing store for properties allowing bindings on <see cref="Microsoft.Maui.Controls.BindableObject"/>.</summary>
 	[DebuggerDisplay("{PropertyName}")]
 	[System.ComponentModel.TypeConverter(typeof(BindablePropertyConverter))]
-	public sealed class BindableProperty
+	public class BindableProperty
 	{
 		internal const DynamicallyAccessedMemberTypes DeclaringTypeMembers = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods;
 		internal const DynamicallyAccessedMemberTypes ReturnTypeMembers = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
@@ -184,7 +184,7 @@ namespace Microsoft.Maui.Controls
 		private static int _nextInternalId = int.MinValue;
 		internal readonly int InternalId;
 
-		BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
+		private protected BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
 								 ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 								 CoerceValueDelegate coerceValue = null, BindablePropertyBindingChanging bindingChanging = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
 		{
@@ -436,6 +436,22 @@ namespace Microsoft.Maui.Controls
 		{
 			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, bindingChanging, isReadOnly,
 				defaultValueCreator);
+		}
+
+		/// <summary>
+		/// Creates the per-object storage for this property. <see cref="BindableProperty{T}"/> overrides this to store
+		/// values unboxed.
+		/// </summary>
+		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
+		{
+			var defaultValueCreator = DefaultValueCreator;
+			var context = new BindableObject.BindablePropertyContext { Property = this };
+			context.ObjectValues.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(bindable) : DefaultValue);
+
+			if (defaultValueCreator != null)
+				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+
+			return context;
 		}
 
 		internal object GetDefaultValue(BindableObject bindable)

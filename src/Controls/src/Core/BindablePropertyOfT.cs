@@ -1,0 +1,284 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Controls.Internals;
+
+namespace Microsoft.Maui.Controls
+{
+	/// <summary>
+	/// A <see cref="BindableProperty"/> whose values are stored unboxed and can be read and written through
+	/// <see cref="BindableObject.GetValue{T}(BindableProperty{T})"/> and
+	/// <see cref="BindableObject.SetValue{T}(BindableProperty{T}, T)"/> without conversion.
+	/// </summary>
+	/// <typeparam name="T">The type of the property.</typeparam>
+	/// <remarks>
+	/// It is a <see cref="BindableProperty"/>, so every object-based API (bindings, styles, setters, XAML,
+	/// <see cref="BindableObject.GetValue(BindableProperty)"/>) keeps working against the same storage.
+	/// </remarks>
+	[DebuggerDisplay("{PropertyName}")]
+	public sealed class BindableProperty<[DynamicallyAccessedMembers(ReturnTypeMembers)] T> : BindableProperty
+	{
+		BindableProperty(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue, BindingMode defaultBindingMode,
+			ValidateValueDelegate<T> validateValue, BindingPropertyChangedDelegate<T> propertyChanged, BindingPropertyChangingDelegate<T> propertyChanging,
+			CoerceValueDelegate<T> coerceValue, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator, bool isReadOnly)
+			: base(propertyName, typeof(T), declaringType, defaultValue, defaultBindingMode,
+				// The object pipeline (bindings, styles, legacy SetValue) still needs the untyped delegates; they adapt to the typed ones.
+				validateValue is null ? null : (bindable, value) => validateValue(bindable, (T)value),
+				propertyChanged is null ? null : (bindable, oldValue, newValue) => propertyChanged(bindable, (T)oldValue, (T)newValue),
+				propertyChanging is null ? null : (bindable, oldValue, newValue) => propertyChanging(bindable, (T)oldValue, (T)newValue),
+				coerceValue is null ? null : (bindable, value) => coerceValue(bindable, (T)value),
+				bindingChanging: null,
+				isReadOnly,
+				defaultValueCreator is null ? null : bindable => defaultValueCreator(bindable))
+		{
+			TypedDefaultValue = defaultValue;
+			TypedValidateValue = validateValue;
+			TypedPropertyChanged = propertyChanged;
+			TypedPropertyChanging = propertyChanging;
+			TypedCoerceValue = coerceValue;
+			TypedDefaultValueCreator = defaultValueCreator;
+		}
+
+		internal T TypedDefaultValue { get; }
+		internal ValidateValueDelegate<T> TypedValidateValue { get; }
+		internal BindingPropertyChangedDelegate<T> TypedPropertyChanged { get; }
+		internal BindingPropertyChangingDelegate<T> TypedPropertyChanging { get; }
+		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
+		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
+
+		/// <summary>Creates a new instance of the <see cref="BindableProperty{T}"/> class.</summary>
+		/// <param name="propertyName">The name of the bindable property.</param>
+		/// <param name="declaringType">The type of the declaring object.</param>
+		/// <param name="defaultValue">The default value for the property.</param>
+		/// <param name="defaultBindingMode">The <see cref="BindingMode"/> to use on <see cref="BindableObject.SetBinding(BindableProperty, BindingBase)"/> if no mode is given.</param>
+		/// <param name="validateValue">A delegate to be run when a value is set.</param>
+		/// <param name="propertyChanged">A delegate to be run when the value has changed.</param>
+		/// <param name="propertyChanging">A delegate to be run when the value will change.</param>
+		/// <param name="coerceValue">A delegate used to coerce the range of a value.</param>
+		/// <param name="defaultValueCreator">A delegate that creates the default value for each object.</param>
+		/// <returns>A newly created <see cref="BindableProperty{T}"/>.</returns>
+		public static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
+			ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null, BindingPropertyChangingDelegate<T> propertyChanging = null,
+			CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
+			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false);
+
+		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
+		{
+			var context = new BindableObject.BindablePropertyContext<T> { Property = this };
+			var creator = TypedDefaultValueCreator;
+			context.TypedValues.SetValue(SetterSpecificity.DefaultValue, creator != null ? creator(bindable) : TypedDefaultValue);
+
+			if (creator != null)
+				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+
+			return context;
+		}
+	}
+
+	public partial class BindableObject
+	{
+		/// <summary>Returns the value of <paramref name="property"/> without boxing or casting.</summary>
+		/// <typeparam name="T">The type of the property.</typeparam>
+		/// <param name="property">The bindable property for which to get the value.</param>
+		/// <returns>The value that is contained in the <see cref="BindableProperty{T}"/>.</returns>
+		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
+		public T GetValue<T>(BindableProperty<T> property)
+		{
+			if (property is null)
+				throw new ArgumentNullException(nameof(property));
+
+			var context = property.TypedDefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
+			if (context is null)
+				return property.TypedDefaultValue;
+
+			Debug.Assert(context is BindablePropertyContext<T>);
+			return Unsafe.As<BindablePropertyContext<T>>(context).TypedValues.GetValue();
+		}
+
+		/// <summary>Sets the value of <paramref name="property"/> without boxing or converting it.</summary>
+		/// <typeparam name="T">The type of the property.</typeparam>
+		/// <param name="property">The bindable property on which to assign a value.</param>
+		/// <param name="value">The value to set.</param>
+		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
+		public void SetValue<T>(BindableProperty<T> property, T value)
+		{
+			if (property is null)
+				throw new ArgumentNullException(nameof(property));
+
+			if (!typeof(T).IsValueType && value is BindingBase binding && !typeof(T).IsAssignableFrom(typeof(BindingBase)))
+			{
+				SetBinding(property, binding);
+				return;
+			}
+
+			if (property.IsReadOnly)
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				return;
+			}
+
+			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+				return;
+			}
+
+			if (property.TypedCoerceValue != null)
+				value = property.TypedCoerceValue(this, value);
+
+			var context = Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property));
+			const SetValueFlags flags = SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource;
+
+			// Re-entrancy, dynamic resources and animation holds are rare and intricate: hand those to the object pipeline.
+			if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
+				|| context.AnimationOwner is not null
+				|| context.TypedValues.GetSpecificity() == SetterSpecificity.Animation)
+			{
+				SetValueCoreAfterCoerce(property, context, value, flags, SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
+				return;
+			}
+
+			bool currentlyApplying = _applying;
+			context.Attributes |= BindableContextAttributes.IsBeingSet;
+
+			SetValueActual(property, context, value, currentlyApplying);
+
+			Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+			if (delayQueue != null)
+			{
+				while (delayQueue.Count > 0)
+				{
+					SetValueArgs s = delayQueue.Dequeue();
+					if (s != null)
+						SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+				}
+
+				context.DelayedSetters = null;
+			}
+
+			context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+		}
+
+		// Typed mirror of SetValueActual for a ManualValueSetter write with no dynamic resource and no animation.
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying)
+		{
+			var specificity = SetterSpecificity.ManualValueSetter;
+			var originalSpecificity = context.TypedValues.GetSpecificity();
+			T original = context.TypedValues.GetValue();
+
+			if (originalSpecificity == SetterSpecificity.FromHandler)
+			{
+				context.RemoveTypedValue(SetterSpecificity.FromHandler);
+				originalSpecificity = context.TypedValues.GetSpecificity();
+			}
+
+			if (specificity < originalSpecificity)
+			{
+				context.SetTypedValue(specificity, value);
+				return;
+			}
+
+			bool sameValue = IsSameValue(property, value, original);
+			if (!sameValue)
+			{
+				property.TypedPropertyChanging?.Invoke(this, original, value);
+				NotifyPropertyChanging(property);
+			}
+
+			context.SetTypedValue(specificity, value);
+			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+
+			if (!sameValue)
+			{
+				BindingBase binding = context.Bindings.GetValue();
+				if (binding != null && !currentlyApplying)
+				{
+					_applying = true;
+					binding.Apply(true);
+					_applying = false;
+				}
+
+				OnBindablePropertySetStarting(property, true);
+				NotifyPropertyChanged(property);
+				property.TypedPropertyChanged?.Invoke(this, original, value);
+				OnBindablePropertySetCompleted(property, true);
+			}
+			else
+			{
+				OnBindablePropertySetStarting(property, false);
+				OnBindablePropertySetCompleted(property, false);
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		static bool IsSameValue<T>(BindableProperty property, T value, T original)
+			=> typeof(T).IsValueType
+				? EqualityComparer<T>.Default.Equals(value, original)
+				: IsSameValue(property, (object)value, (object)original);
+
+		/// <summary>
+		/// Unboxed storage for a <see cref="BindableProperty{T}"/>. The object view boxes on demand and caches the
+		/// box of the effective value, so repeated legacy reads don't allocate.
+		/// </summary>
+		internal sealed class BindablePropertyContext<T> : BindablePropertyContext
+		{
+			public SetterSpecificityList<T> TypedValues;
+
+			// Box of TypedValues.GetValue(), value types only. Cleared on every write.
+			object _boxedValue;
+
+			public void SetTypedValue(SetterSpecificity specificity, T value)
+			{
+				TypedValues.SetValue(specificity, value);
+				if (typeof(T).IsValueType)
+					_boxedValue = null;
+			}
+
+			public void RemoveTypedValue(SetterSpecificity specificity)
+			{
+				TypedValues.Remove(specificity);
+				if (typeof(T).IsValueType)
+					_boxedValue = null;
+			}
+
+			static T Unbox(object value) => value is null ? default : (T)value;
+
+			internal override int ValueCount => TypedValues.Count;
+			internal override SetterSpecificity GetSpecificity() => TypedValues.GetSpecificity();
+			internal override SetterSpecificity GetClearedSpecificity() => TypedValues.GetClearedSpecificity();
+
+			internal override object GetValue()
+			{
+				if (!typeof(T).IsValueType)
+					return TypedValues.GetValue();
+
+				return _boxedValue ??= TypedValues.GetValue();
+			}
+
+			internal override object GetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);
+			internal override object GetClearedValue() => TypedValues.GetClearedValue();
+			internal override object GetClearedValue(SetterSpecificity specificity) => TypedValues.GetClearedValue(specificity);
+
+			internal override KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
+			{
+				var specificity = TypedValues.GetSpecificity();
+				return new KeyValuePair<SetterSpecificity, object>(specificity, GetValue());
+			}
+
+			internal override void SetValue(SetterSpecificity specificity, object value)
+			{
+				SetTypedValue(specificity, Unbox(value));
+
+				// The caller already boxed it: keep that box if it is now the effective value.
+				if (typeof(T).IsValueType && TypedValues.GetSpecificity() == specificity)
+					_boxedValue = value;
+			}
+
+			internal override void Remove(SetterSpecificity specificity) => RemoveTypedValue(specificity);
+		}
+	}
+}

@@ -693,8 +693,11 @@ namespace Microsoft.Maui.Controls
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
-			BindablePropertyContext context = GetOrCreateContext(property);
+			SetValueCoreAfterCoerce(property, GetOrCreateContext(property), value, attributes, privateAttributes, specificity);
+		}
 
+		void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
 			bool currentlyApplying = _applying;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
@@ -855,13 +858,25 @@ namespace Microsoft.Maui.Controls
 
 		}
 
-		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
+		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
+			OnBindablePropertySetStarting(property, willFirePropertyChanged);
 			if (willFirePropertyChanged)
 			{
 				NotifyPropertyChanged(property);
 				property.PropertyChanged?.Invoke(this, original, value);
 			}
+			OnBindablePropertySetCompleted(property, didChange);
+		}
+
+		// Split around the change notification so subclasses never see the (possibly boxed) values; the typed
+		// SetValue<T> path raises its typed callback between these two hooks.
+		private protected virtual void OnBindablePropertySetStarting(BindableProperty property, bool willFirePropertyChanged)
+		{
+		}
+
+		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
+		{
 		}
 
 		void ApplyBindings(bool fromBindingContextChanged)
@@ -922,19 +937,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		BindablePropertyContext CreateContext(BindableProperty property)
-		{
-			var defaultValueCreator = property.DefaultValueCreator;
-			var context = new BindablePropertyContext { Property = property };
-			context.Values.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(this) : property.DefaultValue);
-
-			if (defaultValueCreator != null)
-				context.Attributes = BindableContextAttributes.IsDefaultValueCreated;
-
-			return context;
-		}
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal BindablePropertyContext GetContext(BindableProperty property) => _properties.TryGetValue(property.InternalId, out var result) ? result : null;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -947,7 +949,7 @@ namespace Microsoft.Maui.Controls
 			// DefaultValueCreator, which is arbitrary user code and may mutate other
 			// BindableProperties, resizing _properties and invalidating the returned ref.
 			// See dotnet/maui#36744.
-			context = CreateContext(property);
+			context = property.CreateContext(this);
 			_properties[property.InternalId] = context;
 			return context;
 		}
@@ -1047,7 +1049,7 @@ namespace Microsoft.Maui.Controls
 			IsDefaultValueCreated = 1 << 5,
 		}
 
-		internal sealed class BindablePropertyContext
+		internal class BindablePropertyContext
 		{
 			public BindableContextAttributes Attributes;
 
@@ -1055,7 +1057,40 @@ namespace Microsoft.Maui.Controls
 
 			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
-			public SetterSpecificityList<object> Values;
+
+			// Storage used by untyped properties. BindablePropertyContext<T> overrides the accessors below to use unboxed storage instead.
+			public SetterSpecificityList<object> ObjectValues;
+
+			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
+			public ValuesView Values => new ValuesView(this);
+
+			internal virtual int ValueCount => ObjectValues.Count;
+			internal virtual SetterSpecificity GetSpecificity() => ObjectValues.GetSpecificity();
+			internal virtual SetterSpecificity GetClearedSpecificity() => ObjectValues.GetClearedSpecificity();
+			internal virtual object GetValue() => ObjectValues.GetValue();
+			internal virtual object GetValue(SetterSpecificity specificity) => ObjectValues.GetValue(specificity);
+			internal virtual object GetClearedValue() => ObjectValues.GetClearedValue();
+			internal virtual object GetClearedValue(SetterSpecificity specificity) => ObjectValues.GetClearedValue(specificity);
+			internal virtual KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => ObjectValues.GetSpecificityAndValue();
+			internal virtual void SetValue(SetterSpecificity specificity, object value) => ObjectValues.SetValue(specificity, value);
+			internal virtual void Remove(SetterSpecificity specificity) => ObjectValues.Remove(specificity);
+
+			internal readonly struct ValuesView
+			{
+				readonly BindablePropertyContext _context;
+				public ValuesView(BindablePropertyContext context) => _context = context;
+
+				public int Count => _context.ValueCount;
+				public SetterSpecificity GetSpecificity() => _context.GetSpecificity();
+				public SetterSpecificity GetClearedSpecificity() => _context.GetClearedSpecificity();
+				public object GetValue() => _context.GetValue();
+				public object GetValue(SetterSpecificity specificity) => _context.GetValue(specificity);
+				public object GetClearedValue() => _context.GetClearedValue();
+				public object GetClearedValue(SetterSpecificity specificity) => _context.GetClearedValue(specificity);
+				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _context.GetSpecificityAndValue();
+				public void SetValue(SetterSpecificity specificity, object value) => _context.SetValue(specificity, value);
+				public void Remove(SetterSpecificity specificity) => _context.Remove(specificity);
+			}
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;

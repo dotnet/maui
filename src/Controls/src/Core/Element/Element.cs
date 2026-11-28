@@ -695,17 +695,18 @@ namespace Microsoft.Maui.Controls
 		}
 
 		HashSet<string> _pendingHandlerUpdatesFromBPSet = new HashSet<string>();
-		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
+		private protected override void OnBindablePropertySetStarting(BindableProperty property, bool willFirePropertyChanged)
 		{
 			if (willFirePropertyChanged)
 			{
 				_pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
 			}
+		}
 
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)
+		{
 			_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
 			UpdateHandlerValue(property.PropertyName, changed);
-
 		}
 
 		/// <summary>Method that is called when a bound property is changed.</summary>
