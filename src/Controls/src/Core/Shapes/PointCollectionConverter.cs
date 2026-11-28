@@ -1,9 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.Globalization;
-using System.Linq;
+using System.Text;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Graphics.Converters;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
@@ -74,8 +73,19 @@ namespace Microsoft.Maui.Controls.Shapes
 				throw new NotSupportedException();
 			}
 
-			var converter = new PointTypeConverter();
-			return string.Join(", ", pc.Select(p => converter.ConvertToInvariantString(p)));
+			var sb = new StringBuilder();
+			for (var i = 0; i < pc.Count; i++)
+			{
+				if (i > 0)
+				{
+					sb.Append(", ");
+				}
+
+				var point = pc[i];
+				sb.Append(CultureInfo.InvariantCulture, $"{point.X}, {point.Y}");
+			}
+
+			return sb.ToString();
 		}
 	}
 }

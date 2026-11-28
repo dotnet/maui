@@ -37,6 +37,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(FontAttributes.None, "")]
+		[InlineData(FontAttributes.Bold, "Bold")]
+		[InlineData(FontAttributes.Italic, "Italic")]
+		[InlineData(FontAttributes.Bold | FontAttributes.Italic, "Bold, Italic")]
+		[InlineData((FontAttributes)4, "")]
+		[InlineData((FontAttributes)5, "Bold")]
+		[InlineData((FontAttributes)7, "Bold, Italic")]
+		public void ConvertToStringFormatsKnownFlags(FontAttributes attributes, string expected)
+		{
+			var conv = new FontAttributesConverter();
+
+			Assert.Equal(expected, conv.ConvertToInvariantString(attributes));
+		}
+
+		[Theory]
 		[InlineData(",")]
 		[InlineData(",,")]
 		[InlineData("Bold,,Italic")]

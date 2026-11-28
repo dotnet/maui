@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 
@@ -75,22 +74,12 @@ public sealed class FontAttributesConverter : TypeConverter
 			throw new NotSupportedException();
 		}
 
-		if (attr == FontAttributes.None)
+		return (attr & (FontAttributes.Bold | FontAttributes.Italic)) switch
 		{
-			return "";
-		}
-
-		var parts = new List<string>();
-		if ((attr & FontAttributes.Bold) == FontAttributes.Bold)
-		{
-			parts.Add(nameof(FontAttributes.Bold));
-		}
-
-		if ((attr & FontAttributes.Italic) == FontAttributes.Italic)
-		{
-			parts.Add(nameof(FontAttributes.Italic));
-		}
-
-		return string.Join(", ", parts);
+			FontAttributes.Bold | FontAttributes.Italic => "Bold, Italic",
+			FontAttributes.Bold => nameof(FontAttributes.Bold),
+			FontAttributes.Italic => nameof(FontAttributes.Italic),
+			_ => "",
+		};
 	}
 }
