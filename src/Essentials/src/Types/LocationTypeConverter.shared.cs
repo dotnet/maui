@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (value is not Location location)
 				throw new NotSupportedException();
 
-			return $"{location.Latitude.ToString(CultureInfo.InvariantCulture)},{location.Longitude.ToString(CultureInfo.InvariantCulture)}";
+			return string.Create(CultureInfo.InvariantCulture, $"{location.Latitude},{location.Longitude}");
 		}
 	}
 }
