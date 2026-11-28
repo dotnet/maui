@@ -67,4 +67,42 @@ public sealed class GridLengthTypeConverter : TypeConverter
 			return $"{length.Value.ToString(CultureInfo.InvariantCulture)}*";
 		return length.Value.ToString(CultureInfo.InvariantCulture);
 	}
+
+	/// <summary>
+	/// Upper bound of characters written by <see cref="TryFormat"/>: 24 for an invariant round-trip
+	/// double such as "-1.7976931348623157E+308", plus 1 for the star suffix.
+	/// </summary>
+	internal const int MaxFormattedLength = 25;
+
+	/// <summary>Formats <paramref name="length"/> exactly like <see cref="ConvertToString"/>.</summary>
+	internal static bool TryFormat(GridLength length, Span<char> destination, out int charsWritten)
+	{
+		if (length.IsAuto)
+		{
+			if ("auto".AsSpan().TryCopyTo(destination))
+			{
+				charsWritten = 4;
+				return true;
+			}
+
+			charsWritten = 0;
+			return false;
+		}
+
+		if (!length.Value.TryFormat(destination, out charsWritten, provider: CultureInfo.InvariantCulture))
+			return false;
+
+		if (length.IsStar)
+		{
+			if (charsWritten >= destination.Length)
+			{
+				charsWritten = 0;
+				return false;
+			}
+
+			destination[charsWritten++] = '*';
+		}
+
+		return true;
+	}
 }

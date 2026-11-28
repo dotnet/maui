@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
-using System.Text;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls
@@ -51,14 +50,24 @@ namespace Microsoft.Maui.Controls
 			if (count == 1)
 				return Converters.GridLengthTypeConverter.ConvertToString(definitions[0].Height);
 
-			var builder = new StringBuilder();
+			// each item needs at most MaxFormattedLength chars plus ", "; stackalloc for typical counts
+			var maxLength = count * (Converters.GridLengthTypeConverter.MaxFormattedLength + 2);
+			Span<char> buffer = maxLength <= 512 ? stackalloc char[512] : new char[maxLength];
+			var written = 0;
 			for (var i = 0; i < count; i++)
 			{
 				if (i > 0)
-					builder.Append(", ");
-				builder.Append(Converters.GridLengthTypeConverter.ConvertToString(definitions[i].Height));
+				{
+					buffer[written++] = ',';
+					buffer[written++] = ' ';
+				}
+
+				if (!Converters.GridLengthTypeConverter.TryFormat(definitions[i].Height, buffer[written..], out var charsWritten))
+					throw new InvalidOperationException($"Cannot format {definitions[i].Height}");
+				written += charsWritten;
 			}
-			return builder.ToString();
+
+			return new string(buffer[..written]);
 		}
 	}
 }
