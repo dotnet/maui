@@ -459,6 +459,10 @@ namespace Microsoft.Maui.Controls
 			return context;
 		}
 
+		/// <summary>Stores a value that was already converted, validated and coerced by the object pipeline.</summary>
+		internal virtual void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			=> bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+
 		internal object GetDefaultValue(BindableObject bindable)
 		{
 			if (DefaultValueCreator != null)

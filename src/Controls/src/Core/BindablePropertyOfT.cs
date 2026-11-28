@@ -82,6 +82,30 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
+		// Object writes (XamlC, styles, bindings, legacy SetValue) already converted, validated and coerced the value:
+		// unbox it once and run the typed algorithm, keeping the caller's box as the cached object view.
+		internal override void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			T typed;
+			if (value is T t)
+				typed = t;
+			else if (value is null && !typeof(T).IsValueType)
+				typed = default;
+			else
+			{
+				bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+				return;
+			}
+
+			if ((privateAttributes & BindableObject.SetValuePrivateFlags.Silent) != 0 || (attributes & Internals.SetValueFlags.RaiseOnEqual) != 0)
+			{
+				bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+				return;
+			}
+
+			bindable.SetValueTypedAfterCoerce(this, Unsafe.As<BindableObject.BindablePropertyContext<T>>(context), typed, value, attributes, specificity);
+		}
+
 		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
 			var context = new BindableObject.BindablePropertyContext<T> { Property = this };
@@ -152,7 +176,12 @@ namespace Microsoft.Maui.Controls
 			if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
-			var context = Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property));
+			SetValueTypedAfterCoerce(property, Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property)), value, null, flags, specificity);
+		}
+
+		// box: the object the value came in as, if any. It is reused as the object view instead of boxing again.
+		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
+		{
 
 			// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: hand those to the object pipeline.
 			if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
@@ -162,7 +191,7 @@ namespace Microsoft.Maui.Controls
 				|| specificity == SetterSpecificity.DynamicResourceSetter
 				|| context.TypedValues.GetSpecificity() == SetterSpecificity.Animation)
 			{
-				SetValueCoreAfterCoerce(property, context, value, flags, SetValuePrivateFlags.Default, specificity);
+				SetValueCoreAfterCoerce(property, context, box ?? BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
 				return;
 			}
 
@@ -170,7 +199,7 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying, specificity);
+				SetValueActual(property, context, value, box, currentlyApplying, specificity);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -191,7 +220,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetterSpecificity specificity)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity)
 		{
 			var originalSpecificity = context.TypedValues.GetSpecificity();
 			T original = context.TypedValues.GetValue();
@@ -215,7 +244,7 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
-			context.SetTypedValue(specificity, value);
+			context.SetTypedValue(specificity, value, box);
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
 			if (!sameValue)
@@ -262,6 +291,14 @@ namespace Microsoft.Maui.Controls
 					_boxedValue = null;
 			}
 
+			// box, when given, is value boxed by the caller; it becomes the cached object view if value is now effective.
+			public void SetTypedValue(SetterSpecificity specificity, T value, object box)
+			{
+				TypedValues.SetValue(specificity, value);
+				if (typeof(T).IsValueType)
+					_boxedValue = box is not null && TypedValues.GetSpecificity() == specificity ? box : null;
+			}
+
 			public void RemoveTypedValue(SetterSpecificity specificity)
 			{
 				TypedValues.Remove(specificity);
@@ -297,14 +334,7 @@ namespace Microsoft.Maui.Controls
 				return new KeyValuePair<SetterSpecificity, object>(specificity, TypedGetValue());
 			}
 
-			private protected override void TypedSetValue(SetterSpecificity specificity, object value)
-			{
-				SetTypedValue(specificity, Unbox(value));
-
-				// The caller already boxed it: keep that box if it is now the effective value.
-				if (typeof(T).IsValueType && TypedValues.GetSpecificity() == specificity)
-					_boxedValue = value;
-			}
+			private protected override void TypedSetValue(SetterSpecificity specificity, object value) => SetTypedValue(specificity, Unbox(value), value);
 
 			private protected override void TypedRemove(SetterSpecificity specificity) => RemoveTypedValue(specificity);
 		}

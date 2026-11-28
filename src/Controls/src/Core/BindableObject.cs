@@ -693,10 +693,15 @@ namespace Microsoft.Maui.Controls
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
-			SetValueCoreAfterCoerce(property, GetOrCreateContext(property), value, attributes, privateAttributes, specificity);
+			var context = GetOrCreateContext(property);
+			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
+			if (context.IsTyped)
+				property.SetCoercedValue(this, context, value, attributes, privateAttributes, specificity);
+			else
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}
 
-		void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			bool currentlyApplying = _applying;
 
