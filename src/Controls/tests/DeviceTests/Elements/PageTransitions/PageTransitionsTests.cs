@@ -201,6 +201,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await OnNavigatedToAsync(root);
 				await navPage.PushAsync(detail);
+				await OnNavigatedToAsync(detail);
 				Assert.Same(detail, navPage.CurrentPage);
 
 				await navPage.PopAsync();
