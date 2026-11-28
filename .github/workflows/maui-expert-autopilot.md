@@ -468,8 +468,11 @@ jobs:
                   if (/429 Too Many Requests/.test(log)) rateLimited = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
-                    if (/##\[error\]|429 Too Many Requests|\bERR_[A-Z_]+|\bfatal:|\bError:/.test(line) && !/Process completed with exit code/.test(line) &&
-                        !lines.some(l => l.endsWith(line))) lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
+                    // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
+                    const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
+                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
+                      lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
                   }
                 }
