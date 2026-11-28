@@ -59,11 +59,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="AnchorY"/>.</summary>
 		public static readonly BindableProperty AnchorYProperty = BindableProperty.Create(nameof(AnchorY), typeof(double), typeof(VisualElement), .5d);
 
+		internal static readonly BindableProperty<double> TypedTranslationXProperty = BindableProperty<double>.CreateCompatible(nameof(TranslationX), typeof(VisualElement), 0d);
+
 		/// <summary>Bindable property for <see cref="TranslationX"/>.</summary>
-		public static readonly BindableProperty TranslationXProperty = BindableProperty.Create(nameof(TranslationX), typeof(double), typeof(VisualElement), 0d);
+		public static readonly BindableProperty TranslationXProperty = TypedTranslationXProperty;
+
+		internal static readonly BindableProperty<double> TypedTranslationYProperty = BindableProperty<double>.CreateCompatible(nameof(TranslationY), typeof(VisualElement), 0d);
 
 		/// <summary>Bindable property for <see cref="TranslationY"/>.</summary>
-		public static readonly BindableProperty TranslationYProperty = BindableProperty.Create(nameof(TranslationY), typeof(double), typeof(VisualElement), 0d);
+		public static readonly BindableProperty TranslationYProperty = TypedTranslationYProperty;
 
 		static readonly BindablePropertyKey WidthPropertyKey = BindableProperty.CreateReadOnly(nameof(Width), typeof(double), typeof(VisualElement), -1d,
 			coerceValue: (bindable, value) => double.IsNaN((double)value) ? 0d : value);
@@ -77,8 +81,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
 		public static readonly BindableProperty HeightProperty = HeightPropertyKey.BindableProperty;
 
+		internal static readonly BindableProperty<double> TypedRotationProperty = BindableProperty<double>.CreateCompatible(nameof(Rotation), typeof(VisualElement), default(double));
+
 		/// <summary>Bindable property for <see cref="Rotation"/>.</summary>
-		public static readonly BindableProperty RotationProperty = BindableProperty.Create(nameof(Rotation), typeof(double), typeof(VisualElement), default(double));
+		public static readonly BindableProperty RotationProperty = TypedRotationProperty;
 
 		/// <summary>Bindable property for <see cref="RotationX"/>.</summary>
 		public static readonly BindableProperty RotationXProperty = BindableProperty.Create(nameof(RotationX), typeof(double), typeof(VisualElement), default(double));
@@ -86,8 +92,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="RotationY"/>.</summary>
 		public static readonly BindableProperty RotationYProperty = BindableProperty.Create(nameof(RotationY), typeof(double), typeof(VisualElement), default(double));
 
+		internal static readonly BindableProperty<double> TypedScaleProperty = BindableProperty<double>.CreateCompatible(nameof(Scale), typeof(VisualElement), 1d);
+
 		/// <summary>Bindable property for <see cref="Scale"/>.</summary>
-		public static readonly BindableProperty ScaleProperty = BindableProperty.Create(nameof(Scale), typeof(double), typeof(VisualElement), 1d);
+		public static readonly BindableProperty ScaleProperty = TypedScaleProperty;
 
 		/// <summary>Bindable property for <see cref="ScaleX"/>.</summary>
 		public static readonly BindableProperty ScaleXProperty = BindableProperty.Create(nameof(ScaleX), typeof(double), typeof(VisualElement), 1d);
@@ -300,20 +308,19 @@ namespace Microsoft.Maui.Controls
 			BindableProperty.Create("TransformOrigin", typeof(Point), typeof(VisualElement), new Point(.5d, .5d),
 									propertyChanged: (b, o, n) => { (((VisualElement)b).AnchorX, ((VisualElement)b).AnchorY) = (Point)n; });
 
+		internal static readonly BindableProperty<bool> TypedIsVisibleProperty = BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(VisualElement), true,
+			propertyChanged: static (bindable, oldvalue, newvalue) => ((VisualElement)bindable).OnIsVisibleChanged(oldvalue, newvalue));
+
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
-		public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(nameof(IsVisible), typeof(bool), typeof(VisualElement), BooleanBoxes.TrueBox,
-			propertyChanged: (bindable, oldvalue, newvalue) => ((VisualElement)bindable).OnIsVisibleChanged((bool)oldvalue, (bool)newvalue));
+		public static readonly BindableProperty IsVisibleProperty = TypedIsVisibleProperty;
 
 		bool _isVisibleCumulative = (bool)IsVisibleProperty.DefaultValue;
 
+		internal static readonly BindableProperty<double> TypedOpacityProperty = BindableProperty<double>.CreateCompatible(nameof(Opacity), typeof(VisualElement), 1d,
+			coerceValue: static (bindable, value) => value.Clamp(0, 1));
+
 		/// <summary>Bindable property for <see cref="Opacity"/>.</summary>
-		public static readonly BindableProperty OpacityProperty = BindableProperty.Create(nameof(Opacity), typeof(double), typeof(VisualElement), 1d,
-			coerceValue: (bindable, value) =>
-			{
-				var original = (double)value;
-				var clamped = original.Clamp(0, 1);
-				return clamped == original ? value : (object)clamped;
-			});
+		public static readonly BindableProperty OpacityProperty = TypedOpacityProperty;
 
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
 		public static readonly BindableProperty BackgroundColorProperty = BindableProperty.Create(nameof(BackgroundColor), typeof(Color), typeof(VisualElement), null);
@@ -451,12 +458,15 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty TriggersProperty = TriggersPropertyKey.BindableProperty;
 
 
-		/// <summary>Bindable property for <see cref="WidthRequest"/>.</summary>
+		internal static readonly BindableProperty<double> TypedWidthRequestProperty = BindableProperty<double>.CreateCompatible(nameof(WidthRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
 
-		public static readonly BindableProperty WidthRequestProperty = BindableProperty.Create(nameof(WidthRequest), typeof(double), typeof(VisualElement), -1d, propertyChanged: OnRequestChanged);
+		/// <summary>Bindable property for <see cref="WidthRequest"/>.</summary>
+		public static readonly BindableProperty WidthRequestProperty = TypedWidthRequestProperty;
+
+		internal static readonly BindableProperty<double> TypedHeightRequestProperty = BindableProperty<double>.CreateCompatible(nameof(HeightRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
 
 		/// <summary>Bindable property for <see cref="HeightRequest"/>.</summary>
-		public static readonly BindableProperty HeightRequestProperty = BindableProperty.Create(nameof(HeightRequest), typeof(double), typeof(VisualElement), -1d, propertyChanged: OnRequestChanged);
+		public static readonly BindableProperty HeightRequestProperty = TypedHeightRequestProperty;
 
 		/// <summary>Bindable property for <see cref="MinimumWidthRequest"/>.</summary>
 		public static readonly BindableProperty MinimumWidthRequestProperty = BindableProperty.Create(nameof(MinimumWidthRequest), typeof(double), typeof(VisualElement), -1d, propertyChanged: OnRequestChanged);
@@ -662,8 +672,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double HeightRequest
 		{
-			get { return (double)GetValue(HeightRequestProperty); }
-			set { SetValue(HeightRequestProperty, value); }
+			get { return GetValue(TypedHeightRequestProperty); }
+			set { SetValue(TypedHeightRequestProperty, value); }
 		}
 
 		/// <summary>
@@ -764,8 +774,8 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(VisibilityConverter))]
 		public bool IsVisible
 		{
-			get { return (bool)GetValue(IsVisibleProperty); }
-			set { SetValue(IsVisibleProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue(TypedIsVisibleProperty); }
+			set { SetValue(TypedIsVisibleProperty, value); }
 		}
 
 		/// <summary>
@@ -859,8 +869,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Opacity
 		{
-			get { return (double)GetValue(OpacityProperty); }
-			set { SetValue(OpacityProperty, value); }
+			get { return GetValue(TypedOpacityProperty); }
+			set { SetValue(TypedOpacityProperty, value); }
 		}
 
 		/// <summary>
@@ -869,8 +879,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Rotation is applied relative to <see cref="AnchorX" /> and <see cref="AnchorY" />.</remarks>
 		public double Rotation
 		{
-			get { return (double)GetValue(RotationProperty); }
-			set { SetValue(RotationProperty, value); }
+			get { return GetValue(TypedRotationProperty); }
+			set { SetValue(TypedRotationProperty, value); }
 		}
 
 		/// <summary>
@@ -902,8 +912,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Scale
 		{
-			get => (double)GetValue(ScaleProperty);
-			set => SetValue(ScaleProperty, value);
+			get => GetValue(TypedScaleProperty);
+			set => SetValue(TypedScaleProperty, value);
 		}
 
 		/// <summary>
@@ -941,8 +951,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double TranslationX
 		{
-			get { return (double)GetValue(TranslationXProperty); }
-			set { SetValue(TranslationXProperty, value); }
+			get { return GetValue(TypedTranslationXProperty); }
+			set { SetValue(TypedTranslationXProperty, value); }
 		}
 
 		/// <summary>
@@ -960,8 +970,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double TranslationY
 		{
-			get { return (double)GetValue(TranslationYProperty); }
-			set { SetValue(TranslationYProperty, value); }
+			get { return GetValue(TypedTranslationYProperty); }
+			set { SetValue(TypedTranslationYProperty, value); }
 		}
 
 		/// <summary>
@@ -1004,8 +1014,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double WidthRequest
 		{
-			get { return (double)GetValue(WidthRequestProperty); }
-			set { SetValue(WidthRequestProperty, value); }
+			get { return GetValue(TypedWidthRequestProperty); }
+			set { SetValue(TypedWidthRequestProperty, value); }
 		}
 
 		/// <summary>

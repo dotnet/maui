@@ -222,6 +222,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(8, target.Value);
 		}
 
+		[Fact]
+		public void BuiltInPropertyStillConvertsObjectValues()
+		{
+			var label = new Label();
+			label.SetValue(VisualElement.OpacityProperty, 0);
+			Assert.Equal(0d, label.Opacity);
+			label.SetValue(VisualElement.WidthRequestProperty, 10);
+			Assert.Equal(10d, label.GetValue(VisualElement.WidthRequestProperty));
+		}
+
+		[Fact]
+		public void BuiltInPropertyCoercesThroughBothApis()
+		{
+			var label = new Label { Opacity = 3 };
+			Assert.Equal(1d, label.Opacity);
+			label.SetValue(VisualElement.OpacityProperty, -2d);
+			Assert.Equal(0d, label.GetValue(VisualElement.OpacityProperty));
+		}
+
+		[Fact]
+		public void BuiltInPropertyNotifiesAndKeepsObjectView()
+		{
+			var label = new Label();
+			var changed = new List<string>();
+			label.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+			label.IsVisible = false;
+			Assert.Equal(false, label.GetValue(VisualElement.IsVisibleProperty));
+			label.SetValue(VisualElement.IsVisibleProperty, true);
+			Assert.True(label.IsVisible);
+			Assert.Equal(new[] { nameof(VisualElement.IsVisible), nameof(VisualElement.IsVisible) }, changed);
+		}
+
+		[Fact]
+		public void BuiltInPropertyWorksWithStylesAndClearValue()
+		{
+			var label = new Label { Style = new Style(typeof(Label)) { Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.25 } } } };
+			Assert.Equal(0.25, label.Opacity);
+			label.Opacity = 0.5;
+			Assert.Equal(0.5, label.Opacity);
+			label.ClearValue(VisualElement.OpacityProperty);
+			Assert.Equal(0.25, label.Opacity);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;

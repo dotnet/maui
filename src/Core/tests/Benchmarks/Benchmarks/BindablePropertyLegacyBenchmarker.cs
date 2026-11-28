@@ -4,6 +4,7 @@ using Microsoft.Maui.Controls.Internals;
 using System.Globalization;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Handlers.Benchmarks
 {
@@ -71,9 +72,19 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		NumberSource _source;
 		Label _label;
 
+		internal sealed class InlineDispatcherProvider : IDispatcherProvider, IDispatcher
+		{
+			public IDispatcher GetForCurrentThread() => this;
+			public bool IsDispatchRequired => false;
+			public bool Dispatch(Action action) { action(); return true; }
+			public bool DispatchDelayed(TimeSpan delay, Action action) { action(); return true; }
+			public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+		}
+
 		[GlobalSetup]
 		public void Setup()
 		{
+			DispatcherProvider.SetCurrent(new InlineDispatcherProvider());
 			_target = new Target { Double = 1, Bool = true, String = "x", Animal = Animals[0] };
 			_label = new Label();
 			_source = new NumberSource();
@@ -105,6 +116,22 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			}
 			return sum;
 		}
+
+		// Existing code (compiled XAML, styles, third-party libraries) going through the object API on built-in properties.
+		[Benchmark]
+		public double Label_Opacity_IsVisible_ObjectApi_SetGet()
+		{
+			double sum = 0;
+			for (int i = 0; i < Iterations; i++)
+			{
+				_label.SetValue(VisualElement.OpacityProperty, (i & 1) == 0 ? Half : One);
+				_label.SetValue(VisualElement.IsVisibleProperty, (i & 1) == 0 ? True : False);
+				sum += (double)_label.GetValue(VisualElement.OpacityProperty) + ((bool)_label.GetValue(VisualElement.IsVisibleProperty) ? 1 : 0);
+			}
+			return sum;
+		}
+
+		static readonly object Half = 0.5, One = 1.0, True = true, False = false;
 
 		[Benchmark]
 		public double Double_SetGet()

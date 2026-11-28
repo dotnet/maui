@@ -24,8 +24,8 @@ namespace Microsoft.Maui.Controls
 	{
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue, BindingMode defaultBindingMode,
 			ValidateValueDelegate<T> validateValue, BindingPropertyChangedDelegate<T> propertyChanged, BindingPropertyChangingDelegate<T> propertyChanging,
-			CoerceValueDelegate<T> coerceValue, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator, bool isReadOnly)
-			: base(propertyName, typeof(T), declaringType, defaultValue, defaultBindingMode,
+			CoerceValueDelegate<T> coerceValue, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator, bool isReadOnly, bool isStrict)
+			: base(propertyName, typeof(T), declaringType, BindableObject.BindablePropertyContext<T>.Box(defaultValue), defaultBindingMode,
 				// The object pipeline (bindings, styles, legacy SetValue) still needs the untyped delegates; they adapt to the typed ones.
 				validateValue is null ? null : (bindable, value) => validateValue(bindable, (T)value),
 				// The typed SetValue path passes its context as both values so the callback gets the unboxed ones.
@@ -37,12 +37,18 @@ namespace Microsoft.Maui.Controls
 						propertyChanged(bindable, (T)oldValue, (T)newValue);
 				},
 				propertyChanging is null ? null : (bindable, oldValue, newValue) => propertyChanging(bindable, (T)oldValue, (T)newValue),
-				coerceValue is null ? null : (bindable, value) => coerceValue(bindable, (T)value),
+				// Hand back the caller's box when coercion keeps the value, so object writes don't allocate.
+				coerceValue is null ? null : (bindable, value) =>
+				{
+					T typed = (T)value;
+					T coerced = coerceValue(bindable, typed);
+					return EqualityComparer<T>.Default.Equals(coerced, typed) ? value : BindableObject.BindablePropertyContext<T>.Box(coerced);
+				},
 				bindingChanging: null,
 				isReadOnly,
 				defaultValueCreator is null ? null : bindable => defaultValueCreator(bindable))
 		{
-			IsTyped = true;
+			IsStrict = isStrict;
 			TypedDefaultValue = defaultValue;
 			TypedValidateValue = validateValue;
 			TypedPropertyChanged = propertyChanged;
@@ -72,7 +78,14 @@ namespace Microsoft.Maui.Controls
 		public static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
 			ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null, BindingPropertyChangingDelegate<T> propertyChanging = null,
 			CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
-			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false);
+			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: true);
+
+		// For existing MAUI properties whose public field stays typed as BindableProperty: values stored unboxed and
+		// reachable through the typed APIs, while object writes keep converting exactly as before (binary and behavioral compatibility).
+		internal static BindableProperty<T> CreateCompatible(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default,
+			BindingMode defaultBindingMode = BindingMode.OneWay, ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null,
+			BindingPropertyChangingDelegate<T> propertyChanging = null, CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
+			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: false);
 
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
@@ -289,6 +302,10 @@ namespace Microsoft.Maui.Controls
 
 			static T Unbox(object value) => value is null ? default : (T)value;
 
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			internal static object Box(T value)
+				=> typeof(T) == typeof(bool) ? BooleanBoxes.Box(Unsafe.As<T, bool>(ref value)) : value;
+
 			private protected override int TypedValueCount => TypedValues.Count;
 			private protected override SetterSpecificity TypedGetSpecificity() => TypedValues.GetSpecificity();
 			private protected override SetterSpecificity TypedGetClearedSpecificity() => TypedValues.GetClearedSpecificity();
@@ -298,7 +315,7 @@ namespace Microsoft.Maui.Controls
 				if (!typeof(T).IsValueType)
 					return TypedValues.GetValue();
 
-				return _boxedValue ??= TypedValues.GetValue();
+				return _boxedValue ??= Box(TypedValues.GetValue());
 			}
 
 			private protected override object TypedGetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);

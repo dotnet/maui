@@ -438,15 +438,15 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator);
 		}
 
+		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
+		private protected bool IsStrict;
+
+		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
+
 		/// <summary>
 		/// Creates the per-object storage for this property. <see cref="BindableProperty{T}"/> overrides this to store
 		/// values unboxed.
 		/// </summary>
-		/// <summary>Set by <see cref="BindableProperty{T}"/>.</summary>
-		private protected bool IsTyped;
-
-		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
-
 		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
 			var defaultValueCreator = DefaultValueCreator;
@@ -480,8 +480,8 @@ namespace Microsoft.Maui.Controls
 			if (returnType == valueType)
 				return true;
 
-			// BindableProperty<T> is strict: no implicit conversions, only instances of T.
-			if (IsTyped)
+			// A public BindableProperty<T> is strict: no implicit conversions, only instances of T.
+			if (IsStrict)
 				return IsInstanceOfReturnType(value);
 
 			// Dont support arbitrary IConvertible by limiting which types can use this

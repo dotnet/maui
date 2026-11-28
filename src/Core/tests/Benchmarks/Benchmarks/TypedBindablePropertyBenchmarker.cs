@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		[GlobalSetup]
 		public void Setup()
 		{
+			Microsoft.Maui.Dispatching.DispatcherProvider.SetCurrent(new BindablePropertyLegacyBenchmarker.InlineDispatcherProvider());
 			_target = new Target { Double = 1, Bool = true, String = "x", Animal = Animals[0] };
 			_source = new NumberSource();
 			_boundTarget = new Target { BindingContext = _source };
