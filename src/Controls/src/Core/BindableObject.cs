@@ -36,12 +36,15 @@ namespace Microsoft.Maui.Controls
 		{
 			// try use the current thread's dispatcher
 			_dispatcher = Dispatching.Dispatcher.GetForCurrentThread();
+			_tracksPropertySets = this is Element;
 		}
 
 		internal ushort _triggerCount = 0;
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
+		// Only elements forward sets to a handler; plain bindable objects skip the notification marker and completion hook.
+		readonly bool _tracksPropertySets;
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
@@ -177,7 +180,9 @@ namespace Microsoft.Maui.Controls
 
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 
-			return context == null ? property.DefaultValue : context.Values.GetValue();
+			if (context == null)
+				return property.DefaultValue;
+			return context.IsTyped ? context.Values.GetValue() : context.ObjectValues.GetValue();
 		}
 
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
@@ -701,6 +706,7 @@ namespace Microsoft.Maui.Controls
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			bool currentlyApplying = _applying;
@@ -738,7 +744,17 @@ namespace Microsoft.Maui.Controls
 
 		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
 		{
-			var specificityAndValue = context.Values.GetSpecificityAndValue();
+			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
+			if (context.IsTyped)
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent);
+			else
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent);
+		}
+
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent)
+			where TStore : struct, IValueStore
+		{
+			var specificityAndValue = values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
@@ -777,22 +793,22 @@ namespace Microsoft.Maui.Controls
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.Values.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = context.Values.GetSpecificity();
+				values.Remove(SetterSpecificity.FromHandler);
+				originalSpecificity = values.GetSpecificity();
 			}
 
 			if (specificity == SetterSpecificity.DynamicResourceSetter
 				&& (context.Attributes & BindableContextAttributes.IsDynamicResource) != 0
 				&& originalSpecificity == SetterSpecificity.ManualValueSetter)
 			{
-				context.Values.Remove(SetterSpecificity.ManualValueSetter);
-				originalSpecificity = context.Values.GetSpecificity();
+				values.Remove(SetterSpecificity.ManualValueSetter);
+				originalSpecificity = values.GetSpecificity();
 			}
 
 			//We keep setter of lower specificity so we can unapply
 			if (specificity < originalSpecificity)
 			{
-				context.Values.SetValue(specificity, value);
+				values.SetValue(specificity, value);
 				return;
 			}
 
@@ -821,7 +837,7 @@ namespace Microsoft.Maui.Controls
 				}
 				finally
 				{
-					context.Values.Remove(SetterSpecificity.Animation);
+					values.Remove(SetterSpecificity.Animation);
 					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
 				}
 			}
@@ -832,7 +848,7 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
-			context.Values.SetValue(specificity, value);
+			values.SetValue(specificity, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
@@ -865,6 +881,16 @@ namespace Microsoft.Maui.Controls
 
 		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
+			if (!_tracksPropertySets)
+			{
+				if (willFirePropertyChanged)
+				{
+					NotifyPropertyChanged(property);
+					property.PropertyChanged?.Invoke(this, original, value);
+				}
+				return;
+			}
+
 			if (willFirePropertyChanged)
 			{
 				var outer = EnterPropertySetNotification(property.PropertyName);
@@ -878,24 +904,41 @@ namespace Microsoft.Maui.Controls
 		// Typed counterpart: same order, the typed callback receives the unboxed values.
 		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
 		{
+			if (!_tracksPropertySets)
+			{
+				NotifyPropertyChanged(property);
+				property.TypedPropertyChanged?.Invoke(this, original, value);
+				return;
+			}
+
+			// Typed sets are exception-safe (see SetValueTypedAfterCoerce), so the marker is too.
 			var outer = EnterPropertySetNotification(property.PropertyName);
-			NotifyPropertyChanged(property);
-			property.TypedPropertyChanged?.Invoke(this, original, value);
-			ExitPropertySetNotification(outer);
+			try
+			{
+				NotifyPropertyChanged(property);
+				property.TypedPropertyChanged?.Invoke(this, original, value);
+			}
+			finally
+			{
+				ExitPropertySetNotification(outer);
+			}
 			OnBindablePropertySetCompleted(property, true);
 		}
 
 		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
-		// one, so enclosing names go to a set that only exists once sets nest. Like .NET 11, an exception thrown by a
-		// notification leaves the name marked.
+		// one, so enclosing names go to a counted map that only exists once sets nest (the same name can nest).
+		// Like .NET 11, an exception thrown by an object-path notification leaves the name marked; typed sets unmark it.
 		string _propertySetNotificationName;
-		HashSet<string> _outerPropertySetNotificationNames;
+		Dictionary<string, int> _outerPropertySetNotificationNames;
 
 		string EnterPropertySetNotification(string name)
 		{
 			var outer = _propertySetNotificationName;
 			if (outer is not null)
-				(_outerPropertySetNotificationNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(outer);
+			{
+				var outers = _outerPropertySetNotificationNames ??= new Dictionary<string, int>(StringComparer.Ordinal);
+				outers[outer] = outers.TryGetValue(outer, out var count) ? count + 1 : 1;
+			}
 			_propertySetNotificationName = name;
 			return outer;
 		}
@@ -903,13 +946,18 @@ namespace Microsoft.Maui.Controls
 		void ExitPropertySetNotification(string outer)
 		{
 			_propertySetNotificationName = outer;
-			if (outer is not null)
-				_outerPropertySetNotificationNames.Remove(outer);
+			if (outer is not null && _outerPropertySetNotificationNames.TryGetValue(outer, out var count))
+			{
+				if (count > 1)
+					_outerPropertySetNotificationNames[outer] = count - 1;
+				else
+					_outerPropertySetNotificationNames.Remove(outer);
+			}
 		}
 
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
 			=> string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
-				|| (_outerPropertySetNotificationNames?.Contains(propertyName) ?? false);
+				|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false);
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
@@ -1074,6 +1122,34 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(currentValue));
 
 			property.CoerceValue?.Invoke(this, currentValue);
+		}
+
+		internal interface IValueStore
+		{
+			KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue();
+			SetterSpecificity GetSpecificity();
+			void SetValue(SetterSpecificity specificity, object value);
+			void Remove(SetterSpecificity specificity);
+		}
+
+		readonly struct ObjectValuesStore : IValueStore
+		{
+			readonly BindablePropertyContext _c;
+			public ObjectValuesStore(BindablePropertyContext context) => _c = context;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _c.ObjectValues.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _c.ObjectValues.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value) => _c.ObjectValues.SetValue(specificity, value);
+			public void Remove(SetterSpecificity specificity) => _c.ObjectValues.Remove(specificity);
+		}
+
+		readonly struct ValuesViewStore : IValueStore
+		{
+			readonly BindablePropertyContext.ValuesView _v;
+			public ValuesViewStore(BindablePropertyContext.ValuesView values) => _v = values;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _v.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _v.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value) => _v.SetValue(specificity, value);
+			public void Remove(SetterSpecificity specificity) => _v.Remove(specificity);
 		}
 
 		[Flags]

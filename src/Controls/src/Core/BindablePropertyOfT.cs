@@ -182,6 +182,7 @@ namespace Microsoft.Maui.Controls
 		// box: the object the value came in as, if any. It is reused as the object view instead of boxing again.
 		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
 		{
+			var originalSpecificity = context.TypedValues.GetSpecificity();
 
 			// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: hand those to the object pipeline.
 			if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
@@ -189,7 +190,7 @@ namespace Microsoft.Maui.Controls
 				|| specificity == SetterSpecificity.Animation
 				|| specificity == SetterSpecificity.FromHandler
 				|| specificity == SetterSpecificity.DynamicResourceSetter
-				|| context.TypedValues.GetSpecificity() == SetterSpecificity.Animation)
+				|| originalSpecificity == SetterSpecificity.Animation)
 			{
 				SetValueCoreAfterCoerce(property, context, box ?? BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
 				return;
@@ -201,7 +202,7 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, box, currentlyApplying, specificity);
+				SetValueActual(property, context, value, box, currentlyApplying, specificity, originalSpecificity);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -222,9 +223,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
-			var originalSpecificity = context.TypedValues.GetSpecificity();
 			T original = context.TypedValues.GetValue();
 
 			if (originalSpecificity == SetterSpecificity.FromHandler)
@@ -261,9 +261,9 @@ namespace Microsoft.Maui.Controls
 
 				OnBindablePropertySet(property, original, value);
 			}
-			else
+			else if (_tracksPropertySets)
 			{
-				OnBindablePropertySet(property, null, null, false, false);
+				OnBindablePropertySetCompleted(property, false);
 			}
 		}
 

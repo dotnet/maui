@@ -430,6 +430,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { "changed:Opacity", "handler:Opacity" }, log);
 		}
 
+		class RaisingButton : Button
+		{
+			public void Raise(string propertyName) => OnPropertyChanged(propertyName);
+		}
+
+		[Fact]
+		public void ManualPropertyChangedUpdatesHandlerAfterAThrowingTypedNotification()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			bool shouldThrow = true;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Opacity) && shouldThrow)
+				{
+					shouldThrow = false;
+					throw new System.InvalidOperationException();
+				}
+			};
+
+			Assert.Throws<System.InvalidOperationException>(() => button.Opacity = 0.5);
+			log.Clear();
+			button.Raise(nameof(VisualElement.Opacity));
+			Assert.Equal(new[] { "handler:Opacity" }, log);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
