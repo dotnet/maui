@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (i > 0)
 					builder.Append(", ");
-				builder.Append(Converters.GridLengthTypeConverter.ConvertToString(definitions[i].Width));
+				Converters.GridLengthTypeConverter.AppendTo(builder, definitions[i].Width);
 			}
 			return builder.ToString();
 		}
