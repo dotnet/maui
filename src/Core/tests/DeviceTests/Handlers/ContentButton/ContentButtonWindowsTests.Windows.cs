@@ -82,34 +82,38 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var handler = await CreateHandlerAsync(first);
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var platformButton = Assert.IsType<MauiContentButton>(handler.PlatformView);
-				var panel = platformButton.ContentPanel;
-				panel.Measure(new WSize(400, 300));
-				Assert.Equal(new WSize(100, 50), panel.DesiredSize);
+				// Exercise native arrangement in the live tree, not an unattached panel.
+				await platformButton.AttachAndRun(() =>
+				{
+					var panel = platformButton.ContentPanel;
+					panel.Measure(new WSize(400, 300));
+					Assert.Equal(new WSize(100, 50), panel.DesiredSize);
 
-				PressActivationKey(handler);
-				Assert.True(pressed);
-				handler.SetVirtualView(first);
-				Assert.True(pressed);
-				Assert.Equal(0, releases);
+					PressActivationKey(handler);
+					Assert.True(pressed);
+					handler.SetVirtualView(first);
+					Assert.True(pressed);
+					Assert.Equal(0, releases);
 
-				handler.SetVirtualView(second);
+					handler.SetVirtualView(second);
 
-				Assert.Same(platformButton, handler.PlatformView);
-				Assert.Same(second, panel.CrossPlatformLayout);
-				Assert.Same(secondContent.Handler.PlatformView, panel.Content);
-				Assert.False(pressed);
-				Assert.Equal(1, releases);
-				Assert.Equal(0, newReleases);
+					Assert.Same(platformButton, handler.PlatformView);
+					Assert.Same(second, panel.CrossPlatformLayout);
+					Assert.Same(secondContent.Handler.PlatformView, panel.Content);
+					Assert.False(pressed);
+					Assert.Equal(1, releases);
+					Assert.Equal(0, newReleases);
 
-				panel.Measure(new WSize(400, 300));
-				Assert.Equal(new WSize(180, 90), panel.DesiredSize);
-				// WinUI skips Arrange when the rect matches an earlier arrange that wasn't invalidated.
-				panel.InvalidateArrange();
-				panel.Arrange(new WRect(0, 0, 180, 90));
-				Assert.Equal(new Graphics.Rect(5, 5, 170, 80), secondContent.Frame);
+					panel.Measure(new WSize(400, 300));
+					Assert.Equal(new WSize(180, 90), panel.DesiredSize);
+					// WinUI skips Arrange when the rect matches an earlier arrange that wasn't invalidated.
+					panel.InvalidateArrange();
+					panel.Arrange(new WRect(0, 0, 180, 90));
+					Assert.Equal(new Graphics.Rect(5, 5, 170, 80), secondContent.Frame);
+				}, MauiContext);
 			});
 		}
 

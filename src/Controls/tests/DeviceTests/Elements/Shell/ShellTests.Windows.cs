@@ -1123,8 +1123,6 @@ namespace Microsoft.Maui.DeviceTests
 			// instead of the final arranged width, causing Grid star columns to not expand.
 			SetupBuilder();
 
-			Controls.Grid templateGrid = null;
-
 			var shell = await CreateShellAsync(shell =>
 			{
 				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
@@ -1140,9 +1138,6 @@ namespace Microsoft.Maui.DeviceTests
 							new Controls.ColumnDefinition { Width = GridLength.Auto }
 						}
 					};
-
-					// Capture the first instance created by the DataTemplate
-					templateGrid ??= grid;
 
 					grid.Add(new Label { Text = "L" }, 0, 0);
 					grid.Add(new Label { Text = "Title" }, 1, 0);
@@ -1160,26 +1155,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await OpenFlyout(handler);
 
-				// Wait for DataTemplate to be inflated and handler assigned
-				await AssertEventually(() => templateGrid?.Handler?.PlatformView != null);
-
-				var platformGrid = templateGrid.Handler.PlatformView as WFrameworkElement;
-				Assert.NotNull(platformGrid);
-
-				// Walk up to find the ShellFlyoutItemView that hosts this content
-				DependencyObject current = WVisualTreeHelper.GetParent(platformGrid);
+				// WinUI can create off-tree template instances while preparing the flyout.
+				// Select a live item after layout instead of retaining the first template.
 				Controls.Platform.ShellFlyoutItemView flyoutItemView = null;
-				while (current != null)
+				await AssertEventually(() =>
 				{
-					if (current is Controls.Platform.ShellFlyoutItemView sfiv)
-					{
-						flyoutItemView = sfiv;
-						break;
-					}
-					current = WVisualTreeHelper.GetParent(current);
-				}
-
-				Assert.NotNull(flyoutItemView);
+					flyoutItemView = handler.PlatformView.GetChildren<ShellFlyoutItemView>()
+						.FirstOrDefault(item => item.IsLoaded && item.ActualWidth > 0 &&
+							item.Content is WFrameworkElement content && content.IsLoaded && content.ActualWidth > 0);
+					return flyoutItemView != null;
+				});
 
 				// The Clip must cover the full arranged width, not just the minimum measured width.
 				// Before the fix, Clip was set in MeasureOverride using request.Width (too small).
