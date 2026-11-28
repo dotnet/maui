@@ -57,8 +57,11 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			public double Number
 			{
 				get => _number;
-				set { _number = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Number))); }
+				set { _number = value; PropertyChanged?.Invoke(this, NumberChangedArgs); }
 			}
+
+			// Cached so the benchmark measures the binding, not the source's event args.
+			static readonly PropertyChangedEventArgs NumberChangedArgs = new(nameof(Number));
 
 			public event PropertyChangedEventHandler PropertyChanged;
 		}
