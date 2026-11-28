@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Graphics.Text;
+using Microsoft.Maui.Graphics.Text.Renderer;
 
 namespace Microsoft.Maui.Graphics.Benchmarks
 {
@@ -36,5 +38,7 @@ namespace Microsoft.Maui.Graphics.Benchmarks
 		[Benchmark]
 		public int[] ParseTextColorAsInts() => "#F80".ParseAsInts();
 
+		[Benchmark]
+		public Dictionary<string, string> ParseCss() => SimpleCssParser.Parse("color: #FF0000; background: #00FF00; font-weight: bold");
 	}
 }
