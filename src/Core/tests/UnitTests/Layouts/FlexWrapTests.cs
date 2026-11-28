@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.Maui.Layouts;
 using Xunit;
 using Flex = Microsoft.Maui.Layouts.Flex;
@@ -7,6 +8,27 @@ namespace Microsoft.Maui.UnitTests.Layouts
 	[Category(TestCategory.Core, TestCategory.Layout)]
 	public class FlexWrapTests
 	{
+		[Theory]
+		[InlineData(128)]
+		[InlineData(129)]
+		public void OrderedChildrenKeepStableOrder(int count)
+		{
+			var root = new Flex.Item(count, 10) { Direction = Flex.Direction.Row };
+			int[] orders = { int.MaxValue, -1, int.MinValue, 0, -1 };
+			for (int i = 0; i < count; i++)
+			{
+				root.Add(new Flex.Item(1, 1) { Order = orders[i % orders.Length] });
+			}
+
+			root.Layout(false);
+
+			var expected = Enumerable.Range(0, count).OrderBy(index => root[index].Order).ToArray();
+			for (int i = 0; i < expected.Length; i++)
+			{
+				Assert.Equal((float)i, root[expected[i]].Frame[0]);
+			}
+		}
+
 		// Six lines of two 50-wide items in a 100x315 row. Line k is 5 * (k + 1) tall, so the lines
 		// total 105 and leave 210 of free cross-axis space.
 		[Theory]
