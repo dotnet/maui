@@ -120,20 +120,25 @@ namespace Microsoft.Maui.Layouts
 				// happy path where _none_ of the children are Collapsed.
 				var gridChildCount = _grid.Count;
 
-				_childrenToLayOut = new IView[gridChildCount];
-				int currentChild = 0;
+				int collapsedCount = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
-					if (_grid[n].Visibility != Visibility.Collapsed)
+					if (_grid[n].Visibility == Visibility.Collapsed)
 					{
-						_childrenToLayOut[currentChild] = _grid[n];
-						currentChild += 1;
+						collapsedCount++;
 					}
 				}
 
-				if (currentChild < gridChildCount)
+				_childrenToLayOut = new IView[gridChildCount - collapsedCount];
+				int currentChild = 0;
+				for (int n = 0; n < gridChildCount; n++)
 				{
-					Array.Resize(ref _childrenToLayOut, currentChild);
+					var child = _grid[n];
+					if (collapsedCount == 0 || child.Visibility != Visibility.Collapsed)
+					{
+						_childrenToLayOut[currentChild] = child;
+						currentChild += 1;
+					}
 				}
 
 				// We'll ignore any collapsed child views during layout

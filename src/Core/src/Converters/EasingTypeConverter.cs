@@ -28,27 +28,39 @@ namespace Microsoft.Maui.Converters
 				return null;
 			}
 
-			var parts = strValue.Split('.');
-			if (parts.Length == 2 && Compare(parts[0], nameof(Easing)))
-				strValue = parts[1];
+			ReadOnlySpan<char> name = strValue.AsSpan();
+			int dotIndex = name.IndexOf('.');
+			if (dotIndex >= 0
+				&& name.Slice(dotIndex + 1).IndexOf('.') < 0
+				&& Compare(name.Slice(0, dotIndex), nameof(Easing)))
+				name = name.Slice(dotIndex + 1);
 
-			return strValue switch
-			{
-				_ when Compare(strValue, nameof(Linear)) => Linear,
-				_ when Compare(strValue, nameof(SinIn)) => SinIn,
-				_ when Compare(strValue, nameof(SinOut)) => SinOut,
-				_ when Compare(strValue, nameof(SinInOut)) => SinInOut,
-				_ when Compare(strValue, nameof(CubicIn)) => CubicIn,
-				_ when Compare(strValue, nameof(CubicOut)) => CubicOut,
-				_ when Compare(strValue, nameof(CubicInOut)) => CubicInOut,
-				_ when Compare(strValue, nameof(BounceIn)) => BounceIn,
-				_ when Compare(strValue, nameof(BounceOut)) => BounceOut,
-				_ when Compare(strValue, nameof(SpringIn)) => SpringIn,
-				_ when Compare(strValue, nameof(SpringOut)) => SpringOut,
-				_ => throw new InvalidOperationException($"Cannot convert \"{strValue}\" into {typeof(Easing)}")
-			};
+			if (Compare(name, nameof(Linear)))
+				return Linear;
+			if (Compare(name, nameof(SinIn)))
+				return SinIn;
+			if (Compare(name, nameof(SinOut)))
+				return SinOut;
+			if (Compare(name, nameof(SinInOut)))
+				return SinInOut;
+			if (Compare(name, nameof(CubicIn)))
+				return CubicIn;
+			if (Compare(name, nameof(CubicOut)))
+				return CubicOut;
+			if (Compare(name, nameof(CubicInOut)))
+				return CubicInOut;
+			if (Compare(name, nameof(BounceIn)))
+				return BounceIn;
+			if (Compare(name, nameof(BounceOut)))
+				return BounceOut;
+			if (Compare(name, nameof(SpringIn)))
+				return SpringIn;
+			if (Compare(name, nameof(SpringOut)))
+				return SpringOut;
 
-			static bool Compare(string left, string right) =>
+			throw new InvalidOperationException($"Cannot convert \"{name.ToString()}\" into {typeof(Easing)}");
+
+			static bool Compare(ReadOnlySpan<char> left, string right) =>
 				left.Equals(right, StringComparison.OrdinalIgnoreCase);
 		}
 
