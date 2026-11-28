@@ -126,27 +126,35 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsMaterial3EnabledByDefault;
 
+#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}")]
+#endif
 		public static bool IsWindowsCollectionView2HandlerEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
+#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
+#endif
 		public static bool IsiOSShellHandlerEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsiOSShellHandlerEnabledByDefault;
 
+#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 		[FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
+#endif
 		internal static bool IsIncrementalHotReloadEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsIncrementalHotReloadEnabledByDefault;
 
+#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}")]
+#endif
 		public static bool UseMauiAndroidSystemBarBackgrounds =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}", out bool isEnabled)
 				? isEnabled
