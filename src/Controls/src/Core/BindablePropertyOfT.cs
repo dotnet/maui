@@ -28,14 +28,7 @@ namespace Microsoft.Maui.Controls
 			: base(propertyName, typeof(T), declaringType, BindableObject.BindablePropertyContext<T>.Box(defaultValue), defaultBindingMode,
 				// The object pipeline (bindings, styles, legacy SetValue) still needs the untyped delegates; they adapt to the typed ones.
 				validateValue is null ? null : (bindable, value) => validateValue(bindable, (T)value),
-				// The typed SetValue path passes its context as both values so the callback gets the unboxed ones.
-				propertyChanged is null ? null : (bindable, oldValue, newValue) =>
-				{
-					if (oldValue is BindableObject.BindablePropertyContext<T> pending)
-						propertyChanged(bindable, pending.PendingOriginal, pending.PendingValue);
-					else
-						propertyChanged(bindable, (T)oldValue, (T)newValue);
-				},
+				propertyChanged is null ? null : (bindable, oldValue, newValue) => propertyChanged(bindable, (T)oldValue, (T)newValue),
 				propertyChanging is null ? null : (bindable, oldValue, newValue) => propertyChanging(bindable, (T)oldValue, (T)newValue),
 				// Hand back the caller's box when coercion keeps the value, so object writes don't allocate.
 				coerceValue is null ? null : (bindable, value) =>
@@ -235,27 +228,7 @@ namespace Microsoft.Maui.Controls
 					_applying = false;
 				}
 
-				if (property.TypedPropertyChanged is null)
-				{
-					OnBindablePropertySet(property, null, null, true, true);
-				}
-				else
-				{
-					context.PendingOriginal = original;
-					context.PendingValue = value;
-					try
-					{
-						OnBindablePropertySet(property, context, context, true, true);
-					}
-					finally
-					{
-						if (!typeof(T).IsValueType)
-						{
-							context.PendingOriginal = default;
-							context.PendingValue = default;
-						}
-					}
-				}
+				OnBindablePropertySet(property, original, value);
 			}
 			else
 			{
@@ -276,10 +249,6 @@ namespace Microsoft.Maui.Controls
 		internal sealed class BindablePropertyContext<T> : BindablePropertyContext
 		{
 			public SetterSpecificityList<T> TypedValues;
-
-			// Old and new value of the change being notified by the typed SetValue path (see BindableProperty<T>'s propertyChanged adapter).
-			public T PendingOriginal;
-			public T PendingValue;
 
 			public BindablePropertyContext() => IsTyped = true;
 

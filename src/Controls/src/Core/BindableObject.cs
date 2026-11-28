@@ -858,13 +858,34 @@ namespace Microsoft.Maui.Controls
 
 		}
 
-		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
+		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
+			OnBindablePropertySetStarting(property, willFirePropertyChanged);
 			if (willFirePropertyChanged)
 			{
 				NotifyPropertyChanged(property);
 				property.PropertyChanged?.Invoke(this, original, value);
 			}
+			OnBindablePropertySetCompleted(property, didChange);
+		}
+
+		// Typed counterpart: same order, the typed callback receives the unboxed values.
+		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
+		{
+			OnBindablePropertySetStarting(property, true);
+			NotifyPropertyChanged(property);
+			property.TypedPropertyChanged?.Invoke(this, original, value);
+			OnBindablePropertySetCompleted(property, true);
+		}
+
+		/// <summary>Runs before PropertyChanged and the property's changed callback are raised for a set.</summary>
+		private protected virtual void OnBindablePropertySetStarting(BindableProperty property, bool willFirePropertyChanged)
+		{
+		}
+
+		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
+		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
+		{
 		}
 
 		void ApplyBindings(bool fromBindingContextChanged)

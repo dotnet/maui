@@ -265,6 +265,124 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0.25, label.Opacity);
 		}
 
+		class RecordingHandler : HandlerStub
+		{
+			public List<string> Log { get; set; }
+
+			public override void UpdateValue(string property)
+			{
+				Log?.Add("handler:" + property);
+				base.UpdateValue(property);
+			}
+		}
+
+		static (Button, List<string>) ButtonWithRecordingHandler()
+		{
+			var log = new List<string>();
+			var button = new Button { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName is nameof(View.Opacity) or nameof(View.IsVisible))
+					log.Add("changed:" + e.PropertyName);
+			};
+			return (button, log);
+		}
+
+		[Fact]
+		public void TypedSetUpdatesHandlerOnceAfterPropertyChanged()
+		{
+			var (button, log) = ButtonWithRecordingHandler();
+
+			button.Opacity = 0.5;
+
+			Assert.Equal(new[] { "changed:Opacity", "handler:Opacity" }, log);
+		}
+
+		[Fact]
+		public void NestedTypedSetsUpdateEachHandlerPropertyOnce()
+		{
+			var (button, log) = ButtonWithRecordingHandler();
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(View.Opacity))
+					button.IsVisible = false;
+			};
+
+			button.Opacity = 0.5;
+
+			Assert.Equal(new[] { "changed:Opacity", "changed:IsVisible", "handler:Visibility", "handler:IsVisible", "handler:Opacity" }, log);
+		}
+
+		[Fact]
+		public void TypedCallbackRunsAfterPropertyChangedEvent()
+		{
+			var target = new Target();
+			var log = new List<string>();
+			target.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(Target.Value))
+					log.Add("event:" + Target.Changes.Count);
+			};
+
+			target.Value = 3;
+
+			Assert.Equal(new[] { "event:0" }, log);
+			Assert.Equal(new[] { (1.0, 3.0) }, Target.Changes);
+		}
+
+		[Fact]
+		public void BuiltInPropertyFollowsDynamicResourceUntilSetLocally()
+		{
+			var view = new ContentView();
+			view.Resources["opacity"] = 0.3;
+			view.SetDynamicResource(VisualElement.OpacityProperty, "opacity");
+			Assert.Equal(0.3, view.Opacity);
+
+			view.Resources["opacity"] = 0.4;
+			Assert.Equal(0.4, view.Opacity);
+
+			view.Opacity = 0.9;
+			view.Resources["opacity"] = 0.2;
+			Assert.Equal(0.9, view.Opacity);
+			Assert.Equal(0.9, (double)view.GetValue(VisualElement.OpacityProperty));
+		}
+
+		[Fact]
+		public async System.Threading.Tasks.Task BuiltInPropertiesAnimateAndKeepFinalValue()
+		{
+			var view = AnimationReadyHandler.Prepare(new View());
+
+			await view.FadeToAsync(0.1);
+			await view.TranslateToAsync(100, 50);
+
+			Assert.Equal(0.1, view.Opacity, 3);
+			Assert.Equal(100, view.TranslationX);
+			Assert.Equal(50, (double)view.GetValue(VisualElement.TranslationYProperty));
+
+			view.Opacity = 0.7;
+			Assert.Equal(0.7, view.Opacity);
+		}
+
+		[Fact]
+		public void BuiltInPropertyFollowsVisualStateSetters()
+		{
+			var view = new ContentView();
+			var group = new VisualStateGroup { Name = "Common" };
+			var normal = new VisualState { Name = "Normal" };
+			var faded = new VisualState { Name = "Faded" };
+			faded.Setters.Add(new Setter { Property = VisualElement.OpacityProperty, Value = 0.25 });
+			group.States.Add(normal);
+			group.States.Add(faded);
+			VisualStateManager.SetVisualStateGroups(view, new VisualStateGroupList { group });
+
+			VisualStateManager.GoToState(view, "Faded");
+			Assert.Equal(0.25, view.Opacity);
+
+			VisualStateManager.GoToState(view, "Normal");
+			Assert.Equal(1.0, view.Opacity);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
