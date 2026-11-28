@@ -15,9 +15,11 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		public static TheoryData<Func<View>, string> DefaultCompatibilityRenderers => new()
 		{
+#pragma warning disable CS0618 // Type or member is obsolete
 			{ () => new ListView(), "Microsoft.Maui.Controls.Handlers.Compatibility.ListViewRenderer" },
 			{ () => new TableView(), "Microsoft.Maui.Controls.Handlers.Compatibility.TableViewRenderer" },
 			{ () => new Frame(), "Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer" },
+#pragma warning restore CS0618 // Type or member is obsolete
 		};
 
 		// These renderers only have constructors that take an Android Context, so their [ElementHandler]
