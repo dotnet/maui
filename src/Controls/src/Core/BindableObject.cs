@@ -858,25 +858,13 @@ namespace Microsoft.Maui.Controls
 
 		}
 
-		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
+		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
-			OnBindablePropertySetStarting(property, willFirePropertyChanged);
 			if (willFirePropertyChanged)
 			{
 				NotifyPropertyChanged(property);
 				property.PropertyChanged?.Invoke(this, original, value);
 			}
-			OnBindablePropertySetCompleted(property, didChange);
-		}
-
-		// Split around the change notification so subclasses never see the (possibly boxed) values; the typed
-		// SetValue<T> path raises its typed callback between these two hooks.
-		private protected virtual void OnBindablePropertySetStarting(BindableProperty property, bool willFirePropertyChanged)
-		{
-		}
-
-		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
-		{
 		}
 
 		void ApplyBindings(bool fromBindingContextChanged)
@@ -1064,32 +1052,50 @@ namespace Microsoft.Maui.Controls
 			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
 			public ValuesView Values => new ValuesView(this);
 
-			internal virtual int ValueCount => ObjectValues.Count;
-			internal virtual SetterSpecificity GetSpecificity() => ObjectValues.GetSpecificity();
-			internal virtual SetterSpecificity GetClearedSpecificity() => ObjectValues.GetClearedSpecificity();
-			internal virtual object GetValue() => ObjectValues.GetValue();
-			internal virtual object GetValue(SetterSpecificity specificity) => ObjectValues.GetValue(specificity);
-			internal virtual object GetClearedValue() => ObjectValues.GetClearedValue();
-			internal virtual object GetClearedValue(SetterSpecificity specificity) => ObjectValues.GetClearedValue(specificity);
-			internal virtual KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => ObjectValues.GetSpecificityAndValue();
-			internal virtual void SetValue(SetterSpecificity specificity, object value) => ObjectValues.SetValue(specificity, value);
-			internal virtual void Remove(SetterSpecificity specificity) => ObjectValues.Remove(specificity);
+			// Set by BindablePropertyContext<T>. Untyped contexts use ObjectValues directly, so the legacy path pays a
+			// predictable branch instead of a virtual call.
+			public bool IsTyped;
+
+			private protected virtual int TypedValueCount => 0;
+			private protected virtual SetterSpecificity TypedGetSpecificity() => default;
+			private protected virtual SetterSpecificity TypedGetClearedSpecificity() => default;
+			private protected virtual object TypedGetValue() => null;
+			private protected virtual object TypedGetValue(SetterSpecificity specificity) => null;
+			private protected virtual object TypedGetClearedValue() => null;
+			private protected virtual object TypedGetClearedValue(SetterSpecificity specificity) => null;
+			private protected virtual KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue() => default;
+			private protected virtual void TypedSetValue(SetterSpecificity specificity, object value) { }
+			private protected virtual void TypedRemove(SetterSpecificity specificity) { }
 
 			internal readonly struct ValuesView
 			{
-				readonly BindablePropertyContext _context;
-				public ValuesView(BindablePropertyContext context) => _context = context;
+				readonly BindablePropertyContext _c;
+				public ValuesView(BindablePropertyContext context) => _c = context;
 
-				public int Count => _context.ValueCount;
-				public SetterSpecificity GetSpecificity() => _context.GetSpecificity();
-				public SetterSpecificity GetClearedSpecificity() => _context.GetClearedSpecificity();
-				public object GetValue() => _context.GetValue();
-				public object GetValue(SetterSpecificity specificity) => _context.GetValue(specificity);
-				public object GetClearedValue() => _context.GetClearedValue();
-				public object GetClearedValue(SetterSpecificity specificity) => _context.GetClearedValue(specificity);
-				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _context.GetSpecificityAndValue();
-				public void SetValue(SetterSpecificity specificity, object value) => _context.SetValue(specificity, value);
-				public void Remove(SetterSpecificity specificity) => _context.Remove(specificity);
+				public int Count => _c.IsTyped ? _c.TypedValueCount : _c.ObjectValues.Count;
+				public SetterSpecificity GetSpecificity() => _c.IsTyped ? _c.TypedGetSpecificity() : _c.ObjectValues.GetSpecificity();
+				public SetterSpecificity GetClearedSpecificity() => _c.IsTyped ? _c.TypedGetClearedSpecificity() : _c.ObjectValues.GetClearedSpecificity();
+				public object GetValue() => _c.IsTyped ? _c.TypedGetValue() : _c.ObjectValues.GetValue();
+				public object GetValue(SetterSpecificity specificity) => _c.IsTyped ? _c.TypedGetValue(specificity) : _c.ObjectValues.GetValue(specificity);
+				public object GetClearedValue() => _c.IsTyped ? _c.TypedGetClearedValue() : _c.ObjectValues.GetClearedValue();
+				public object GetClearedValue(SetterSpecificity specificity) => _c.IsTyped ? _c.TypedGetClearedValue(specificity) : _c.ObjectValues.GetClearedValue(specificity);
+				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _c.IsTyped ? _c.TypedGetSpecificityAndValue() : _c.ObjectValues.GetSpecificityAndValue();
+
+				public void SetValue(SetterSpecificity specificity, object value)
+				{
+					if (_c.IsTyped)
+						_c.TypedSetValue(specificity, value);
+					else
+						_c.ObjectValues.SetValue(specificity, value);
+				}
+
+				public void Remove(SetterSpecificity specificity)
+				{
+					if (_c.IsTyped)
+						_c.TypedRemove(specificity);
+					else
+						_c.ObjectValues.Remove(specificity);
+				}
 			}
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.

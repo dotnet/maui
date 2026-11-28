@@ -1,0 +1,152 @@
+using System.Collections.Generic;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	public class TypedBindablePropertyUnitTests : BaseTestFixture
+	{
+		class Target : View
+		{
+			public static readonly List<(double, double)> Changes = new();
+
+			public static readonly BindableProperty<double> ValueProperty = BindableProperty<double>.Create(nameof(Value), typeof(Target), 1.0,
+				propertyChanged: (b, o, n) => Changes.Add((o, n)));
+
+			public static readonly BindableProperty<string> TextProperty = BindableProperty<string>.Create(nameof(Text), typeof(Target), "default");
+
+			public static readonly BindableProperty<double> ClampedProperty = BindableProperty<double>.Create(nameof(Clamped), typeof(Target),
+				coerceValue: (b, v) => v > 10 ? 10 : v, validateValue: (b, v) => v >= 0);
+
+			public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+			public string Text { get => GetValue(TextProperty); set => SetValue(TextProperty, value); }
+			public double Clamped { get => GetValue(ClampedProperty); set => SetValue(ClampedProperty, value); }
+		}
+
+		class Source
+		{
+			public double Number { get; set; }
+		}
+
+		public TypedBindablePropertyUnitTests() => Target.Changes.Clear();
+
+		[Fact]
+		public void DefaultValueIsReturnedByBothApis()
+		{
+			var target = new Target();
+			Assert.Equal(1.0, target.Value);
+			Assert.Equal(1.0, target.GetValue((BindableProperty)Target.ValueProperty));
+			Assert.Equal("default", target.Text);
+		}
+
+		[Fact]
+		public void TypedAndObjectApisShareStorage()
+		{
+			var target = new Target { Value = 2.5 };
+			Assert.Equal(2.5, (double)target.GetValue((BindableProperty)Target.ValueProperty));
+
+			target.SetValue((BindableProperty)Target.ValueProperty, 3.5);
+			Assert.Equal(3.5, target.Value);
+		}
+
+		[Fact]
+		public void TypedPropertyChangedReceivesOldAndNewValuesFromBothApis()
+		{
+			var target = new Target();
+			var names = new List<string>();
+			target.PropertyChanged += (s, e) => names.Add(e.PropertyName);
+
+			target.Value = 2;
+			target.SetValue((BindableProperty)Target.ValueProperty, 3.0);
+			target.Value = 3;
+
+			Assert.Equal(new[] { (1.0, 2.0), (2.0, 3.0) }, Target.Changes);
+			Assert.Equal(new[] { "Value", "Value" }, names);
+		}
+
+		[Fact]
+		public void CoerceAndValidateApply()
+		{
+			var target = new Target { Clamped = 20 };
+			Assert.Equal(10, target.Clamped);
+
+			target.Clamped = -1;
+			Assert.Equal(10, target.Clamped);
+		}
+
+		[Fact]
+		public void ObjectApiDoesNotConvert()
+		{
+			var target = new Target();
+			target.SetValue((BindableProperty)Target.ValueProperty, "5");
+			target.SetValue((BindableProperty)Target.ValueProperty, 5);
+			Assert.Equal(1.0, target.Value);
+		}
+
+		[Fact]
+		public void BindingConvertsSourceValue()
+		{
+			var target = new Target { BindingContext = new Source { Number = 4 } };
+			target.SetBinding(Target.TextProperty, new Binding(nameof(Source.Number)));
+			Assert.Equal("4", target.Text);
+		}
+
+		[Fact]
+		public void TwoWayBindingWritesBack()
+		{
+			var source = new Source { Number = 4 };
+			var target = new Target { BindingContext = source };
+			target.SetBinding(Target.ValueProperty, new Binding(nameof(Source.Number), BindingMode.TwoWay));
+			Assert.Equal(4, target.Value);
+
+			target.Value = 7;
+			Assert.Equal(7, source.Number);
+		}
+
+		[Fact]
+		public void LocalValueWinsOverStyleAndClearFallsBackToIt()
+		{
+			var target = new Target();
+			target.SetValue(Target.ValueProperty, 9);
+			var style = new Style(typeof(Target)) { Setters = { new Setter { Property = Target.ValueProperty, Value = 5.0 } } };
+			target.Style = style;
+			Assert.Equal(9, target.Value);
+
+			target.ClearValue(Target.ValueProperty);
+			Assert.Equal(5.0, target.Value);
+		}
+
+		[Fact]
+		public void ReentrantSetIsDeferredUntilTheOuterSetCompletes()
+		{
+			var target = new Target();
+			target.PropertyChanged += (s, e) =>
+			{
+				if (target.Value == 2)
+					target.Value = 3;
+			};
+
+			target.Value = 2;
+			Assert.Equal(3, target.Value);
+			Assert.Equal(new[] { (1.0, 2.0), (2.0, 3.0) }, Target.Changes);
+		}
+
+		[Fact]
+		public void ThrowingCallbackDoesNotLeaveThePropertyStuck()
+		{
+			var target = new Target();
+			bool shouldThrow = true;
+			target.PropertyChanged += (s, e) =>
+			{
+				if (shouldThrow)
+				{
+					shouldThrow = false;
+					throw new System.InvalidOperationException();
+				}
+			};
+
+			Assert.Throws<System.InvalidOperationException>(() => target.Value = 2);
+			target.Value = 4;
+			Assert.Equal(4, target.Value);
+		}
+	}
+}

@@ -28,13 +28,21 @@ namespace Microsoft.Maui.Controls
 			: base(propertyName, typeof(T), declaringType, defaultValue, defaultBindingMode,
 				// The object pipeline (bindings, styles, legacy SetValue) still needs the untyped delegates; they adapt to the typed ones.
 				validateValue is null ? null : (bindable, value) => validateValue(bindable, (T)value),
-				propertyChanged is null ? null : (bindable, oldValue, newValue) => propertyChanged(bindable, (T)oldValue, (T)newValue),
+				// The typed SetValue path passes its context as both values so the callback gets the unboxed ones.
+				propertyChanged is null ? null : (bindable, oldValue, newValue) =>
+				{
+					if (oldValue is BindableObject.BindablePropertyContext<T> pending)
+						propertyChanged(bindable, pending.PendingOriginal, pending.PendingValue);
+					else
+						propertyChanged(bindable, (T)oldValue, (T)newValue);
+				},
 				propertyChanging is null ? null : (bindable, oldValue, newValue) => propertyChanging(bindable, (T)oldValue, (T)newValue),
 				coerceValue is null ? null : (bindable, value) => coerceValue(bindable, (T)value),
 				bindingChanging: null,
 				isReadOnly,
 				defaultValueCreator is null ? null : bindable => defaultValueCreator(bindable))
 		{
+			IsTyped = true;
 			TypedDefaultValue = defaultValue;
 			TypedValidateValue = validateValue;
 			TypedPropertyChanged = propertyChanged;
@@ -65,6 +73,8 @@ namespace Microsoft.Maui.Controls
 			ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null, BindingPropertyChangingDelegate<T> propertyChanging = null,
 			CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
 			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false);
+
+		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
 		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
@@ -144,23 +154,26 @@ namespace Microsoft.Maui.Controls
 
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
-
-			SetValueActual(property, context, value, currentlyApplying);
-
-			Queue<SetValueArgs> delayQueue = context.DelayedSetters;
-			if (delayQueue != null)
+			try
 			{
-				while (delayQueue.Count > 0)
+				SetValueActual(property, context, value, currentlyApplying);
+
+				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+				if (delayQueue != null)
 				{
-					SetValueArgs s = delayQueue.Dequeue();
-					if (s != null)
-						SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+					while (delayQueue.Count > 0)
+					{
+						SetValueArgs s = delayQueue.Dequeue();
+						if (s != null)
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+					}
 				}
-
-				context.DelayedSetters = null;
 			}
-
-			context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			finally
+			{
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
 		}
 
 		// Typed mirror of SetValueActual for a ManualValueSetter write with no dynamic resource and no animation.
@@ -202,15 +215,25 @@ namespace Microsoft.Maui.Controls
 					_applying = false;
 				}
 
-				OnBindablePropertySetStarting(property, true);
-				NotifyPropertyChanged(property);
-				property.TypedPropertyChanged?.Invoke(this, original, value);
-				OnBindablePropertySetCompleted(property, true);
+				if (property.TypedPropertyChanged is null)
+				{
+					OnBindablePropertySet(property, null, null, true, true);
+				}
+				else
+				{
+					context.PendingOriginal = original;
+					context.PendingValue = value;
+					OnBindablePropertySet(property, context, context, true, true);
+					if (!typeof(T).IsValueType)
+					{
+						context.PendingOriginal = default;
+						context.PendingValue = default;
+					}
+				}
 			}
 			else
 			{
-				OnBindablePropertySetStarting(property, false);
-				OnBindablePropertySetCompleted(property, false);
+				OnBindablePropertySet(property, null, null, false, false);
 			}
 		}
 
@@ -227,6 +250,12 @@ namespace Microsoft.Maui.Controls
 		internal sealed class BindablePropertyContext<T> : BindablePropertyContext
 		{
 			public SetterSpecificityList<T> TypedValues;
+
+			// Old and new value of the change being notified by the typed SetValue path (see BindableProperty<T>'s propertyChanged adapter).
+			public T PendingOriginal;
+			public T PendingValue;
+
+			public BindablePropertyContext() => IsTyped = true;
 
 			// Box of TypedValues.GetValue(), value types only. Cleared on every write.
 			object _boxedValue;
@@ -247,11 +276,11 @@ namespace Microsoft.Maui.Controls
 
 			static T Unbox(object value) => value is null ? default : (T)value;
 
-			internal override int ValueCount => TypedValues.Count;
-			internal override SetterSpecificity GetSpecificity() => TypedValues.GetSpecificity();
-			internal override SetterSpecificity GetClearedSpecificity() => TypedValues.GetClearedSpecificity();
+			private protected override int TypedValueCount => TypedValues.Count;
+			private protected override SetterSpecificity TypedGetSpecificity() => TypedValues.GetSpecificity();
+			private protected override SetterSpecificity TypedGetClearedSpecificity() => TypedValues.GetClearedSpecificity();
 
-			internal override object GetValue()
+			private protected override object TypedGetValue()
 			{
 				if (!typeof(T).IsValueType)
 					return TypedValues.GetValue();
@@ -259,17 +288,17 @@ namespace Microsoft.Maui.Controls
 				return _boxedValue ??= TypedValues.GetValue();
 			}
 
-			internal override object GetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);
-			internal override object GetClearedValue() => TypedValues.GetClearedValue();
-			internal override object GetClearedValue(SetterSpecificity specificity) => TypedValues.GetClearedValue(specificity);
+			private protected override object TypedGetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);
+			private protected override object TypedGetClearedValue() => TypedValues.GetClearedValue();
+			private protected override object TypedGetClearedValue(SetterSpecificity specificity) => TypedValues.GetClearedValue(specificity);
 
-			internal override KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
+			private protected override KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue()
 			{
 				var specificity = TypedValues.GetSpecificity();
-				return new KeyValuePair<SetterSpecificity, object>(specificity, GetValue());
+				return new KeyValuePair<SetterSpecificity, object>(specificity, TypedGetValue());
 			}
 
-			internal override void SetValue(SetterSpecificity specificity, object value)
+			private protected override void TypedSetValue(SetterSpecificity specificity, object value)
 			{
 				SetTypedValue(specificity, Unbox(value));
 
@@ -278,7 +307,7 @@ namespace Microsoft.Maui.Controls
 					_boxedValue = value;
 			}
 
-			internal override void Remove(SetterSpecificity specificity) => RemoveTypedValue(specificity);
+			private protected override void TypedRemove(SetterSpecificity specificity) => RemoveTypedValue(specificity);
 		}
 	}
 }

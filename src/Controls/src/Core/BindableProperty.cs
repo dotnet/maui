@@ -442,6 +442,11 @@ namespace Microsoft.Maui.Controls
 		/// Creates the per-object storage for this property. <see cref="BindableProperty{T}"/> overrides this to store
 		/// values unboxed.
 		/// </summary>
+		/// <summary>Set by <see cref="BindableProperty{T}"/>.</summary>
+		private protected bool IsTyped;
+
+		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
+
 		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
 			var defaultValueCreator = DefaultValueCreator;
@@ -474,6 +479,10 @@ namespace Microsoft.Maui.Controls
 			// already the same type, no need to convert
 			if (returnType == valueType)
 				return true;
+
+			// BindableProperty<T> is strict: no implicit conversions, only instances of T.
+			if (IsTyped)
+				return IsInstanceOfReturnType(value);
 
 			// Dont support arbitrary IConvertible by limiting which types can use this
 			if (SimpleConvertTypes.TryGetValue(valueType, out Type[] convertibleTo) && Array.IndexOf(convertibleTo, returnType) != -1)

@@ -315,9 +315,9 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TextProperty, value, SetterSpecificity.FromHandler);
 		}
 
-		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)
+		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
 		{
-			base.OnBindablePropertySetCompleted(property, changed);
+			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
 
 			// When the same CursorPosition or SelectionLength value is re-set, the bindable property
 			// system detects no change (changed=false) and does not fire PropertyChanged, so the
