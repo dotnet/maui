@@ -329,7 +329,8 @@ namespace Microsoft.Maui.Controls
 		{
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<FlyoutPage>>(() => new PlatformConfigurationRegistry<FlyoutPage>(this));
 			_displayInfoChanged = OnMainDisplayInfoChanged;
-			(this as IControlsVisualElement).WindowChanged += OnWindowChanged;
+			(this as IControlsVisualElement).WindowChanged += OnWindowOrHandlerChanged;
+			HandlerChanged += OnWindowOrHandlerChanged;
 			this.SizeChanged += OnSizeChanged;
 		}
 
@@ -353,15 +354,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void OnWindowChanged(object sender, EventArgs e)
+		void OnWindowOrHandlerChanged(object sender, EventArgs e)
 		{
+			_displayInfoProxy.Unsubscribe();
+
 			if (Window is null)
 			{
 				SizeChanged -= OnSizeChanged;
 				SizeChanged += OnSizeChanged;
-				_displayInfoProxy.Unsubscribe();
 			}
-			else
+			else if (Handler is not null)
 			{
 				_displayInfoProxy.Subscribe(DeviceDisplay.Current, _displayInfoChanged);
 			}
