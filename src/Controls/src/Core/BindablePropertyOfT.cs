@@ -165,6 +165,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
@@ -180,11 +181,13 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// box: the object the value came in as, if any. It is reused as the object view instead of boxing again.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			var originalSpecificity = context.TypedValues.GetSpecificity();
 
-			// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: hand those to the object pipeline.
+			// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: hand those to the
+			// object pipeline. Inlined so a constant specificity (SetValue<T>) folds its checks away.
 			if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
 				|| context.AnimationOwner is not null
 				|| specificity == SetterSpecificity.Animation
@@ -196,8 +199,14 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
-			// (every later set would be queued forever). Typed properties are new API, so they start exception-safe.
+			SetValueTypedGuarded(property, context, value, box, specificity, originalSpecificity);
+		}
+
+		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
+		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
+		// API, so they start exception-safe.
+		void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		{
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
@@ -217,6 +226,7 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+				_applying = currentlyApplying;
 				context.DelayedSetters = null;
 				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
 			}

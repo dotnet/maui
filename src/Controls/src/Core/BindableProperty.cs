@@ -450,8 +450,8 @@ namespace Microsoft.Maui.Controls
 		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
 			var defaultValueCreator = DefaultValueCreator;
-			var context = new BindableObject.BindablePropertyContext { Property = this };
-			context.ObjectValues.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(bindable) : DefaultValue);
+			var context = new BindableObject.ObjectBindablePropertyContext { Property = this };
+			context.Store.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(bindable) : DefaultValue);
 
 			if (defaultValueCreator != null)
 				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;

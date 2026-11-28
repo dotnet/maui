@@ -1132,6 +1132,11 @@ namespace Microsoft.Maui.Controls
 			void Remove(SetterSpecificity specificity);
 		}
 
+		internal sealed class ObjectBindablePropertyContext : BindablePropertyContext
+		{
+			public SetterSpecificityList<object> Store;
+		}
+
 		readonly struct ObjectValuesStore : IValueStore
 		{
 			readonly BindablePropertyContext _c;
@@ -1162,7 +1167,7 @@ namespace Microsoft.Maui.Controls
 			IsDefaultValueCreated = 1 << 5,
 		}
 
-		internal class BindablePropertyContext
+		internal abstract class BindablePropertyContext
 		{
 			public BindableContextAttributes Attributes;
 
@@ -1171,8 +1176,17 @@ namespace Microsoft.Maui.Controls
 			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
 
-			// Storage used by untyped properties. BindablePropertyContext<T> overrides the accessors below to use unboxed storage instead.
-			public SetterSpecificityList<object> ObjectValues;
+			// Untyped contexts are ObjectBindablePropertyContext; BindablePropertyContext<T> overrides the accessors below to
+			// use unboxed storage instead. Neither carries the other's list.
+			public ref SetterSpecificityList<object> ObjectValues
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get
+				{
+					System.Diagnostics.Debug.Assert(!IsTyped);
+					return ref Unsafe.As<ObjectBindablePropertyContext>(this).Store;
+				}
+			}
 
 			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
 			public ValuesView Values => new ValuesView(this);
