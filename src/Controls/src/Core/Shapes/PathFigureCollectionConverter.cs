@@ -567,11 +567,12 @@ namespace Microsoft.Maui.Controls.Shapes
 				}
 				else
 				{
-					string subString = currentPathString.Substring(start, currentIndex - start);
+					var number = currentPathString.AsSpan(start, currentIndex - start);
 
 					try
 					{
-						return Convert.ToDouble(subString, CultureInfo.InvariantCulture);
+						// Same styles as Convert.ToDouble(string, IFormatProvider)
+						return double.Parse(number, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
 					}
 					catch (FormatException)
 					{

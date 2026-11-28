@@ -54,15 +54,20 @@ namespace Microsoft.Maui.Controls
 
 			// for multiple items
 			var pool = ArrayPool<string>.Shared;
-			var rentedArray = pool.Rent(definitions.Count);
-			for (var i = 0; i < definitions.Count; i++)
+			var rentedArray = pool.Rent(count);
+			try
 			{
-				var definition = definitions[i];
-				rentedArray[i] = Converters.GridLengthTypeConverter.ConvertToString(definition.Height);
+				for (var i = 0; i < count; i++)
+				{
+					var definition = definitions[i];
+					rentedArray[i] = Converters.GridLengthTypeConverter.ConvertToString(definition.Height);
+				}
+				return string.Join(", ", rentedArray, 0, count);
 			}
-			var result = string.Join(", ", rentedArray, 0, definitions.Count);
-			pool.Return(rentedArray);
-			return result;
+			finally
+			{
+				pool.Return(rentedArray, clearArray: true);
+			}
 		}
 	}
 }

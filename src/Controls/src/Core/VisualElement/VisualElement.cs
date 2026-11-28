@@ -218,15 +218,16 @@ namespace Microsoft.Maui.Controls
 				bindable.ClearValue(ScaleYProperty);
 				return;
 			}
-			var transforms = ((string)newValue).Split(' ');
-			foreach (var transform in transforms)
+			var transforms = ((string)newValue).AsSpan();
+			foreach (Range range in transforms.Split(' '))
 			{
-				var openBracket = transform.IndexOf("(", StringComparison.Ordinal);
-				var closeBracket = transform.IndexOf(")", StringComparison.Ordinal);
-				if (string.IsNullOrEmpty(transform) || openBracket < 0 || closeBracket < 0)
+				var transform = transforms[range];
+				var openBracket = transform.IndexOf('(');
+				var closeBracket = transform.IndexOf(')');
+				if (transform.IsEmpty || openBracket < 0 || closeBracket < 0)
 					throw new FormatException("Format for transform is 'none | transform(value) [transform(value) ]*'");
-				var transformName = transform.Substring(0, openBracket);
-				var value = transform.Substring(openBracket + 1, closeBracket - openBracket - 1);
+				var transformName = transform.Slice(0, openBracket);
+				var value = transform.Slice(openBracket + 1, closeBracket - openBracket - 1);
 				double translationX, translationY, scaleX, scaleY, rotateX, rotateY, rotate;
 				if (transformName.StartsWith("translateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationX))
 					bindable.SetValue(TranslationXProperty, translationX);
@@ -235,9 +236,9 @@ namespace Microsoft.Maui.Controls
 				else if (transformName.StartsWith("translate", StringComparison.OrdinalIgnoreCase))
 				{
 					// translate(tx) is the same as translate(tx, 0)
-					var translate = value.Split(',');
+					SplitTransformValues(value, out var first, out var second, out var hasSecond);
 					translationY = 0;
-					if (TryParseTransformValue(translate[0], out translationX) && (translate.Length == 1 || TryParseTransformValue(translate[1], out translationY)))
+					if (TryParseTransformValue(first, out translationX) && (!hasSecond || TryParseTransformValue(second, out translationY)))
 					{
 						bindable.SetValue(TranslationXProperty, translationX);
 						bindable.SetValue(TranslationYProperty, translationY);
@@ -250,11 +251,11 @@ namespace Microsoft.Maui.Controls
 				else if (transformName.StartsWith("scale", StringComparison.OrdinalIgnoreCase))
 				{
 					// scale(s) is the same as scale(s, s)
-					var scale = value.Split(',');
-					if (TryParseTransformValue(scale[0], out scaleX))
+					SplitTransformValues(value, out var first, out var second, out var hasSecond);
+					if (TryParseTransformValue(first, out scaleX))
 					{
 						scaleY = scaleX;
-						if (scale.Length == 1 || TryParseTransformValue(scale[1], out scaleY))
+						if (!hasSecond || TryParseTransformValue(second, out scaleY))
 						{
 							bindable.SetValue(ScaleXProperty, scaleX);
 							bindable.SetValue(ScaleYProperty, scaleY);
@@ -272,8 +273,28 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static bool TryParseTransformValue(string value, out double result)
+		static bool TryParseTransformValue(ReadOnlySpan<char> value, out double result)
 			=> double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result);
+
+		// Mirrors value.Split(',')[0] and [1]; any further values are ignored
+		static void SplitTransformValues(ReadOnlySpan<char> value, out ReadOnlySpan<char> first, out ReadOnlySpan<char> second, out bool hasSecond)
+		{
+			int comma = value.IndexOf(',');
+			if (comma < 0)
+			{
+				first = value;
+				second = default;
+				hasSecond = false;
+				return;
+			}
+
+			first = value.Slice(0, comma);
+			second = value.Slice(comma + 1);
+			int nextComma = second.IndexOf(',');
+			if (nextComma >= 0)
+				second = second.Slice(0, nextComma);
+			hasSecond = true;
+		}
 
 		internal static readonly BindableProperty TransformOriginProperty =
 			BindableProperty.Create("TransformOrigin", typeof(Point), typeof(VisualElement), new Point(.5d, .5d),
