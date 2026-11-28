@@ -27,14 +27,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			var strValue = value?.ToString() ?? string.Empty;
 
-			string[] points = strValue.Split(new char[] { ' ', ',' });
+			var points = strValue.AsSpan();
 			var pointCollection = new PointCollection();
 			double x = 0;
 			bool hasX = false;
 
-			foreach (string point in points)
+			foreach (Range range in points.SplitAny(' ', ','))
 			{
-				if (string.IsNullOrWhiteSpace(point))
+				var point = points[range];
+				if (point.IsWhiteSpace())
 				{
 					continue;
 				}
@@ -54,7 +55,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				}
 				else
 				{
-					throw new InvalidOperationException(string.Format("Cannot convert \"{0}\" into {1}", point, typeof(double)));
+					throw new InvalidOperationException(string.Format("Cannot convert \"{0}\" into {1}", point.ToString(), typeof(double)));
 				}
 			}
 

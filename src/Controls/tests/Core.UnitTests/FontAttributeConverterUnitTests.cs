@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("oblique, bold", FontAttributes.Italic | FontAttributes.Bold)]
 		[InlineData("bold italic", FontAttributes.Italic | FontAttributes.Bold)]
 		[InlineData("   ", FontAttributes.None)]
+		[InlineData(" bold , italic ", FontAttributes.Italic | FontAttributes.Bold)]
+		[InlineData("normal", FontAttributes.None)]
+		[InlineData("1", FontAttributes.Bold)]
 		public void TestFontAttributeConverter(string input, FontAttributes expected)
 		{
 			var conv = new FontAttributesConverter();
@@ -39,6 +42,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("Bold,,Italic")]
 		[InlineData(",Bold")]
 		[InlineData("Bold,")]
+		[InlineData("Bold  Italic")]
+		[InlineData("Bolder")]
 		public void MalformedCommaTokensThrow(string input)
 		{
 			var conv = new FontAttributesConverter();
