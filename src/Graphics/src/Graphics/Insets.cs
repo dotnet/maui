@@ -125,8 +125,7 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>A string with comma-separated inset values in the order: top, left, bottom, right.</returns>
 		public string ToParsableString()
 		{
-			return _top.ToString(CultureInfo.InvariantCulture) + "," + _left.ToString(CultureInfo.InvariantCulture) + "," + _bottom.ToString(CultureInfo.InvariantCulture) + "," +
-				   _right.ToString(CultureInfo.InvariantCulture);
+			return string.Create(CultureInfo.InvariantCulture, $"{_top},{_left},{_bottom},{_right}");
 		}
 
 		public override string ToString()

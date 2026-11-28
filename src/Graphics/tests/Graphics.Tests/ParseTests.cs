@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Maui.Graphics.Text;
 using Xunit;
 
@@ -67,6 +68,27 @@ namespace Microsoft.Maui.Graphics.Tests
 
 			var insetsF = InsetsF.Parse(value);
 			Assert.Equal(new InsetsF((float)top, (float)left, (float)bottom, (float)right), insetsF);
+		}
+
+		[Theory]
+		[InlineData("", 1.5, -2.25, 3.125, 4.75, "1.5,-2.25,3.125,4.75")]
+		[InlineData("fr-FR", 1.5, -2.25, 3.125, 4.75, "1.5,-2.25,3.125,4.75")]
+		[InlineData("", double.NaN, double.PositiveInfinity, double.NegativeInfinity, 0, "NaN,Infinity,-Infinity,0")]
+		[InlineData("fr-FR", double.NaN, double.PositiveInfinity, double.NegativeInfinity, 0, "NaN,Infinity,-Infinity,0")]
+		public void InsetsToParsableStringUsesInvariantFormatting(string cultureName, double top, double left, double bottom, double right, string expected)
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			try
+			{
+				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+
+				Assert.Equal(expected, new Insets(top, left, bottom, right).ToParsableString());
+				Assert.Equal(expected, new InsetsF((float)top, (float)left, (float)bottom, (float)right).ToParsableString());
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+			}
 		}
 
 		[Theory]
