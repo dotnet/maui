@@ -81,6 +81,31 @@ namespace Tests
 				converter.ConvertFrom(null, CultureInfo.InvariantCulture, "1,2,3"));
 		}
 
+		[Theory]
+		[InlineData("1")]
+		[InlineData("1,")]
+		[InlineData(",2")]
+		[InlineData("1,,2")]
+		[InlineData("1,2,")]
+		[InlineData("1;2")]
+		[InlineData("1,abc")]
+		public void ConvertFromMalformedStringThrows(string value)
+		{
+			var converter = new LocationTypeConverter();
+			Assert.Throws<InvalidOperationException>(() =>
+				converter.ConvertFrom(null, CultureInfo.InvariantCulture, value));
+		}
+
+		[Fact]
+		public void ConvertFromUsesInvariantCultureRegardlessOfCulture()
+		{
+			var converter = new LocationTypeConverter();
+			var result = (Location)converter.ConvertFrom(null, new CultureInfo("de-DE"), "\t1.5,\t-2.25 ")!;
+
+			Assert.Equal(1.5, result.Latitude);
+			Assert.Equal(-2.25, result.Longitude);
+		}
+
 		[Fact]
 		public void CanConvertFromString()
 		{

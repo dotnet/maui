@@ -56,6 +56,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				converter.ConvertFrom(null, CultureInfo.InvariantCulture, "36.9628,-122.0195"));
 		}
 
+		[Theory]
+		[InlineData("1,2,3")]
+		[InlineData("1,2,3,4,5")]
+		[InlineData("1,2,3,")]
+		[InlineData("1,2,,4")]
+		[InlineData("1,2,3,abc")]
+		public void ConvertFromWrongPartCountOrMalformedThrows(string value)
+		{
+			var converter = new MapSpanTypeConverter();
+			Assert.Throws<InvalidOperationException>(() =>
+				converter.ConvertFrom(null, CultureInfo.InvariantCulture, value));
+		}
+
 		[Fact]
 		public void ConvertFromEmptyStringThrows()
 		{
