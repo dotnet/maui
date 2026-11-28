@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using System.Globalization;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls;
@@ -49,7 +50,25 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			public Animal Animal { get => (Animal)GetValue(AnimalProperty); set => SetValue(AnimalProperty, value); }
 		}
 
+		public sealed class NumberSource : INotifyPropertyChanged
+		{
+			double _number;
+			public double Number
+			{
+				get => _number;
+				set { _number = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Number))); }
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+		}
+
+		// What XamlC/SourceGen emit for {Binding Number} with x:DataType.
+		internal static TypedBinding<NumberSource, double> CompiledNumberBinding() =>
+			new(s => (s.Number, true), (s, v) => s.Number = v, new[] { new Tuple<Func<NumberSource, object>, string>(s => s, nameof(NumberSource.Number)) });
+
 		Target _target;
+		Target _boundTarget;
+		NumberSource _source;
 		Label _label;
 
 		[GlobalSetup]
@@ -57,6 +76,21 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		{
 			_target = new Target { Double = 1, Bool = true, String = "x", Animal = Animals[0] };
 			_label = new Label();
+			_source = new NumberSource();
+			_boundTarget = new Target { BindingContext = _source };
+			_boundTarget.SetBinding(Target.DoubleProperty, CompiledNumberBinding());
+		}
+
+		[Benchmark]
+		public double Double_CompiledBinding_SourceToTarget()
+		{
+			double sum = 0;
+			for (int i = 0; i < Iterations; i++)
+			{
+				_source.Number = i;
+				sum += _boundTarget.Double;
+			}
+			return sum;
 		}
 
 		[Benchmark]

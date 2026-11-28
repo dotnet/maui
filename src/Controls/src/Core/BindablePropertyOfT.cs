@@ -131,6 +131,12 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
+		}
+
+		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
+		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
+		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
 				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
@@ -141,14 +147,16 @@ namespace Microsoft.Maui.Controls
 				value = property.TypedCoerceValue(this, value);
 
 			var context = Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property));
-			const SetValueFlags flags = SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource;
 
-			// Re-entrancy, dynamic resources and animation holds are rare and intricate: hand those to the object pipeline.
+			// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: hand those to the object pipeline.
 			if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
 				|| context.AnimationOwner is not null
+				|| specificity == SetterSpecificity.Animation
+				|| specificity == SetterSpecificity.FromHandler
+				|| specificity == SetterSpecificity.DynamicResourceSetter
 				|| context.TypedValues.GetSpecificity() == SetterSpecificity.Animation)
 			{
-				SetValueCoreAfterCoerce(property, context, value, flags, SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
+				SetValueCoreAfterCoerce(property, context, value, flags, SetValuePrivateFlags.Default, specificity);
 				return;
 			}
 
@@ -156,7 +164,7 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying);
+				SetValueActual(property, context, value, currentlyApplying, specificity);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -176,10 +184,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// Typed mirror of SetValueActual for a ManualValueSetter write with no dynamic resource and no animation.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying)
+		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetterSpecificity specificity)
 		{
-			var specificity = SetterSpecificity.ManualValueSetter;
 			var originalSpecificity = context.TypedValues.GetSpecificity();
 			T original = context.TypedValues.GetValue();
 
@@ -223,11 +230,17 @@ namespace Microsoft.Maui.Controls
 				{
 					context.PendingOriginal = original;
 					context.PendingValue = value;
-					OnBindablePropertySet(property, context, context, true, true);
-					if (!typeof(T).IsValueType)
+					try
 					{
-						context.PendingOriginal = default;
-						context.PendingValue = default;
+						OnBindablePropertySet(property, context, context, true, true);
+					}
+					finally
+					{
+						if (!typeof(T).IsValueType)
+						{
+							context.PendingOriginal = default;
+							context.PendingValue = default;
+						}
 					}
 				}
 			}

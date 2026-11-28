@@ -804,6 +804,12 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (needsGetter)
 			{
+				// A BindableProperty<TProperty> target with nothing to convert or format takes the value unboxed.
+				if (isTSource && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
+					&& property is BindableProperty<TProperty> typedProperty
+					&& TryApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, ref pathException))
+					return;
+
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
 
@@ -836,16 +842,56 @@ namespace Microsoft.Maui.Controls.Internals
 				UpdateSource(source, sourceObject, target, property, version);
 		}
 
+		// Returns false when the getter failed, so the caller applies the fallback or default value.
+		bool TryApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, ref Exception pathException)
+		{
+			TProperty value;
+			try
+			{
+				bool success;
+				(value, success) = _getter(source);
+				if (!success)
+					return false;
+			}
+			catch (Exception ex)
+			{
+				if (!IsPathException(ex))
+					pathException = ex;
+				return false;
+			}
+
+			if (pathException != null)
+				ReportPathException(pathException, sourceObject, target, property);
+
+			// User code in the getter or a diagnostic handler applied the binding again.
+			if (version != _version || refresh != _refresh)
+				return true;
+
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+			return true;
+		}
+
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{
-			if (!TryGetValueForSource(sourceObject, target, property, typeof(TProperty), version, out var value))
-				return;
+			TProperty sourceValue;
+			if (Converter == null && property is BindableProperty<TProperty> typedProperty)
+			{
+				// The target already stores TProperty, so it is passed to the setter unboxed.
+				sourceValue = target.GetValue(typedProperty);
+			}
+			else
+			{
+				if (!TryGetValueForSource(sourceObject, target, property, typeof(TProperty), version, out var value))
+					return;
+
+				sourceValue = (TProperty)value;
+			}
 
 			try
 			{
-				_setter(source, (TProperty)value);
+				_setter(source, sourceValue);
 			}
 			catch (Exception ex)
 			{

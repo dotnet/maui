@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -22,10 +25,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public double Clamped { get => GetValue(ClampedProperty); set => SetValue(ClampedProperty, value); }
 		}
 
-		class Source
+		class Source : INotifyPropertyChanged
 		{
-			public double Number { get; set; }
+			double _number;
+			public double Number
+			{
+				get => _number;
+				set { _number = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Number))); }
+			}
+
+			public Source Child { get; set; }
+
+			public event PropertyChangedEventHandler PropertyChanged;
 		}
+
+		static TypedBinding<Source, double> NumberBinding(BindingMode mode = BindingMode.OneWay) =>
+			new(s => (s.Number, true), (s, v) => s.Number = v, new[] { new Tuple<Func<Source, object>, string>(s => s, nameof(Source.Number)) }) { Mode = mode };
 
 		public TypedBindablePropertyUnitTests() => Target.Changes.Clear();
 
@@ -147,6 +162,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<System.InvalidOperationException>(() => target.Value = 2);
 			target.Value = 4;
 			Assert.Equal(4, target.Value);
+		}
+			[Fact]
+		public void CompiledBindingPushesSourceChangesToTypedTarget()
+		{
+			var source = new Source { Number = 4 };
+			var target = new Target { BindingContext = source };
+			target.SetBinding(Target.ValueProperty, NumberBinding());
+			Assert.Equal(4, target.Value);
+
+			source.Number = 6;
+			Assert.Equal(6, target.Value);
+			Assert.Equal(new[] { (1.0, 4.0), (4.0, 6.0) }, Target.Changes);
+		}
+
+		[Fact]
+		public void CompiledTwoWayBindingWritesTypedTargetBack()
+		{
+			var source = new Source { Number = 4 };
+			var target = new Target { BindingContext = source };
+			target.SetBinding(Target.ValueProperty, NumberBinding(BindingMode.TwoWay));
+
+			target.Value = 8;
+			Assert.Equal(8, source.Number);
+		}
+
+		[Fact]
+		public void CompiledBindingCoercesTypedTarget()
+		{
+			var target = new Target { BindingContext = new Source { Number = 40 } };
+			target.SetBinding(Target.ClampedProperty, NumberBinding());
+			Assert.Equal(10, target.Clamped);
+		}
+
+		[Fact]
+		public void CompiledBindingWithFailingGetterUsesDefaultValue()
+		{
+			var target = new Target { BindingContext = new Source() };
+			target.Value = 3;
+			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s => (s.Child.Number, true), null, null));
+			Assert.Equal(1.0, target.Value);
+		}
+
+		[Fact]
+		public void LocalValueOverridesCompiledBindingValue()
+		{
+			var source = new Source { Number = 4 };
+			var target = new Target { BindingContext = source };
+			target.SetBinding(Target.ValueProperty, NumberBinding());
+			target.Value = 2;
+			Assert.Equal(2, target.Value);
+		}
+
+		[Fact]
+		public void CompiledBindingWithConverterStillConverts()
+		{
+			var target = new Target { BindingContext = new Source { Number = 4 } };
+			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s => (s.Number, true), null, null) { Converter = new DoublingConverter() });
+			Assert.Equal(8, target.Value);
+		}
+
+		class DoublingConverter : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
+			public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value / 2;
 		}
 	}
 }

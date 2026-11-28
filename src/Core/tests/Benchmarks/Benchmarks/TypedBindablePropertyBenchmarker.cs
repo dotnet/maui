@@ -31,9 +31,25 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		}
 
 		Target _target;
+		Target _boundTarget;
+		NumberSource _source;
 
 		[GlobalSetup]
-		public void Setup() => _target = new Target { Double = 1, Bool = true, String = "x", Animal = Animals[0] };
+		public void Setup()
+		{
+			_target = new Target { Double = 1, Bool = true, String = "x", Animal = Animals[0] };
+			_source = new NumberSource();
+			_boundTarget = new Target { BindingContext = _source };
+			_boundTarget.SetBinding(Target.DoubleProperty, CompiledNumberBinding());
+		}
+
+		[Benchmark]
+		public double Double_CompiledBinding_SourceToTarget()
+		{
+			double sum = 0;
+			for (int i = 0; i < Iterations; i++) { _source.Number = i; sum += _boundTarget.Double; }
+			return sum;
+		}
 
 		[Benchmark]
 		public double Double_SetGet()
