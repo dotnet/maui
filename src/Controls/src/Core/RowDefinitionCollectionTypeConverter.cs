@@ -27,7 +27,6 @@ namespace Microsoft.Maui.Controls
 			if (strValue.Length == 0)
 				return new RowDefinitionCollection();
 
-#if NET
 			var unsplit = (ReadOnlySpan<char>)strValue;
 			var count = unsplit.Count(',') + 1;
 			var definitions = new List<RowDefinition>(count);
@@ -36,16 +35,6 @@ namespace Microsoft.Maui.Controls
 				var length = Converters.GridLengthTypeConverter.ParseStringToGridLength(unsplit[range]);
 				definitions.Add(new RowDefinition(length));
 			}
-#else
-			var lengths = strValue.Split(',');
-			var count = lengths.Length;
-			var definitions = new List<RowDefinition>(count);
-			foreach (var lengthStr in lengths)
-			{
-				var length = Converters.GridLengthTypeConverter.ParseStringToGridLength(lengthStr);
-				definitions.Add(new RowDefinition(length));
-			}
-#endif
 
 			return new RowDefinitionCollection(definitions, copy: false);
 		}

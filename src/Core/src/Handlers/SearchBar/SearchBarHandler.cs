@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiSearchBar;
 using PlatformView = AndroidX.AppCompat.Widget.SearchView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.AutoSuggestBox;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

@@ -11,7 +11,7 @@ using WinPoint = Windows.Foundation.Point;
 using WinRect = Windows.Foundation.Rect;
 #endif
 
-#if (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#if !PLATFORM || (!IOS && !ANDROID)
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
 #if IOS || MACCATALYST

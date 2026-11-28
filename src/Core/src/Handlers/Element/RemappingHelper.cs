@@ -2,9 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-#if !NET
-using Lock = object;
-#endif
 
 namespace Microsoft.Maui.Handlers;
 

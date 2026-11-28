@@ -7,7 +7,6 @@ namespace Microsoft.Maui
 {
 	static class WebUtils
 	{
-#if !NETSTANDARD
 		static readonly char[] s_queryOrFragmentDelimiters = new[] { '?', '#' };
 
 		internal static string RemovePossibleQueryString(string? url)
@@ -38,7 +37,6 @@ namespace Microsoft.Maui
 
 			return relativePath ?? string.Empty;
 		}
-#endif
 
 		internal static Dictionary<string, string> ParseQueryString(Uri uri, bool includeFragment = true)
 		{

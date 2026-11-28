@@ -65,9 +65,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[RequiresUnreferencedCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
-#endif
 		public void SetInvokeJavaScriptTarget<T>(T target) where T : class
 		{
 			if (target is null)
