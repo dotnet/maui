@@ -7,9 +7,9 @@
 //  - Stephane Delcroix (.NET port)
 //
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Microsoft.Maui.Layouts.Flex
 {
@@ -603,13 +603,13 @@ namespace Microsoft.Maui.Layouts.Flex
 			// In wrap mode we may need to tweak the position of each line according to
 			// the align_content property as well as the cross-axis size of items that
 			// haven't been set yet.
-			if (layout.need_lines && (layout.lines?.Length ?? 0) > 0)
+			if (layout.need_lines && layout.lines_count > 0)
 			{
 				float pos = 0;
 				float spacing = 0;
 				float flex_dim = layout.align_dim - layout.lines_sizes;
 				if (flex_dim > 0)
-					layout_align(item.AlignContent, flex_dim, (uint)(layout.lines?.Length ?? 0), ref pos, ref spacing);
+					layout_align(item.AlignContent, flex_dim, (uint)layout.lines_count, ref pos, ref spacing);
 
 				float old_pos = 0;
 				if (layout.reverse2)
@@ -618,7 +618,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					old_pos = layout.align_dim;
 				}
 
-				for (uint i = 0; i < (layout.lines?.Length ?? 0); i++)
+				for (int i = 0; i < layout.lines_count; i++)
 				{
 
 					flex_layout.flex_layout_line line = layout.lines![i];
@@ -884,9 +884,16 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			if (layout.need_lines)
 			{
-				Array.Resize(ref layout.lines, (layout.lines?.Length ?? 0) + 1);
+				if (layout.lines is null)
+				{
+					layout.lines = new flex_layout.flex_layout_line[4];
+				}
+				else if (layout.lines_count == layout.lines.Length)
+				{
+					Array.Resize(ref layout.lines, layout.lines.Length * 2);
+				}
 
-				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines.Length - 1];
+				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines_count++];
 
 				line.child_begin = child_begin;
 				line.child_end = child_end;
@@ -962,6 +969,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			};
 
 			public flex_layout_line[]? lines;
+			public int lines_count;
 			public float lines_sizes;
 
 			//LAYOUT_RESET
@@ -1014,12 +1022,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				ordered_indices = null;
 				if (item.ShouldOrderChildren && item.Count > 0)
 				{
-					// Sort original indices by each child's Order using a stable sort.
-					// OrderBy is guaranteed stable in .NET, preserving insertion order
-					// for children with equal Order values.
-					ordered_indices = Enumerable.Range(0, item.Count)
-						.OrderBy(i => item[i].Order)
-						.ToArray();
+					ordered_indices = GetOrderedIndices(item);
 				}
 
 				flex_dim = 0;
@@ -1043,7 +1046,40 @@ namespace Microsoft.Maui.Layouts.Flex
 
 				need_lines = wrap && item.AlignContent != AlignContent.Start;
 				lines = null;
+				lines_count = 0;
 				lines_sizes = 0;
+			}
+
+			// Sorts the original indices by each child's Order using a stable sort, preserving
+			// insertion order for children with equal Order values. Each key packs the Order into
+			// the high 32 bits and the original index into the low 32 bits, so a plain sort is stable.
+			static int[] GetOrderedIndices(Item item)
+			{
+				int count = item.Count;
+				long[]? rented = null;
+				Span<long> keys = count <= 128
+					? stackalloc long[count]
+					: (rented = ArrayPool<long>.Shared.Rent(count)).AsSpan(0, count);
+
+				for (int i = 0; i < count; i++)
+				{
+					keys[i] = ((long)item[i].Order << 32) | (uint)i;
+				}
+
+				keys.Sort();
+
+				var indices = new int[count];
+				for (int i = 0; i < count; i++)
+				{
+					indices[i] = (int)(uint)keys[i];
+				}
+
+				if (rented is not null)
+				{
+					ArrayPool<long>.Shared.Return(rented);
+				}
+
+				return indices;
 			}
 
 			public Item child_at(Item item, int i) =>
@@ -1053,6 +1089,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			{
 				ordered_indices = null;
 				lines = null;
+				lines_count = 0;
 			}
 		}
 	}
