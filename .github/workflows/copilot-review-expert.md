@@ -203,7 +203,8 @@ jobs:
       actions: write
       issues: write
       pull-requests: write
-    timeout-minutes: 3
+    # Room for the rate-limit wait.
+    timeout-minutes: 25
     steps:
       - name: Retry or stop maui-expert-autopilot
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -218,6 +219,26 @@ jobs:
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
+            }
+            let rateLimited = false;
+            try {
+              const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
+              const job = data.jobs.find(j => j.name === 'agent');
+              if (job) rateLimited = /429 Too Many Requests/.test(String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data));
+            } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); }
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+            const loopStart = comments.filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
+              (c.user?.login === 'github-actions[bot]' && (c.body || '').startsWith('## MAUI Autopilot — Started'))).map(c => c.created_at).sort().pop() || '';
+            // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
+            if (rateLimited && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              core.info('The Copilot API rate limit was hit; waiting 15 minutes before trying again.');
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+              return core.info(`#${number}: rate limited; trying again.`);
             }
             // One automatic retry: a single flaky run should not end an autonomous loop.
             if (!labels.some(l => l.name === 's/autopilot-retrying')) {

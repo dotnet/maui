@@ -495,6 +495,18 @@ jobs:
                 }
               } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); }
             }
+            const loopStart = process.env.LOOP_START || '';
+            // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
+            if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              core.info('The Copilot API rate limit was hit; waiting 15 minutes before trying again.');
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: rate limited; trying again.`);
+            }
             // One automatic retry: a single flaky fix run should not end an autonomous loop.
             if (failed && !retrying && labels.some(l => l.name === LABEL)) {
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-retrying', color: 'BFD4F2',
