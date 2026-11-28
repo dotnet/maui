@@ -25,7 +25,6 @@
 		<ProjectReference Include="..\..\samples\GraphicsTester.Portable\GraphicsTester.Portable.csproj" />
 		<ProjectReference Include="..\..\src\Graphics.Skia\Graphics.Skia.csproj" />
 		<ProjectReference Include="..\..\src\Graphics\Graphics.csproj" />
-		<ProjectReference Include="..\..\src\Text.Markdig\Graphics.Text.Markdig.csproj" />
 	</ItemGroup>
 
   <ItemGroup>

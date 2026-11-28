@@ -1,5 +1,4 @@
 using Microsoft.Maui.Graphics.Text;
-using Microsoft.Maui.Graphics.Text.Renderer;
 using Xunit;
 
 namespace Microsoft.Maui.Graphics.Tests
@@ -92,24 +91,5 @@ namespace Microsoft.Maui.Graphics.Tests
 			Assert.Throws<System.FormatException>(() => value.ParseAsInts());
 		}
 
-		[Fact]
-		public void SimpleCssParserParsesDeclarations()
-		{
-			var values = SimpleCssParser.Parse(" color : #FF0000;background:blue ;; :ignored; noColon ; font: a:b ");
-
-			Assert.Equal(4, values.Count);
-			Assert.Equal("#FF0000", values["color"]);
-			Assert.Equal("blue", values["background"]);
-			Assert.Equal("a:b", values["font"]);
-			Assert.Equal("ignored", values[""]);
-		}
-
-		[Theory]
-		[InlineData(null)]
-		[InlineData("")]
-		public void SimpleCssParserReturnsNullForEmptyInput(string css)
-		{
-			Assert.Null(SimpleCssParser.Parse(css));
-		}
 	}
 }
