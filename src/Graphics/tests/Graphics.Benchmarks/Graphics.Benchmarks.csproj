@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Graphics\Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Text.Markdig\Graphics.Text.Markdig.csproj" />
   </ItemGroup>
 
 </Project>
