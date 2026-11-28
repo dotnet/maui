@@ -363,11 +363,7 @@ namespace Microsoft.Maui.Controls
 						var uri = ConvertToStandardFormat(shell, CreateUri(route));
 						if (uri.Equals(request))
 						{
-#if NETSTANDARD2_0
-							var replaced = originalRequest.OriginalString.Replace("//", "");
-#else
 							var replaced = originalRequest.OriginalString.Replace("//", "", StringComparison.Ordinal);
-#endif
 							throw new Exception($"Global routes currently cannot be the only page on the stack, so absolute routing to global routes is not supported. For now, just navigate to: {replaced}");
 						}
 					}

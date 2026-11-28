@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
-#if NETSTANDARD || NETSTANDARD2_0 || NETSTANDARD2_1 || (NET && !PLATFORM)
+#if !PLATFORM
 	/// <summary>
 	/// Provides a platform-agnostic implementation of an image.
 	/// </summary>

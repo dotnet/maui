@@ -4,7 +4,7 @@ using PlatformView = UIKit.UIWindow;
 using PlatformView = Android.App.Activity;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Window;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

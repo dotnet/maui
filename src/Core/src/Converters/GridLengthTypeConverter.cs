@@ -21,11 +21,7 @@ public sealed class GridLengthTypeConverter : TypeConverter
 		return ParseStringToGridLength(strValue);
 	}
 
-#if NET
 	internal static GridLength ParseStringToGridLength(ReadOnlySpan<char> value)
-#else
-	internal static GridLength ParseStringToGridLength(string value)
-#endif
 	{
 		value = value.Trim();
 
@@ -37,18 +33,10 @@ public sealed class GridLengthTypeConverter : TypeConverter
 			if (value.Length == 1 && value[0] == '*')
 				return GridLength.Star;
 
-#if NET
 			var lastChar = value[^1];
-#else
-			var lastChar = value[value.Length - 1];
-#endif
 			if (lastChar == '*')
 			{
-#if NET
 				var prefix = value[..^1];
-#else
-				var prefix = value.Substring(0, value.Length - 1);
-#endif
 
 				if (double.TryParse(prefix, NumberStyles.Number, CultureInfo.InvariantCulture, out var starLength))
 					return new GridLength(starLength, GridUnitType.Star);
@@ -62,7 +50,7 @@ public sealed class GridLengthTypeConverter : TypeConverter
 	}
 
 	public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) => destinationType == typeof(string);
-	
+
 	public override object ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type? destinationType)
 	{
 		if (destinationType == typeof(string) && value is GridLength length)
