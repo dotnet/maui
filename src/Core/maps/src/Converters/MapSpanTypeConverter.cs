@@ -74,8 +74,7 @@ namespace Microsoft.Maui.Maps
 			if (value is not MapSpan span)
 				throw new NotSupportedException();
 
-			return $"{span.Center.Latitude.ToString(CultureInfo.InvariantCulture)},{span.Center.Longitude.ToString(CultureInfo.InvariantCulture)}," +
-				$"{span.LatitudeDegrees.ToString(CultureInfo.InvariantCulture)},{span.LongitudeDegrees.ToString(CultureInfo.InvariantCulture)}";
+			return string.Create(CultureInfo.InvariantCulture, $"{span.Center.Latitude},{span.Center.Longitude},{span.LatitudeDegrees},{span.LongitudeDegrees}");
 		}
 	}
 }
