@@ -195,6 +195,8 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
+			// (every later set would be queued forever). Typed properties are new API, so they start exception-safe.
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
@@ -233,7 +235,7 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity < originalSpecificity)
 			{
-				context.SetTypedValue(specificity, value);
+				context.TypedValues.SetValue(specificity, value);
 				return;
 			}
 
@@ -244,7 +246,7 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
-			context.SetTypedValue(specificity, value, box);
+			context.SetEffectiveTypedValue(specificity, value, box);
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
 			if (!sameValue)
@@ -281,28 +283,39 @@ namespace Microsoft.Maui.Controls
 
 			public BindablePropertyContext() => IsTyped = true;
 
-			// Box of TypedValues.GetValue(), value types only. Cleared on every write.
+			// Box of TypedValues.GetValue(), value types only. Cleared when the effective entry changes.
 			object _boxedValue;
 
-			public void SetTypedValue(SetterSpecificity specificity, T value)
-			{
-				TypedValues.SetValue(specificity, value);
-				if (typeof(T).IsValueType)
-					_boxedValue = null;
-			}
-
+			// The box of the effective value survives writes and removals that leave the effective entry alone, as it
+			// does in .NET 11's object storage.
 			// box, when given, is value boxed by the caller; it becomes the cached object view if value is now effective.
 			public void SetTypedValue(SetterSpecificity specificity, T value, object box)
 			{
+				if (typeof(T).IsValueType && TypedValues.Count != 0 && specificity < TypedValues.GetSpecificity())
+				{
+					TypedValues.SetValue(specificity, value);
+					return;
+				}
+
 				TypedValues.SetValue(specificity, value);
 				if (typeof(T).IsValueType)
-					_boxedValue = box is not null && TypedValues.GetSpecificity() == specificity ? box : null;
+					_boxedValue = box;
+			}
+
+			// For a write already known to be at or above the effective specificity: skips the comparison.
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public void SetEffectiveTypedValue(SetterSpecificity specificity, T value, object box)
+			{
+				TypedValues.SetValue(specificity, value);
+				if (typeof(T).IsValueType)
+					_boxedValue = box;
 			}
 
 			public void RemoveTypedValue(SetterSpecificity specificity)
 			{
+				bool effective = TypedValues.GetSpecificity() == specificity;
 				TypedValues.Remove(specificity);
-				if (typeof(T).IsValueType)
+				if (typeof(T).IsValueType && effective)
 					_boxedValue = null;
 			}
 

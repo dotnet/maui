@@ -865,11 +865,12 @@ namespace Microsoft.Maui.Controls
 
 		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
-			OnBindablePropertySetStarting(property, willFirePropertyChanged);
 			if (willFirePropertyChanged)
 			{
+				var outer = EnterPropertySetNotification(property.PropertyName);
 				NotifyPropertyChanged(property);
 				property.PropertyChanged?.Invoke(this, original, value);
+				ExitPropertySetNotification(outer);
 			}
 			OnBindablePropertySetCompleted(property, didChange);
 		}
@@ -877,16 +878,38 @@ namespace Microsoft.Maui.Controls
 		// Typed counterpart: same order, the typed callback receives the unboxed values.
 		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
 		{
-			OnBindablePropertySetStarting(property, true);
+			var outer = EnterPropertySetNotification(property.PropertyName);
 			NotifyPropertyChanged(property);
 			property.TypedPropertyChanged?.Invoke(this, original, value);
+			ExitPropertySetNotification(outer);
 			OnBindablePropertySetCompleted(property, true);
 		}
 
-		/// <summary>Runs before PropertyChanged and the property's changed callback are raised for a set.</summary>
-		private protected virtual void OnBindablePropertySetStarting(BindableProperty property, bool willFirePropertyChanged)
+		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
+		// one, so enclosing names go to a set that only exists once sets nest. Like .NET 11, an exception thrown by a
+		// notification leaves the name marked.
+		string _propertySetNotificationName;
+		HashSet<string> _outerPropertySetNotificationNames;
+
+		string EnterPropertySetNotification(string name)
 		{
+			var outer = _propertySetNotificationName;
+			if (outer is not null)
+				(_outerPropertySetNotificationNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(outer);
+			_propertySetNotificationName = name;
+			return outer;
 		}
+
+		void ExitPropertySetNotification(string outer)
+		{
+			_propertySetNotificationName = outer;
+			if (outer is not null)
+				_outerPropertySetNotificationNames.Remove(outer);
+		}
+
+		private protected bool IsRaisingPropertySetNotification(string propertyName)
+			=> string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
+				|| (_outerPropertySetNotificationNames?.Contains(propertyName) ?? false);
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)

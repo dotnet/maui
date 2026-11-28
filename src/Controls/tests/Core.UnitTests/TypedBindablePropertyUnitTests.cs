@@ -383,6 +383,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1.0, view.Opacity);
 		}
 
+		[Fact]
+		public void ObjectViewKeepsItsBoxWhenALowerSpecificityValueChanges()
+		{
+			var target = new Target();
+			target.Value = 9;
+			var box = target.GetValue((BindableProperty)Target.ValueProperty);
+
+			target.Style = new Style(typeof(Target)) { Setters = { new Setter { Property = Target.ValueProperty, Value = 5.0 } } };
+			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
+
+			target.Style = null;
+			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
+
+			target.ClearValue(Target.ValueProperty);
+			Assert.Equal(1.0, target.GetValue((BindableProperty)Target.ValueProperty));
+		}
+
+		[Fact]
+		public void ObjectWriteKeepsTheCallersBox()
+		{
+			var target = new Target();
+			object box = 4.0;
+			target.SetValue(Target.ValueProperty, box);
+			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
+		}
+
+		[Fact]
+		public void HandlerIsUpdatedAfterAThrowingTypedNotification()
+		{
+			var (button, log) = ButtonWithRecordingHandler();
+			bool shouldThrow = true;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Opacity) && shouldThrow)
+				{
+					shouldThrow = false;
+					throw new System.InvalidOperationException();
+				}
+			};
+
+			Assert.Throws<System.InvalidOperationException>(() => button.Opacity = 0.5);
+			log.Clear();
+			button.Opacity = 0.25;
+			Assert.Equal(0.25, button.Opacity);
+			Assert.Equal(new[] { "changed:Opacity", "handler:Opacity" }, log);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
