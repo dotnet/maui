@@ -36,20 +36,15 @@ public class ColumnDefinitionCollectionTypeConverterUnitTests : BaseTestFixture
 	[InlineData(false, 0)]
 	[InlineData(false, 1)]
 	[InlineData(false, 2)]
-	[InlineData(false, 18)]
-	[InlineData(false, 19)]
 	[InlineData(false, 20)]
 	[InlineData(false, 100)]
 	[InlineData(true, 0)]
 	[InlineData(true, 1)]
 	[InlineData(true, 2)]
-	[InlineData(true, 18)]
-	[InlineData(true, 19)]
 	[InlineData(true, 20)]
 	[InlineData(true, 100)]
 	public void ConvertToFormatsExtremeLengths(bool rows, int count)
 	{
-		// GridLength rejects negative values and NaN, so -0.0 is the only "negative" input
 		var lengths = new[]
 		{
 			new GridLength(double.MaxValue, GridUnitType.Star),
