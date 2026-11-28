@@ -101,9 +101,7 @@ namespace Microsoft.Maui.Storage
 		/// <param name="key">The key to retrieve the value for.</param>
 		/// <param name="defaultValue">The default value to return when no existing value for <paramref name="key"/> exists.</param>
 		/// <returns>Value for the given key, or the value in <paramref name="defaultValue"/> if it does not exist.</returns>
-#if !NETSTANDARD
 		[return: NotNullIfNotNull("defaultValue")]
-#endif
 		public static string? Get(string key, string? defaultValue) =>
 			Get(key, defaultValue, null);
 
@@ -170,9 +168,7 @@ namespace Microsoft.Maui.Storage
 			Current.Clear(sharedName);
 
 		/// <inheritdoc cref="IPreferences.Get{T}(string, T, string?)"/>
-#if !NETSTANDARD
 		[return: NotNullIfNotNull("defaultValue")]
-#endif
 		public static string? Get(string key, string? defaultValue, string? sharedName) =>
 			Current.Get<string?>(key, defaultValue, sharedName);
 

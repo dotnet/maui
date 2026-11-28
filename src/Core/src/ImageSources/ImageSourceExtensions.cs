@@ -10,7 +10,7 @@ using PlatformImage = UIKit.UIImage;
 using PlatformImage = Android.Graphics.Drawables.Drawable;
 #elif WINDOWS
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformImage = System.Object;
 #endif
 

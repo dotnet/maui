@@ -114,11 +114,7 @@ namespace Microsoft.Maui.Controls
 					return _gradient;
 				}
 
-#if NETSTANDARD2_0
-				_parts = css!.Replace("\r\n", "")
-#else
 				_parts = css!.Replace("\r\n", "", StringComparison.Ordinal)
-#endif
 					.Split(new[] { '(', ')', ',' }, StringSplitOptions.RemoveEmptyEntries);
 
 				while (_position < _parts.Length)

@@ -35,11 +35,7 @@ namespace Microsoft.Maui.HotReload
 		public static bool IsEnabled { get; set; } = Debugger.IsAttached;
 
 		internal static bool IsSupported
-#if !NETSTANDARD
 			=> System.Reflection.Metadata.MetadataUpdater.IsSupported;
-#else
-			=> true;
-#endif
 
 		public static void Register(IHotReloadableView view, params object[] parameters)
 		{
@@ -159,9 +155,7 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-#endif
 		public static void RegisterReplacedView(string oldViewType, Type newViewType)
 		{
 			// Check separately to avoid trim warnings
@@ -196,9 +190,7 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-#endif
 		internal static void RegisterHandlerReplacement(string oldHandlerType, Type newHandlerType)
 		{
 			_ = HandlerService ?? throw new ArgumentNullException(nameof(HandlerService));
@@ -244,9 +236,7 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-#endif
 		static void RegisterHandler(KeyValuePair<Type, Type> pair, Type newHandler)
 		{
 			_ = HandlerService ?? throw new ArgumentNullException(nameof(HandlerService));
@@ -279,9 +269,7 @@ namespace Microsoft.Maui.HotReload
 		}
 		#region Metadata Update Handler
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-#endif
 		public static void UpdateApplication(Type[] types)
 		{
 			IsEnabled = true;

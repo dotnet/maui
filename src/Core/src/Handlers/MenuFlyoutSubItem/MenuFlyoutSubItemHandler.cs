@@ -7,7 +7,7 @@ using PlatformView = UIKit.UIMenu;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

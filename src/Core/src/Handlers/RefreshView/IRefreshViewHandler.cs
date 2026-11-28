@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiRefreshView;
 using PlatformView = Microsoft.Maui.Platform.MauiSwipeRefreshLayout;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.RefreshContainer;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

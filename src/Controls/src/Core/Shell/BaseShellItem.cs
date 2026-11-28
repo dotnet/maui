@@ -659,15 +659,6 @@ namespace Microsoft.Maui.Controls
 			public string Route => baseShellItem.Route;
 		}
 
-#if NETSTANDARD
-		sealed class OperatingSystem
-		{
-			public static bool IsAndroid() => false;
-			public static bool IsIOS() => false;
-			public static bool IsMacCatalyst() => false;
-			public static bool IsWindows() => false;
-		}
-#endif
 	}
 
 	public interface IQueryAttributable

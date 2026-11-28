@@ -2,7 +2,7 @@
 using PlatformView = UIKit.UIMenu;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator;
-#elif (NETSTANDARD || !PLATFORM) || (NET && !IOS)
+#elif !PLATFORM || !IOS
 using System;
 using PlatformView = System.Object;
 #endif

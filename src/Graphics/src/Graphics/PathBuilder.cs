@@ -133,21 +133,11 @@ namespace Microsoft.Maui.Graphics
 #if DEBUG_PATH
 				System.Diagnostics.Debug.WriteLine(aPathString);
 #endif
-#if NETSTANDARD2_0
-				pathAsString = pathAsString.Replace("Infinity", "0");
-#else
 				pathAsString = pathAsString.Replace("Infinity", "0", StringComparison.Ordinal);
-#endif
 				pathAsString = SeparateLetterCharsWithSpaces(pathAsString);
-#if NETSTANDARD2_0
-				pathAsString = pathAsString.Replace("-", " -");
-				pathAsString = pathAsString.Replace(" E  -", "E-");
-				pathAsString = pathAsString.Replace(" e  -", "e-");
-#else
 				pathAsString = pathAsString.Replace("-", " -", StringComparison.Ordinal);
 				pathAsString = pathAsString.Replace(" E  -", "E-", StringComparison.Ordinal);
 				pathAsString = pathAsString.Replace(" e  -", "e-", StringComparison.Ordinal);
-#endif
 #if DEBUG_PATH
 				System.Diagnostics.Debug.WriteLine(aPathString);
 #endif
