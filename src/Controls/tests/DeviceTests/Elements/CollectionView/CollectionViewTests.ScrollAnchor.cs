@@ -335,6 +335,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var items = CreateAnchorItems(40);
 			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.End);
+			// Keep the horizontal content scrollable even in a wide desktop window.
+			collectionView.WidthRequest = 300;
 			collectionView.ItemsLayout = LinearItemsLayout.Horizontal;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
