@@ -210,8 +210,43 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          REQUESTED_BY: ${{ github.event.inputs.requested_by }}
         with:
           script: |
+            // Every error is reported on the PR, pinging the maintainer who started the loop.
+            const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const collectErrors = async () => {
+              const lines = [];
+              let rateLimited = false;
+              try {
+                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
+                for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
+                  const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
+                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  for (const raw of log.split('\n')) {
+                    const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+                    if (/##\[error\]|429 Too Many Requests|\bERR_[A-Z_]+|\bfatal:|\bError:/.test(line) && !/Process completed with exit code/.test(line) &&
+                        !lines.some(l => l.endsWith(line))) lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
+                    if (lines.length >= 8) break;
+                  }
+                }
+              } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited };
+            };
+            const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
+              const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
+              const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
+              const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
+              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // A repeated wait updates its comment instead of pinging again.
+              const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
+              if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+              for (const c of status)
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
+            };
+
             const number = Number(process.env.PR_NUMBER);
             if (!Number.isSafeInteger(number) || number < 1) return;
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
@@ -220,12 +255,9 @@ jobs:
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
-            let rateLimited = false;
-            try {
-              const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
-              const job = data.jobs.find(j => j.name === 'agent');
-              if (job) rateLimited = /429 Too Many Requests/.test(String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data));
-            } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); }
+            const errors = await collectErrors();
+            const rateLimited = errors.rateLimited;
+            const requester = process.env.REQUESTED_BY;
             const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
             const loopStart = comments.filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
               (c.user?.login === 'github-actions[bot]' && (c.body || '').startsWith('## MAUI Autopilot — Started'))).map(c => c.created_at).sort().pop() || '';
@@ -234,6 +266,7 @@ jobs:
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
                 description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
               await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for the Copilot API rate limit', 'The MAUI expert review hit the Copilot API rate limit (429). The loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
               core.info('The Copilot API rate limit was hit; waiting 15 minutes before trying again.');
               await new Promise(r => setTimeout(r, 15 * 60 * 1000));
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
@@ -245,19 +278,14 @@ jobs:
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-retrying', color: 'BFD4F2',
                 description: 'maui-expert-autopilot: retrying a step that failed once' }).catch(() => {});
               await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-retrying'] });
+              await reportError(number, 'Retrying', '❌ The MAUI expert review failed. The loop retries it once.', requester, errors);
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
               return core.info(`#${number}: retrying once.`);
             }
             for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
-            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            // Only the latest maui-expert-autopilot status comment stays visible.
-            const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
-            for (const c of all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
-              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
-            await github.rest.issues.createComment({ ...context.repo, issue_number: number,
-              body: `## MAUI Autopilot — Stopped\n\n❌ The [MAUI expert review](${url}) failed. It failed twice in a row. A maintainer can comment \`/review autopilot\` to try again.\n\n<!-- maui-expert-autopilot-status -->` });
+            await reportError(number, 'Stopped', `❌ The MAUI expert review failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`, requester, errors);
             await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
               description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
             await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });

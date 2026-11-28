@@ -55,6 +55,15 @@ The loop has no round limit. It stops when:
 - the PR is closed,
 - the maintainer who started the loop loses write access.
 
+### Errors are reported on the PR
+
+Whenever a step fails, the loop posts a status comment that pings the maintainer who commented `/review autopilot`,
+links the run, and shows the error lines from the failed jobs in a collapsed **Error** section:
+
+- **Retrying**: a step failed once and is retried.
+- **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
+- **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
+
 ### Labels show where the PR is
 
 While the loop runs, the PR has `s/autopilot-running` plus exactly one phase label. The phase label updates as

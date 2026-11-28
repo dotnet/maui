@@ -143,7 +143,7 @@ on:
           }
           if (pr.state !== 'open') return core.info(`#${number} is not open.`);
           if (!(await canWrite(requester))) {
-            if (hasLabel) await stopLoop('## MAUI Autopilot — Stopped\n\n❌ The maintainer who started it no longer has write access.', 'needs-maintainer-decision');
+            if (hasLabel) await stopLoop(`## MAUI Autopilot — Stopped\n\n@${requester} ❌ The maintainer who started it no longer has write access.`, 'needs-maintainer-decision');
             else await stopLoop('');
             return;
           }
@@ -209,7 +209,7 @@ on:
               if (states.includes('running')) stage = 'wait';
               else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
               else if (states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) {
-                stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n❌ The [test run](${tests.html_url}) could not complete. A maintainer can re-run \`/review run-tests\` and comment \`/review autopilot\` again.`;
+                stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [test run](${tests.html_url}) could not complete. A maintainer can re-run \`/review run-tests\` and comment \`/review autopilot\` again.`;
               } else {
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
@@ -453,8 +453,44 @@ jobs:
           SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
           OPUS_RUN: ${{ needs.pre_activation.outputs.autopilot_opus_run }}
           LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
+          REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
         with:
           script: |
+            // Every error is reported on the PR, pinging the maintainer who started the loop.
+            const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const collectErrors = async () => {
+              const lines = [];
+              let rateLimited = false;
+              try {
+                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
+                for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
+                  const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
+                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  for (const raw of log.split('\n')) {
+                    const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+                    if (/##\[error\]|429 Too Many Requests|\bERR_[A-Z_]+|\bfatal:|\bError:/.test(line) && !/Process completed with exit code/.test(line) &&
+                        !lines.some(l => l.endsWith(line))) lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
+                    if (lines.length >= 8) break;
+                  }
+                }
+              } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited };
+            };
+            const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
+              const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
+              const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
+              const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
+              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // A repeated wait updates its comment instead of pinging again.
+              const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
+              if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+              for (const c of status)
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
+            };
+
+            const requester = process.env.REQUESTED_BY;
             const LABEL = 's/autopilot-running';
             const number = Number(process.env.PR_NUMBER);
             const stop = async (n = number) => {
@@ -470,13 +506,11 @@ jobs:
               const bot = all.filter(c => c.user?.login === 'github-actions[bot]');
               const note = bot.filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
-              for (const c of bot.filter(c => (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
-                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
               const summary = failed
-                ? `❌ The [fix round](${runUrl}) failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. A maintainer can comment \`/review autopilot\` to try again.`
-                : '❌ The last fix round found nothing more it could fix. A maintainer can decide how to continue.';
-              await github.rest.issues.createComment({ ...context.repo, issue_number: number,
-                body: `## MAUI Autopilot — Stopped\n\n${summary}${reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : ''}\n\n<!-- maui-expert-autopilot-status -->` });
+                ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
+                : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
+              const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
+              await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
@@ -484,23 +518,15 @@ jobs:
             // A failed threat detection skips publishing; count that like a failed agent.
             const failed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT);
             // A Copilot API rate limit (429) clears on its own; retrying at once just hits it again.
-            let rateLimited = false;
-            if (process.env.AGENT_RESULT === 'failure') {
-              try {
-                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
-                const job = data.jobs.find(j => j.name === 'agent');
-                if (job) {
-                  const log = await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id });
-                  rateLimited = /429 Too Many Requests/.test(String(log.data));
-                }
-              } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); }
-            }
+            const errors = failed ? await collectErrors() : { text: '', rateLimited: false };
+            const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
             const loopStart = process.env.LOOP_START || '';
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
                 description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
               await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for the Copilot API rate limit', 'The fix round hit the Copilot API rate limit (429). The loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
               core.info('The Copilot API rate limit was hit; waiting 15 minutes before trying again.');
               await new Promise(r => setTimeout(r, 15 * 60 * 1000));
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
@@ -512,6 +538,7 @@ jobs:
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-retrying', color: 'BFD4F2',
                 description: 'maui-expert-autopilot: retrying a step that failed once' }).catch(() => {});
               await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-retrying'] });
+              await reportError(number, 'Retrying', '❌ The fix round failed. The loop retries it once.', requester, errors);
               if (rateLimited) {
                 core.info('The Copilot API rate limit was hit; waiting 15 minutes before retrying.');
                 await new Promise(r => setTimeout(r, 15 * 60 * 1000));
