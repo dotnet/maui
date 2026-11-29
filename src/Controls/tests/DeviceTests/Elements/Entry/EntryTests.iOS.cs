@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
@@ -29,6 +30,54 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void SetPlatformText(EntryHandler entryHandler, string text) =>
 			GetPlatformControl(entryHandler).Text = text;
+
+		[Fact]
+		public async Task InterfaceEntryHandlerTransformsDisplayWithoutChangingRawInput()
+		{
+			const string input = "aB";
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<EditingOnlyEntryHandler>(entry, handler =>
+			{
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+				var textField = handler.PlatformView;
+
+				textField.Text = input;
+				textField.SendActionForControlEvents(UIControlEvent.EditingChanged);
+
+				Assert.Equal("AB", textField.Text);
+				Assert.Equal(input, entry.Text);
+				Assert.Equal(input, source.Text);
+				Assert.Equal(input, Assert.Single(changes));
+			});
+		}
+
+		sealed class EditingOnlyEntryHandler : ViewHandler<IEntry, MauiTextField>, IEntryHandler
+		{
+			public EditingOnlyEntryHandler() : base(EntryHandler.Mapper)
+			{
+			}
+
+			protected override MauiTextField CreatePlatformView() => new();
+
+			protected override void ConnectHandler(MauiTextField platformView)
+			{
+				base.ConnectHandler(platformView);
+				platformView.EditingChanged += OnEditingChanged;
+			}
+
+			protected override void DisconnectHandler(MauiTextField platformView)
+			{
+				platformView.EditingChanged -= OnEditingChanged;
+				base.DisconnectHandler(platformView);
+			}
+
+			void OnEditingChanged(object sender, EventArgs args) =>
+				VirtualView?.UpdateText(PlatformView.Text);
+		}
 
 		[Fact]
 		public async Task CaseOnlyPlatformEditPreservesCaretWithoutNotification()

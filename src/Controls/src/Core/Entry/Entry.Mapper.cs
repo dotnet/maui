@@ -7,6 +7,10 @@ namespace Microsoft.Maui.Controls
 	public partial class Entry
 	{
 		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
+#if ANDROID
+		internal static bool HasMaterial3TextMapping { get; private set; }
+#endif
+
 		internal override void RemapForControls()
 		{
 			base.RemapForControls();
@@ -33,6 +37,7 @@ namespace Microsoft.Maui.Controls
 			{
 				EntryHandler2.Mapper.ReplaceMappingForControls<Entry, EntryHandler2>(PlatformConfiguration.AndroidSpecific.Entry.ImeOptionsProperty.PropertyName, MapImeOptions);
 				EntryHandler2.Mapper.ReplaceMappingForControls<Entry, EntryHandler2>(nameof(Text), MapText);
+				HasMaterial3TextMapping = true;
 				EntryHandler2.Mapper.ReplaceMappingForControls<Entry, EntryHandler2>(nameof(TextTransform), MapText);
 				EntryHandler2.Mapper.AppendToMappingForControls(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
 				EntryHandler2.Mapper.AppendToMappingForControls(nameof(VisualElement.IsVisible), InputView.MapIsVisible);

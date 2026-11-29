@@ -7,6 +7,10 @@ namespace Microsoft.Maui.Controls
 	public partial class Editor
 	{
 		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
+#if ANDROID
+		internal static bool HasMaterial3TextMapping { get; private set; }
+#endif
+
 		internal override void RemapForControls()
 		{
 			base.RemapForControls();
@@ -26,6 +30,7 @@ namespace Microsoft.Maui.Controls
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
 				EditorHandler2.Mapper.ReplaceMappingForControls<Editor, EditorHandler2>(nameof(Text), MapText);
+				HasMaterial3TextMapping = true;
 				EditorHandler2.Mapper.ReplaceMappingForControls<Editor, EditorHandler2>(nameof(TextTransform), MapText);
 				EditorHandler2.Mapper.AppendToMappingForControls<Editor, EditorHandler2>(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
 				EditorHandler2.CommandMapper.PrependToMappingForControls<Editor, EditorHandler2>(nameof(IEditor.Focus), InputView.MapFocus);

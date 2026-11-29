@@ -46,6 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false, false, "aB", "AB")]
 		[InlineData(false, true, false, "aB", "AB")]
 		[InlineData(true, true, false, "aB", "aB")]
 		[InlineData(true, false, false, "d", "D")]
@@ -56,6 +57,10 @@ namespace Microsoft.Maui.DeviceTests
 			SearchBar searchBar = customTransform ? new TurkishSearchBar() : new SearchBar();
 			searchBar.Keyboard = passwordKeyboard ? Keyboard.Password : Keyboard.Default;
 			searchBar.TextTransform = TextTransform.Uppercase;
+			var source = new Entry();
+			searchBar.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			if (material3 != RuntimeFeature.IsMaterial3Enabled)
+				expectedText = input;
 
 			if (material3)
 				await AttachAndRun<SearchBarHandler2>(searchBar, handler => AssertPlatformEdit(handler.QueryEditor));
@@ -73,6 +78,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(expectedText, queryEditor.Text);
 				Assert.Equal(expectedText, searchBar.Text);
+				Assert.Equal(expectedText, source.Text);
 				Assert.Equal(expectedText, Assert.Single(changes));
 			}
 		}
@@ -92,6 +98,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var searchBar = new InterfaceTransformSearchBar { TextTransform = TextTransform.Uppercase };
 			((ITextElement)searchBar).TextTransform = TextTransform.None;
+			if (material3 != RuntimeFeature.IsMaterial3Enabled)
+				expected = "aB";
 
 			if (material3)
 				await AttachAndRun<SearchBarHandler2>(searchBar, handler => AssertNativeEdit(handler.QueryEditor));

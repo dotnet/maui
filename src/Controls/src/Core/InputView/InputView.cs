@@ -331,7 +331,7 @@ namespace Microsoft.Maui.Controls
 #endif
 				// Normalize only when a built-in mapper will echo the native edit.
 				var transformedText = value;
-				if (value is not null && UsesDefaultTextMapping() && !IsPasswordInput)
+				if (value is not null && UsesEchoingTextMapping() && !IsPasswordInput)
 				{
 					var textElement = GetHandlerTextElement();
 					var transform = textElement?.TextTransform ?? TextTransform;
@@ -352,7 +352,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool UsesDefaultTextMapping()
+		bool UsesEchoingTextMapping()
 		{
 			if (Handler is not ElementHandler handler)
 				return false;
@@ -366,13 +366,16 @@ namespace Microsoft.Maui.Controls
 			return (this, handler) switch
 			{
 #if ANDROID
-				(Entry, EntryHandler2) => mapping == EntryHandler2.BuiltInTextMapping,
-				(Editor, EditorHandler2) => mapping == EditorHandler2.BuiltInTextMapping,
-				(SearchBar, SearchBarHandler2) => mapping == SearchBarHandler2.BuiltInTextMapping,
+				(Entry, EntryHandler2) => Entry.HasMaterial3TextMapping && mapping == EntryHandler2.BuiltInTextMapping,
+				(Editor, EditorHandler2) => Editor.HasMaterial3TextMapping && mapping == EditorHandler2.BuiltInTextMapping,
+				(SearchBar, SearchBarHandler2) => SearchBar.HasMaterial3TextMapping && mapping == SearchBarHandler2.BuiltInTextMapping,
+				(SearchBar, SearchBarHandler) => SearchBar.HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping,
+#else
+				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
 #endif
-				(Entry, IEntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
-				(Editor, IEditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
-				(SearchBar, ISearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
+				// Reusing the mapper through an interface doesn't install the stock native listeners.
+				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
+				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
 				_ => false
 			};
 		}

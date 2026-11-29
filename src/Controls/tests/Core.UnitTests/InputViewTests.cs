@@ -128,6 +128,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(TextTransform.Uppercase, "aB")]
+		[InlineData(TextTransform.Lowercase, "Ab")]
+		public void InterfaceHandlerReusingBuiltInMapperPreservesRawInput(TextTransform transform, string input)
+		{
+			var entry = new Entry { TextTransform = transform };
+			var source = new Entry { Text = "initial" };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			entry.Handler = new InterfaceEntryHandler();
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+			((ITextInput)entry).UpdateText(input);
+
+			Assert.Equal(input, entry.Text);
+			Assert.Equal(input, source.Text);
+			Assert.Equal(input, Assert.Single(changes));
+		}
+
+		class InterfaceEntryHandler : ViewHandler<IEntry, object>, IEntryHandler
+		{
+			public InterfaceEntryHandler() : base(EntryHandler.Mapper, EntryHandler.CommandMapper)
+			{
+			}
+
+			protected override object CreatePlatformView() => new object();
+		}
+
 		class BuiltInTextEntryHandler : EntryHandler
 		{
 			protected override object CreatePlatformView() => new object();

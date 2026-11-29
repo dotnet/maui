@@ -130,6 +130,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task Material3NonSecureNativeTextEditRaisesOneTransformedChange()
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var expected = RuntimeFeature.IsMaterial3Enabled ? "D" : "d";
 
 			await AttachAndRun<EntryHandler2>(entry, handler =>
 			{
@@ -141,9 +142,9 @@ namespace Microsoft.Maui.DeviceTests
 				var text = platformEntry.EditableText;
 				text.Replace(0, text.Length(), "d");
 
-				Assert.Equal("D", platformEntry.Text);
-				Assert.Equal("D", entry.Text);
-				Assert.Equal("D", Assert.Single(changes));
+				Assert.Equal(expected, platformEntry.Text);
+				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, Assert.Single(changes));
 			});
 		}
 

@@ -14,6 +14,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
+#if ANDROID
+		internal static bool HasMaterial3TextMapping { get; private set; }
+		internal static bool HasLegacyTextMapping { get; private set; }
+#endif
+
 		internal override void RemapForControls()
 		{
 			base.RemapForControls();
@@ -34,11 +39,13 @@ namespace Microsoft.Maui.Controls
 			{
 				// Material3 SearchBar handler mappings
 				SearchBarHandler2.Mapper.ReplaceMappingForControls<SearchBar, SearchBarHandler2>(nameof(Text), MapText);
+				HasMaterial3TextMapping = true;
 				SearchBarHandler2.Mapper.ReplaceMappingForControls<SearchBar, SearchBarHandler2>(nameof(TextTransform), MapText);
 			}
 			else
 			{
 				SearchBarHandler.Mapper.ReplaceMappingForControls<SearchBar, ISearchBarHandler>(nameof(Text), MapText);
+				HasLegacyTextMapping = true;
 				SearchBarHandler.Mapper.ReplaceMappingForControls<SearchBar, ISearchBarHandler>(nameof(TextTransform), MapText);
 			}
 #else
