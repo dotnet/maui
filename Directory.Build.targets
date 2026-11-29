@@ -2,6 +2,11 @@
 
   <Import Project="Sdk.targets" Sdk="Microsoft.DotNet.Arcade.Sdk" />
 
+  <!-- Keep Runtime Async scoped to the current .NET TFM so legacy and .NET Standard assets remain compatible. -->
+  <PropertyGroup Condition="$(TargetFramework.StartsWith('$(_MauiDotNetTfm)')) and !$([System.String]::Copy('$(Features)').Contains('runtime-async='))">
+    <Features>runtime-async=on;$(Features)</Features>
+  </PropertyGroup>
+
   <PropertyGroup>
     <!-- Don't ship .NET Standard packages by default, EXCEPT when a project explicitly opts in via
          <IsPackable>true</IsPackable> (e.g. the workload manifest and SDK packs, which are netstandard-only
