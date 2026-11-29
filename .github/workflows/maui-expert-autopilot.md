@@ -280,6 +280,9 @@ on:
           // Claude Opus 5.5 proposes first, in its own workflow; it then continues this fix round.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
           if (stage === 'fix' && !opusRun && source !== 'conflicts') stage = 'opus';
+          // On a comment, gh-aw checks out the PR head after setup, which would undo the round's own checkout (the
+          // conflict merge). Run the fix round as a dispatch instead.
+          if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
           core.setOutput('opus_run', opusRun);
           core.info(`#${number} @ ${head.slice(0, 7)}: ${stage}${source ? ` (${source}, round ${Math.max(round, 1)})` : ''}, on behalf of @${requester}.`);
           if (!current.has(LABEL) && stage !== 'done' && stage !== 'stop') {
@@ -311,7 +314,7 @@ on:
             ].join('\n'));
           }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
-          else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
+          else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
 
           // Fixes and conflict merges go to the PR itself. gh-aw pushes plain commits to this repository's PR
           // branches. publish_direct pushes, with the maintainer push token, the commits for a fork PR (when its
@@ -386,6 +389,16 @@ jobs:
                 : { pr_number: process.env.PR_NUMBER, suite: 'all', requested_by: process.env.REQUESTED_BY },
             });
             core.info(`#${process.env.PR_NUMBER}: requested ${review ? 'a MAUI expert review' : '/review run-tests'}.`);
+      - name: Run the fix round as a dispatch
+        if: needs.pre_activation.outputs.autopilot_stage == 'redispatch'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+              ref: context.payload.repository.default_branch, inputs: { pr_number: process.env.PR_NUMBER } });
+            core.info(`#${process.env.PR_NUMBER}: dispatched the fix round.`);
       - name: Request the Claude Opus 5.5 candidate
         if: needs.pre_activation.outputs.autopilot_stage == 'opus'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
