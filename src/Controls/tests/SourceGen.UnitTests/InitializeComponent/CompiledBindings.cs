@@ -134,11 +134,15 @@ public partial class TestPage
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
 				getter: source => (source.Foo?.Bar.Title, true),
 				setter,
-				handlers: new global::System.Tuple<global::System.Func<global::Test.TestPage, object?>, string>[]
+				listenerCount: 3,
+				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 				{
-					new(static source => source, "Foo"),
-					new(static source => source.Foo, "Bar"),
-					new(static source => source.Foo?.Bar, "Title"),
+					if (source is null) return;
+					listeners.Listen(source, "Foo");
+					if (source.Foo is not { } part1) return;
+					listeners.Listen(part1, "Bar");
+					if (source.Foo?.Bar is not { } part2) return;
+					listeners.Listen(part2, "Title");
 				})
 				{
 					Mode = extension.Mode,
@@ -272,10 +276,13 @@ public partial class TestPage
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
 				getter: source => (source.Product?.Size ?? default, true),
 				setter,
-				handlers: new global::System.Tuple<global::System.Func<global::Test.TestPage, object?>, string>[]
+				listenerCount: 2,
+				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 				{
-					new(static source => source, "Product"),
-					new(static source => source.Product, "Size"),
+					if (source is null) return;
+					listeners.Listen(source, "Product");
+					if (source.Product is not { } part1) return;
+					listeners.Listen(part1, "Size");
 				});
 		}
 	}
@@ -432,10 +439,13 @@ public partial class TestPage
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
 				getter: source => (source.Product?.Name, true),
 				setter,
-				handlers: new global::System.Tuple<global::System.Func<global::Test.TestPage, object?>, string>[]
+				listenerCount: 2,
+				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 				{
-					new(static source => source, "Product"),
-					new(static source => source.Product, "Name"),
+					if (source is null) return;
+					listeners.Listen(source, "Product");
+					if (source.Product is not { } part1) return;
+					listeners.Listen(part1, "Name");
 				});
 		}
 	}
@@ -686,10 +696,13 @@ public partial class TestPage
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
 				getter: source => (source.CurrentPerson?.Id ?? extension.TargetNullValue as int? ?? default, true),
 				setter,
-				handlers: new global::System.Tuple<global::System.Func<global::Test.TestPage, object?>, string>[]
+				listenerCount: 2,
+				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 				{
-					new(static source => source, "CurrentPerson"),
-					new(static source => source.CurrentPerson, "Id"),
+					if (source is null) return;
+					listeners.Listen(source, "CurrentPerson");
+					if (source.CurrentPerson is not { } part1) return;
+					listeners.Listen(part1, "Id");
 				})
 			{
 				TargetNullValue = extension.TargetNullValue,
@@ -769,10 +782,9 @@ public class TestViewModel
 		// Verify setter is null for self-bindings (not writable)
 		Assert.Contains("global::System.Action<global::Test.TestViewModel, global::Test.TestViewModel>? setter = null;", generated, StringComparison.Ordinal);
 
-		// Verify handlers array is empty for self-bindings (no items in the array)
+		// Verify that self-bindings don't observe any property
 		// Use regex to match the empty array pattern without relying on exact whitespace
-		var emptyHandlersPattern = @"handlers:\s*new\s+global::System\.Tuple<global::System\.Func<global::Test\.TestViewModel,\s*object\?>,\s*string>\[\]\s*\{\s*\}";
-		Assert.Matches(emptyHandlersPattern, generated);
+		Assert.Matches(@"listenerCount:\s*0,\s*subscriber:\s*null\)", generated);
 	}
 
 	[Fact]
