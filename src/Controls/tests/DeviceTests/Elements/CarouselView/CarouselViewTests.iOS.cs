@@ -469,6 +469,104 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task CurrentItemChangedCanRedirectSelectionDuringBoundsRestoration(bool loop, bool redirectPosition, bool redirectCurrentItem)
+		{
+			SetupBuilder();
+
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var indicator = new IndicatorView();
+			var carousel = new CarouselView
+			{
+				Loop = loop,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IndicatorView = indicator,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				int target = redirectCurrentItem ? 4 : 2;
+				bool redirected = false;
+				int scrollRequests = 0;
+				carousel.ScrollToRequested += (_, _) => scrollRequests++;
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (redirected || !ReferenceEquals(args.CurrentItem, items[3]))
+						return;
+
+					redirected = true;
+					if (redirectPosition)
+						carousel.Position = 2;
+					if (redirectCurrentItem)
+						carousel.CurrentItem = items[4];
+				};
+
+				controller.UpdateResizeState();
+				var bounds = collectionView.Bounds;
+				var resizedWidth = bounds.Width - 40;
+				carousel.WidthRequest = (double)resizedWidth;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
+				controller.UpdateResizeState();
+				Assert.True(controller.IsRotatingOrResizing());
+				Assert.Equal(0, controller.PositionBeforeBoundsChange);
+
+				carousel.Position = 3;
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				Assert.False(redirected);
+
+				collectionView.SetNeedsLayout();
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+				collectionView.CollectionViewLayout.InvalidateLayout();
+				collectionView.LayoutIfNeeded();
+
+				if (OperatingSystem.IsIOSVersionAtLeast(26))
+				{
+					// Verify the redirect survives the deferred Position mapper as well.
+					await Task.Delay(200);
+					collectionView.LayoutIfNeeded();
+				}
+
+				bool IsTargetCentered()
+				{
+					var indexPath = controller.GetScrollToIndexPath(target);
+					var cell = collectionView.CellForItem(indexPath);
+					if (cell is null || cell.Hidden || cell.Bounds.Width <= 0)
+						return false;
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var visibleBounds = collectionView.Bounds;
+					return Math.Abs((double)(frame.X + frame.Width / 2 -
+						(visibleBounds.X + visibleBounds.Width / 2))) <= 1;
+				}
+
+				await AssertEventually(() => redirected &&
+					!controller.IsRotatingOrResizing() &&
+					controller.PositionBeforeBoundsChange == -1 &&
+					carousel.Position == target &&
+					ReferenceEquals(carousel.CurrentItem, items[target]) &&
+					indicator.Position == target &&
+					IsTargetCentered(),
+					message: "The selection requested by CurrentItemChanged did not supersede bounds restoration.");
+				Assert.Equal(0, scrollRequests);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

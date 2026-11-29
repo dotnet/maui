@@ -230,8 +230,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (_positionBeforeBoundsChange == position)
 			{
+				var source = ItemsSource;
 				_gotoPosition = position;
 				SetPosition(position);
+
+				if (_gotoPosition != -1 || _positionBeforeBoundsChange < 0 ||
+					source is null || !ReferenceEquals(source, ItemsSource))
+				{
+					return;
+				}
+
+				// A mapper for the restored item can overwrite a Position redirect in the snapshot.
+				// Prefer a deferred CurrentItem that matches the snapshot; otherwise use the final Position.
+				var deferredPosition = _positionBeforeBoundsChange;
+				bool redirectCurrentItem = deferredPosition != position && carousel.CurrentItem is { } currentItem &&
+					GetIndexForItem(currentItem).Row == deferredPosition;
+				var redirectedPosition = redirectCurrentItem ? deferredPosition : carousel.Position;
+				if (redirectedPosition >= 0 && redirectedPosition < source.ItemCount && redirectedPosition != position &&
+					LayoutFactory2.IsIndexPathValid(GetScrollToIndexPath(redirectedPosition), CollectionView))
+				{
+					CancelBoundsChangeRestoration();
+					ScrollToPosition(redirectedPosition, position,
+						redirectCurrentItem ? carousel.AnimateCurrentItemChanges : carousel.AnimatePositionChanges);
+				}
 			}
 		}
 
