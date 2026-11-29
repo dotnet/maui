@@ -2,7 +2,6 @@
 
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +9,7 @@ using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
+using Android.Runtime;
 using Android.Views;
 using Java.Nio;
 using Microsoft.Maui.ApplicationModel;
@@ -265,12 +265,25 @@ namespace Microsoft.Maui.Media
 		}
 
 		Task<byte[]> PlatformToPixelBufferAsync()
+			=> Task.FromResult(CopyPixelsToManagedArray(bmp));
+
+		internal static unsafe byte[] CopyPixelsToManagedArray(Bitmap bitmap)
 		{
-			var byteBuffer = ByteBuffer.AllocateDirect(bmp.ByteCount);
-			bmp.CopyPixelsToBuffer(byteBuffer);
-			byte[] byt = new byte[bmp.ByteCount];
-			Marshal.Copy(byteBuffer.GetDirectBufferAddress(), byt, 0, bmp.ByteCount);
-			return Task.FromResult(byt);
+			if (bitmap.ByteCount == 0)
+				return [];
+
+			var pixels = new byte[bitmap.ByteCount];
+			fixed (byte* pixelsPointer = pixels)
+			{
+				using var buffer = Java.Lang.Object.GetObject<ByteBuffer>(
+					JNIEnv.NewDirectByteBuffer((nint)pixelsPointer, pixels.LongLength),
+					JniHandleOwnership.TransferLocalRef)
+					?? throw new InvalidOperationException("Unable to create a direct byte buffer.");
+
+				bitmap.CopyPixelsToBuffer(buffer);
+			}
+
+			return pixels;
 		}
 
 		static Bitmap.CompressFormat ToCompressFormat(ScreenshotFormat format) =>
