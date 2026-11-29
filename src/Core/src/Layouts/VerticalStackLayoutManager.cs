@@ -50,7 +50,6 @@ namespace Microsoft.Maui.Layouts
 			double stackHeight = padding.Top + bounds.Y;
 			double left = padding.Left + bounds.X;
 			double width = Math.Max(0, bounds.Width - padding.HorizontalThickness);
-			double spacing = Stack.Spacing;
 
 			for (int n = 0; n < Stack.Count; n++)
 			{
@@ -63,7 +62,7 @@ namespace Microsoft.Maui.Layouts
 
 				var destination = new Rect(left, stackHeight, width, child.DesiredSize.Height);
 				child.Arrange(destination);
-				stackHeight += destination.Height + spacing;
+				stackHeight += destination.Height + Stack.Spacing;
 			}
 			return new Size(bounds.Width, bounds.Height);
 		}

@@ -40,10 +40,12 @@ namespace Microsoft.Maui.Layouts
 			var horizontalAlignment = view.HorizontalLayoutAlignment;
 			var verticalAlignment = view.VerticalLayoutAlignment;
 
-			bool isWidthExplicit = IsExplicitSet(view.Width);
-			bool isHeightExplicit = IsExplicitSet(view.Height);
-			double maximumWidth = view.MaximumWidth;
-			double maximumHeight = view.MaximumHeight;
+			bool isWidthExplicit = horizontalAlignment == LayoutAlignment.Fill && IsExplicitSet(view.Width);
+			bool isHeightExplicit = verticalAlignment == LayoutAlignment.Fill && IsExplicitSet(view.Height);
+			double maximumWidth = horizontalAlignment == LayoutAlignment.Fill && !isWidthExplicit
+				? view.MaximumWidth : double.PositiveInfinity;
+			double maximumHeight = verticalAlignment == LayoutAlignment.Fill && !isHeightExplicit
+				? view.MaximumHeight : double.PositiveInfinity;
 
 			// We need to determine the width the element wants to consume; normally that's the element's DesiredSize.Width
 			var consumedWidth = desiredSize.Width;

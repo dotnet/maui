@@ -13,10 +13,11 @@ namespace Microsoft.Maui.UnitTests.Layouts
 	public class LayoutDiagnosticsTests
 	{
 		[Fact]
-		public void MeasureAndArrangeEmitActivitiesWithTagsWhenListening()
+		public void MeasureAndArrangeStopActivitiesWithTagsAfterHandlerDisconnects()
 		{
 			var diagnostics = CreateDiagnosticsManager(new TestMeterFactory());
 			var view = CreateView(diagnostics);
+			var handler = view.Handler;
 
 			var activities = new List<Activity>();
 			using var listener = new ActivityListener
@@ -29,10 +30,13 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			using (DiagnosticInstrumentation.StartLayoutMeasure(view))
 			{
+				view.Handler = null;
 			}
 
+			view.Handler = handler;
 			using (DiagnosticInstrumentation.StartLayoutArrange(view))
 			{
+				view.Handler = null;
 			}
 
 			Assert.Collection(activities,
@@ -67,15 +71,7 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			};
 			meterListener.SetMeasurementEventCallback<int>((instrument, value, tags, state) =>
 			{
-				object tag = null;
-				foreach (var t in tags)
-				{
-					if (t.Key == "element.type")
-					{
-						tag = t.Value;
-					}
-				}
-				measurements.Add((instrument.Name, value, tag));
+				measurements.Add((instrument.Name, value, GetElementType(tags)));
 			});
 			meterListener.Start();
 
@@ -98,10 +94,68 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void MeasureAndArrangeRecordDurationsWithOnlyHistogramListeners()
+		{
+			using var meterFactory = new TestMeterFactory();
+			var diagnostics = CreateDiagnosticsManager(meterFactory);
+			var view = CreateView(diagnostics);
+
+			using var activityListener = new ActivityListener
+			{
+				ShouldListenTo = source => ReferenceEquals(source, diagnostics.ActivitySource),
+				Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
+			};
+			ActivitySource.AddActivityListener(activityListener);
+
+			var measurements = new List<(string Name, object Tag)>();
+			using var meterListener = new MeterListener
+			{
+				InstrumentPublished = (instrument, listener) =>
+				{
+					if (ReferenceEquals(instrument.Meter, diagnostics.Meter) && instrument is Histogram<int>)
+					{
+						listener.EnableMeasurementEvents(instrument);
+					}
+				}
+			};
+			meterListener.SetMeasurementEventCallback<int>((instrument, value, tags, state) =>
+				measurements.Add((instrument.Name, GetElementType(tags))));
+			meterListener.Start();
+
+			using (DiagnosticInstrumentation.StartLayoutMeasure(view))
+			{
+			}
+
+			using (DiagnosticInstrumentation.StartLayoutArrange(view))
+			{
+			}
+
+			Assert.Equal(
+				new[]
+				{
+					("maui.layout.measure_duration", (object)typeof(ViewStub).FullName),
+					("maui.layout.arrange_duration", (object)typeof(ViewStub).FullName),
+				},
+				measurements);
+		}
+
+		[Fact]
 		public void MeasureAndArrangeEmitNothingWithoutListeners()
 		{
-			var diagnostics = CreateDiagnosticsManager(meterFactory: null);
+			using var meterFactory = new TestMeterFactory();
+			var tagger = new CountingTagger();
+			var diagnostics = new DiagnosticsManager(
+				new IDiagnosticMetrics[] { new LayoutDiagnosticMetrics() },
+				new IDiagnosticTagger[] { tagger },
+				meterFactory);
 			var view = CreateView(diagnostics);
+
+			var metrics = diagnostics.GetMetrics<LayoutDiagnosticMetrics>();
+			Assert.NotNull(metrics);
+			Assert.NotNull(metrics.MeasureCounter);
+			Assert.NotNull(metrics.MeasureHistogram);
+			Assert.NotNull(metrics.ArrangeCounter);
+			Assert.NotNull(metrics.ArrangeHistogram);
 
 			var measure = DiagnosticInstrumentation.StartLayoutMeasure(view);
 			var arrange = DiagnosticInstrumentation.StartLayoutArrange(view);
@@ -113,6 +167,8 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			measure.Value.Dispose();
 			arrange.Value.Dispose();
+
+			Assert.Equal(0, tagger.Count);
 		}
 
 		[Fact]
@@ -122,6 +178,17 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			Assert.Null(DiagnosticInstrumentation.StartLayoutMeasure(view));
 			Assert.Null(DiagnosticInstrumentation.StartLayoutArrange(view));
+		}
+
+		static object GetElementType(ReadOnlySpan<KeyValuePair<string, object>> tags)
+		{
+			foreach (var tag in tags)
+			{
+				if (tag.Key == "element.type")
+					return tag.Value;
+			}
+
+			return null;
 		}
 
 		static DiagnosticsManager CreateDiagnosticsManager(IMeterFactory meterFactory) =>
@@ -143,6 +210,13 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			handler.MauiContext.Returns(context);
 
 			return new ViewStub { Handler = handler };
+		}
+
+		sealed class CountingTagger : IDiagnosticTagger
+		{
+			public int Count { get; private set; }
+
+			public void AddTags(object source, ref TagList tagList) => Count++;
 		}
 
 		sealed class TestMeterFactory : IMeterFactory

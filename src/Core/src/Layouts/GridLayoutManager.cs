@@ -35,10 +35,9 @@ namespace Microsoft.Maui.Layouts
 
 			_gridStructure.PrepareForArrange(bounds.Size);
 
-			for (int n = 0; n < Grid.Count; n++)
+			// Preserve the collection's fail-fast behavior if a child changes it during arrange.
+			foreach (var view in Grid)
 			{
-				var view = Grid[n];
-
 				if (view.Visibility == Visibility.Collapsed)
 				{
 					continue;

@@ -1202,6 +1202,24 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void ArrangeThrowsWhenChildrenChangeDuringArrange()
+		{
+			var first = CreateTestView(new Size(10, 10));
+			var second = CreateTestView(new Size(10, 10));
+			var children = new List<IView> { first, second };
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto", children: children);
+			grid.Count.Returns(_ => children.Count);
+			SetLocation(grid, first);
+			SetLocation(grid, second);
+
+			first.When(view => view.Arrange(Arg.Any<Rect>())).Do(_ => children.Remove(first));
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(100, 100);
+			Assert.Throws<InvalidOperationException>(() => manager.ArrangeChildren(new Rect(0, 0, 100, 100)));
+		}
+
+		[Fact]
 		public void DoesNotIgnoreHiddenViews()
 		{
 			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
