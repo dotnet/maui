@@ -1,9 +1,15 @@
+using System;
 using CoreGraphics;
 
 namespace Microsoft.Maui.Platform;
 
 internal struct ButtonCornerRadiusLayout
 {
+	internal const string DisableResizeMappingSwitch = "Microsoft.Maui.DisableAppleButtonCornerRadiusResizeMapping";
+
+	internal static bool IsResizeMappingEnabled =>
+		!(AppContext.TryGetSwitch(DisableResizeMappingSwitch, out var disabled) && disabled);
+
 	CGSize _lastSize;
 
 	internal ButtonCornerRadiusLayout(CGSize size)

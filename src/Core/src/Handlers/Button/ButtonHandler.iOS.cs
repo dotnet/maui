@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		readonly ButtonEventProxy _proxy = new ButtonEventProxy();
+		readonly bool _mapCornerRadiusOnResize = ButtonCornerRadiusLayout.IsResizeMappingEnabled;
 		ButtonCornerRadiusLayout _cornerRadiusLayout;
 
 		protected override void SetupContainer()
@@ -32,7 +33,8 @@ namespace Microsoft.Maui.Handlers
 			if (ContainerView is WrapperView wrapperView)
 			{
 				wrapperView.CrossPlatformLayout = VirtualView as ICrossPlatformLayout;
-				wrapperView.LayoutListener = this;
+				if (_mapCornerRadiusOnResize)
+					wrapperView.LayoutListener = this;
 			}
 		}
 
@@ -46,7 +48,8 @@ namespace Microsoft.Maui.Handlers
 
 		void UpdateCornerRadiusOnLayout(UIView platformView)
 		{
-			if (_cornerRadiusLayout.SizeChanged(platformView.Bounds.Size))
+			if (_cornerRadiusLayout.SizeChanged(platformView.Bounds.Size) &&
+				((IViewHandler)this).VirtualView is IButtonStroke { CornerRadius: >= 0 })
 				UpdateValue(nameof(IButtonStroke.CornerRadius));
 		}
 
@@ -102,6 +105,12 @@ namespace Microsoft.Maui.Handlers
 
 		public override void PlatformArrange(Rect rect)
 		{
+			if (!_mapCornerRadiusOnResize)
+			{
+				base.PlatformArrange(rect);
+				return;
+			}
+
 			var platformView = ((IPlatformViewHandler)this).PlatformView;
 			var virtualView = ((IViewHandler)this).VirtualView;
 			base.PlatformArrange(rect);

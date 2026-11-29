@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,43 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonHandlerTests
 	{
+		[Theory]
+		[InlineData(10, true)]
+		[InlineData(-1, false)]
+		public Task CornerRadiusMapperDoesNotRunOnResizeWithOptOutOrUnsetRadius(int radius, bool optOut) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var mapCount = 0;
+				var mapper = new PropertyMapper<IButton, IButtonHandler>(ButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => mapCount++);
+
+				var switchName = ButtonCornerRadiusLayout.DisableResizeMappingSwitch;
+				AppContext.TryGetSwitch(switchName, out var previousValue);
+				ButtonHandler handler;
+				try
+				{
+					AppContext.SetSwitch(switchName, optOut);
+					handler = new ButtonHandler(mapper);
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previousValue);
+				}
+
+				InitializeViewHandler(new ButtonStub { CornerRadius = radius, DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50) }, handler);
+				var initialMapCount = mapCount;
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 80, 40));
+
+				var wrapper = Assert.IsAssignableFrom<WrapperView>(handler.ContainerView);
+				wrapper.Bounds = new CGRect(0, 0, 120, 60);
+				wrapper.SetNeedsLayout();
+				wrapper.LayoutIfNeeded();
+
+				Assert.Equal(initialMapCount, mapCount);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(initialMapCount + 1, mapCount);
+			});
+
 		[Fact]
 		public Task PlatformArrangeAllowsDisconnectFromFrameCommand() => InvokeOnMainThreadAsync(() =>
 		{
