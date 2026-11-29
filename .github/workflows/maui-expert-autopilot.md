@@ -46,6 +46,9 @@ on:
     - name: Decide the next step of the loop
       id: state
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
+        HAS_PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN != '' }}
       with:
         script: |
           const LABEL = 's/autopilot-running';
@@ -310,8 +313,18 @@ on:
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
 
-          // Fork PRs, and PRs rebased to resolve conflicts, are finished in an autopilot/pr-<n> follow-up PR.
-          const isFork = pr.head.repo?.full_name !== pr.base.repo.full_name || conflicting;
+          // Fixes and conflict merges go to the PR itself. gh-aw pushes plain commits to this repository's PR
+          // branches. publish_direct pushes, with the maintainer push token, the commits for a fork PR (when its
+          // author allows edits by maintainers and its branch isn't the fork's default branch) and conflict merges
+          // (which bring in the base's workflow changes). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
+          const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
+          const hasPushToken = process.env.HAS_PUSH_TOKEN === 'true';
+          const pushable = !fork || (hasPushToken && pr.maintainer_can_modify && !!pr.head.repo &&
+            pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref);
+          const isFork = !pushable || (conflicting && !hasPushToken);
+          const publish = isFork ? 'follow_up_pr' : (fork || conflicting) ? 'workflow' : 'push_to_pull_request_branch';
+          core.setOutput('publish', publish);
+          core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
           core.setOutput('stage', stage);
           core.setOutput('source', source);
           core.setOutput('requested_by', requester);
@@ -337,6 +350,8 @@ jobs:
       autopilot_base_ref: ${{ steps.state.outputs.base_ref }}
       autopilot_head_sha: ${{ steps.state.outputs.head_sha }}
       autopilot_is_fork: ${{ steps.state.outputs.is_fork }}
+      autopilot_push_repo: ${{ steps.state.outputs.push_repo }}
+      autopilot_publish: ${{ steps.state.outputs.publish }}
       autopilot_requested_by: ${{ steps.state.outputs.requested_by }}
       autopilot_loop_start: ${{ steps.state.outputs.loop_start }}
       autopilot_pr_title: ${{ steps.state.outputs.pr_title }}
@@ -399,10 +414,107 @@ jobs:
       pr_number: ${{ needs.pre_activation.outputs.autopilot_pr }}
     steps:
       - run: echo "Autopilot publishes only to the PR it is driving."
+  publish_direct:
+    # Pushes what gh-aw can't: a fork PR's fix commits, and a conflicts round's merge of the base (which brings in
+    # the base's workflow changes). The agent job bundles the commits and writes the change the agent authored as
+    # aw-autopilot-publish.patch, which threat detection reviews. This job pushes only when detection passed, the
+    # patch regenerated from the bundle matches the reviewed one byte for byte, and the change stays in src/: plain
+    # commits on the PR head, or exactly one merge whose files outside src/ are what Git merges on its own.
+    needs: [pre_activation, activation, agent, detection]
+    if: >-
+      always() && !cancelled() && needs.pre_activation.outputs.autopilot_publish == 'workflow' &&
+      needs.agent.result == 'success'
+    runs-on: ubuntu-latest
+    environment: copilot-pat-pool
+    permissions:
+      contents: read
+      pull-requests: read
+    timeout-minutes: 15
+    steps:
+      - name: Download the commits
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: autopilot-publish
+          path: /tmp/autopilot-publish
+      - name: Download the reviewed patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent
+          path: /tmp/autopilot-agent
+      - name: Check and push the commits
+        env:
+          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DETECTION: ${{ needs.detection.outputs.detection_conclusion }}
+          PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+          PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
+          BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
+          HEAD_REF: ${{ needs.pre_activation.outputs.autopilot_head_ref }}
+          PUSH_REPO: ${{ needs.pre_activation.outputs.autopilot_push_repo }}
+          SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
+        run: |
+          set -euo pipefail
+          DIR=/tmp/autopilot-publish
+          if [ "$(jq -r '.commits' "${DIR}/publish.json")" != "true" ]; then echo "The round committed nothing to publish."; exit 0; fi
+          if [ "${DETECTION}" != "success" ]; then
+            echo "::error::Threat detection did not review the commits (conclusion: '${DETECTION}'), so they are not pushed."; exit 1
+          fi
+          # The PR must still be open, on the same branch and head this round worked on.
+          STATE="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '[.state, .head.repo.full_name, .head.ref, .head.sha] | join(" ")')"
+          if [ "${STATE}" != "open ${PUSH_REPO} ${HEAD_REF} ${PR_HEAD}" ]; then
+            echo "::error::The PR changed since this round started (${STATE}); nothing is pushed."; exit 1
+          fi
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init -q repo && cd repo
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base" "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
+          git cat-file -e "${PR_HEAD}^{commit}"
+          git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
+          NEW="$(git rev-parse refs/autopilot/new)"
+          [ "${NEW}" = "$(jq -r '.head' "${DIR}/publish.json")" ] || { echo "::error::The bundle is not the recorded commit."; exit 1; }
+          if [ "${SOURCE}" = "conflicts" ]; then
+            # Exactly one merge commit: the PR head, then a commit of the base branch.
+            read -r _ FIRST BASE_SHA EXTRA <<< "$(git rev-list --parents -n 1 "${NEW}")"
+            if [ "${FIRST}" != "${PR_HEAD}" ] || [ -z "${BASE_SHA}" ] || [ -n "${EXTRA}" ] ||
+               ! git merge-base --is-ancestor "${BASE_SHA}" refs/autopilot/base; then
+              echo "::error::${NEW} is not a merge of a ${BASE_REF} commit into ${PR_HEAD}."; exit 1
+            fi
+            # The agent authored only the difference from Git's own merge.
+            FROM="$(git merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
+            git diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${NEW}" > /tmp/regenerated.patch
+          else
+            # Plain commits on the PR head.
+            git merge-base --is-ancestor "${PR_HEAD}" "${NEW}" || { echo "::error::${NEW} does not build on ${PR_HEAD}."; exit 1; }
+            [ -z "$(git rev-list --merges "${PR_HEAD}..${NEW}")" ] || { echo "::error::Merge commits are not allowed in a fix round."; exit 1; }
+            FROM="${PR_HEAD}"
+            git format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
+          fi
+          # Threat detection reviewed exactly this change.
+          if ! cmp -s /tmp/regenerated.patch /tmp/autopilot-agent/aw-autopilot-publish.patch; then
+            echo "::error::The commits don't match the patch threat detection reviewed."; exit 1
+          fi
+          # Same limits as gh-aw's push: only src/, and no protected files.
+          PROTECTED='^(package\.json|global\.json|NuGet\.Config|Directory\.Packages\.props|package-lock\.json|yarn\.lock|CODEOWNERS|README\.md|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|DESIGN\.md)$'
+          BAD=""
+          while IFS= read -r FILE; do
+            [ -n "${FILE}" ] || continue
+            if [[ ! "${FILE}" =~ ^src/ ]] || [[ "$(basename "${FILE}")" =~ ${PROTECTED} ]]; then BAD="${BAD} ${FILE}"; fi
+          done < <(git diff --name-only --no-renames "${FROM}" "${NEW}")
+          if [ -n "${BAD}" ]; then echo "::error::The round changes files it may not change:${BAD}"; exit 1; fi
+          git diff --stat "${FROM}" "${NEW}"
+          # The fetch above skipped file contents; get the ones the push may have to send (git push never fetches them).
+          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' |
+            git fetch -q --no-tags --no-write-fetch-head --stdin origin
+          # Only if the branch is still exactly at the head this round worked on.
+          AUTH="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${AUTH}"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" push -q --force-with-lease="refs/heads/${HEAD_REF}:${PR_HEAD}" \
+            "https://github.com/${PUSH_REPO}.git" "${NEW}:refs/heads/${HEAD_REF}"
+          echo "Pushed ${NEW} to ${PUSH_REPO}:${HEAD_REF}."
   next_round:
     # After a fix is published, continue the loop with an expert review of the new head. Runs even
     # when a reply or resolution failed: whether the head moved decides if the loop continues.
-    needs: [pre_activation, activation, agent, safe_outputs]
+    needs: [pre_activation, activation, agent, safe_outputs, publish_direct]
     if: always() && !cancelled() && needs.agent.result != 'skipped'
     runs-on: ubuntu-slim
     permissions:
@@ -451,6 +563,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           AGENT_RESULT: ${{ needs.agent.result }}
           SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
+          PUBLISH_DIRECT_RESULT: ${{ needs.publish_direct.result }}
           OPUS_RUN: ${{ needs.pre_activation.outputs.autopilot_opus_run }}
           LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
@@ -519,7 +632,8 @@ jobs:
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
             // A failed threat detection skips publishing; count that like a failed agent.
-            const failed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT);
+            const failed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+              process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // A Copilot API rate limit (429) clears on its own; retrying at once just hits it again.
             const errors = failed ? await collectErrors() : { text: '', rateLimited: false };
             const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
@@ -655,8 +769,10 @@ checkout:
 
 steps:
   - name: Check out the pull request head
+    id: autopilot_checkout
     env:
       PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+      PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
       SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
       ROUND: ${{ needs.pre_activation.outputs.autopilot_round }}
       LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
@@ -667,6 +783,7 @@ steps:
       HEAD_REF: ${{ needs.pre_activation.outputs.autopilot_head_ref }}
       BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
       IS_FORK: ${{ needs.pre_activation.outputs.autopilot_is_fork }}
+      PUBLISH: ${{ needs.pre_activation.outputs.autopilot_publish }}
     run: |
       set -euo pipefail
       # The workflow checkout is trusted (default or base branch). Keep its coding guidance.
@@ -678,6 +795,11 @@ steps:
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
       git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
+      if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
+        echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
+      fi
+      echo "base_sha=$(git rev-parse "refs/remotes/origin/${BASE_REF}")" >> "${GITHUB_OUTPUT}"
       if [ "${IS_FORK}" = "true" ]; then
         WORK_BRANCH="autopilot/pr-${PR_NUMBER}"
       else
@@ -686,7 +808,16 @@ steps:
         git update-ref "refs/remotes/origin/${HEAD_REF}" "refs/remotes/origin/pr-${PR_NUMBER}"
       fi
       CONFLICT_AUTHOR=""
-      if [ "${SOURCE}" = "conflicts" ]; then
+      MERGE_MODE=false
+      if [ "${SOURCE}" = "conflicts" ] && [ "${PUBLISH}" = "workflow" ]; then
+        # Merge the base into the PR branch; publish_direct pushes the merge after checking it.
+        MERGE_MODE=true
+        git checkout -B "${WORK_BRANCH}" "refs/remotes/origin/pr-${PR_NUMBER}"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git merge --no-ff --no-commit -m "Merge ${BASE_REF} into ${HEAD_REF}" "refs/remotes/origin/${BASE_REF}" || true
+        PR_STAGE=2; BASE_STAGE=3
+      elif [ "${SOURCE}" = "conflicts" ]; then
         # Rebase the PR's net change onto the base tip as one commit. Pushing a merge with the base would bring
         # in its workflow and build changes, which neither GITHUB_TOKEN nor the allowed-files list permits.
         CONFLICT_AUTHOR="$(git log --reverse --format='%an <%ae>' "refs/remotes/origin/${BASE_REF}..refs/remotes/origin/pr-${PR_NUMBER}" | head -1)"
@@ -695,11 +826,14 @@ steps:
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git merge --squash "refs/remotes/origin/pr-${PR_NUMBER}" || true
+        PR_STAGE=3; BASE_STAGE=2
+      fi
+      if [ "${SOURCE}" = "conflicts" ]; then
         # PublicAPI.Unshipped.txt entries are a set: base entries, plus the PR's added ones, minus its removed ones.
         for FILE in $(git diff --name-only --diff-filter=U | grep -E '(^|/)PublicAPI\.Unshipped\.txt$' || true); do
           git show ":1:${FILE}" > /tmp/api-base 2>/dev/null || : > /tmp/api-base
-          git show ":2:${FILE}" > /tmp/api-ours
-          git show ":3:${FILE}" > /tmp/api-pr
+          git show ":${BASE_STAGE}:${FILE}" > /tmp/api-ours
+          git show ":${PR_STAGE}:${FILE}" > /tmp/api-pr
           { grep -vxFf /tmp/api-pr /tmp/api-base > /tmp/api-removed || true; }
           { grep -vxFf /tmp/api-base /tmp/api-pr | grep -vxFf /tmp/api-ours > /tmp/api-added || true; }
           { grep -vxFf /tmp/api-removed /tmp/api-ours || true; cat /tmp/api-added; } > "${FILE}"
@@ -708,8 +842,12 @@ steps:
         {
           echo "# Merge conflicts with ${BASE_REF}"
           echo
-          echo "The PR's changes were applied onto the tip of \`${BASE_REF}\` on \`${WORK_BRANCH}\`."
-          echo "PublicAPI.Unshipped.txt conflicts were resolved by combining the entries. Commit author: ${CONFLICT_AUTHOR}"
+          if [ "${MERGE_MODE}" = "true" ]; then
+            echo "\`${BASE_REF}\` is being merged into the PR branch on \`${WORK_BRANCH}\` (\`git merge\`, not committed yet)."
+          else
+            echo "The PR's changes were applied onto the tip of \`${BASE_REF}\` on \`${WORK_BRANCH}\`."
+          fi
+          echo "PublicAPI.Unshipped.txt conflicts were resolved by combining the entries. Commit author: ${CONFLICT_AUTHOR:-github-actions[bot]}"
           echo
           echo "Still conflicting:"
           git diff --name-only --diff-filter=U | sed 's/^/- /'
@@ -722,14 +860,23 @@ steps:
       # The Copilot CLI loads agents, skills and instructions from the working tree. Overlay the
       # trusted .github/ and AGENTS.md so a PR cannot change the agent's instructions, and hide the
       # overlay from git so it is never committed.
+      # A merge in progress keeps its merged .github/ and AGENTS.md in the index, so the merge commit gets them.
+      MERGED_INDEX="$(git ls-files -s -- .github AGENTS.md)"
       git checkout "${TRUSTED_SHA}" -- .github AGENTS.md
       git reset -q -- .github AGENTS.md
+      if [ "${MERGE_MODE}" = "true" ]; then
+        git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --force-remove --
+        printf '%s\n' "${MERGED_INDEX}" | grep -v '^$' | git update-index --index-info
+      fi
       git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --skip-worktree
       printf '/.github/\n/AGENTS.md\n' >> .git/info/exclude
 
       git config user.name "github-actions[bot]"
       git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      if [ "${SOURCE}" = "conflicts" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
+      BASE_SHA="$(git rev-parse "refs/remotes/origin/${BASE_REF}")"
+      if [ "${MERGE_MODE}" = "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
+        git commit -q --no-edit -m "Merge ${BASE_REF} into ${HEAD_REF}" -m "Merged by MAUI Autopilot to resolve merge conflicts."
+      elif [ "${SOURCE}" = "conflicts" ] && [ "${MERGE_MODE}" != "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
         git commit -q --author="${CONFLICT_AUTHOR}" -m "Changes from #${PR_NUMBER}, rebased on ${BASE_REF}" \
           -m "Rebased by MAUI Autopilot to resolve merge conflicts."
       fi
@@ -748,8 +895,9 @@ steps:
       jq -n --arg pr "${PR_NUMBER}" --arg head "${HEAD_REF}" --arg base "${BASE_REF}" \
         --arg fork "${IS_FORK}" --arg branch "${WORK_BRANCH}" --arg sha "$(git rev-parse HEAD)" \
         --arg mb "${MERGE_BASE}" --arg source "${SOURCE}" --arg round "${ROUND}" --arg loop_start "${LOOP_START}" \
-        --arg title "${PR_TITLE}" --arg author "${PR_AUTHOR}" \
-        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start}' \
+        --arg title "${PR_TITLE}" --arg author "${PR_AUTHOR}" --arg merge "${MERGE_MODE}" --arg publish "${PUBLISH}" \
+        --arg pr_head "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" --arg base_sha "${BASE_SHA}" \
+        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha}' \
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
 
@@ -854,6 +1002,64 @@ steps:
         echo "No usable Claude Opus 5.5 candidate from run ${OPUS_RUN}."
       fi
 
+post-steps:
+  - name: Bundle the commits for publish_direct
+    # publish_direct pushes them after threat detection, which reviews the change the agent authored
+    # (aw-autopilot-publish.patch): the fix commits, or a merge's difference from Git's own merge. The agent could
+    # write to the workspace's .git and to /tmp/gh-aw, so this step starts clean, takes the PR head and base from
+    # trusted step outputs, and runs git in a fresh repository that only borrows the workspace's objects.
+    # publish_direct regenerates the patch from the bundle and pushes only if it matches the reviewed one exactly.
+    if: always() && needs.pre_activation.outputs.autopilot_publish == 'workflow'
+    env:
+      SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
+      PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
+      BASE_SHA: ${{ steps.autopilot_checkout.outputs.base_sha }}
+    run: |
+      set -euo pipefail
+      OUT="${RUNNER_TEMP}/autopilot-publish"
+      rm -rf "${OUT}" /tmp/gh-aw/aw-autopilot-publish.patch
+      mkdir -p "${OUT}"
+      echo '{"commits": false}' > "${OUT}/publish.json"
+      # The workspace's HEAD, read without running git in it (its config is not trusted).
+      WS="${GITHUB_WORKSPACE}/.git"
+      HEAD="$(cat "${WS}/HEAD")"
+      if [[ "${HEAD}" =~ ^ref:\ (refs/heads/[A-Za-z0-9._/-]+)$ ]]; then
+        REF="${BASH_REMATCH[1]}"
+        HEAD="$(cat "${WS}/${REF}" 2>/dev/null || awk -v r="${REF}" '$2 == r { print $1 }' "${WS}/packed-refs")"
+      fi
+      [[ "${HEAD}" =~ ^[0-9a-f]{40}$ ]] || { echo "Can't read HEAD; nothing to publish."; exit 0; }
+      export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+      CLEAN_REPO="${RUNNER_TEMP}/autopilot-clean.git"
+      rm -rf "${CLEAN_REPO}" && git init -q --bare "${CLEAN_REPO}"
+      echo "${WS}/objects" > "${CLEAN_REPO}/objects/info/alternates"
+      G() { git --git-dir="${CLEAN_REPO}" -c core.hooksPath=/dev/null "$@"; }
+      G cat-file -e "${HEAD}^{commit}" || { echo "HEAD is not a commit; nothing to publish."; exit 0; }
+      if [ "${SOURCE}" = "conflicts" ]; then
+        if [ "$(G rev-list --parents -n 1 "${HEAD}")" != "${HEAD} ${PR_HEAD} ${BASE_SHA}" ]; then
+          echo "HEAD is not a merge of ${BASE_SHA} into ${PR_HEAD}; nothing to publish."; exit 0
+        fi
+        FROM="$(G merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
+        G diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
+        G update-ref refs/autopilot/new "${HEAD}"
+        G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}" "^${BASE_SHA}"
+      else
+        if [ "${HEAD}" = "${PR_HEAD}" ] || ! G merge-base --is-ancestor "${PR_HEAD}" "${HEAD}"; then
+          echo "No new commits on ${PR_HEAD}; nothing to publish."; exit 0
+        fi
+        G format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${HEAD}" > "${OUT}/publish.patch"
+        G update-ref refs/autopilot/new "${HEAD}"
+        G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}"
+      fi
+      cp "${OUT}/publish.patch" /tmp/gh-aw/aw-autopilot-publish.patch
+      jq -n --arg head "${HEAD}" '{commits: true, head: $head}' > "${OUT}/publish.json"
+      echo "Bundled ${HEAD}."
+  - name: Upload the commits for publish_direct
+    if: always() && needs.pre_activation.outputs.autopilot_publish == 'workflow'
+    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    with:
+      name: autopilot-publish
+      path: ${{ runner.temp }}/autopilot-publish/
+      retention-days: 3
 
 network:
   allowed:
@@ -921,13 +1127,17 @@ whether the PR is merged.
 - `expert`: the latest `## Expert Review` (by `github-actions[bot]`) on `head_sha` has findings.
 - `tests`: the expert review is clean, but the latest `/review run-tests` comment (by
   `github-actions[bot]`, marked `<!-- review-run-tests-head: <head_sha> -->`) reports failing tests.
-- `conflicts`: the PR has merge conflicts with its base. Setup already applied the PR's changes onto the base tip
-  on `work_branch` and combined `PublicAPI.Unshipped.txt` entries; `/tmp/gh-aw/autopilot/conflicts.md` lists what
-  still conflicts. **This round only resolves the conflicts:** fix every remaining conflict marker so both sides'
-  intent survives (only under `src/`; if a conflict is anywhere else, publish nothing and say why), `git add` the
-  files, then, if nothing is committed yet, `git commit --author "<author from conflicts.md>" -m "Changes from
-  #<pr_number>, rebased on <base_ref>"`. Build what you can to check it. Publish it as the follow-up PR below and
-  make no other changes.
+- `conflicts`: the PR has merge conflicts with its base. `/tmp/gh-aw/autopilot/conflicts.md` lists what still
+  conflicts; `PublicAPI.Unshipped.txt` entries are already combined. **This round only resolves the conflicts;**
+  make no other changes. Fix every remaining conflict marker so both sides' intent survives (only under `src/`; if a
+  conflict is anywhere else, publish nothing and say why), and `git add` the files. Build what you can to check it.
+  - `merge_mode` is `true`: setup started `git merge <base_ref>` into the PR branch on `work_branch`. Finish it with
+    `git commit --no-edit` (if setup already committed the merge, there is nothing left to resolve). If the merged
+    code doesn't build, fix it under `src/` and amend the merge (`git commit --amend --no-edit`); never add another
+    commit. Publish as step 6 says for `publish` `workflow`: the workflow pushes the merge to the PR itself.
+  - `merge_mode` is `false`: setup applied the PR's changes onto the base tip on `work_branch`. If nothing is
+    committed yet, `git commit --author "<author from conflicts.md>" -m "Changes from #<pr_number>, rebased on
+    <base_ref>"`, then publish it as the follow-up PR below.
 - `threads`: the expert review is handled, but trusted reviewers left unresolved threads, from this or earlier
   heads, that nobody has answered yet.
 
@@ -1018,9 +1228,13 @@ The PR head is checked out on `work_branch`.
 5. **Commit** the chosen changes on `work_branch`, one commit per item, with a message naming the
    finding or failing test. Use `git add <paths>`, never `git add -A`. Do not rewrite or squash the
    contributor's commits. Remove the three worktrees.
-6. **Publish.**
-   - If `is_fork` is `false`, call `push_to_pull_request_branch` with `branch` set to `work_branch`.
-   - If `is_fork` is `true`, call `create_pull_request` with `branch` set to `work_branch` and `base`
+6. **Publish.** `publish` in the context file says how:
+   - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
+   - `workflow` (a fork PR whose author allows edits by maintainers, or a conflicts merge): commit on `work_branch`
+     and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
+     checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
+     what you committed.
+   - `follow_up_pr`: call `create_pull_request` with `branch` set to `work_branch` and `base`
      set to `base_ref`. Title: `pr_title` from the context file. Body: start with
      `Finishes #<pr_number> by @<pr_author>. Includes their commits plus fixes for the review feedback.` (when `source`
      is `conflicts`: `Finishes #<pr_number> by @<pr_author>, rebased on <base_ref> to resolve merge conflicts.`),
@@ -1038,7 +1252,7 @@ The PR head is checked out on `work_branch`.
      then a blank line and one muted line:
      `<sub><Model>'s fix was kept over <the other models' approaches, briefly> because <reason>. <Idea adopted from another model, if any.></sub>`
      Use the short SHA of your commit on `work_branch` (`git rev-parse --short HEAD` after committing); the push keeps it.
-     For a fork PR, write `✅ Fixed in the [autopilot] follow-up PR, commit *<commit title>*.` instead.
+     For a follow-up PR (`publish` is `follow_up_pr`), write `✅ Fixed in the [autopilot] follow-up PR, commit *<commit title>*.` instead.
    - Already addressed, or no longer applies:
      `**MAUI Autopilot** · round <round>`, then a blank line, then
      `✅ Already addressed. <where, for example the commit or file and line>.` or `✅ No longer applies. <why>.`
