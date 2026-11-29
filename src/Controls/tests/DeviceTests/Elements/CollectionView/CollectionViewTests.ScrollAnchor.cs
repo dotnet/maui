@@ -1023,6 +1023,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(collectionView.IsAnchored);
 			});
 		}
+
+		[Fact(DisplayName = "ScrollToEnd from Scrolled while a detached ScrollToStart finishes reaches the end")]
+		public async Task ScrollToEndFromScrolledWhileADetachedScrollToStartFinishesReachesTheEnd()
+		{
+			SetupBuilder();
+			var items = CreateAnchorItems(40);
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.None);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				collectionView.ScrollToEnd(animate: false);
+				await AssertAtEnd(handler, "The list should start at the end.");
+				var platformView = handler.Controller.CollectionView;
+				var parent = platformView.Superview;
+				var scrolledToEnd = false;
+				collectionView.Scrolled += (_, _) =>
+				{
+					if (!scrolledToEnd && GetDistanceFromStart(handler) <= AnchorTolerance)
+					{
+						scrolledToEnd = true;
+						parent.AddSubview(platformView);
+						collectionView.ScrollToEnd(animate: true);
+					}
+				};
+
+				try
+				{
+					platformView.RemoveFromSuperview();
+					collectionView.ScrollToStart(animate: true);
+					await AssertEventually(() => scrolledToEnd, timeout: 5000, message: "The detached scroll should reach the start.");
+					items[^1].Height = 120;
+					await AssertEventually(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 120) <= AnchorTolerance, timeout: 5000, message: "The last cell should be laid out.");
+					await AssertAtEnd(handler, "The newer ScrollToEnd should reach the measured end.");
+				}
+				finally
+				{
+					if (platformView.Superview is null)
+					{
+						parent.AddSubview(platformView);
+					}
+				}
+			});
+		}
 #endif
 
 #if ANDROID
