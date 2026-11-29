@@ -99,6 +99,7 @@ namespace Microsoft.Maui.Benchmarks
 		[GlobalSetup]
 		public void Setup()
 		{
+			SynchronousDispatcherProvider.Register();
 			_source = Chain(4);
 			_otherChild = Chain(3);
 			_leafTarget = Bind(LeafBinding(), BindingMode.OneWay);
@@ -106,6 +107,9 @@ namespace Microsoft.Maui.Benchmarks
 			_deepTarget = Bind(DeepBinding(), BindingMode.OneWay);
 			_indexerTarget = Bind(IndexerBinding(), BindingMode.OneWay);
 		}
+
+		[GlobalCleanup]
+		public void Cleanup() => SynchronousDispatcherProvider.Unregister();
 
 		Target Bind(BindingBase binding, BindingMode mode)
 		{
