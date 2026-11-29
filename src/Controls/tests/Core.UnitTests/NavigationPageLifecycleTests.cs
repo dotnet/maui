@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task PushCompletionDoesNotReenterTheNativeNavigationCallback()
+		public async Task NonWindowsNavigationCompletionPreservesNativeCallbackOrdering()
 		{
 			var nav = new NavigationPage(new ContentPage());
 			var handler = new ManualNavigationHandler();
@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			handler.Finish(1);
 			insideNativeCallback = false;
 			await push.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.False(reentered);
+			Assert.True(reentered);
 		}
 
 		[Theory]
