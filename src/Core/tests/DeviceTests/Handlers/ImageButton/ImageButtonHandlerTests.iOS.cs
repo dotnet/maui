@@ -72,8 +72,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Null(handler.ContainerView);
 		});
 
-		[Fact]
-		public async Task GradientCornerRadiusUpdatesWhenResized()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GradientCornerRadiusUpdatesWhenResized(bool autoresize)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -116,7 +118,19 @@ namespace Microsoft.Maui.DeviceTests
 				wrapper.LayoutIfNeeded();
 				Assert.Equal(mapCountAfterResize, cornerRadiusMapCount);
 
+				if (autoresize)
+				{
+					wrapper.AutosizesSubviews = true;
+					handler.PlatformView.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
+				}
+
 				wrapper.Bounds = new CGRect(0, 0, 100, 100);
+				if (autoresize && handler.PlatformView.Bounds.Size != wrapper.Bounds.Size)
+				{
+					// Model an already-resized child even if UIKit defers autoresizing until layout.
+					handler.PlatformView.Frame = wrapper.Bounds;
+				}
+
 				wrapper.SetNeedsLayout();
 				wrapper.LayoutIfNeeded();
 				Assert.Equal(mapCountAfterResize + 1, cornerRadiusMapCount);

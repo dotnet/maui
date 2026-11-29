@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void IWrapperViewLayoutListener.OnWrappedViewSizeChanged(WrapperView wrapper, UIView child)
+		void IWrapperViewLayoutListener.OnWrappedViewLayout(WrapperView wrapper, UIView child)
 		{
 			if (ReferenceEquals(ContainerView, wrapper) &&
 				ReferenceEquals(((IPlatformViewHandler)this).PlatformView, child) &&

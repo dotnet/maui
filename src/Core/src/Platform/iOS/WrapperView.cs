@@ -119,7 +119,6 @@ namespace Microsoft.Maui.Platform
 
 			var child = subviews[0];
 			var layoutListener = LayoutListener;
-			var previousChildSize = layoutListener is null ? default : child.Bounds.Size;
 			child.Frame = Bounds;
 
 			if (MaskLayer is not null)
@@ -145,9 +144,9 @@ namespace Microsoft.Maui.Platform
 
 			CrossPlatformLayout?.CrossPlatformArrange(Bounds.ToRectangle());
 
-			if (layoutListener is not null && ReferenceEquals(LayoutListener, layoutListener) &&
-				previousChildSize != child.Bounds.Size)
-				layoutListener.OnWrappedViewSizeChanged(this, child);
+			// UIKit may already have resized the child; the listener tracks its previous size.
+			if (layoutListener is not null && ReferenceEquals(LayoutListener, layoutListener))
+				layoutListener.OnWrappedViewLayout(this, child);
 		}
 
 		internal void Disconnect()
