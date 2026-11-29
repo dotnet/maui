@@ -117,8 +117,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get { return (Thickness)GetValue(PaddingElement.PaddingProperty); }
-			set { SetValue(PaddingElement.PaddingProperty, value); }
+			get { return GetValue(PaddingElement.TypedPaddingProperty); }
+			set { SetValue(PaddingElement.TypedPaddingProperty, value); }
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => new Thickness(double.NaN);
@@ -290,8 +290,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue(FontElement.TypedFontAttributesProperty); }
+			set { SetValue(FontElement.TypedFontAttributesProperty, value); }
 		}
 
 		/// <summary>
@@ -309,8 +309,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue(FontElement.TypedFontSizeProperty); }
+			set { SetValue(FontElement.TypedFontSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -320,8 +320,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Typically this should always be enabled for accessibility reasons.</remarks>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue(FontElement.TypedFontAutoScalingEnabledProperty);
+			set => SetValue(FontElement.TypedFontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>

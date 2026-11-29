@@ -122,8 +122,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>The padding is the space between the bounds of a layout and the bounding region into which its children should be arranged into.</remarks>
 		public Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
-			set => SetValue(PaddingElement.PaddingProperty, value);
+			get => GetValue(PaddingElement.TypedPaddingProperty);
+			set => SetValue(PaddingElement.TypedPaddingProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>

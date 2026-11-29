@@ -64,6 +64,101 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void CompatibleReadOnlyKeyCoercesAndPreservesReadOnlyAccess()
+		{
+			var key = BindableProperty<double>.CreateReadOnlyCompatible("Size", typeof(Target), -1,
+				coerceValue: (_, value) => double.IsNaN(value) ? 0 : value);
+			var property = (BindableProperty<double>)key.BindableProperty;
+			var target = new Target();
+			var changes = new List<double>();
+			target.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName)
+					changes.Add(target.GetValue(property));
+			};
+
+			target.SetValueTyped(key, double.NaN);
+			Assert.Equal(0, target.GetValue(property));
+			target.SetValue(key, 12);
+			Assert.Equal(12, target.GetValue(property));
+			target.SetValue(property, 20);
+			target.SetValue((BindableProperty)property, 30d);
+			Assert.Equal(12, target.GetValue(property));
+			Assert.Equal(new[] { 0d, 12d }, changes);
+			Assert.Throws<ArgumentException>(() => target.SetValueTyped(key, true));
+		}
+
+		[Fact]
+		public void FrameUpdatesTypedComponentsAndLegacyObservers()
+		{
+			var target = new Target();
+			var names = new List<string>();
+			target.PropertyChanged += (_, e) => names.Add(e.PropertyName);
+			target.Frame = new Microsoft.Maui.Graphics.Rect(10, 20, 100, 200);
+
+			Assert.Equal(new[] { nameof(View.X), nameof(View.Y), nameof(View.Width), nameof(View.Height) }, names);
+			Assert.Equal(10d, target.GetValue(VisualElement.XProperty));
+			Assert.Equal(20d, target.GetValue(VisualElement.YProperty));
+			Assert.Equal(100d, target.GetValue(VisualElement.WidthProperty));
+			Assert.Equal(200d, target.GetValue(VisualElement.HeightProperty));
+			target.Frame = new Microsoft.Maui.Graphics.Rect(10, 20, double.NaN, double.NaN);
+			Assert.Equal(0, target.Width);
+			Assert.Equal(0, target.Height);
+		}
+
+		[Theory]
+		[InlineData(nameof(VisualElement.X), 10d)]
+		[InlineData(nameof(VisualElement.Y), 20d)]
+		[InlineData(nameof(VisualElement.Width), 100d)]
+		[InlineData(nameof(VisualElement.Height), 200d)]
+		public void ReadOnlyBoundsKeepDefaultOneWayToSourceBindings(string name, double expected)
+		{
+			var property = name switch
+			{
+				nameof(VisualElement.X) => VisualElement.XProperty,
+				nameof(VisualElement.Y) => VisualElement.YProperty,
+				nameof(VisualElement.Width) => VisualElement.WidthProperty,
+				_ => VisualElement.HeightProperty,
+			};
+			Assert.Equal(BindingMode.OneWayToSource, property.DefaultBindingMode);
+			foreach (bool compiled in new[] { false, true })
+			{
+				var source = new Source { Number = 999 };
+				var target = new Target { BindingContext = source };
+				target.SetBinding(property, compiled ? NumberBinding(BindingMode.Default) : new Binding(nameof(Source.Number)));
+				target.Frame = new Microsoft.Maui.Graphics.Rect(10, 20, 100, 200);
+				Assert.Equal(expected, source.Number);
+				source.Number = 500;
+				Assert.Equal(expected, target.GetValue(property));
+			}
+		}
+
+		[Fact]
+		public void LayoutStructEqualityMatchesLegacyIncludingNonFiniteValues()
+		{
+			Compare(new[] { new Thickness(0), new Thickness(-0.0), new Thickness(double.NaN), new Thickness(double.NaN), new Thickness(2, 3), new Thickness(2, 3) });
+			Compare(new[] { GridLength.Star, GridLength.Auto, new GridLength(40), new GridLength(40), new GridLength(double.PositiveInfinity), new GridLength(double.PositiveInfinity) });
+
+			static void Compare<T>(T[] values)
+			{
+				var legacyProperty = BindableProperty.Create("Value", typeof(T), typeof(Target), values[0]);
+				var typedProperty = BindableProperty<T>.Create("Value", typeof(Target), values[0]);
+				var legacy = new Target();
+				var typed = new Target();
+				int legacyChanges = 0;
+				int typedChanges = 0;
+				legacy.PropertyChanged += (_, _) => legacyChanges++;
+				typed.PropertyChanged += (_, _) => typedChanges++;
+				foreach (var value in values)
+				{
+					legacy.SetValue(legacyProperty, value);
+					typed.SetValue(typedProperty, value);
+					Assert.Equal(legacyChanges, typedChanges);
+				}
+			}
+		}
+
+		[Fact]
 		public void TypedPropertyChangedReceivesOldAndNewValuesFromBothApis()
 		{
 			var target = new Target();
@@ -163,7 +258,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			target.Value = 4;
 			Assert.Equal(4, target.Value);
 		}
-			[Fact]
+		[Fact]
 		public void CompiledBindingPushesSourceChangesToTypedTarget()
 		{
 			var source = new Source { Number = 4 };

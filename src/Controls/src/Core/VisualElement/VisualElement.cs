@@ -43,12 +43,14 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),
 			typeof(VisualElement), BooleanBoxes.TrueBox, propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
-		static readonly BindablePropertyKey XPropertyKey = BindableProperty.CreateReadOnly(nameof(X), typeof(double), typeof(VisualElement), default(double));
+		static readonly BindablePropertyKey XPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double));
+		internal static readonly BindableProperty<double> TypedXProperty = (BindableProperty<double>)XPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
 		public static readonly BindableProperty XProperty = XPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey YPropertyKey = BindableProperty.CreateReadOnly(nameof(Y), typeof(double), typeof(VisualElement), default(double));
+		static readonly BindablePropertyKey YPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Y), typeof(VisualElement), default(double));
+		internal static readonly BindableProperty<double> TypedYProperty = (BindableProperty<double>)YPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
 		public static readonly BindableProperty YProperty = YPropertyKey.BindableProperty;
@@ -73,14 +75,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="TranslationY"/>.</summary>
 		public static readonly BindableProperty TranslationYProperty = TypedTranslationYProperty;
 
-		static readonly BindablePropertyKey WidthPropertyKey = BindableProperty.CreateReadOnly(nameof(Width), typeof(double), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN((double)value) ? 0d : value);
+		static readonly BindablePropertyKey WidthPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Width), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		internal static readonly BindableProperty<double> TypedWidthProperty = (BindableProperty<double>)WidthPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
 		public static readonly BindableProperty WidthProperty = WidthPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey HeightPropertyKey = BindableProperty.CreateReadOnly(nameof(Height), typeof(double), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN((double)value) ? 0d : value);
+		static readonly BindablePropertyKey HeightPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Height), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		internal static readonly BindableProperty<double> TypedHeightProperty = (BindableProperty<double>)HeightPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
 		public static readonly BindableProperty HeightProperty = HeightPropertyKey.BindableProperty;
@@ -672,8 +676,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Height
 		{
-			get { return _mockHeight == -1 ? (double)GetValue(HeightProperty) : _mockHeight; }
-			private set { SetValue(HeightPropertyKey, value); }
+			get { return _mockHeight == -1 ? GetValue(TypedHeightProperty) : _mockHeight; }
+			private set { SetValueTyped(HeightPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -1014,8 +1018,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Width
 		{
-			get { return _mockWidth == -1 ? (double)GetValue(WidthProperty) : _mockWidth; }
-			private set { SetValue(WidthPropertyKey, value); }
+			get { return _mockWidth == -1 ? GetValue(TypedWidthProperty) : _mockWidth; }
+			private set { SetValueTyped(WidthPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -1053,8 +1057,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double X
 		{
-			get { return _mockX == -1 ? (double)GetValue(XProperty) : _mockX; }
-			private set { SetValue(XPropertyKey, value); }
+			get { return _mockX == -1 ? GetValue(TypedXProperty) : _mockX; }
+			private set { SetValueTyped(XPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -1072,8 +1076,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Y
 		{
-			get { return _mockY == -1 ? (double)GetValue(YProperty) : _mockY; }
-			private set { SetValue(YPropertyKey, value); }
+			get { return _mockY == -1 ? GetValue(TypedYProperty) : _mockY; }
+			private set { SetValueTyped(YPropertyKey, value); }
 		}
 
 		/// <summary>

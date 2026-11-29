@@ -84,6 +84,10 @@ namespace Microsoft.Maui.Controls
 			BindingPropertyChangingDelegate<T> propertyChanging = null, CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
 			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: false);
 
+		internal static BindablePropertyKey CreateReadOnlyCompatible(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue,
+			CoerceValueDelegate<T> coerceValue = null)
+			=> new BindablePropertyKey(new BindableProperty<T>(propertyName, declaringType, defaultValue, BindingMode.OneWayToSource, null, null, null, coerceValue, null, isReadOnly: true, isStrict: false));
+
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
 		// Object writes (XamlC, styles, bindings, legacy SetValue) already converted, validated and coerced the value:
@@ -185,6 +189,16 @@ namespace Microsoft.Maui.Controls
 				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 				return;
 			}
+
+			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
+		}
+
+		internal void SetValueTyped<T>(BindablePropertyKey propertyKey, T value)
+		{
+			if (propertyKey == null)
+				throw new ArgumentNullException(nameof(propertyKey));
+			if (propertyKey.BindableProperty is not BindableProperty<T> property)
+				throw new ArgumentException("The key must reference a bindable property of the supplied value type.", nameof(propertyKey));
 
 			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
 		}
@@ -304,9 +318,18 @@ namespace Microsoft.Maui.Controls
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)
-			=> typeof(T).IsValueType
+		{
+			// These layout structs expose value equality through operators but don't implement IEquatable<T>.
+			// EqualityComparer<T>.Default would box them; the closed generic type checks fold away for other T.
+			if (typeof(T) == typeof(Thickness))
+				return Unsafe.As<T, Thickness>(ref value) == Unsafe.As<T, Thickness>(ref original);
+			if (typeof(T) == typeof(GridLength))
+				return Unsafe.As<T, GridLength>(ref value) == Unsafe.As<T, GridLength>(ref original);
+
+			return typeof(T).IsValueType
 				? EqualityComparer<T>.Default.Equals(value, original)
 				: IsSameValue(property, (object)value, (object)original);
+		}
 
 		/// <summary>
 		/// Unboxed storage for a <see cref="BindableProperty{T}"/>. The object view boxes on demand and caches the
