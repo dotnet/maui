@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Handlers
 		public override bool NeedsContainer => true;
 
 		readonly ImageButtonProxy _proxy = new();
+		ButtonCornerRadiusLayout _cornerRadiusLayout;
 
 		protected override void SetupContainer()
 		{
@@ -27,6 +28,12 @@ namespace Microsoft.Maui.Handlers
 			if (ReferenceEquals(ContainerView, wrapper) &&
 				ReferenceEquals(((IPlatformViewHandler)this).PlatformView, child) &&
 				((IViewHandler)this).VirtualView is not null)
+				UpdateCornerRadiusOnLayout(child);
+		}
+
+		void UpdateCornerRadiusOnLayout(UIView platformView)
+		{
+			if (_cornerRadiusLayout.SizeChanged(platformView.Bounds.Size))
 				UpdateValue(nameof(IButtonStroke.CornerRadius));
 		}
 
@@ -42,6 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(UIButton platformView)
 		{
+			_cornerRadiusLayout = new(platformView.Bounds.Size);
 			_proxy.Connect(VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
@@ -60,7 +68,6 @@ namespace Microsoft.Maui.Handlers
 		{
 			var platformView = ((IPlatformViewHandler)this).PlatformView;
 			var virtualView = ((IViewHandler)this).VirtualView;
-			var previousSize = platformView?.Bounds.Size;
 			base.PlatformArrange(rect);
 
 			// The Frame command can disconnect or replace the views during arrange.
@@ -69,15 +76,10 @@ namespace Microsoft.Maui.Handlers
 				!ReferenceEquals(((IViewHandler)this).VirtualView, virtualView))
 				return;
 
-			var container = ContainerView;
-			container?.LayoutIfNeeded();
-			if (!ReferenceEquals(container?.LayoutListener, this) &&
-				ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) &&
-				ReferenceEquals(((IViewHandler)this).VirtualView, virtualView) &&
-				previousSize != platformView.Bounds.Size)
-			{
-				UpdateValue(nameof(IButtonStroke.CornerRadius));
-			}
+			ContainerView?.LayoutIfNeeded();
+			if (ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) &&
+				ReferenceEquals(((IViewHandler)this).VirtualView, virtualView))
+				UpdateCornerRadiusOnLayout(platformView);
 		}
 
 		//TODO : Make it public in NET 11.

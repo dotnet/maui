@@ -90,6 +90,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task CornerRadiusUpdatesWhenFrameCommandPresizesPlatformView() => InvokeOnMainThreadAsync(() =>
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			var commandMapper = new CommandMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.CommandMapper);
+			commandMapper.AppendToMapping(nameof(IView.Frame), (handler, _, _) =>
+			{
+				// Synchronize the native button to the wrapper before WrapperView lays it out.
+				if (handler is IPlatformViewHandler { ContainerView: { } container } platformHandler)
+					platformHandler.PlatformView!.Frame = container.Bounds;
+			});
+			var handler = new ImageButtonHandler(null, commandMapper);
+			InitializeViewHandler(imageButton, handler);
+
+			handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+			handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 100, 100));
+
+			var backgroundLayer = handler.PlatformView.Layer.Sublayers?.FirstOrDefault(layer => layer.Name == "MauiBackgroundLayer");
+			Assert.NotNull(backgroundLayer);
+			Assert.Equal(50, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+			Assert.Equal(50, (double)backgroundLayer.CornerRadius, Precision);
+		});
+
+		[Fact]
 		public async Task GradientCornerRadiusUpdatesWhenPropertyChanges()
 		{
 			var imageButton = new ImageButtonStub
