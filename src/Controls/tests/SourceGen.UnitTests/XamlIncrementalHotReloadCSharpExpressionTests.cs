@@ -701,7 +701,7 @@ namespace TestApp
 		Assert.Contains("global::TestApp.Helpers.Labels.Active", ucSource, StringComparison.Ordinal);
 		Assert.Contains("global::TestApp.Helpers.Labels.Inactive", ucSource, StringComparison.Ordinal);
 		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
-		Assert.Contains("new(static __source => __source, \"IsActive\")", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__listeners.Listen(__source, \"IsActive\");", ucSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -843,7 +843,7 @@ namespace TestApp
 		Assert.Contains("global::TestApp.CustomPopup.PopupMessageProperty", ucSource, StringComparison.Ordinal);
 		Assert.Contains("SetBinding(global::TestApp.CustomPopup.PopupMessageProperty,", ucSource, StringComparison.Ordinal);
 		Assert.Contains("__source.OtherName", ucSource, StringComparison.Ordinal);
-		Assert.Contains("new(static __source => __source, \"OtherName\")", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__listeners.Listen(__source, \"OtherName\");", ucSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
