@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Handlers
 		UITextField? _editor;
 		readonly MauiSearchBarProxy _proxy = new();
 
+		internal bool IsListeningForTextSetOrChanged(ISearchBar searchBar) =>
+			PlatformView is not null && _proxy.IsConnectedTo(searchBar);
+
 		public UITextField? QueryEditor => _editor;
 
 		protected override MauiSearchBar CreatePlatformView()
@@ -195,6 +198,8 @@ namespace Microsoft.Maui.Handlers
 			WeakReference<ISearchBar>? _virtualView;
 
 			ISearchBar? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
+
+			public bool IsConnectedTo(ISearchBar searchBar) => ReferenceEquals(VirtualView, searchBar);
 
 			SearchBarHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
 

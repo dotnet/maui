@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly MauiTextViewEventProxy _proxy = new();
 
+		internal bool IsListeningForTextSetOrChanged(IEditor editor) =>
+			PlatformView is not null && _proxy.IsConnectedTo(editor);
+
 		// Height from MAUI's last PlatformArrange call. Native layout containers can assign
 		// a transient placeholder height directly to a view's Bounds via UIKit, bypassing
 		// MAUI's arrange pipeline. This field is zero until MAUI explicitly arranges the view,
@@ -229,6 +232,8 @@ namespace Microsoft.Maui.Handlers
 			WeakReference<IEditor>? _virtualView;
 
 			IEditor? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
+
+			public bool IsConnectedTo(IEditor editor) => ReferenceEquals(VirtualView, editor);
 
 			public void Connect(IEditor virtualView, MauiTextView platformView)
 			{

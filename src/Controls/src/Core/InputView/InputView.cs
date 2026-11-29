@@ -379,18 +379,23 @@ namespace Microsoft.Maui.Controls
 			{
 #if ANDROID
 				(SearchBar, SearchBarHandler) => SearchBar.HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping,
+#elif IOS || MACCATALYST
+				(SearchBar searchBar, SearchBarHandler searchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping
+					&& searchBarHandler.IsListeningForTextSetOrChanged(searchBar),
 #else
 				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
 #endif
 #if IOS || MACCATALYST
-				// EntryHandler subclasses can keep the mapper but replace the stock listener.
+				// Handler subclasses can keep the mapper but replace the stock listener.
 				(Entry entry, EntryHandler entryHandler) => mapping == EntryHandler.BuiltInTextMapping
 					&& entryHandler.IsListeningForTextPropertySet(entry),
+				(Editor editor, EditorHandler editorHandler) => mapping == EditorHandler.BuiltInTextMapping
+					&& editorHandler.IsListeningForTextSetOrChanged(editor),
 #else
 				// Reusing the mapper through an interface doesn't install the stock native listeners.
 				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
-#endif
 				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
+#endif
 				_ => false
 			};
 		}

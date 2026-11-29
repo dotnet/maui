@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
@@ -27,6 +28,43 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void SetPlatformText(EditorHandler editorHandler, string text) =>
 			GetPlatformControl(editorHandler).Text = text;
+
+		[Fact]
+		public async Task EditorHandlerWithReplacementListenersPreservesRawInput()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<ReplacementListenersEditorHandler>(editor, handler =>
+			{
+				var changes = new List<string>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				handler.PlatformView.Text = "aB";
+				Assert.Empty(changes);
+				handler.ForwardNativeEdit();
+
+				Assert.Equal("AB", handler.PlatformView.Text);
+				Assert.Equal("aB", editor.Text);
+				Assert.Equal("aB", source.Text);
+				Assert.Equal("aB", Assert.Single(changes));
+			});
+		}
+
+		sealed class ReplacementListenersEditorHandler : EditorHandler
+		{
+			protected override void ConnectHandler(MauiTextView platformView) =>
+				platformView.Changed += OnChanged;
+
+			protected override void DisconnectHandler(MauiTextView platformView) =>
+				platformView.Changed -= OnChanged;
+
+			public void ForwardNativeEdit() => OnChanged(PlatformView, EventArgs.Empty);
+
+			void OnChanged(object sender, EventArgs args) =>
+				VirtualView?.UpdateText(PlatformView.Text);
+		}
 
 		[Fact]
 		public async Task NativeTextEditUsesCustomTextTransform()
