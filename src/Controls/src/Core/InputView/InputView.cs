@@ -322,7 +322,7 @@ namespace Microsoft.Maui.Controls
 			set
 			{
 #if WINDOWS
-				if (this is SearchBar && Handler is SearchBarHandler)
+				if (this is SearchBar && Handler is ISearchBarHandler)
 				{
 					// AutoSuggestBox ignores the mapper's programmatic echo: only the display is transformed.
 					SetValue(TextProperty, value, SetterSpecificity.FromHandler);

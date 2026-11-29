@@ -23,18 +23,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(TextTransform.Uppercase, "AB")]
-		[InlineData(TextTransform.Lowercase, "ab")]
-		public async Task HandlerEditPreservesQueryCasingWhileMappingDisplay(TextTransform transform, string displayText)
+		[InlineData(TextTransform.Uppercase, "AB", false)]
+		[InlineData(TextTransform.Lowercase, "ab", false)]
+		[InlineData(TextTransform.Uppercase, "AB", true)]
+		[InlineData(TextTransform.Lowercase, "ab", true)]
+		public async Task HandlerEditPreservesQueryCasingWhileMappingDisplay(TextTransform transform, string displayText, bool customHandler)
 		{
 			const string query = "aB";
 			var source = new Entry();
 			var searchBar = new SearchBar { TextTransform = transform };
 			searchBar.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
 
-			await AttachAndRun<SearchBarHandler>(searchBar, async handler =>
+			if (customHandler)
+				await AttachAndRun<InterfaceSearchBarHandler>(searchBar, AssertQuery);
+			else
+				await AttachAndRun<SearchBarHandler>(searchBar, AssertQuery);
+
+			async Task AssertQuery(ISearchBarHandler handler)
 			{
-				var platformSearchBar = GetPlatformControl(handler);
+				var platformSearchBar = handler.PlatformView;
 				var changes = new List<string>();
 				searchBar.TextChanged += (_, args) => changes.Add(args.NewTextValue);
 
@@ -49,7 +56,18 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(query, source.Text);
 				Assert.Equal(query, Assert.Single(changes));
 				Assert.Equal(displayText, platformSearchBar.Text);
-			});
+			}
+		}
+
+		sealed class InterfaceSearchBarHandler : ViewHandler<ISearchBar, AutoSuggestBox>, ISearchBarHandler
+		{
+			public InterfaceSearchBarHandler() : base(SearchBarHandler.Mapper)
+			{
+			}
+
+			public AutoSuggestBox QueryEditor => PlatformView;
+
+			protected override AutoSuggestBox CreatePlatformView() => new();
 		}
 
 		static int GetPlatformSelectionLength(SearchBarHandler searchBarHandler)
