@@ -165,7 +165,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
 		/// <param name="listenerCount">
 		/// The number of objects in the path that <paramref name="subscriber"/> reads, counting the source, which is the most
-		/// times it calls <see cref="TypedBindingListeners.Listen(object, string)"/>. When it is 1 and the subscriber observes
+		/// times it calls <see cref="TypedBindingListeners.Listen{T}(T, string)"/>. When it is 1 and the subscriber observes
 		/// the source itself, notifications from the source don't run <paramref name="subscriber"/> again.
 		/// </param>
 		/// <param name="subscriber">Reports the observed objects and properties, or <see langword="null"/> when the binding doesn't observe changes.</param>
