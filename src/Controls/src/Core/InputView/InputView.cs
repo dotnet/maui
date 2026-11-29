@@ -329,9 +329,9 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 #endif
-				// Normalize before notifying subscribers, without changing the casing of passwords.
+				// Normalize only when a built-in mapper will echo the native edit.
 				var transformedText = value;
-				if (value is not null && (Handler is null || UsesDefaultTextMapping()) && !IsPasswordInput)
+				if (value is not null && UsesDefaultTextMapping() && !IsPasswordInput)
 				{
 					var textElement = GetHandlerTextElement();
 					var transform = textElement?.TextTransform ?? TextTransform;

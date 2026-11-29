@@ -20,17 +20,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				view.TextTransform = transform;
 				view.Text = "123";
+				view.Handler = view switch
+				{
+					Entry => new BuiltInTextEntryHandler(),
+					Editor => new BuiltInTextEditorHandler(),
+					_ => new BuiltInTextSearchBarHandler(),
+				};
 				var changes = new List<TextChangedEventArgs>();
 				view.TextChanged += (_, args) => changes.Add(args);
 
 				var textInput = (ITextInput)view;
-				textInput.Text = input;
-				textInput.Text = expected; // Simulate the native echo after mapping.
+				textInput.UpdateText(input);
+				textInput.UpdateText(expected); // Simulate the native echo after mapping.
 
 				Assert.Equal(expected, view.Text);
 				var change = Assert.Single(changes);
 				Assert.Equal("123", change.OldTextValue);
 				Assert.Equal(expected, change.NewTextValue);
+			}
+		}
+
+		[Theory]
+		[InlineData(TextTransform.Uppercase)]
+		[InlineData(TextTransform.Lowercase)]
+		public void TextInputAssignmentBeforeHandlerPreservesRawText(TextTransform transform)
+		{
+			foreach (var view in new InputView[] { new Entry(), new Editor(), new SearchBar() })
+			{
+				view.TextTransform = transform;
+				var source = new Entry { Text = "initial" };
+				view.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+				var changes = new List<TextChangedEventArgs>();
+				view.TextChanged += (_, args) => changes.Add(args);
+
+				((ITextInput)view).Text = "aB";
+
+				Assert.Equal("aB", view.Text);
+				Assert.Equal("aB", source.Text);
+				var change = Assert.Single(changes);
+				Assert.Equal("initial", change.OldTextValue);
+				Assert.Equal("aB", change.NewTextValue);
 			}
 		}
 
@@ -97,6 +126,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(initialText, change.OldTextValue);
 				Assert.Null(change.NewTextValue);
 			}
+		}
+
+		class BuiltInTextEntryHandler : EntryHandler
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
+		class BuiltInTextEditorHandler : EditorHandler
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
+		class BuiltInTextSearchBarHandler : SearchBarHandler
+		{
+			protected override object CreatePlatformView() => new object();
 		}
 
 		class ReplacementTextEntryHandler : EntryHandler
