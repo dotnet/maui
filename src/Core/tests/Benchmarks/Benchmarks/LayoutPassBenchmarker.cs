@@ -15,12 +15,22 @@ namespace Microsoft.Maui.Benchmarks
 		IView _autoGrid;
 		IView _stack;
 		IView _nested;
+		IView _emptyGrid;
+		IView _collapsedGrid;
 
 		[GlobalSetup]
 		public void Setup()
 		{
 			_mixedGrid = CreateGrid("Auto, *, 100, *", "*, Auto, 2*", withSpans: true);
 			_autoGrid = CreateGrid("Auto, Auto, Auto, Auto", "Auto, *, Auto", withSpans: false);
+			_emptyGrid = new BenchGrid();
+
+			var collapsedGrid = new BenchGrid();
+			for (int i = 0; i < 30; i++)
+			{
+				collapsedGrid.Add(new FixedSizeView(100, 40) { IsVisible = false });
+			}
+			_collapsedGrid = collapsedGrid;
 
 			var stack = new BenchVerticalStack { Spacing = 4, Padding = new Thickness(8) };
 			for (int i = 0; i < 30; i++)
@@ -82,6 +92,12 @@ namespace Microsoft.Maui.Benchmarks
 
 		[Benchmark]
 		public void AutoGridUnconstrained() => Layout(_autoGrid, double.PositiveInfinity, double.PositiveInfinity);
+
+		[Benchmark]
+		public void EmptyGrid() => Layout(_emptyGrid, 400, 800);
+
+		[Benchmark]
+		public void CollapsedGrid() => Layout(_collapsedGrid, 400, 800);
 
 		[Benchmark]
 		public void VerticalStack() => Layout(_stack, 400, double.PositiveInfinity);

@@ -117,29 +117,33 @@ namespace Microsoft.Maui.Layouts
 				_isStarHeightPrecomputable = IsStarHeightPrecomputable();
 				_isStarWidthPrecomputable = IsStarWidthPrecomputable();
 
-				// We could work out the _childrenToLayOut array (with the Collapsed items filtered out) with a Linq 1-liner
-				// but doing it the hard way means we don't allocate extra enumerators, especially if we're in the 
-				// happy path where _none_ of the children are Collapsed.
+				// Capture non-collapsed children without allocating an enumerator or an array when there are none.
 				var gridChildCount = _grid.Count;
+				if (gridChildCount < 0)
+				{
+					throw new OverflowException("The grid child count cannot be negative.");
+				}
 
-				_childrenToLayOut = new IView[gridChildCount];
+				IView[]? childrenToLayOut = null;
 				int currentChild = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
 					if (_grid[n].Visibility != Visibility.Collapsed)
 					{
-						_childrenToLayOut[currentChild] = _grid[n];
+						childrenToLayOut ??= new IView[gridChildCount];
+						childrenToLayOut[currentChild] = _grid[n];
 						currentChild += 1;
 					}
 				}
 
-				if (currentChild < gridChildCount)
+				_childrenToLayOut = childrenToLayOut ?? Array.Empty<IView>();
+				if (currentChild < _childrenToLayOut.Length)
 				{
 					Array.Resize(ref _childrenToLayOut, currentChild);
 				}
 
 				// We'll ignore any collapsed child views during layout
-				_cells = new Cell[_childrenToLayOut.Length];
+				_cells = _childrenToLayOut.Length == 0 ? Array.Empty<Cell>() : new Cell[_childrenToLayOut.Length];
 
 				InitializeCells();
 
@@ -1185,14 +1189,14 @@ namespace Microsoft.Maui.Layouts
 
 		struct Cell
 		{
+			// Group fields by size to reduce padding in the per-child array.
+			public double MeasureWidth { get; set; }
+			public double MeasureHeight { get; set; }
 			public int ViewIndex { get; }
 			public int Row { get; }
 			public int Column { get; }
 			public int RowSpan { get; }
 			public int ColumnSpan { get; }
-			public double MeasureWidth { get; set; }
-			public double MeasureHeight { get; set; }
-			public bool NeedsSecondPass { get; set; }
 
 			/// <summary>
 			/// A combination of all the measurement types in the columns this cell spans
@@ -1203,6 +1207,8 @@ namespace Microsoft.Maui.Layouts
 			/// A combination of all the measurement types in the rows this cell spans
 			/// </summary>
 			public GridLengthType RowGridLengthType { get; }
+
+			public bool NeedsSecondPass { get; set; }
 
 			public Cell(int viewIndex, int row, int column, int rowSpan, int columnSpan,
 				GridLengthType columnGridLengthType, GridLengthType rowGridLengthType)
