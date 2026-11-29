@@ -58,7 +58,14 @@ public partial class HybridWebViewTestsBase : ControlsHandlerTestBase
 		{
 			await WebViewHelpers.WaitForHybridWebViewLoaded(hybridWebView);
 
-			await test((HybridWebViewHandler)handler, hybridWebView);
+			try
+			{
+				await test((HybridWebViewHandler)handler, hybridWebView).WaitAsync(TimeSpan.FromSeconds(60));
+			}
+			catch (TimeoutException ex)
+			{
+				throw new TimeoutException("HybridWebView test operation did not complete within 60 seconds.", ex);
+			}
 		});
 	}
 
@@ -69,20 +76,28 @@ public partial class HybridWebViewTestsBase : ControlsHandlerTestBase
 		// Cold simulator WebKit/GPU startup can exceed the normal JavaScript-operation budget.
 		const int PageLoadWaitTimes = 240;
 
-		private static async Task Retry(Func<Task<bool>> tryAction, Func<int, Task<Exception>> createExceptionWithTimeoutMS, int maxWaitTimes = MaxWaitTimes)
+		internal static async Task Retry(Func<Task<bool>> tryAction, Func<int, Task<Exception>> createExceptionWithTimeoutMS, int maxWaitTimes = MaxWaitTimes)
 		{
-			for (var i = 0; i < maxWaitTimes; i++)
+			var timeoutInMS = maxWaitTimes * WaitTimeInMS;
+			using var timeout = new CancellationTokenSource(timeoutInMS);
+			try
 			{
-				if (await tryAction())
+				for (var i = 0; i < maxWaitTimes; i++)
 				{
-					await Task.Delay(WaitTimeInMS);
-					return;
-				}
+					if (await tryAction().WaitAsync(timeout.Token))
+					{
+						await Task.Delay(WaitTimeInMS, timeout.Token);
+						return;
+					}
 
-				await Task.Delay(WaitTimeInMS);
+					await Task.Delay(WaitTimeInMS, timeout.Token);
+				}
+			}
+			catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+			{
 			}
 
-			throw await createExceptionWithTimeoutMS(maxWaitTimes * WaitTimeInMS);
+			throw await createExceptionWithTimeoutMS(timeoutInMS);
 		}
 
 		public static async Task WaitForHybridWebViewLoaded(HybridWebView hybridWebView)
