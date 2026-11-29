@@ -506,16 +506,17 @@ namespace Microsoft.Maui.Layouts.Flex
 				// is set to stretch, ignore the value returned by the callback.
 				if (child.SelfSizing != null)
 				{
-					float[] size = { child.Frame[2], child.Frame[3] };
+					float self_width = child.Frame[2];
+					float self_height = child.Frame[3];
 
-					child.SelfSizing(child, ref size[0], ref size[1], inMeasureMode);
+					child.SelfSizing(child, ref self_width, ref self_height, inMeasureMode);
 
 					for (int j = 0; j < 2; j++)
 					{
 						int size_off = j + 2;
 						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0)
 							continue;
-						float val = size[j];
+						float val = j == 0 ? self_width : self_height;
 						if (!float.IsNaN(val))
 							child.Frame[size_off] = val;
 					}
