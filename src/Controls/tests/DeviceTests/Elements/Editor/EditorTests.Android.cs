@@ -101,6 +101,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeTextEditRaisesOneTransformedChange()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				var platformEditor = GetPlatformControl(handler);
+				var changes = new List<string>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				var text = platformEditor.EditableText;
+				text.Replace(0, text.Length(), "d");
+
+				Assert.Equal("D", platformEditor.Text);
+				Assert.Equal("D", editor.Text);
+				Assert.Equal("D", Assert.Single(changes));
+			});
+		}
+
+		[Fact]
 		public async Task PasswordKeyboardPlatformTextPreservesCasing()
 		{
 			var editor = new Editor { Keyboard = Keyboard.Password, TextTransform = TextTransform.Uppercase };

@@ -1,7 +1,10 @@
-﻿using System.Threading.Tasks;
+﻿using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
+using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -13,6 +16,27 @@ namespace Microsoft.Maui.DeviceTests
 		static Task<string> GetPlatformText(SearchBarHandler handler)
 		{
 			return InvokeOnMainThreadAsync(() => GetPlatformControl(handler).Text);
+		}
+
+		[Fact]
+		public async Task NativeTextEditRaisesOneTransformedChange()
+		{
+			var searchBar = new SearchBar { TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<SearchBarHandler>(searchBar, handler =>
+			{
+				var queryEditor = handler.QueryEditor;
+				Assert.NotNull(queryEditor);
+				var changes = new List<string>();
+				searchBar.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				queryEditor.Text = "d";
+				queryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+
+				Assert.Equal("D", queryEditor.Text);
+				Assert.Equal("D", searchBar.Text);
+				Assert.Equal("D", Assert.Single(changes));
+			});
 		}
 
 		static Task<Graphics.Color> GetPlatformCancelButtonColor(SearchBarHandler handler) => InvokeOnMainThreadAsync(() =>
