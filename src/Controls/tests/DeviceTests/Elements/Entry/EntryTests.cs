@@ -267,10 +267,10 @@ namespace Microsoft.Maui.DeviceTests
 
 			var handler = await CreateHandlerAsync<EntryHandler>(entry);
 #if !ANDROID
-			await InvokeOnMainThreadAsync(() =>
-		{
-			SetPlatformText(handler, "short");
-		});
+		    	await InvokeOnMainThreadAsync(() =>
+			{
+				SetPlatformText(handler, "short");
+			});
 #else
 			SetPlatformText(handler, "short");
 #endif
