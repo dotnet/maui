@@ -333,19 +333,14 @@ namespace Microsoft.Maui.Controls
 #endif
 				// Normalize before notifying subscribers, without changing the casing of passwords.
 				var transformedText = value;
-				if (!IsPasswordInput)
+				if (value is not null && !IsPasswordInput)
 				{
-					if (value is null)
-						transformedText = string.Empty;
-					else
-					{
-						var textElement = GetHandlerTextElement();
-						var transform = textElement?.TextTransform ?? TextTransform;
-						if (transform is TextTransform.Lowercase or TextTransform.Uppercase)
-							transformedText = textElement is not null
-								? textElement.UpdateFormsText(value, transform)
-								: TextTransformUtilities.GetTransformedText(value, transform);
-					}
+					var textElement = GetHandlerTextElement();
+					var transform = textElement?.TextTransform ?? TextTransform;
+					if (transform is TextTransform.Lowercase or TextTransform.Uppercase)
+						transformedText = textElement is not null
+							? textElement.UpdateFormsText(value, transform)
+							: TextTransformUtilities.GetTransformedText(value, transform);
 				}
 
 				if (value != transformedText && Text == transformedText)

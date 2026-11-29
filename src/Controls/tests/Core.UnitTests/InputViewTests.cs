@@ -75,6 +75,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(null)]
+		[InlineData("x")]
+		public void DirectTextInputNullAssignmentPreservesNull(string initialText)
+		{
+			var source = new Entry { Text = initialText };
+			var editor = new Editor();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			var changes = new List<TextChangedEventArgs>();
+			editor.TextChanged += (_, args) => changes.Add(args);
+
+			((ITextInput)editor).Text = null;
+
+			Assert.Null(editor.Text);
+			Assert.Null(source.Text);
+			if (initialText is null)
+				Assert.Empty(changes);
+			else
+			{
+				var change = Assert.Single(changes);
+				Assert.Equal(initialText, change.OldTextValue);
+				Assert.Null(change.NewTextValue);
+			}
+		}
+
 		class TextMapperHandler : ViewHandler<IView, object>
 		{
 			static readonly PropertyMapper<IView, TextMapperHandler> Mapper = new()
