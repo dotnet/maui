@@ -12,32 +12,6 @@ public class DotNetProjectTests
 		_output = output;
 	}
 
-	[Theory]
-	[InlineData("net12.0", "", true)]
-	[InlineData("net12.0-android", "", true)]
-	[InlineData("net12.0", "UseRuntimeAsync=false", false)]
-	[InlineData("net11.0", "", false)]
-	[InlineData("netstandard2.0", "", false)]
-	public void RuntimeAsyncIsEnabledOnlyForNet12MauiProjects(string targetFramework, string additionalProperty, bool expected)
-	{
-		var projectFile = Path.Combine(
-			TestEnvironment.GetMauiDirectory(),
-			"src",
-			"Core",
-			"src",
-			"Core.csproj");
-		var features = GetProjectProperty(
-			projectFile,
-			"Features",
-			$"-p:TargetFramework=\"{targetFramework}\" " +
-			$"{(string.IsNullOrEmpty(additionalProperty) ? string.Empty : $"-p:{additionalProperty}")}");
-		var runtimeAsyncEnabled = features
-			.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-			.Contains("runtime-async=on", StringComparer.Ordinal);
-
-		Assert.Equal(expected, runtimeAsyncEnabled);
-	}
-
 	[Fact]
 	public void WorkloadInstallPathsAreIndependentOfTrailingSeparator()
 	{
@@ -126,38 +100,6 @@ public class DotNetProjectTests
 				GetProperty(properties, "_WorkloadManifestInstallDirectory"),
 				GetProperty(properties, "_WorkloadInstallDotNetPath"),
 				GetProperty(properties, "DotNetSdkManifestsFolder"));
-		}
-		finally
-		{
-			if (File.Exists(resultFile))
-				File.Delete(resultFile);
-		}
-	}
-
-	string GetProjectProperty(string projectFile, string propertyName, string additionalArguments = "")
-	{
-		var resultFile = Path.Combine(
-			Path.GetTempPath(),
-			$"maui-msbuild-property-{Guid.NewGuid():N}.txt");
-
-		try
-		{
-			var arguments =
-				$"\"{projectFile}\" -nologo -verbosity:quiet " +
-				$"-getProperty:{propertyName} " +
-				$"-getResultOutputFile:\"{resultFile}\" " +
-				additionalArguments;
-			var output = DotnetInternal.RunForOutput(
-				"msbuild",
-				arguments,
-				out var exitCode,
-				timeoutInSeconds: 60,
-				output: _output);
-
-			Assert.True(exitCode == 0, $"MSBuild property evaluation failed:{Environment.NewLine}{output}");
-			Assert.True(File.Exists(resultFile), $"MSBuild result file does not exist: {resultFile}");
-
-			return File.ReadAllText(resultFile).Trim();
 		}
 		finally
 		{

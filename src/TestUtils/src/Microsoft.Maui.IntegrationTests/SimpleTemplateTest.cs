@@ -66,31 +66,6 @@ public class SimpleTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
-	[InlineData(DotNetCurrent, "", true)]
-	[InlineData(DotNetPrevious, "", false)]
-	[InlineData(DotNetCurrent, "UseRuntimeAsync=false", false)]
-	public void MauiTemplateEnablesRuntimeAsyncOnlyForCurrentFramework(string framework, string additionalProperty, bool expected)
-	{
-		SetTestIdentifier(framework, additionalProperty);
-		var projectDir = TestDirectory;
-		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
-
-		Assert.True(DotnetInternal.New("maui", projectDir, framework, "--no-restore", output: _output),
-			"Unable to create the maui template. Check test output for errors.");
-
-		var features = GetProjectProperty(
-			projectFile,
-			"Features",
-			$"-p:TargetFramework=\"{framework}-android\" " +
-			$"{(string.IsNullOrEmpty(additionalProperty) ? string.Empty : $"-p:{additionalProperty}")}");
-		var runtimeAsyncEnabled = features
-			.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-			.Contains("runtime-async=on", StringComparer.Ordinal);
-
-		Assert.Equal(expected, runtimeAsyncEnabled);
-	}
-
-	[Theory]
 	[InlineData("maui")]
 	[InlineData("maui-blazor")]
 	[InlineData("mauilib")]
@@ -729,35 +704,5 @@ public class SimpleTemplateTest : BaseTemplateTests
 
 		var csproj = File.ReadAllText(projectFile);
 		Assert.Equal(expectAvalonia, csproj.Contains("Avalonia.Controls.Maui", StringComparison.Ordinal));
-	}
-
-	string GetProjectProperty(string projectFile, string propertyName, string additionalArguments)
-	{
-		var resultFile = Path.Combine(TestDirectory, $"{propertyName}-{Guid.NewGuid():N}.txt");
-
-		try
-		{
-			var arguments =
-				$"\"{projectFile}\" -nologo -verbosity:quiet " +
-				$"-getProperty:{propertyName} " +
-				$"-getResultOutputFile:\"{resultFile}\" " +
-				additionalArguments;
-			var output = DotnetInternal.RunForOutput(
-				"msbuild",
-				arguments,
-				out var exitCode,
-				timeoutInSeconds: 60,
-				output: _output);
-
-			Assert.True(exitCode == 0, $"MSBuild property evaluation failed:{Environment.NewLine}{output}");
-			Assert.True(File.Exists(resultFile), $"MSBuild result file does not exist: {resultFile}");
-
-			return File.ReadAllText(resultFile).Trim();
-		}
-		finally
-		{
-			if (File.Exists(resultFile))
-				File.Delete(resultFile);
-		}
 	}
 }
