@@ -1642,6 +1642,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ListenObservesWhatConvertsToAnObject()
+		{
+			var child = new Node { Name = "child" };
+			var vm = new Node { Child = child };
+			var binding = new TypedBinding<Node, string?>(
+				static source => (source.Child?.Name, true),
+				null,
+				listenerCount: 3,
+				static (Node source, ref TypedBindingListeners listeners) =>
+				{
+					listeners.Listen(source, nameof(Node.Child));
+					listeners.Listen(new NodeView(source.Child), nameof(Node.Name));
+					listeners.Listen(null, nameof(Node.Other));
+				});
+			var bindable = Bind(binding, vm);
+
+			child.Name = "changed";
+
+			Assert.Equal("changed", bindable.GetValue(TextProperty));
+			Assert.Equal(1, child.ListenerCount);
+			GC.KeepAlive(bindable);
+		}
+
+		[Fact]
 		public void LegacyNullHandlerKeepsTheFollowingPositions()
 		{
 			var child = new Node { Name = "child" };
@@ -2924,6 +2948,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public record struct Frame
 		{
 			public Node? Child { get; set; }
+		}
+
+		// A ref struct can't be a type argument, so passing it to Listen uses its conversion to an object.
+		public readonly ref struct NodeView
+		{
+			readonly Node? _node;
+
+			public NodeView(Node? node) => _node = node;
+
+			public static implicit operator Node?(NodeView view) => view._node;
 		}
 
 		public readonly record struct NotifyingValue : INotifyPropertyChanged

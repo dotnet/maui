@@ -61,6 +61,17 @@ namespace Microsoft.Maui.Controls.Internals
 			else
 				_subscriptions?.Listen(_walk, _position++, part, propertyName);
 		}
+
+		/// <summary>Observes <paramref name="propertyName"/> on <paramref name="part"/> when it implements <see cref="INotifyPropertyChanged"/>.</summary>
+		/// <param name="part">The object that owns the observed property.</param>
+		/// <param name="propertyName">The name of the observed property.</param>
+		/// <remarks>
+		/// Calls bind to this overload instead of <see cref="Listen{T}(T, string)"/> when the argument is typed as an object, is
+		/// a <see langword="null"/> literal, or is a ref struct that converts to an object.
+		/// </remarks>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public void Listen(object? part, string propertyName) =>
+			_subscriptions?.Listen(_walk, _position++, part, propertyName);
 	}
 
 	/// <summary>
