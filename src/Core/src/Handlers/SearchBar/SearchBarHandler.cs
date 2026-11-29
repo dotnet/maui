@@ -42,6 +42,9 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}.WithFrameworkMappingsSealed();
 
+		internal static readonly System.Action<IElementHandler, IElement>? BuiltInTextMapping =
+			Mapper.GetProperty(nameof(ISearchBar.Text));
+
 		public static CommandMapper<ISearchBar, ISearchBarHandler> CommandMapper = new CommandMapper<ISearchBar, ISearchBarHandler>(ViewCommandMapper)
 		{
 #if ANDROID

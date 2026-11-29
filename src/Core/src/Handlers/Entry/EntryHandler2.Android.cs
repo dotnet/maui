@@ -39,6 +39,9 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		  [nameof(IView.FlowDirection)] = MapFlowDirection,
 	  }.WithFrameworkMappingsSealed();
 
+	internal static readonly Action<IElementHandler, IElement>? BuiltInTextMapping =
+		Mapper.GetProperty(nameof(IEntry.Text));
+
 	public static CommandMapper<IEntry, EntryHandler2> CommandMapper =
 	  new CommandMapper<IEntry, EntryHandler2>(ViewCommandMapper)
 	  {

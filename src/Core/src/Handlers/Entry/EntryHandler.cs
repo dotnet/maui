@@ -42,6 +42,9 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IEntry.SelectionLength)] = MapSelectionLength
 		}.WithFrameworkMappingsSealed();
 
+		internal static readonly System.Action<IElementHandler, IElement>? BuiltInTextMapping =
+			Mapper.GetProperty(nameof(IEntry.Text));
+
 		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new CommandMapper<IEntry, IEntryHandler>(ViewCommandMapper)
 		{
 #if ANDROID

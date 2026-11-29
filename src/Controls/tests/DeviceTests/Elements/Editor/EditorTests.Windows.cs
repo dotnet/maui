@@ -1,10 +1,12 @@
 ﻿#nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
@@ -33,6 +35,35 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void SetPlatformText(EditorHandler editorHandler, string text) =>
 			GetPlatformControl(editorHandler).Text = text;
+
+		[Fact]
+		public async Task NativeTextEditRaisesOneTransformedChange()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EditorHandler>(editor, async handler =>
+			{
+				var textBox = GetPlatformControl(handler);
+				var changes = new List<string?>();
+				var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				editor.TextChanged += (_, args) =>
+				{
+					changes.Add(args.NewTextValue);
+					changed.TrySetResult();
+				};
+
+				SetPlatformText(handler, "d");
+				await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Assert.True(textBox.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => idle.TrySetResult()));
+				await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal("D", textBox.Text);
+				Assert.Equal("D", editor.Text);
+				Assert.Equal("D", Assert.Single(changes));
+			});
+		}
 
 		static int GetPlatformCursorPosition(EditorHandler editorHandler) =>
 			GetPlatformControl(editorHandler).SelectionStart;

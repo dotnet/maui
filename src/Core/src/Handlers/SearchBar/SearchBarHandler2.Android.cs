@@ -37,6 +37,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         [nameof(ISearchBar.SelectionLength)] = MapSelectionLength,
     }.WithFrameworkMappingsSealed();
 
+    internal static readonly Action<IElementHandler, IElement>? BuiltInTextMapping =
+        Mapper.GetProperty(nameof(ISearchBar.Text));
+
     public static CommandMapper<ISearchBar, SearchBarHandler2> CommandMapper =
             new(ViewCommandMapper)
             {

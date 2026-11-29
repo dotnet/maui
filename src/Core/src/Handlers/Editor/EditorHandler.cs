@@ -36,6 +36,9 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}.WithFrameworkMappingsSealed();
 
+		internal static readonly System.Action<IElementHandler, IElement>? BuiltInTextMapping =
+			Mapper.GetProperty(nameof(IEditor.Text));
+
 		public static CommandMapper<IEditor, IEditorHandler> CommandMapper = new CommandMapper<IEditor, IEditorHandler>(ViewCommandMapper)
 		{
 #if ANDROID

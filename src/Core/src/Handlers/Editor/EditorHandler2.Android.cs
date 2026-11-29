@@ -32,6 +32,9 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 			[nameof(IEditor.SelectionLength)] = MapSelectionLength,
 		}.WithFrameworkMappingsSealed();
 
+	internal static readonly Action<IElementHandler, IElement>? BuiltInTextMapping =
+		Mapper.GetProperty(nameof(IEditor.Text));
+
 	public static CommandMapper<IEditor, EditorHandler2> CommandMapper =
 		new CommandMapper<IEditor, EditorHandler2>(ViewCommandMapper)
 		{
