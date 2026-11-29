@@ -100,8 +100,8 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(TextTransform.Uppercase, "A", "a")]
-		[InlineData(TextTransform.Lowercase, "a", "A")]
+		[InlineData(TextTransform.Uppercase, "ABCD", "b")]
+		[InlineData(TextTransform.Lowercase, "abcd", "B")]
 		public async Task CaseOnlyPlatformEditRestoresTransformedTextWithoutNotification(TextTransform transform, string expected, string input)
 		{
 			var entry = new Entry { TextTransform = transform, Text = expected };
@@ -112,10 +112,16 @@ namespace Microsoft.Maui.DeviceTests
 				entry.TextChanged += (_, _) => changes++;
 				var platformEntry = GetPlatformControl(handler);
 
-				platformEntry.EditableText.Replace(0, platformEntry.EditableText.Length(), input);
+				// Replacing the second character leaves the caret after the edit, not at the end.
+				platformEntry.SetSelection(2);
+				platformEntry.EditableText.Replace(1, 2, input);
 
 				Assert.Equal(expected, platformEntry.Text);
 				Assert.Equal(expected, entry.Text);
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+				Assert.Equal(0, GetPlatformSelectionLength(handler));
+				Assert.Equal(2, entry.CursorPosition);
+				Assert.Equal(0, entry.SelectionLength);
 				Assert.Equal(0, changes);
 			});
 		}

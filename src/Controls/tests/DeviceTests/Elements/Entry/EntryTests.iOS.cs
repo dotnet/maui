@@ -31,6 +31,41 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).Text = text;
 
 		[Fact]
+		public async Task CaseOnlyPlatformEditPreservesCaretWithoutNotification()
+		{
+			var entry = new Entry { Text = "ABCD", TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				var textField = Assert.IsType<MauiTextField>(GetPlatformControl(handler));
+				Assert.True(textField.BecomeFirstResponder());
+				var changes = 0;
+				entry.TextChanged += (_, _) => changes++;
+
+				// Set the text and caret as UIKit would before raising EditingChanged.
+				textField.SuppressTextPropertySet(true);
+				try
+				{
+					textField.Text = "AbCD";
+					textField.SetTextRange(2, 0);
+				}
+				finally
+				{
+					textField.SuppressTextPropertySet(false);
+				}
+				textField.SendActionForControlEvents(UIControlEvent.EditingChanged);
+
+				Assert.Equal("ABCD", textField.Text);
+				Assert.Equal("ABCD", entry.Text);
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+				Assert.Equal(0, GetPlatformSelectionLength(handler));
+				Assert.Equal(2, entry.CursorPosition);
+				Assert.Equal(0, entry.SelectionLength);
+				Assert.Equal(0, changes);
+			});
+		}
+
+		[Fact]
 		public async Task NativeTextEditUsesCustomTextTransform()
 		{
 			const string expected = "\u0130";

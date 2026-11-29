@@ -41,6 +41,43 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).Text = text;
 
 		[Fact]
+		public async Task CaseOnlyPlatformEditPreservesCaretWithoutNotification()
+		{
+			var entry = new Entry { Text = "ABCD", TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EntryHandler>(entry, async handler =>
+			{
+				var textBox = GetPlatformControl(handler);
+				Assert.True(textBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
+
+				async Task DrainTextChanges()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(textBox.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => idle.TrySetResult()));
+					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				await DrainTextChanges();
+				var changes = 0;
+				entry.TextChanged += (_, _) => changes++;
+
+				textBox.Text = "AbCD";
+				// TextChanged is queued; verify the correction hasn't run before setting the caret.
+				Assert.Equal("AbCD", textBox.Text);
+				textBox.Select(2, 0);
+				await DrainTextChanges();
+
+				Assert.Equal("ABCD", textBox.Text);
+				Assert.Equal("ABCD", entry.Text);
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+				Assert.Equal(0, GetPlatformSelectionLength(handler));
+				Assert.Equal(2, entry.CursorPosition);
+				Assert.Equal(0, entry.SelectionLength);
+				Assert.Equal(0, changes);
+			});
+		}
+
+		[Fact]
 		public async Task NonSecureNativeTextEditRaisesOneTransformedChange()
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
