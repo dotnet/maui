@@ -45,23 +45,31 @@ namespace Microsoft.Maui
 
 			var bytes = await Loader.TryLoadCachedAsync(imageSource.Uri, cancellationToken).ConfigureAwait(false);
 
-			// Only the same image (not a newer version of it): the image that is shown must not change.
-			if (bytes is null || ImageDecodeOptions.GetContentVersion(bytes) != options.ContentVersion)
-				return null;
+			// Decoded in the background (the image may be in the memory cache, which returns right away).
+			return await Task.Run<IImageSourceServiceResult<UIImage>?>(() =>
+			{
+				// Only the same image (not a newer version of it): the image that is shown must not change.
+				if (bytes is null || ImageDecodeOptions.GetContentVersion(bytes) != options.ContentVersion)
+					return null;
 
-			using var imageData = NSData.FromArray(bytes);
-			using var cgImageSource = imageData.GetPlatformImageSource();
-			if (cgImageSource is null)
-				return null;
+				using var imageData = NSData.FromArray(bytes);
+				using var cgImageSource = imageData.GetPlatformImageSource();
+				if (cgImageSource is null)
+					return null;
 
-			var image = cgImageSource.GetPlatformImage(1, options);
-			return new ImageSourceServiceResult(image, () => image.Dispose());
+				var image = cgImageSource.GetPlatformImage(1, options);
+				return new ImageSourceServiceResult(image, () => image.Dispose());
+			}, cancellationToken).ConfigureAwait(false);
 		}
 
 		async Task<IImageSourceServiceResult<UIImage>?> GetImageAsync(IUriImageSource imageSource, ImageDecodeOptions? options, CancellationToken cancellationToken)
 		{
 			if (imageSource.IsEmpty)
 				return null;
+
+			// Read on the calling thread: the image source may be a bindable object.
+			var uri = imageSource.Uri;
+			var cachingEnabled = imageSource.CachingEnabled;
 
 			try
 			{
@@ -76,13 +84,13 @@ namespace Microsoft.Maui
 					image = cgImageSource.GetPlatformImage(1, options);
 
 					// Only cached images are decoded again, from the same data.
-					if (options?.WasDownsampled == true && imageSource.CachingEnabled)
+					if (options?.WasDownsampled == true && cachingEnabled)
 						options.ContentVersion = ImageDecodeOptions.GetContentVersion(bytes);
 				}
 				catch (Exception)
 				{
 					// Do not keep showing (or caching) data that cannot be decoded.
-					Loader.Invalidate(imageSource.Uri, bytes);
+					Loader.Invalidate(uri, bytes);
 					throw;
 				}
 
@@ -92,7 +100,7 @@ namespace Microsoft.Maui
 			}
 			catch (Exception ex)
 			{
-				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", imageSource.Uri);
+				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", uri);
 				throw;
 			}
 		}
@@ -105,11 +113,14 @@ namespace Microsoft.Maui
 			if (!UriImageLoader.CanLoad(imageSource))
 				throw new InvalidOperationException($"Unable to load image stream from image source type '{imageSource.GetType()}'.");
 
-			return Loader.LoadAsync(
-				imageSource.Uri,
-				imageSource.CachingEnabled,
-				imageSource.CacheValidity,
-				UriImageLoader.GetCustomFetch(imageSource),
+			var uri = imageSource.Uri;
+			var cachingEnabled = imageSource.CachingEnabled;
+			var cacheValidity = imageSource.CacheValidity;
+			var fetch = UriImageLoader.GetCustomFetch(imageSource);
+
+			return UriImageLoader.RunLoadAsync(
+				imageSource,
+				token => Loader.LoadAsync(uri, cachingEnabled, cacheValidity, fetch, token),
 				cancellationToken);
 		}
 

@@ -24,11 +24,13 @@ namespace Microsoft.Maui
 
 			try
 			{
-				var bytes = await Loader.LoadAsync(
-					imageSource.Uri,
-					imageSource.CachingEnabled,
-					imageSource.CacheValidity,
-					UriImageLoader.GetCustomFetch(imageSource),
+				var uri = imageSource.Uri;
+				var cachingEnabled = imageSource.CachingEnabled;
+				var cacheValidity = imageSource.CacheValidity;
+				var fetch = UriImageLoader.GetCustomFetch(imageSource);
+				var bytes = await UriImageLoader.RunLoadAsync(
+					imageSource,
+					token => Loader.LoadAsync(uri, cachingEnabled, cacheValidity, fetch, token),
 					cancellationToken);
 
 				var image = new BitmapImage();

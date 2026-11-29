@@ -396,3 +396,4 @@ Microsoft.Maui.Controls.ImageLoadingState.Loading = 1 -> Microsoft.Maui.Controls
 ~static readonly Microsoft.Maui.Controls.Image.KeepPreviousImageWhileLoadingProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.Image.LoadingStateProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.Image.PlaceholderSourceProperty -> Microsoft.Maui.Controls.BindableProperty
+~override Microsoft.Maui.Controls.UriImageSource.Cancel() -> System.Threading.Tasks.Task<bool>

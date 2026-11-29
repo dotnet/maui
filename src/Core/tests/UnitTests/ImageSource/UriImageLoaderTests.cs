@@ -771,6 +771,26 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 		}
 
 		[Fact]
+		public async Task InvalidatingDataAlsoRemovesTheSameImageReadAgainAfterTheServerConfirmedIt()
+		{
+			_handler.Respond(_ => Ok(Png, etag: "\"v1\""));
+			var loader = CreateLoader();
+			var data = await loader.LoadAsync(ImageUri, true, TimeSpan.FromHours(1));
+
+			// The server confirms the copy; it is read from disk again into a new array.
+			_now = _now.AddHours(2);
+			_handler.Respond(_ => new HttpResponseMessage(HttpStatusCode.NotModified));
+			var again = await loader.LoadAsync(ImageUri, true, TimeSpan.FromHours(1));
+			Assert.NotSame(data, again);
+
+			// Decoding the first array failed: the same bytes must not stay in memory.
+			loader.Invalidate(ImageUri, data);
+
+			Assert.Equal(0, loader.MemoryCache.Count);
+			Assert.Null(loader.DiskCache.GetEntry(ImageUri));
+		}
+
+		[Fact]
 		public async Task InvalidatingDataRemovesItFromTheCaches()
 		{
 			_handler.Respond(_ => Ok(Png));

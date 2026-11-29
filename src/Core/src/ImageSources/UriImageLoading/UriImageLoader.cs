@@ -135,6 +135,14 @@ namespace Microsoft.Maui
 		/// Custom <see cref="IUriImageSource"/> implementations that also implement <see cref="IStreamImageSource"/>
 		/// keep providing their own stream, as they did before the loader existed.
 		/// </remarks>
+		/// <summary>
+		/// Runs <paramref name="load"/> for <paramref name="imageSource"/>, so that the image source can cancel it (see <see cref="ILoaderUriImageSource"/>).
+		/// </summary>
+		internal static Task<T> RunLoadAsync<T>(IUriImageSource imageSource, Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken) =>
+			imageSource is ILoaderUriImageSource source
+				? source.RunLoadAsync(load, cancellationToken)
+				: load(cancellationToken);
+
 		internal static Func<CancellationToken, Task<Stream?>>? GetCustomFetch(IUriImageSource imageSource) =>
 			imageSource is IStreamImageSource streamImageSource && imageSource is not ILoaderUriImageSource
 				? token => streamImageSource.GetStreamAsync(token)!
@@ -302,14 +310,20 @@ namespace Microsoft.Maui
 		/// <param name="data">The data returned by <see cref="LoadAsync(Uri, bool, TimeSpan, Func{CancellationToken, Task{Stream?}}?, CancellationToken)"/>.</param>
 		internal void Invalidate(Uri uri, byte[] data)
 		{
+			_dataEntries.TryGetValue(data, out var entry);
+
 			lock (_memoryPublishLock)
 			{
-				if (MemoryCache.TryGet(uri.OriginalString, out var item) && ReferenceEquals(item.Data, data))
+				// The same data, or data read from the same entry (for example again after the server confirmed it was unchanged).
+				if (MemoryCache.TryGet(uri.OriginalString, out var item) &&
+					(ReferenceEquals(item.Data, data) || (entry is not null && _dataEntries.TryGetValue(item.Data, out var itemEntry) && itemEntry == entry)))
+				{
 					MemoryCache.Remove(uri.OriginalString);
-			}
+				}
 
-			if (_dataEntries.TryGetValue(data, out var entry))
-				DiskCache.Remove(entry);
+				if (entry is not null)
+					DiskCache.Remove(entry);
+			}
 		}
 
 		// The disk entry that data returned by LoadAsync was read from (or written to), so that only that entry is invalidated.
@@ -1045,6 +1059,10 @@ namespace Microsoft.Maui
 	/// </summary>
 	internal interface ILoaderUriImageSource
 	{
+		/// <summary>
+		/// Runs <paramref name="load"/>, a load of this image source, with a token that is also cancelled when the image source cancels its loads.
+		/// </summary>
+		Task<T> RunLoadAsync<T>(Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken);
 	}
 
 	/// <summary>

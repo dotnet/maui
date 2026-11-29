@@ -67,20 +67,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task LargeErrorImagesAreDecodedAtTheSizeTheyAreShownAt()
+		public async Task LargeErrorImagesAreDecodedAtMostAtTheSizeOfTheWindow()
 		{
 			SetupBuilder();
 			_server.Respond(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+			const int width = 4000, height = 3000;
 			var image = CreateSizedImage(new UriImageSource { Uri = RedUri }, 60, 40, Aspect.AspectFit);
-			image.ErrorSource = CreateLargeFile(CreateLargePng());
+			image.ErrorSource = CreateLargeFile(CreateLargePng(width: width, height: height));
 
 			await RunWithImages(async () =>
 			{
 				await WaitFor(() => image.LoadingState == ImageLoadingState.Failed);
 				await AssertColor(image, Colors.Red);
 
-				var density = image.ToPlatform().Window.GetDisplayDensity();
-				Assert.InRange(GetUIImage(image).CGImage.Width, 1, (nint)Math.Ceiling(60 * density) + 1);
+				// Not decoded at 60x40 (it would stay blurry if the view grew), but not at its full size either.
+				var window = image.ToPlatform().Window;
+				var density = window.GetDisplayDensity();
+				var windowPixels = Math.Ceiling(Math.Max(window.Bounds.Width, window.Bounds.Height) * density);
+				var decodedWidth = GetUIImage(image).CGImage.Width;
+				Assert.InRange(decodedWidth, (nint)Math.Ceiling(60 * density) + 2, (nint)windowPixels + 1);
+
+				// The image keeps its size in points.
+				Assert.Equal(width, GetUIImage(image).GetLayoutSize().Width, 1);
 			}, image);
 		}
 

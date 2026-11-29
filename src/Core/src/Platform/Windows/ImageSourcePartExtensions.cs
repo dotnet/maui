@@ -22,6 +22,10 @@ namespace Microsoft.Maui.Platform
 		{
 			image.UpdateIsLoading(false);
 
+			// Updating IsLoading runs app code, which may have changed the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested)
+				return null;
+
 			var imageSource = image.Source;
 			if (imageSource == null)
 				return null;

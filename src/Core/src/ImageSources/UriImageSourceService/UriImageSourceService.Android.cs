@@ -128,6 +128,19 @@ namespace Microsoft.Maui
 			return await LoadDownloadedDrawableAsync(imageSource, imageView, cancellationToken);
 		}
 
+		Task<UriImageResult> LoadFileAsync(IUriImageSource imageSource, CancellationToken cancellationToken)
+		{
+			var uri = imageSource.Uri;
+			var cachingEnabled = imageSource.CachingEnabled;
+			var cacheValidity = imageSource.CacheValidity;
+			var fetch = UriImageLoader.GetCustomFetch(imageSource);
+
+			return UriImageLoader.RunLoadAsync(
+				imageSource,
+				token => Loader.LoadFileAsync(uri, cachingEnabled, cacheValidity, fetch, token),
+				cancellationToken);
+		}
+
 		async Task<IImageSourceServiceResult?> LoadDownloadedDrawableAsync(IUriImageSource imageSource, ImageView imageView, CancellationToken cancellationToken)
 		{
 			try
@@ -137,12 +150,7 @@ namespace Microsoft.Maui
 				PlatformInterop.ClearImageView(imageView);
 
 				// Resumes on the UI thread, where Glide loads must be started.
-				var image = await Loader.LoadFileAsync(
-					imageSource.Uri,
-					imageSource.CachingEnabled,
-					imageSource.CacheValidity,
-					UriImageLoader.GetCustomFetch(imageSource),
-					cancellationToken);
+				var image = await LoadFileAsync(imageSource, cancellationToken);
 
 				cancellationToken.ThrowIfCancellationRequested();
 				if (!imageView.IsAlive())
@@ -173,12 +181,7 @@ namespace Microsoft.Maui
 		{
 			try
 			{
-				var image = await Loader.LoadFileAsync(
-					imageSource.Uri,
-					imageSource.CachingEnabled,
-					imageSource.CacheValidity,
-					UriImageLoader.GetCustomFetch(imageSource),
-					cancellationToken);
+				var image = await LoadFileAsync(imageSource, cancellationToken);
 
 				cancellationToken.ThrowIfCancellationRequested();
 

@@ -115,6 +115,67 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// The loads of this image source that are in progress, which Cancel cancels.
+		readonly object _loadsLock = new();
+		PendingLoads _pendingLoads;
+
+		sealed class PendingLoads
+		{
+			public readonly CancellationTokenSource Cancellation = new();
+			public int Count;
+		}
+
+		async Task<T> ILoaderUriImageSource.RunLoadAsync<T>(Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken)
+		{
+			PendingLoads pending;
+			lock (_loadsLock)
+			{
+				pending = _pendingLoads ??= new PendingLoads();
+				pending.Count++;
+			}
+
+			try
+			{
+				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
+				// Resumes on the caller's context, like awaiting the load directly.
+				return await load(linked.Token);
+			}
+			finally
+			{
+				lock (_loadsLock)
+				{
+					if (--pending.Count == 0)
+					{
+						if (_pendingLoads == pending)
+							_pendingLoads = null;
+						pending.Cancellation.Dispose();
+					}
+				}
+			}
+		}
+
+		/// <summary>Cancels the loads of this image source that are in progress, if any.</summary>
+		/// <returns>A task that returns <see langword="true"/> if a load was cancelled.</returns>
+		/// <remarks>Other image sources that load the same URI are not affected.</remarks>
+		public override Task<bool> Cancel()
+		{
+			PendingLoads pending;
+			lock (_loadsLock)
+			{
+				pending = _pendingLoads;
+				_pendingLoads = null;
+
+				// Cancelled while holding the lock, so that the last of these loads cannot dispose it meanwhile.
+				pending?.Cancellation.Cancel();
+			}
+
+			if (pending is null)
+				return base.Cancel();
+
+			base.Cancel();
+			return Task.FromResult(true);
+		}
+
 		internal static int GetMaxResponseContentBufferSize() =>
 			UriImageLoader.GetDefaultMaxDownloadSize();
 

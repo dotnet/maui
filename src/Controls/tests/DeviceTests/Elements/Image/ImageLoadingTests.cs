@@ -317,6 +317,71 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CancellingTheImageSourceStopsItsLoad()
+		{
+			SetupBuilder();
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async _ =>
+			{
+				await release.Task;
+				return Png(Colors.Red);
+			});
+
+			var source = new UriImageSource { Uri = RedUri };
+			var image = CreateImage(source);
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => _server.RequestCount == 1 && image.IsLoading);
+
+				Assert.True(await source.Cancel());
+				await WaitFor(() => !image.IsLoading);
+
+				release.SetResult(true);
+				await Task.Delay(500);
+				Assert.NotEqual(ImageLoadingState.Loaded, image.LoadingState);
+				Assert.False(image.IsLoading);
+			}, image);
+		}
+
+		[Fact]
+		public async Task ReplacingTheSourceWhenReloadingStopsReportsTheNewImage()
+		{
+			SetupBuilder();
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async _ =>
+			{
+				await release.Task;
+				return Png(Colors.Red);
+			});
+			var image = CreateImage(new UriImageSource { Uri = RedUri });
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => _server.RequestCount == 1 && image.IsLoading);
+
+				// App code that reacts to the load being stopped (when reloading) shows a local image instead.
+				var replaced = false;
+				image.PropertyChanged += (_, e) =>
+				{
+					if (!replaced && e.PropertyName == nameof(Image.IsLoading) && !image.IsLoading)
+					{
+						replaced = true;
+						image.Source = "blue.png";
+					}
+				};
+				image.Reload();
+
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				release.SetResult(true);
+				await Task.Delay(500);
+				Assert.Equal(ImageLoadingState.Loaded, image.LoadingState);
+				Assert.False(image.IsLoading);
+				await AssertColor(image, Colors.Blue);
+			}, image);
+		}
+
+		[Fact]
 		public async Task EmptyUriImageSourceStaysIdle()
 		{
 			SetupBuilder();

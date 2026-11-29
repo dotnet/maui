@@ -283,16 +283,22 @@ namespace Microsoft.Maui.Platform
 			{
 				var service = provider.GetRequiredImageSourceService(source);
 #if IOS
-				var scale = platformView.Window?.GetDisplayDensity() ?? 1.0f;
-				// Like the image, a large placeholder or error image is decoded at the size it is shown at.
-				var platformResult = Setter.Handler is IElementHandler handler && service is IImageSourceServiceWithDecodeOptions decodingService &&
-					GetDecodeOptions(platformView, scale, handler) is { } decodeOptions
+				var handler = Setter.Handler;
+				// Also before the view is in a window (for example when the image starts loading right away).
+				var scale = (platformView.Window ?? handler?.MauiContext?.GetOptionalPlatformWindow())?.GetDisplayDensity() ?? 1.0f;
+				// A large placeholder or error image is decoded at most at the size of the window. (Unlike the image,
+				// it is not decoded again when the view grows, so it is not decoded at the size of the view.)
+				var platformResult = handler is not null && service is IImageSourceServiceWithDecodeOptions decodingService &&
+					GetDecodeOptions(platformView, scale, handler, forWindow: true) is { } decodeOptions
 					? await decodingService.GetImageAsync(source, scale, decodeOptions, token)
 					: await service.GetImageAsync(source, scale, token);
 				result = platformResult;
 				image = platformResult?.Value;
 #elif WINDOWS
-				var scale = platformView.XamlRoot?.RasterizationScale is double rasterizationScale ? (float)rasterizationScale : 1.0f;
+				// Also before the view is in a window (for example when the image starts loading right away).
+				var scale = platformView.XamlRoot?.RasterizationScale is double rasterizationScale
+					? (float)rasterizationScale
+					: Setter.Handler?.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
 				var platformResult = await service.GetImageSourceAsync(source, scale, token);
 				result = platformResult;
 				image = platformResult?.Value;
@@ -418,7 +424,8 @@ namespace Microsoft.Maui.Platform
 		/// Gets the size the image of an <see cref="IImage"/> will be displayed at, so that a large image can be decoded at that size.
 		/// </summary>
 		/// <remarks>With <paramref name="useBounds"/>, the view's current size (after layout) is used, rather than the size the new image is expected to have.</remarks>
-		ImageDecodeOptions? GetDecodeOptions(PlatformView platformView, float density, IElementHandler handler, bool useBounds = false)
+		/// <remarks>With <paramref name="forWindow"/>, the size of the window (or the view, if it is larger) is used, even when the size of the view is known.</remarks>
+		ImageDecodeOptions? GetDecodeOptions(PlatformView platformView, float density, IElementHandler handler, bool useBounds = false, bool forWindow = false)
 		{
 			if (!RuntimeFeature.IsImageDownsamplingEnabled || platformView is not MauiImageView || Setter.ImageSourcePart is not IImage image)
 				return null;
@@ -432,7 +439,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// The size of the view only does not depend on the image when it is requested explicitly.
-			if (Primitives.Dimension.IsExplicitSet(image.Width) && Primitives.Dimension.IsExplicitSet(image.Height) && image.Width > 0 && image.Height > 0)
+			if (!forWindow && Primitives.Dimension.IsExplicitSet(image.Width) && Primitives.Dimension.IsExplicitSet(image.Height) && image.Width > 0 && image.Height > 0)
 				return new ImageDecodeOptions(image.Width * density, image.Height * density, image.Aspect, isViewSizeKnown: true);
 
 			// Otherwise the current size may be the size of the previous image. The image is rarely shown larger than the window
@@ -492,10 +499,7 @@ namespace Microsoft.Maui.Platform
 				_imageSourceServiceProvider ??= Setter.Handler?.GetRequiredService<IImageSourceServiceProvider>();
 				if (_imageSourceServiceProvider?.GetRequiredImageSourceService(source) is IImageSourceServiceWithDecodeOptions service)
 				{
-					// Cached remote images are decoded in the background. (Finding the file of a file image uses UIKit.)
-					result = source is IUriImageSource
-						? await Task.Run(() => service.GetImageAsync(source, density, options, token), token)
-						: await service.GetImageAsync(source, density, options, token);
+					result = await service.GetImageAsync(source, density, options, token);
 				}
 			}
 			catch (Exception)

@@ -30,6 +30,10 @@ namespace Microsoft.Maui.Platform
 			if (destinationImageView is null && setImage is null)
 				return null;
 
+			// Updating IsLoading runs app code, which may have changed the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested)
+				return null;
+
 			var imageSource = image.Source;
 			if (imageSource == null)
 				return null;

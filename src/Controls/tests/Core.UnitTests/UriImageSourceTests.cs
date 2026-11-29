@@ -101,6 +101,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task CancelCancelsTheLoadsOfTheImageSource()
+		{
+			var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var other = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<int> Load(CancellationToken token) => release.Task.WaitAsync(token);
+
+			var load = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			var otherLoad = ((ILoaderUriImageSource)other).RunLoadAsync(Load, CancellationToken.None);
+
+			Assert.True(await source.Cancel());
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+
+			// Other image sources, and later loads of this one, are not affected.
+			var laterLoad = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			release.SetResult(1);
+			Assert.Equal(1, await otherLoad);
+			Assert.Equal(1, await laterLoad);
+			Assert.False(await source.Cancel());
+		}
+
+		[Fact]
+		public async Task LoadsOfTheSameImageSourceDoNotCancelEachOther()
+		{
+			var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<int> Load(CancellationToken token) => release.Task.WaitAsync(token);
+
+			var first = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			var second = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			release.SetResult(1);
+
+			Assert.Equal(1, await first);
+			Assert.Equal(1, await second);
+		}
+
+		[Fact]
 		public void NullUriDoesNotCrash()
 		{
 			var loader = new UriImageSource();
