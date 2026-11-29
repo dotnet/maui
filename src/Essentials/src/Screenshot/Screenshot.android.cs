@@ -9,9 +9,7 @@ using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
-using Android.Runtime;
 using Android.Views;
-using Java.Nio;
 using Microsoft.Maui.ApplicationModel;
 
 namespace Microsoft.Maui.Media
@@ -262,28 +260,6 @@ namespace Microsoft.Maui.Media
 			var f = ToCompressFormat(format);
 			bmp.Compress(f, quality, destination);
 			return Task.CompletedTask;
-		}
-
-		Task<byte[]> PlatformToPixelBufferAsync()
-			=> Task.FromResult(CopyPixelsToManagedArray(bmp));
-
-		internal static unsafe byte[] CopyPixelsToManagedArray(Bitmap bitmap)
-		{
-			if (bitmap.ByteCount == 0)
-				return [];
-
-			var pixels = new byte[bitmap.ByteCount];
-			fixed (byte* pixelsPointer = pixels)
-			{
-				using var buffer = Java.Lang.Object.GetObject<ByteBuffer>(
-					JNIEnv.NewDirectByteBuffer((nint)pixelsPointer, pixels.LongLength),
-					JniHandleOwnership.TransferLocalRef)
-					?? throw new InvalidOperationException("Unable to create a direct byte buffer.");
-
-				bitmap.CopyPixelsToBuffer(buffer);
-			}
-
-			return pixels;
 		}
 
 		static Bitmap.CompressFormat ToCompressFormat(ScreenshotFormat format) =>

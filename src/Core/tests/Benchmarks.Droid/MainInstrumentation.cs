@@ -68,7 +68,6 @@ public class MainInstrumentation : Instrumentation
 
 			// ImageBenchmark class is hardcoded here for now
 			BenchmarkRunner.Run<ImageBenchmark>(config);
-			BenchmarkRunner.Run<ScreenshotPixelBufferBenchmark>(config);
 			BenchmarkRunner.Run<ViewHandlerBenchmark>(config);
 
 			success = true;

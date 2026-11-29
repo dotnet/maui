@@ -8,7 +8,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("EssentialsDeviceTestsUWP")]
 [assembly: InternalsVisibleTo("EssentialsDeviceTestsShared")]
 [assembly: InternalsVisibleTo("EssentialsDeviceTestsiOS")]
-[assembly: InternalsVisibleTo("Microsoft.Maui.Benchmarks.Droid")]
 
 [assembly: InternalsVisibleTo("Microsoft.Maui.Controls.Core.UnitTests")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.Controls.Xaml.UnitTests")]

@@ -1,12 +1,10 @@
 #nullable enable
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
-using Java.Nio;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Media;
 using Xunit;
@@ -20,44 +18,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests;
 public class Screenshot_Android_Tests
 {
 	const int Size = 200;
-
-	[Theory]
-	[InlineData(1, 1)]
-	[InlineData(17, 9)]
-	[InlineData(257, 131)]
-	public void PixelBufferMatchesDirectMarshalCopy(int width, int height)
-	{
-		using var bitmap = CreatePatternBitmap(width, height);
-		var expected = CopyPixelsWithMarshal(bitmap);
-
-		var actual = ScreenshotResult.CopyPixelsToManagedArray(bitmap);
-
-		Assert.Equal(expected, actual);
-	}
-
-	[Fact]
-	public void WrappedManagedArrayDoesNotBackCopyPixelsBuffer()
-	{
-		using var bitmap = CreatePatternBitmap(1, 1);
-		var expected = CopyPixelsWithMarshal(bitmap);
-		var managedPixels = new byte[bitmap.ByteCount];
-
-		using var wrapped = ByteBuffer.Wrap(managedPixels);
-		Assert.False(wrapped.IsDirect);
-		Assert.True(wrapped.HasArray);
-		Assert.Equal(IntPtr.Zero, wrapped.GetDirectBufferAddress());
-		Assert.Equal(0, wrapped.Position());
-		Assert.Equal(wrapped.Capacity(), wrapped.Limit());
-		Assert.Equal(bitmap.ByteCount, wrapped.Capacity());
-
-		bitmap.CopyPixelsToBuffer(wrapped);
-
-		Assert.All(managedPixels, pixel => Assert.Equal(0, pixel));
-		wrapped.Position(0);
-		var javaArrayPixels = new byte[bitmap.ByteCount];
-		wrapped.Get(javaArrayPixels);
-		Assert.Equal(expected, javaArrayPixels);
-	}
 
 	// https://github.com/dotnet/maui/issues/40152
 	// Capturing a single view must render that view, not whatever happens
@@ -233,25 +193,6 @@ public class Screenshot_Android_Tests
 		var bytes = ms.ToArray();
 		return BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length)
 			?? throw new InvalidOperationException("Unable to decode the screenshot.");
-	}
-
-	static Bitmap CreatePatternBitmap(int width, int height)
-	{
-		var colors = new int[width * height];
-		for (var i = 0; i < colors.Length; i++)
-			colors[i] = unchecked((int)(0xFF102030u + (uint)i * 0x01030507u));
-
-		return Bitmap.CreateBitmap(colors, width, height, Bitmap.Config.Argb8888)
-			?? throw new InvalidOperationException("Unable to create the test bitmap.");
-	}
-
-	static byte[] CopyPixelsWithMarshal(Bitmap bitmap)
-	{
-		using var buffer = ByteBuffer.AllocateDirect(bitmap.ByteCount);
-		bitmap.CopyPixelsToBuffer(buffer);
-		var pixels = new byte[bitmap.ByteCount];
-		Marshal.Copy(buffer.GetDirectBufferAddress(), pixels, 0, pixels.Length);
-		return pixels;
 	}
 
 	static void AssertPixel(AColor expected, Bitmap bitmap, int x, int y)
