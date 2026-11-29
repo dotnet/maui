@@ -125,10 +125,25 @@ The items come from:
 How the fixes are published:
 
 - **Same-repository PRs:** the round pushes to the PR branch.
-- **Fork PRs:** gh-aw cannot push to contributor forks, so the round opens an `[autopilot]` follow-up PR. That PR
+- **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
+  commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
+  `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
+- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
+  (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
+  same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
+- **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
   (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,
-  because the follow-up patch may only change `src/` and `PublicAPI.Unshipped.txt`.
+  because the follow-up patch may only change `src/` and `PublicAPI.Unshipped.txt`. A conflicts round there applies
+  the PR's changes onto the base tip as one commit.
+
+`AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
+`public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
+show that maintainer as the pusher. Only `pre_activation` (to know whether it exists) and `publish_direct` read it;
+the agent job never sees it. Before pushing, `publish_direct` requires that threat detection reviewed the change the
+agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
+head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
+The push is never forced.
 
 ### The conversation happens in the review threads
 
@@ -162,10 +177,11 @@ so the SHA in each reply matches the commit on the PR.
 - Every step acts on behalf of the maintainer who commented `/review autopilot` (`requested_by`). maui-expert-autopilot, the expert
   reviewer (`Review-Expert.ps1`), and run-tests (`Invoke-RunTests.ps1`) each re-check that maintainer's write
   access. Only workflows in this repository can start a step as `github-actions[bot]`.
-- The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, which
-  target only the PR being driven. Threat detection checks the patch first. The agent only changes files under
+- The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, or for
+  fork commits and conflict merges through `publish_direct`, and target only the PR being driven. Threat detection
+  checks the patch first. The agent only changes files under
   `src/`, and it never merges, approves, retargets, or closes PRs.
 - The Copilot CLI loads `.github/` and `AGENTS.md` from the trusted base checkout, overlaid on the PR checkout and
   hidden from git. A PR cannot change the agent's instructions.
-- Pushed commits use `GITHUB_TOKEN`, so they don't start the full CI by themselves. The loop runs the selected tests
+- Commits pushed by gh-aw use `GITHUB_TOKEN`, so they don't start the full CI by themselves. The loop runs the selected tests
   through `/review run-tests`.
