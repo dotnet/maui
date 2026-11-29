@@ -53,6 +53,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
 			{
+				var diagnostics = Assert.IsAssignableFrom<WindowOverlay>(shell.Window.VisualDiagnosticsOverlay);
+				Assert.Null(WVisualTreeHelper.GetParent(diagnostics.GraphicsView));
+
 				var itemHandler = Assert.IsType<ShellItemHandler>(shell.CurrentItem.Handler);
 				var navigationView = Assert.IsType<MauiNavigationView>(itemHandler.PlatformView);
 				var searchBox = navigationView.AutoSuggestBox;
