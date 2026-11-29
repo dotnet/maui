@@ -29,6 +29,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public static readonly BindableProperty LegacyNullableProperty = BindableProperty.Create("LegacyNullable", typeof(double?), typeof(Pair), null,
 				propertyChanged: (b, o, n) => ((Pair)b).Log.Add($"cb+ {o?.ToString() ?? "null"}->{n?.ToString() ?? "null"}"));
 
+			// Coercion (clamps to 0.8), validation (rejects 0.45) and a default value creator, with callbacks that read the
+			// effective value while they run.
+			public static readonly BindableProperty<double> TypedCoercedProperty = BindableProperty<double>.Create("TypedCoerced", typeof(Pair), 0.0,
+				validateValue: (b, v) => v != 0.45,
+				coerceValue: (b, v) => v > 0.8 ? 0.8 : v,
+				defaultValueCreator: b => { ((Pair)b).Log.Add("create"); return 1.0; },
+				propertyChanging: (b, o, n) => ((Pair)b).Log.Add($"cb- {o}->{n} now={b.GetValue(TypedCoercedProperty)}"),
+				propertyChanged: (b, o, n) => ((Pair)b).Log.Add($"cb+ {o}->{n} now={b.GetValue(TypedCoercedProperty)}"));
+
+			public static readonly BindableProperty LegacyCoercedProperty = BindableProperty.Create("LegacyCoerced", typeof(double), typeof(Pair), 0.0,
+				validateValue: (b, v) => (double)v != 0.45,
+				coerceValue: (b, v) => (double)v > 0.8 ? 0.8 : v,
+				defaultValueCreator: b => { ((Pair)b).Log.Add("create"); return 1.0; },
+				propertyChanging: (b, o, n) => ((Pair)b).Log.Add($"cb- {o}->{n} now={b.GetValue(LegacyCoercedProperty)}"),
+				propertyChanged: (b, o, n) => ((Pair)b).Log.Add($"cb+ {o}->{n} now={b.GetValue(LegacyCoercedProperty)}"));
+
+			public static readonly BindableProperty<string> TypedStringProperty = BindableProperty<string>.Create("TypedString", typeof(Pair), "a",
+				propertyChanged: (b, o, n) => ((Pair)b).Log.Add($"cb+ {o ?? "null"}->{n ?? "null"}"));
+
+			public static readonly BindableProperty LegacyStringProperty = BindableProperty.Create("LegacyString", typeof(string), typeof(Pair), "a",
+				propertyChanged: (b, o, n) => ((Pair)b).Log.Add($"cb+ {o ?? "null"}->{n ?? "null"}"));
+
 			public static readonly BindableProperty<BindingBase> TypedBindingValueProperty = BindableProperty<BindingBase>.Create("TypedBindingValue", typeof(Pair));
 		}
 
@@ -104,6 +126,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				e.SetDynamicResource(p, "k");
 				snap(); e.Resources["k"] = 0.1; snap(); set(0.2); snap();
 			},
+			["ReentrantSetFromPropertyChanging"] = (e, p, set, snap) =>
+			{
+				bool once = true;
+				e.PropertyChanging += (_, a) => { if (a.PropertyName == p.PropertyName && once) { once = false; set(0.7); } };
+				set(0.5); snap(); set(0.4); snap();
+			},
+			["ClearFromPropertyChanged"] = (e, p, set, snap) =>
+			{
+				bool once = true;
+				e.PropertyChanged += (_, a) => { if (a.PropertyName == p.PropertyName && once) { once = false; e.ClearValue(p); } };
+				set(0.5); snap(); set(0.3); snap();
+			},
+			["CoercedAndRejectedValues"] = (e, p, set, snap) =>
+			{
+				set(0.9); snap(); set(0.95); snap(); set(0.45); snap(); set(double.NaN); snap(); set(double.NaN); snap(); set(-0.0); snap(); set(0.0); snap();
+			},
 			["ReentrantSetFromPropertyChanged"] = (e, p, set, snap) =>
 			{
 				bool once = true;
@@ -112,10 +150,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			},
 		};
 
+		static readonly Dictionary<string, (BindableProperty Legacy, BindableProperty<double> Typed)> Kinds = new()
+		{
+			["Callbacks"] = (Pair.LegacyProperty, Pair.TypedProperty),
+			["CoerceValidateCreator"] = (Pair.LegacyCoercedProperty, Pair.TypedCoercedProperty),
+		};
+
 		public static IEnumerable<object[]> ScenarioNames()
 		{
-			foreach (var name in Scenarios.Keys)
-				yield return new object[] { name };
+			foreach (var kind in Kinds.Keys)
+				foreach (var name in Scenarios.Keys)
+					yield return new object[] { kind, name };
 		}
 
 		static List<string> Trace(BindableProperty property, Action<Pair, double> set, Scenario scenario)
@@ -129,13 +174,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[MemberData(nameof(ScenarioNames))]
-		public void TypedSetMatchesObjectSet(string scenarioName)
+		public void TypedSetMatchesObjectSet(string kind, string scenarioName)
 		{
 			var scenario = Scenarios[scenarioName];
+			var (legacyProperty, typedProperty) = Kinds[kind];
 
-			var legacy = Trace(Pair.LegacyProperty, (e, v) => e.SetValue(Pair.LegacyProperty, v), scenario);
-			var typedViaObject = Trace(Pair.TypedProperty, (e, v) => e.SetValue((BindableProperty)Pair.TypedProperty, (object)v), scenario);
-			var typed = Trace(Pair.TypedProperty, (e, v) => e.SetValue(Pair.TypedProperty, v), scenario);
+			var legacy = Trace(legacyProperty, (e, v) => e.SetValue(legacyProperty, v), scenario);
+			var typedViaObject = Trace(typedProperty, (e, v) => e.SetValue((BindableProperty)typedProperty, (object)v), scenario);
+			var typed = Trace(typedProperty, (e, v) => e.SetValue(typedProperty, v), scenario);
 
 			Assert.Equal(legacy, typedViaObject);
 			Assert.Equal(legacy, typed);
@@ -156,6 +202,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(
 				Run(legacy, v => legacy.SetValue(Pair.LegacyNullableProperty, v), Pair.LegacyNullableProperty),
 				Run(typed, v => typed.SetValue(Pair.TypedNullableProperty, v), Pair.TypedNullableProperty));
+		}
+
+		[Fact]
+		public void StringTypedSetMatchesObjectSet()
+		{
+			static List<string> Run(Pair e, Action<string> set, BindableProperty p)
+			{
+				e.PropertyChanged += (_, a) => { if (a.PropertyName == p.PropertyName) e.Log.Add("changed"); };
+				void Snap() => e.Log.Add($"value={e.GetValue(p) ?? "null"} isSet={e.IsSet(p)}");
+				var equalButDistinct = new string('b', 1);
+				Snap(); set("a"); Snap(); set("b"); set(equalButDistinct); Snap(); set(null); set(null); Snap(); e.ClearValue(p); Snap();
+				return e.Log;
+			}
+
+			var legacy = new Pair();
+			var typed = new Pair();
+			Assert.Equal(
+				Run(legacy, v => legacy.SetValue(Pair.LegacyStringProperty, v), Pair.LegacyStringProperty),
+				Run(typed, v => typed.SetValue(Pair.TypedStringProperty, v), Pair.TypedStringProperty));
 		}
 
 		[Fact]
