@@ -1449,7 +1449,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task BindingDoesNotStayAliveForDeadTarget()
 		{
 			var viewModel = new TestViewModel();
-			WeakReference bindingRef = null, buttonRef = null, proxyRef = null;
+			WeakReference bindingRef = null, buttonRef = null, subscriptionsRef = null;
 
 			int i = 0;
 			Action create = null;
@@ -1471,15 +1471,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				bindingRef = new WeakReference(binding);
 				buttonRef = new WeakReference(button);
 
-				// Access private members:
-				// WeakPropertyChangedProxy proxy = binding._handlers[0].Listener;
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var handlers = binding.GetType().GetField("_handlers", flags).GetValue(binding) as object[];
-				Assert.NotNull(handlers);
-				var handler = handlers[0];
-				var proxy = handler.GetType().GetProperty("Listener").GetValue(handler);
-				Assert.NotNull(proxy);
-				proxyRef = new WeakReference(proxy);
+				var subscriptions = binding.GetType().GetField("_subscriptions", flags).GetValue(binding);
+				Assert.NotNull(subscriptions);
+				subscriptionsRef = new WeakReference(subscriptions);
 			};
 
 			create();
@@ -1490,8 +1485,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await bindingRef.WaitForCollect(), "Binding should not be alive!");
 			Assert.False(await buttonRef.WaitForCollect(), "Button should not be alive!");
 
-			// WeakPropertyChangedProxy won't go away until the second GC, PropertyChangedProxy unsubscribes in its finalizer
-			Assert.False(await proxyRef.WaitForCollect(), "WeakPropertyChangedProxy should not be alive!");
+			Assert.False(await subscriptionsRef.WaitForCollect(), "TypedBindingSubscriptions should not be alive!");
 		}
 
 		[Fact]
