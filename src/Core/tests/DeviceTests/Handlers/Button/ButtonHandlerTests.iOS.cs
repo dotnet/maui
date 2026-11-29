@@ -48,9 +48,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			var radii = await InvokeOnMainThreadAsync(() =>
 			{
-				var cornerRadiusMapped = false;
+				var cornerRadiusMapCount = 0;
 				var mapper = new PropertyMapper<IButton, IButtonHandler>(ButtonHandler.Mapper);
-				mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => cornerRadiusMapped = true);
+				mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => cornerRadiusMapCount++);
 				var handler = new ButtonHandler(mapper);
 				InitializeViewHandler(button, handler);
 
@@ -67,16 +67,26 @@ namespace Microsoft.Maui.DeviceTests
 				var resizedBounds = new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40);
 				handler.PlatformArrange(resizedBounds);
 				var resizedRadius = GetGradientCornerRadius();
+
+				var mapCountAfterResize = cornerRadiusMapCount;
 				handler.PlatformArrange(resizedBounds);
 				var sameSizeRadius = GetGradientCornerRadius();
+				Assert.Equal(mapCountAfterResize, cornerRadiusMapCount);
 
 				var wrapper = Assert.IsAssignableFrom<WrapperView>(handler.ContainerView);
-				cornerRadiusMapped = false;
+				wrapper.SetNeedsLayout();
+				wrapper.LayoutIfNeeded();
+				Assert.Equal(mapCountAfterResize, cornerRadiusMapCount);
+
 				wrapper.Bounds = new CGRect(0, 0, 100, 100);
 				wrapper.SetNeedsLayout();
 				wrapper.LayoutIfNeeded();
+				Assert.Equal(mapCountAfterResize + 1, cornerRadiusMapCount);
 
-				Assert.True(cornerRadiusMapped);
+				wrapper.SetNeedsLayout();
+				wrapper.LayoutIfNeeded();
+				Assert.Equal(mapCountAfterResize + 1, cornerRadiusMapCount);
+
 				return (initialRadius, resizedRadius, sameSizeRadius,
 					nativeRadius: (double)handler.PlatformView.Layer.CornerRadius, nativeGradientRadius: GetGradientCornerRadius());
 			});
