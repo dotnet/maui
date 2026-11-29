@@ -15,6 +15,26 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ImageButtonHandlerTests
 	{
 		[Fact]
+		public Task PlatformArrangeAllowsDisconnectFromFrameCommand() => InvokeOnMainThreadAsync(() =>
+		{
+			var disconnectDuringFrame = false;
+			var commandMapper = new CommandMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.CommandMapper);
+			commandMapper.AppendToMapping(nameof(IView.Frame), (handler, _, _) =>
+			{
+				if (disconnectDuringFrame)
+					handler.DisconnectHandler();
+			});
+			var handler = new ImageButtonHandler(null, commandMapper);
+			InitializeViewHandler(new ImageButtonStub { DesiredSize = new Microsoft.Maui.Graphics.Size(40, 40) }, handler);
+			disconnectDuringFrame = true;
+
+			handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+
+			Assert.Null(((IElementHandler)handler).PlatformView);
+			Assert.Null(handler.ContainerView);
+		});
+
+		[Fact]
 		public async Task GradientCornerRadiusUpdatesWhenResized()
 		{
 			var imageButton = new ImageButtonStub

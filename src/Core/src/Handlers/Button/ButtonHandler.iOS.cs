@@ -85,10 +85,21 @@ namespace Microsoft.Maui.Handlers
 
 		public override void PlatformArrange(Rect rect)
 		{
-			var previousSize = ContainerView?.Bounds.Size ?? PlatformView.Bounds.Size;
+			var platformView = ((IPlatformViewHandler)this).PlatformView;
+			var virtualView = ((IViewHandler)this).VirtualView;
+			var previousSize = ContainerView?.Bounds.Size ?? platformView?.Bounds.Size;
 			base.PlatformArrange(rect);
+
+			// The Frame command can disconnect or replace the views during arrange.
+			if (platformView is null || virtualView is null ||
+				!ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) ||
+				!ReferenceEquals(((IViewHandler)this).VirtualView, virtualView))
+				return;
+
 			ContainerView?.LayoutIfNeeded();
-			if (previousSize != (ContainerView?.Bounds.Size ?? PlatformView.Bounds.Size))
+			if (ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) &&
+				ReferenceEquals(((IViewHandler)this).VirtualView, virtualView) &&
+				previousSize != (ContainerView?.Bounds.Size ?? platformView.Bounds.Size))
 			{
 				UpdateValue(nameof(IButtonStroke.CornerRadius));
 			}
