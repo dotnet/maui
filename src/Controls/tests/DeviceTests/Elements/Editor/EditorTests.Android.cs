@@ -138,6 +138,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, "d", "D")]
+		[InlineData(true, "aB", "aB")]
+		public async Task Material3EditorNativeEditRaisesOneTextChanged(bool password, string input, string transformed)
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			// Run with UseMaterial3=true to exercise the Controls text remap.
+			var expected = RuntimeFeature.IsMaterial3Enabled ? transformed : input;
+
+			await AttachAndRun<EditorHandler2>(editor, handler =>
+			{
+				var platformEditor = handler.PlatformView;
+				if (password)
+					platformEditor.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
+
+				var changes = new List<string>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+				var text = platformEditor.EditableText;
+				text.Replace(0, text.Length(), input);
+
+				Assert.Equal(expected, platformEditor.Text);
+				Assert.Equal(expected, editor.Text);
+				Assert.Equal(expected, source.Text);
+				Assert.Equal(expected, Assert.Single(changes));
+			});
+		}
+
 		[Fact]
 		public async Task NativePasswordInputTypePreservesCasing()
 		{
