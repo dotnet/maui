@@ -754,7 +754,9 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
-					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
+					// Native completion can run inside Loaded; do not resume callers that may close
+					// the window or navigate again until that native callback has returned.
+					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)
