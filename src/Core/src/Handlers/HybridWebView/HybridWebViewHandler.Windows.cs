@@ -336,6 +336,12 @@ namespace Microsoft.Maui.Handlers
 
 				await webView.EnsureCoreWebView2Async(env, options);
 
+				// The control can be closed or disconnected while initialization is in flight.
+				if (webView.CoreWebView2 is null)
+				{
+					return false;
+				}
+
 				webView.CoreWebView2.Settings.AreDevToolsEnabled = Handler?.DeveloperTools.Enabled ?? false;
 				webView.CoreWebView2.Settings.IsWebMessageEnabled = true;
 
