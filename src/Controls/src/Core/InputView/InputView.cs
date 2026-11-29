@@ -361,14 +361,23 @@ namespace Microsoft.Maui.Controls
 			if (mapping is null)
 				return false;
 
+#if ANDROID
+			// Keep Handler2 mapper references unreachable when the linker disables Material3.
+			if (RuntimeFeature.IsMaterial3Enabled && ((this, handler) switch
+			{
+				(Entry, EntryHandler2) => Entry.HasMaterial3TextMapping && mapping == EntryHandler2.BuiltInTextMapping,
+				(Editor, EditorHandler2) => Editor.HasMaterial3TextMapping && mapping == EditorHandler2.BuiltInTextMapping,
+				(SearchBar, SearchBarHandler2) => SearchBar.HasMaterial3TextMapping && mapping == SearchBarHandler2.BuiltInTextMapping,
+				_ => false
+			}))
+				return true;
+#endif
+
 			// The sealed Text delegate stays the same when Controls remaps it.
 			// App customizations register a different delegate.
 			return (this, handler) switch
 			{
 #if ANDROID
-				(Entry, EntryHandler2) => Entry.HasMaterial3TextMapping && mapping == EntryHandler2.BuiltInTextMapping,
-				(Editor, EditorHandler2) => Editor.HasMaterial3TextMapping && mapping == EditorHandler2.BuiltInTextMapping,
-				(SearchBar, SearchBarHandler2) => SearchBar.HasMaterial3TextMapping && mapping == SearchBarHandler2.BuiltInTextMapping,
 				(SearchBar, SearchBarHandler) => SearchBar.HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping,
 #else
 				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
@@ -390,7 +399,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Match the native mappers that dispatch through ITextElement.
 #if ANDROID
-			if (this is Entry or Editor || (this is SearchBar && Handler is SearchBarHandler2))
+			if (this is Entry or Editor || (this is SearchBar && RuntimeFeature.IsMaterial3Enabled && Handler is SearchBarHandler2))
 				return this;
 #elif IOS || MACCATALYST
 			if (this is Entry or Editor)
@@ -404,12 +413,12 @@ namespace Microsoft.Maui.Controls
 			get
 			{
 #if ANDROID
-				if (this is SearchBar && Handler is SearchBarHandler2 searchBarHandler)
+				if (this is SearchBar && RuntimeFeature.IsMaterial3Enabled && Handler is SearchBarHandler2 searchBarHandler)
 					return Platform.EditTextExtensions.IsPasswordInput(searchBarHandler.QueryEditor, this);
 
 				if (this is Entry or Editor)
 				{
-					var editText = Handler is EntryHandler2 entryHandler
+					var editText = RuntimeFeature.IsMaterial3Enabled && Handler is EntryHandler2 entryHandler
 						? entryHandler.PlatformView?.EditText
 						: Handler?.PlatformView as global::Android.Widget.EditText;
 					return Platform.EditTextExtensions.IsPasswordInput(editText, this);
