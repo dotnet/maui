@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Runtime.InteropServices;
 using CoreAnimation;
+using Foundation;
 using ObjCRuntime;
 using UIKit;
 
@@ -9,15 +10,20 @@ namespace Microsoft.Maui.Platform
 	public static class LayerExtensions
 	{
 		static readonly NativeHandle SublayersSelector = Selector.GetHandle("sublayers");
+		static readonly NativeHandle NameSelector = Selector.GetHandle("name");
+		static readonly NSString BackgroundLayerName = new(ViewExtensions.BackgroundLayerName);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static extern NativeHandle GetSublayers(NativeHandle receiver, NativeHandle selector);
+		static extern NativeHandle SendObjectGetter(NativeHandle receiver, NativeHandle selector);
 
 		[DllImport(Constants.CoreFoundationLibrary)]
 		static extern nint CFArrayGetCount(NativeHandle array);
 
 		[DllImport(Constants.CoreFoundationLibrary)]
 		static extern NativeHandle CFArrayGetValueAtIndex(NativeHandle array, nint index);
+
+		[DllImport(Constants.CoreFoundationLibrary)]
+		static extern byte CFEqual(NativeHandle first, NativeHandle second);
 
 		internal static float GetEffectiveCornerRadius(this CALayer layer, int cornerRadius)
 		{
@@ -36,12 +42,14 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			// NSArray is toll-free bridged to CFArray; read the current snapshot without marshaling a CALayer[].
-			var sublayers = GetSublayers(layer.Handle, SublayersSelector);
+			var sublayers = SendObjectGetter(layer.Handle, SublayersSelector);
 			var count = sublayers == NativeHandle.Zero ? 0 : CFArrayGetCount(sublayers);
 			for (nint i = 0; i < count; i++)
 			{
-				var sublayer = Runtime.GetNSObject<CALayer>(CFArrayGetValueAtIndex(sublayers, i));
-				if (sublayer is { Name: ViewExtensions.BackgroundLayerName })
+				var handle = CFArrayGetValueAtIndex(sublayers, i);
+				var name = SendObjectGetter(handle, NameSelector);
+				if (name != NativeHandle.Zero && CFEqual(name, BackgroundLayerName.Handle) != 0 &&
+					Runtime.GetNSObject<CALayer>(handle) is { } sublayer)
 				{
 					sublayer.CornerRadius = sublayer.GetEffectiveCornerRadius(cornerRadius);
 					break;

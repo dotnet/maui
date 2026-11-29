@@ -41,12 +41,17 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(20d, (double)replacement.CornerRadius);
 		});
 
-		[Fact]
-		public Task BackgroundRadiusDoesNotAllocateSublayerArray() => InvokeOnMainThreadAsync(() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task BackgroundRadiusDoesNotAllocateDuringLayerLookup(bool hasNamedLayers) => InvokeOnMainThreadAsync(() =>
 		{
 			using var view = new UIView();
-			using var unrelated = new CALayer();
+			using var unrelated = new CALayer { Name = hasNamedLayers ? "OtherLayer" : null };
+			using var background = new CALayer { Name = ViewExtensions.BackgroundLayerName, Bounds = new CGRect(0, 0, 40, 20) };
 			view.Layer.AddSublayer(unrelated);
+			if (hasNamedLayers)
+				view.Layer.AddSublayer(background);
 
 			view.UpdateBackgroundLayerCornerRadius(20);
 			var minimum = long.MaxValue;
@@ -60,6 +65,8 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			Assert.Equal(0L, minimum);
+			if (hasNamedLayers)
+				Assert.Equal(10d, (double)background.CornerRadius);
 		});
 	}
 }
