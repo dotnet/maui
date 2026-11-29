@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
@@ -258,7 +259,8 @@ namespace Microsoft.Maui
 				{
 					lock (_memoryPublishLock)
 					{
-						DiskCache.Remove(uri, () => ChangeVersion(key));
+						// Only files the cache owns are removed (not unrelated files with the same name in a custom cache directory).
+						DiskCache.RemoveIfCached(uri, () => ChangeVersion(key));
 						MemoryCache.Remove(key);
 					}
 				},
@@ -282,13 +284,36 @@ namespace Microsoft.Maui
 		}
 
 		/// <summary>
-		/// Removes an image that turned out to be unusable (for example it could not be decoded) from the caches.
+		/// Removes a cached image that turned out to be unusable (for example it could not be decoded), unless it was already
+		/// replaced (for example the cache was cleared and the image downloaded again since).
 		/// </summary>
-		internal void Invalidate(Uri uri)
+		/// <param name="result">The result of <see cref="LoadFileAsync"/> or <see cref="TryGetCachedFile"/> that could not be used.</param>
+		internal void Invalidate(UriImageResult result)
 		{
-			MemoryCache.Remove(uri.OriginalString);
-			DiskCache.Remove(uri);
+			if (result.Entry is { } entry)
+				DiskCache.Remove(entry);
 		}
+
+		/// <summary>
+		/// Removes cached image data that turned out to be unusable (for example it could not be decoded), unless it was already
+		/// replaced (for example the cache was cleared and the image downloaded again since).
+		/// </summary>
+		/// <param name="uri">The URI of the image.</param>
+		/// <param name="data">The data returned by <see cref="LoadAsync(Uri, bool, TimeSpan, Func{CancellationToken, Task{Stream?}}?, CancellationToken)"/>.</param>
+		internal void Invalidate(Uri uri, byte[] data)
+		{
+			lock (_memoryPublishLock)
+			{
+				if (MemoryCache.TryGet(uri.OriginalString, out var item) && ReferenceEquals(item.Data, data))
+					MemoryCache.Remove(uri.OriginalString);
+			}
+
+			if (_dataEntries.TryGetValue(data, out var entry))
+				DiskCache.Remove(entry);
+		}
+
+		// The disk entry that data returned by LoadAsync was read from (or written to), so that only that entry is invalidated.
+		readonly ConditionalWeakTable<byte[], UriImageDiskCache.Entry> _dataEntries = new();
 
 		/// <summary>
 		/// Identifies the state of the cache for <paramref name="uri"/>: it changes when the cache is cleared or the image is removed.
@@ -414,6 +439,9 @@ namespace Microsoft.Maui
 				if (data is null)
 					throw new InvalidOperationException($"Unable to load image from '{uri}'.");
 
+				if (result.Entry is { } entry)
+					_dataEntries.GetValue(data, _ => entry);
+
 				// Only keep the image in memory when it is still the cached version (not replaced while it was read,
 				// and the cache was not cleared or the image removed since the load started).
 				if (cachingEnabled && result.Cacheable)
@@ -436,10 +464,11 @@ namespace Microsoft.Maui
 		async Task<UriImageResult> JoinAsync(Uri uri, long version, bool cachingEnabled, TimeSpan cacheValidity, Func<CancellationToken, Task<Stream?>>? fetch, CancellationToken cancellationToken)
 		{
 			// Loads started after the cache was cleared never share a download that started before it.
-			// Custom streams are never shared: each image source provides its own.
+			// Custom streams are never shared: each image source provides its own. Images with caching disabled are not
+			// shared either, so that each one is requested again (for example an endpoint that returns a different image every time).
 			var key = string.Concat(
 				version.ToString(CultureInfo.InvariantCulture), "|",
-				fetch is null ? "h|" : "s" + Guid.NewGuid().ToString("N") + "|",
+				fetch is null && cachingEnabled ? "h|" : "u" + Guid.NewGuid().ToString("N") + "|",
 				cachingEnabled ? "1|" : "0|",
 				cacheValidity.Ticks.ToString(CultureInfo.InvariantCulture), "|",
 				uri.OriginalString);
@@ -580,7 +609,7 @@ namespace Microsoft.Maui
 			}
 
 			var data = response.Data!;
-			var cacheable = cachingEnabled && !response.NoStore;
+			var cacheable = cachingEnabled && !response.NoStore && CanBeStored(uri);
 
 			UriImageDiskCache.Entry? entry = null;
 			if (cacheable && version == GetVersion(uri))
@@ -662,10 +691,6 @@ namespace Microsoft.Maui
 				if (!response.IsSuccessStatusCode)
 					throw CreateHttpException(uri, response);
 
-				var mediaType = response.Content.Headers.ContentType?.MediaType;
-				if (IsNonImageMediaType(mediaType))
-					throw new InvalidDataException($"The response from '{uri}' is not an image (Content-Type '{mediaType}').");
-
 				var maxSize = _maxDownloadSize ?? GetDefaultMaxDownloadSize();
 				if (response.Content.Headers.ContentLength is long contentLength && contentLength > maxSize)
 					throw new InvalidDataException($"The image at '{uri}' is {contentLength} bytes, which is larger than the maximum of {maxSize} bytes.");
@@ -674,6 +699,12 @@ namespace Microsoft.Maui
 				var data = await ReadBoundedAsync(response.Content, maxSize, uri, timeout, _requestTimeout).ConfigureAwait(false);
 				if (data.Length == 0)
 					throw new InvalidDataException($"The response from '{uri}' was empty.");
+
+				// Typical for an error or login page served with a 200 status, which must not be cached as the image.
+				// Images that a misconfigured server labels like that are still accepted.
+				var mediaType = response.Content.Headers.ContentType?.MediaType;
+				if (IsNonImageMediaType(mediaType) && !HasImageSignature(data))
+					throw new InvalidDataException($"The response from '{uri}' is not an image (Content-Type '{mediaType}').");
 
 				return new DownloadResponse(data, eTag, lastModified, noStore, notModified: false);
 			}
@@ -736,6 +767,41 @@ namespace Microsoft.Maui
 				buffer.Write(chunk, 0, read);
 			}
 			return buffer.ToArray();
+		}
+
+		/// <summary>
+		/// Whether the cache can store the image of <paramref name="uri"/>. The metadata stores the URI on a single line.
+		/// </summary>
+		static bool CanBeStored(Uri uri) =>
+			uri.OriginalString.IndexOfAny(LineBreaks) < 0;
+
+		static readonly char[] LineBreaks = { '\r', '\n' };
+
+		/// <summary>
+		/// Whether <paramref name="data"/> starts like an image format that the platforms decode.
+		/// </summary>
+		internal static bool HasImageSignature(byte[] data)
+		{
+			bool StartsWith(int offset, params byte[] signature)
+			{
+				if (data.Length < offset + signature.Length)
+					return false;
+				for (var i = 0; i < signature.Length; i++)
+				{
+					if (data[offset + i] != signature[i])
+						return false;
+				}
+				return true;
+			}
+
+			return StartsWith(0, 0x89, 0x50, 0x4E, 0x47) // PNG
+				|| StartsWith(0, 0xFF, 0xD8, 0xFF) // JPEG
+				|| StartsWith(0, 0x47, 0x49, 0x46, 0x38) // GIF
+				|| StartsWith(0, 0x42, 0x4D) // BMP
+				|| StartsWith(0, 0x00, 0x00, 0x01, 0x00) // ICO
+				|| StartsWith(0, 0x49, 0x49, 0x2A, 0x00) || StartsWith(0, 0x4D, 0x4D, 0x00, 0x2A) // TIFF
+				|| (StartsWith(0, 0x52, 0x49, 0x46, 0x46) && StartsWith(8, 0x57, 0x45, 0x42, 0x50)) // WebP
+				|| StartsWith(4, 0x66, 0x74, 0x79, 0x70); // HEIF, AVIF (ISO base media "ftyp")
 		}
 
 		static bool IsNonImageMediaType(string? mediaType)

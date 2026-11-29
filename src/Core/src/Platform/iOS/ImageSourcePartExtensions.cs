@@ -27,6 +27,11 @@ namespace Microsoft.Maui.Platform
 			var events = image as IImageSourcePartEvents;
 
 			events?.LoadingStarted();
+
+			// Reporting the start runs app code, which may have changed (or cleared) the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested || imageSource != image.Source)
+				return null;
+
 			image.UpdateIsLoading(true);
 
 			try
@@ -37,6 +42,13 @@ namespace Microsoft.Maui.Platform
 					? await decodingService.GetImageAsync(imageSource, imageScale, decodeOptions, cancellationToken)
 					: await service.GetImageAsync(imageSource, imageScale, cancellationToken);
 				var uiImage = result?.Value;
+
+				// Like Android: a source that is not empty but did not produce an image (for example a missing or corrupt file) failed.
+				if (uiImage is null && !imageSource.IsEmpty)
+				{
+					result?.Dispose();
+					throw new InvalidOperationException($"Unable to load image '{imageSource}'.");
+				}
 
 				var applied = !cancellationToken.IsCancellationRequested && imageSource == image.Source;
 

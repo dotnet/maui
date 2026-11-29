@@ -42,7 +42,7 @@ namespace Microsoft.Maui
 				catch (Exception) when (!cancellationToken.IsCancellationRequested)
 				{
 					// The data could not be decoded: do not keep it in the cache.
-					Loader.Invalidate(imageSource.Uri);
+					Loader.Invalidate(imageSource.Uri, bytes);
 					throw;
 				}
 

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -262,8 +263,22 @@ namespace Microsoft.Maui
 			var originalPoints = Math.Max(width, height) / (double)scale;
 			var imageScale = Math.Max(thumbnail.Width, thumbnail.Height) / originalPoints;
 
-			return new UIImage(thumbnail, (nfloat)imageScale, UIImageOrientation.Up);
+			var image = new UIImage(thumbnail, (nfloat)imageScale, UIImageOrientation.Up);
+
+			// The decoded size is rounded to whole pixels, so its aspect ratio (and so its size in points) can differ slightly
+			// from the full image. Layout uses the size of the full image, so that it is the same as without downsampling.
+			DownsampledImageSizes.AddOrUpdate(image, new StrongBox<CGSize>(new CGSize(width / (double)scale, height / (double)scale)));
+
+			return image;
 		}
+
+		static readonly ConditionalWeakTable<UIImage, StrongBox<CGSize>> DownsampledImageSizes = new();
+
+		/// <summary>
+		/// Gets the size in points that <paramref name="image"/> is laid out at: the size of the full image when it was decoded smaller.
+		/// </summary>
+		internal static CGSize GetLayoutSize(this UIImage image) =>
+			DownsampledImageSizes.TryGetValue(image, out var size) ? size.Value : image.Size;
 
 		static UIImageOrientation ToUIImageOrientation(CGImageSource cgImageSource)
 		{

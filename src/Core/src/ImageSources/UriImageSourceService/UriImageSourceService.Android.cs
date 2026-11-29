@@ -124,7 +124,7 @@ namespace Microsoft.Maui
 				return result;
 
 			// The cached file could not be decoded (or was removed); download it again.
-			Loader.Invalidate(imageSource.Uri);
+			Loader.Invalidate(cached);
 			return await LoadDownloadedDrawableAsync(imageSource, imageView, cancellationToken);
 		}
 
@@ -158,7 +158,7 @@ namespace Microsoft.Maui
 
 				// Only a decoding failure means the cached data is bad (not a cancelled load or a destroyed view).
 				if (result is null && CanStillLoadInto(imageView, cancellationToken))
-					Loader.Invalidate(imageSource.Uri);
+					Loader.Invalidate(image);
 
 				return result;
 			}
@@ -192,7 +192,7 @@ namespace Microsoft.Maui
 
 				// Only a decoding failure means the cached data is bad (not a cancelled load or a destroyed context).
 				if (result is null && !cancellationToken.IsCancellationRequested && !PlatformInterop.IsContextDestroyed(context))
-					Loader.Invalidate(imageSource.Uri);
+					Loader.Invalidate(image);
 
 				return result;
 			}

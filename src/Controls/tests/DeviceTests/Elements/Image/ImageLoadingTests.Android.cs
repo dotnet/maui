@@ -73,6 +73,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LargeErrorImagesAreDecodedAtTheSizeOfTheView()
+		{
+			SetupBuilder();
+			_server.Respond(_ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+			var image = CreateImage(new UriImageSource { Uri = RedUri });
+			// 2000x1000 pixels, shown at 50x50.
+			image.ErrorSource = "big_white_horizontal.png";
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Failed);
+				await AssertColor(image, Colors.White);
+
+				var imageView = (ImageView)image.Handler.PlatformView;
+				var bitmap = Assert.IsType<global::Android.Graphics.Drawables.BitmapDrawable>(imageView.Drawable).Bitmap;
+				Assert.InRange(bitmap.Width, 1, 1000);
+			}, image);
+		}
+
+		[Fact]
 		public async Task ErrorImageIsClearedWhenTheNextImageStartsLoading()
 		{
 			SetupBuilder();

@@ -49,7 +49,8 @@ namespace Microsoft.Maui
 			if (bytes is null || ImageDecodeOptions.GetContentVersion(bytes) != options.ContentVersion)
 				return null;
 
-			using var cgImageSource = NSData.FromArray(bytes).GetPlatformImageSource();
+			using var imageData = NSData.FromArray(bytes);
+			using var cgImageSource = imageData.GetPlatformImageSource();
 			if (cgImageSource is null)
 				return null;
 
@@ -81,7 +82,7 @@ namespace Microsoft.Maui
 				catch (Exception)
 				{
 					// Do not keep showing (or caching) data that cannot be decoded.
-					Loader.Invalidate(imageSource.Uri);
+					Loader.Invalidate(imageSource.Uri, bytes);
 					throw;
 				}
 

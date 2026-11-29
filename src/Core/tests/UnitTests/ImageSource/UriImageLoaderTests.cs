@@ -666,6 +666,124 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 		}
 
 		[Fact]
+		public async Task ImagesLabeledAsHtmlAreAccepted()
+		{
+			_handler.Respond(_ =>
+			{
+				var response = Ok(Png);
+				response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+				return response;
+			});
+
+			Assert.Equal(Png, await CreateLoader().LoadAsync(ImageUri, true, TimeSpan.FromDays(1)));
+		}
+
+		[Theory]
+		[InlineData(100, false)]
+		[InlineData(99, true)]
+		public async Task StreamedResponsesWithoutALengthAreLimited(int maxDownloadSize, bool rejected)
+		{
+			// No Content-Length: the size is only known while reading, over several reads.
+			var data = Png.Concat(new byte[88]).ToArray();
+			_handler.Respond(_ =>
+			{
+				var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(data, TimeSpan.Zero)) };
+				response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+				Assert.Null(response.Content.Headers.ContentLength);
+				return response;
+			});
+			var load = CreateLoader(o => o.MaxDownloadSize = maxDownloadSize).LoadAsync(ImageUri, true, TimeSpan.FromDays(1));
+
+			if (rejected)
+				await Assert.ThrowsAsync<InvalidDataException>(() => load);
+			else
+				Assert.Equal(data, await load);
+		}
+
+		[Fact]
+		public async Task CustomStreamsLargerThanTheLimitAreRejected()
+		{
+			var loader = CreateLoader(o => o.MaxDownloadSize = 10);
+
+			await Assert.ThrowsAsync<InvalidDataException>(() => loader.LoadAsync(
+				new Uri("custom://images/large"), true, TimeSpan.FromDays(1), _ => Task.FromResult<Stream>(new SlowStream(Png, TimeSpan.Zero))));
+		}
+
+		[Fact]
+		public async Task ConcurrentLoadsWithCachingDisabledAreNotShared()
+		{
+			var release = new TaskCompletionSource<bool>();
+			_handler.Respond(async _ =>
+			{
+				await release.Task;
+				return Ok(Png);
+			});
+			var loader = CreateLoader();
+
+			var first = loader.LoadAsync(ImageUri, false, TimeSpan.FromDays(1));
+			var second = loader.LoadAsync(ImageUri, false, TimeSpan.FromDays(1));
+			await WaitUntil(() => _handler.RequestCount == 2);
+			release.SetResult(true);
+
+			await Task.WhenAll(first, second);
+		}
+
+		[Fact]
+		public async Task ImagesWhoseUriContainsALineBreakAreNotStored()
+		{
+			var uri = new Uri("images/photo\n.png", UriKind.Relative);
+			var loader = CreateLoader();
+
+			Assert.Equal(Png, await loader.LoadAsync(uri, true, TimeSpan.FromDays(1), _ => Task.FromResult<Stream>(new MemoryStream(Png))));
+
+			Assert.Null(loader.DiskCache.GetEntry(uri));
+		}
+
+		[Fact]
+		public async Task RemoveAsyncDoesNotDeleteFilesTheCacheDidNotWrite()
+		{
+			Directory.CreateDirectory(_cacheDirectory);
+			var unrelated = Path.Combine(_cacheDirectory, UriImageDiskCache.GetFileName(ImageUri));
+			File.WriteAllText(unrelated, "not an image of the cache");
+
+			await CreateLoader(acceptFilesWithoutMetadata: false).RemoveAsync(ImageUri);
+
+			Assert.True(File.Exists(unrelated));
+		}
+
+		[Fact]
+		public async Task InvalidatingDataDoesNotRemoveAReplacementCachedSinceItWasLoaded()
+		{
+			_handler.Respond(_ => Ok(Png));
+			var loader = CreateLoader();
+			var stale = await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1));
+
+			// The cache is cleared and the image cached again while the stale data was being decoded.
+			await loader.ClearAsync();
+			_handler.Respond(_ => Ok(OtherPng));
+			await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1));
+
+			loader.Invalidate(ImageUri, stale);
+
+			Assert.NotNull(loader.DiskCache.GetEntry(ImageUri));
+			Assert.Equal(OtherPng, await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1)));
+			Assert.Equal(2, _handler.RequestCount);
+		}
+
+		[Fact]
+		public async Task InvalidatingDataRemovesItFromTheCaches()
+		{
+			_handler.Respond(_ => Ok(Png));
+			var loader = CreateLoader();
+			var data = await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1));
+
+			loader.Invalidate(ImageUri, data);
+
+			Assert.Null(loader.DiskCache.GetEntry(ImageUri));
+			Assert.Equal(0, loader.MemoryCache.Count);
+		}
+
+		[Fact]
 		public async Task NoStoreResponsesAreNotPersisted()
 		{
 			_handler.Respond(_ =>

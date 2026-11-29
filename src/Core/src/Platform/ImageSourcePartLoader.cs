@@ -227,7 +227,11 @@ namespace Microsoft.Maui.Platform
 #if ANDROID
 				// Also stop a Glide load into the view that is still in progress, so it cannot show its image later.
 				if (platformView is global::Android.Widget.ImageView imageView)
+				{
+					// Reports an unfinished load as cancelled, so that it does not wait forever.
+					PlatformInterop.StopUnfinishedImageViewLoad(imageView);
 					PlatformInterop.ClearImageView(imageView);
+				}
 #endif
 				Setter.SetImageSource(null);
 #if IOS || ANDROID || WINDOWS
@@ -280,7 +284,11 @@ namespace Microsoft.Maui.Platform
 				var service = provider.GetRequiredImageSourceService(source);
 #if IOS
 				var scale = platformView.Window?.GetDisplayDensity() ?? 1.0f;
-				var platformResult = await service.GetImageAsync(source, scale, token);
+				// Like the image, a large placeholder or error image is decoded at the size it is shown at.
+				var platformResult = Setter.Handler is IElementHandler handler && service is IImageSourceServiceWithDecodeOptions decodingService &&
+					GetDecodeOptions(platformView, scale, handler) is { } decodeOptions
+					? await decodingService.GetImageAsync(source, scale, decodeOptions, token)
+					: await service.GetImageAsync(source, scale, token);
 				result = platformResult;
 				image = platformResult?.Value;
 #elif WINDOWS
@@ -291,7 +299,10 @@ namespace Microsoft.Maui.Platform
 #elif ANDROID
 				if (platformView.Context is not { } context)
 					return;
-				var platformResult = await service.GetDrawableAsync(source, context, token);
+				// Like the image, a large placeholder or error image is decoded at the size of the view.
+				var platformResult = platformView is global::Android.Widget.ImageView fallbackView
+					? await ImageSourcePartExtensions.GetDrawableForViewAsync(service, source, fallbackView, context, token)
+					: await service.GetDrawableAsync(source, context, token);
 				result = platformResult;
 				image = platformResult?.Value;
 #endif
@@ -475,9 +486,17 @@ namespace Microsoft.Maui.Platform
 			_isRedecoding = true;
 			try
 			{
+				// Not during the layout pass that noticed the size change (a cached image may be decoded right away).
+				await Task.Yield();
+
 				_imageSourceServiceProvider ??= Setter.Handler?.GetRequiredService<IImageSourceServiceProvider>();
 				if (_imageSourceServiceProvider?.GetRequiredImageSourceService(source) is IImageSourceServiceWithDecodeOptions service)
-					result = await service.GetImageAsync(source, density, options, token);
+				{
+					// Cached remote images are decoded in the background. (Finding the file of a file image uses UIKit.)
+					result = source is IUriImageSource
+						? await Task.Run(() => service.GetImageAsync(source, density, options, token), token)
+						: await service.GetImageAsync(source, density, options, token);
+				}
 			}
 			catch (Exception)
 			{
@@ -504,7 +523,13 @@ namespace Microsoft.Maui.Platform
 			{
 				_decodedFor = options.WasDownsampled ? options : null;
 				Setter.SetImageSource(image);
-				SourceManager.ReplaceResult(result);
+
+				// Setting the image runs mappers (such as IsAnimationPlaying), which may have started a newer load that
+				// already set (and owns) its image.
+				if (generation == _fallbackGeneration && !token.IsCancellationRequested && !SourceManager.IsLoading && Setter.ImageSourcePart?.Source == source)
+					SourceManager.ReplaceResult(result);
+				else
+					result.Dispose();
 			}
 
 			// The view may have changed again while the image was decoded.

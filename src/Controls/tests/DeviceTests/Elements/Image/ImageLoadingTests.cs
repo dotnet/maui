@@ -291,6 +291,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingTheSourceWhenReloadingStartsStopsLoading()
+		{
+			SetupBuilder();
+			_server.Respond(_ => Png(Colors.Red));
+			var image = CreateImage(new UriImageSource { Uri = RedUri });
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+
+				// App code that reacts to the reload starting clears the source.
+				image.PropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(Image.LoadingState) && image.LoadingState == ImageLoadingState.Loading)
+						image.Source = null;
+				};
+				image.Reload();
+
+				await WaitFor(() => image.Source is null && image.LoadingState == ImageLoadingState.Idle);
+				await Task.Delay(500);
+				Assert.False(image.IsLoading);
+				Assert.Equal(ImageLoadingState.Idle, image.LoadingState);
+			}, image);
+		}
+
+		[Fact]
 		public async Task EmptyUriImageSourceStaysIdle()
 		{
 			SetupBuilder();

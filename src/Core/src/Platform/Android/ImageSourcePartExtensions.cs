@@ -37,6 +37,11 @@ namespace Microsoft.Maui.Platform
 			var events = image as IImageSourcePartEvents;
 
 			events?.LoadingStarted();
+
+			// Reporting the start runs app code, which may have changed (or cleared) the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested || imageSource != image.Source)
+				return null;
+
 			image.UpdateIsLoading(true);
 
 			try
@@ -132,7 +137,7 @@ namespace Microsoft.Maui.Platform
 			return null;
 		}
 
-		static Task<IImageSourceServiceResult<Drawable>?> GetDrawableForViewAsync(IImageSourceService service, IImageSource imageSource, ImageView imageView, global::Android.Content.Context context, CancellationToken cancellationToken)
+		internal static Task<IImageSourceServiceResult<Drawable>?> GetDrawableForViewAsync(IImageSourceService service, IImageSource imageSource, ImageView imageView, global::Android.Content.Context context, CancellationToken cancellationToken)
 		{
 			if (service is not IViewSizedImageSourceService sizedService)
 				return service.GetDrawableAsync(imageSource, context, cancellationToken);

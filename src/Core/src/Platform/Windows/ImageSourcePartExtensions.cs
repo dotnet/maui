@@ -29,6 +29,11 @@ namespace Microsoft.Maui.Platform
 			var events = image as IImageSourcePartEvents;
 
 			events?.LoadingStarted();
+
+			// Reporting the start runs app code, which may have changed (or cleared) the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested || imageSource != image.Source)
+				return null;
+
 			image.UpdateIsLoading(true);
 
 			try

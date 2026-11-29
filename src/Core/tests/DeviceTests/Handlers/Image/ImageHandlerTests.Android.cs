@@ -406,6 +406,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingTheSourceOfAnUnfinishedLoadCompletesIt()
+		{
+			var red = new FileImageSourceStub(BaseImageSourceServiceTests.CreateBitmapFile(100, 100, Colors.Red));
+			var image = new TStub();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<TImageHandler>(image);
+
+				await handler.PlatformView.AttachAndRun(async () =>
+				{
+					// While Glide is paused (for example the app is in the background) the red load does not finish.
+					var requestManager = Bumptech.Glide.Glide.With(handler.PlatformView);
+					requestManager.OnStop();
+					try
+					{
+						image.Source = red;
+						var load = handler.SourceLoader.UpdateImageSourceAsync();
+
+						image.Source = null;
+						await handler.SourceLoader.UpdateImageSourceAsync();
+
+						await Task.WhenAny(load, Task.Delay(5_000));
+						Assert.True(load.IsCompleted);
+						Assert.False(image.IsLoading);
+					}
+					finally
+					{
+						requestManager.OnStart();
+					}
+				});
+			});
+		}
+
+		[Fact]
 		public async Task LoadStartedFromLoadCallbackDoesNotReplaceALaterLoad()
 		{
 			var service = new FileImageSourceService();

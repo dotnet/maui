@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using UIKit;
@@ -44,6 +45,67 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(LargeHeight, uiImage.Size.Height, 1);
 				await AssertColor(image, Colors.Red);
 			}, image);
+		}
+
+		[Fact]
+		public async Task MissingImageFileFails()
+		{
+			SetupBuilder();
+			var image = CreateImage(new FileImageSource { File = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.png") });
+			image.ErrorSource = "green.png";
+			ImageFailedEventArgs failure = null;
+			image.ImageFailed += (_, e) => failure = e;
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Failed);
+				await AssertColor(image, Colors.Lime);
+			}, image);
+
+			Assert.NotNull(failure);
+			Assert.False(image.IsLoading);
+		}
+
+		[Fact]
+		public async Task LargeErrorImagesAreDecodedAtTheSizeTheyAreShownAt()
+		{
+			SetupBuilder();
+			_server.Respond(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+			var image = CreateSizedImage(new UriImageSource { Uri = RedUri }, 60, 40, Aspect.AspectFit);
+			image.ErrorSource = CreateLargeFile(CreateLargePng());
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Failed);
+				await AssertColor(image, Colors.Red);
+
+				var density = image.ToPlatform().Window.GetDisplayDensity();
+				Assert.InRange(GetUIImage(image).CGImage.Width, 1, (nint)Math.Ceiling(60 * density) + 1);
+			}, image);
+		}
+
+		[Fact]
+		public async Task DownsampledImagesAreLaidOutLikeTheFullImage()
+		{
+			SetupBuilder();
+			// An aspect ratio that cannot be kept exactly with whole pixels when the image is decoded smaller.
+			const int width = 4001, height = 1999;
+			var image = CreateImage(CreateLargeFile(CreateLargePng(width: width, height: height)));
+			image.ClearValue(Image.WidthRequestProperty);
+			image.ClearValue(Image.HeightRequestProperty);
+			image.Aspect = Aspect.AspectFit;
+			var layout = new VerticalStackLayout { WidthRequest = 200 };
+			layout.Add(image);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				Assert.True(GetUIImage(image).CGImage.Width < width);
+
+				await WaitFor(() => image.Width > 0 && image.Height > 0);
+				Assert.Equal(200, image.Width, 3);
+				Assert.Equal(200.0 * height / width, image.Height, 3);
+			});
 		}
 
 		[Fact]
@@ -219,15 +281,15 @@ namespace Microsoft.Maui.DeviceTests
 			return new FileImageSource { File = path };
 		}
 
-		/// <summary>Creates a PNG of 1200x800 pixels (red by default).</summary>
-		static byte[] CreateLargePng(UIColor color = null)
+		/// <summary>Creates a PNG of 1200x800 pixels by default (red by default).</summary>
+		static byte[] CreateLargePng(UIColor color = null, int width = LargeWidth, int height = LargeHeight)
 		{
 			var format = new UIGraphicsImageRendererFormat { Scale = 1 };
-			var renderer = new UIGraphicsImageRenderer(new CGSize(LargeWidth, LargeHeight), format);
+			var renderer = new UIGraphicsImageRenderer(new CGSize(width, height), format);
 			using var image = renderer.CreateImage(context =>
 			{
 				(color ?? UIColor.Red).SetFill();
-				context.FillRect(new CGRect(0, 0, LargeWidth, LargeHeight));
+				context.FillRect(new CGRect(0, 0, width, height));
 			});
 			return image.AsPNG().ToArray();
 		}
