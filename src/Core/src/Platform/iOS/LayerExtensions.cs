@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.InteropServices;
 using CoreAnimation;
 using ObjCRuntime;
 using UIKit;
@@ -7,6 +8,17 @@ namespace Microsoft.Maui.Platform
 {
 	public static class LayerExtensions
 	{
+		static readonly NativeHandle SublayersSelector = Selector.GetHandle("sublayers");
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern NativeHandle GetSublayers(NativeHandle receiver, NativeHandle selector);
+
+		[DllImport(Constants.CoreFoundationLibrary)]
+		static extern nint CFArrayGetCount(NativeHandle array);
+
+		[DllImport(Constants.CoreFoundationLibrary)]
+		static extern NativeHandle CFArrayGetValueAtIndex(NativeHandle array, nint index);
+
 		internal static float GetEffectiveCornerRadius(this CALayer layer, int cornerRadius)
 		{
 			var bounds = layer.Bounds;
@@ -20,17 +32,23 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateBackgroundLayerCornerRadius(this UIView control, int cornerRadius)
 		{
-			if (cornerRadius < 0 || control.Layer?.Sublayers is not { Length: > 0 } sublayers)
+			if (cornerRadius < 0 || control.Layer is not { } layer)
 				return;
 
-			foreach (var sublayer in sublayers)
+			// NSArray is toll-free bridged to CFArray; read the current snapshot without marshaling a CALayer[].
+			var sublayers = GetSublayers(layer.Handle, SublayersSelector);
+			var count = sublayers == NativeHandle.Zero ? 0 : CFArrayGetCount(sublayers);
+			for (nint i = 0; i < count; i++)
 			{
-				if (sublayer.Name == ViewExtensions.BackgroundLayerName)
+				var sublayer = Runtime.GetNSObject<CALayer>(CFArrayGetValueAtIndex(sublayers, i));
+				if (sublayer is { Name: ViewExtensions.BackgroundLayerName })
 				{
 					sublayer.CornerRadius = sublayer.GetEffectiveCornerRadius(cornerRadius);
-					return;
+					break;
 				}
 			}
+
+			GC.KeepAlive(layer);
 		}
 
 		public static void InsertBackgroundLayer(this UIView control, CALayer backgroundLayer, int index = -1)
