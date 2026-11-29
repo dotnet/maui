@@ -53,26 +53,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(TextTransform.Uppercase, "A", "a")]
-		[InlineData(TextTransform.Lowercase, "a", "A")]
-		public void CaseOnlyHandlerEditRemapsTextWithoutNotification(TextTransform transform, string expected, string input)
+		[InlineData(TextTransform.Uppercase, "aB")]
+		[InlineData(TextTransform.Lowercase, "Ab")]
+		public void ReplacementTextMappingPreservesRawInput(TextTransform transform, string input)
 		{
-			foreach (var view in new InputView[] { new Entry(), new Editor(), new SearchBar() })
-			{
-				view.TextTransform = transform;
-				view.Text = expected;
-				var handler = new TextMapperHandler();
-				view.Handler = handler;
-				var changes = 0;
-				view.TextChanged += (_, _) => changes++;
+			var entry = new Entry { TextTransform = transform };
+			var source = new Entry { Text = "initial" };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			var handler = new ReplacementTextEntryHandler();
+			entry.Handler = handler;
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
 
-				handler.PlatformText = input;
-				((ITextInput)view).UpdateText(input);
+			handler.PlatformText = input;
+			((ITextInput)entry).UpdateText(input);
 
-				Assert.Equal(expected, handler.PlatformText);
-				Assert.Equal(expected, view.Text);
-				Assert.Equal(0, changes);
-			}
+			Assert.Equal(input, handler.PlatformText);
+			Assert.Equal(input, entry.Text);
+			Assert.Equal(input, source.Text);
+			Assert.Equal(input, Assert.Single(changes));
 		}
 
 		[Theory]
@@ -100,14 +99,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		class TextMapperHandler : ViewHandler<IView, object>
+		class ReplacementTextEntryHandler : EntryHandler
 		{
-			static readonly PropertyMapper<IView, TextMapperHandler> Mapper = new()
+			static readonly PropertyMapper<IEntry, ReplacementTextEntryHandler> ReplacementMapper = new(EntryHandler.Mapper)
 			{
-				[nameof(ITextInput.Text)] = (handler, view) => handler.PlatformText = ((ITextInput)view).Text,
+				[nameof(IEntry.Text)] = (handler, view) => handler.PlatformText = view.Text,
 			};
 
-			public TextMapperHandler() : base(Mapper)
+			public ReplacementTextEntryHandler() : base(ReplacementMapper)
 			{
 			}
 

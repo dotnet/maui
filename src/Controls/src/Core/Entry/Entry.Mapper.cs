@@ -6,6 +6,11 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Entry
 	{
+		internal static Action<IElementHandler, IElement> DefaultTextMapping { get; private set; }
+#if ANDROID
+		internal static Action<IElementHandler, IElement> Material3TextMapping { get; private set; }
+#endif
+
 		internal static new void RemapForControls()
 		{
 			// Adjust the mappings to preserve Controls.Entry legacy behaviors
@@ -17,7 +22,7 @@ namespace Microsoft.Maui.Controls
 			EntryHandler.Mapper.ReplaceMapping<Entry, IEntryHandler>(PlatformConfiguration.iOSSpecific.Entry.CursorColorProperty.PropertyName, MapCursorColor);
 			EntryHandler.Mapper.ReplaceMapping<Entry, IEntryHandler>(PlatformConfiguration.iOSSpecific.Entry.AdjustsFontSizeToFitWidthProperty.PropertyName, MapAdjustsFontSizeToFitWidth);
 #endif
-			EntryHandler.Mapper.ReplaceMapping<Entry, IEntryHandler>(nameof(Text), MapText);
+			DefaultTextMapping = RegisterTextMapping<Entry, IEntryHandler>(EntryHandler.Mapper, MapText);
 			EntryHandler.Mapper.ReplaceMapping<Entry, IEntryHandler>(nameof(TextTransform), MapText);
 
 			// Material3 Entry Handler mappings
@@ -25,7 +30,7 @@ namespace Microsoft.Maui.Controls
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
 				EntryHandler2.Mapper.ReplaceMapping<Entry, EntryHandler2>(PlatformConfiguration.AndroidSpecific.Entry.ImeOptionsProperty.PropertyName, MapImeOptions);
-				EntryHandler2.Mapper.ReplaceMapping<Entry, EntryHandler2>(nameof(Text), MapText);
+				Material3TextMapping = RegisterTextMapping<Entry, EntryHandler2>(EntryHandler2.Mapper, MapText);
 				EntryHandler2.Mapper.ReplaceMapping<Entry, EntryHandler2>(nameof(TextTransform), MapText);
 				EntryHandler2.Mapper.AppendToMapping(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
 				EntryHandler2.Mapper.AppendToMapping(nameof(VisualElement.IsVisible), InputView.MapIsVisible);

@@ -6,6 +6,11 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class SearchBar
 	{
+		internal static Action<IElementHandler, IElement> DefaultTextMapping { get; private set; }
+#if ANDROID
+		internal static Action<IElementHandler, IElement> Material3TextMapping { get; private set; }
+#endif
+
 		static SearchBar()
 		{
 			// Register dependency: SearchCommand depends on SearchCommandParameter for CanExecute evaluation
@@ -26,16 +31,16 @@ namespace Microsoft.Maui.Controls
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
 				// Material3 SearchBar handler mappings
-				SearchBarHandler2.Mapper.ReplaceMapping<SearchBar, SearchBarHandler2>(nameof(Text), MapText);
+				Material3TextMapping = RegisterTextMapping<SearchBar, SearchBarHandler2>(SearchBarHandler2.Mapper, MapText);
 				SearchBarHandler2.Mapper.ReplaceMapping<SearchBar, SearchBarHandler2>(nameof(TextTransform), MapText);
 			}
 			else
 			{
-				SearchBarHandler.Mapper.ReplaceMapping<SearchBar, ISearchBarHandler>(nameof(Text), MapText);
+				DefaultTextMapping = RegisterTextMapping<SearchBar, ISearchBarHandler>(SearchBarHandler.Mapper, MapText);
 				SearchBarHandler.Mapper.ReplaceMapping<SearchBar, ISearchBarHandler>(nameof(TextTransform), MapText);
 			}
 #else
-			SearchBarHandler.Mapper.ReplaceMapping<SearchBar, ISearchBarHandler>(nameof(Text), MapText);
+			DefaultTextMapping = RegisterTextMapping<SearchBar, ISearchBarHandler>(SearchBarHandler.Mapper, MapText);
 			SearchBarHandler.Mapper.ReplaceMapping<SearchBar, ISearchBarHandler>(nameof(TextTransform), MapText);
 #endif
 

@@ -6,19 +6,24 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Editor
 	{
+		internal static Action<IElementHandler, IElement> DefaultTextMapping { get; private set; }
+#if ANDROID
+		internal static Action<IElementHandler, IElement> Material3TextMapping { get; private set; }
+#endif
+
 		internal static new void RemapForControls()
 		{
 			// Adjust the mappings to preserve Controls.Editor legacy behaviors
 #if WINDOWS
 			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
 #endif
-			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(Text), MapText);
+			DefaultTextMapping = RegisterTextMapping<Editor, IEditorHandler>(EditorHandler.Mapper, MapText);
 			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(TextTransform), MapText);
 
 #if ANDROID
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
-				EditorHandler2.Mapper.ReplaceMapping<Editor, EditorHandler2>(nameof(Text), MapText);
+				Material3TextMapping = RegisterTextMapping<Editor, EditorHandler2>(EditorHandler2.Mapper, MapText);
 				EditorHandler2.Mapper.ReplaceMapping<Editor, EditorHandler2>(nameof(TextTransform), MapText);
 				EditorHandler2.Mapper.AppendToMapping<Editor, EditorHandler2>(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
 				EditorHandler2.CommandMapper.PrependToMapping<Editor, EditorHandler2>(nameof(IEditor.Focus), InputView.MapFocus);

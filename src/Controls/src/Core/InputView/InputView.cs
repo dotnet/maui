@@ -4,9 +4,7 @@ using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Graphics;
-#if ANDROID || WINDOWS
 using Microsoft.Maui.Handlers;
-#endif
 #if IOS || MACCATALYST || WINDOWS
 using Microsoft.Maui.Platform;
 #endif
@@ -333,7 +331,7 @@ namespace Microsoft.Maui.Controls
 #endif
 				// Normalize before notifying subscribers, without changing the casing of passwords.
 				var transformedText = value;
-				if (value is not null && !IsPasswordInput)
+				if (value is not null && (Handler is null || UsesDefaultTextMapping()) && !IsPasswordInput)
 				{
 					var textElement = GetHandlerTextElement();
 					var transform = textElement?.TextTransform ?? TextTransform;
@@ -352,6 +350,39 @@ namespace Microsoft.Maui.Controls
 
 				SetValue(TextProperty, transformedText, SetterSpecificity.FromHandler);
 			}
+		}
+
+		private protected static Action<IElementHandler, IElement> RegisterTextMapping<TView, THandler>(
+			IPropertyMapper<IElement, IElementHandler> mapper, Action<THandler, TView> mapText)
+			where TView : InputView where THandler : IElementHandler
+		{
+			mapper.ReplaceMapping<TView, THandler>(nameof(Text), mapText);
+			return mapper.GetProperty(nameof(Text));
+		}
+
+		bool UsesDefaultTextMapping()
+		{
+			if (Handler is not ElementHandler handler)
+				return false;
+
+			var mapping = handler._mapper.GetProperty(nameof(Text));
+			if (mapping is null)
+				return false;
+
+			// Compare the active mapping, not the handler type or mutable global mapper.
+			// Controls can remap Text, but a stock handler can also be used without that setup.
+			return (this, handler) switch
+			{
+#if ANDROID
+				(Entry, EntryHandler2) => mapping == Entry.Material3TextMapping || mapping == EntryHandler2.BuiltInTextMapping,
+				(Editor, EditorHandler2) => mapping == Editor.Material3TextMapping || mapping == EditorHandler2.BuiltInTextMapping,
+				(SearchBar, SearchBarHandler2) => mapping == SearchBar.Material3TextMapping || mapping == SearchBarHandler2.BuiltInTextMapping,
+#endif
+				(Entry, IEntryHandler) => mapping == Entry.DefaultTextMapping || mapping == EntryHandler.BuiltInTextMapping,
+				(Editor, IEditorHandler) => mapping == Editor.DefaultTextMapping || mapping == EditorHandler.BuiltInTextMapping,
+				(SearchBar, ISearchBarHandler) => mapping == SearchBar.DefaultTextMapping || mapping == SearchBarHandler.BuiltInTextMapping,
+				_ => false
+			};
 		}
 
 		ITextElement GetHandlerTextElement()
