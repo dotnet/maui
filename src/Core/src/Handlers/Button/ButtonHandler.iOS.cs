@@ -5,7 +5,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Handlers
 {
-	public partial class ButtonHandler : ViewHandler<IButton, UIButton>
+	public partial class ButtonHandler : ViewHandler<IButton, UIButton>, IWrapperViewLayoutListener
 	{
 		static readonly UIControlState[] ControlStates = { UIControlState.Normal, UIControlState.Highlighted, UIControlState.Disabled };
 
@@ -31,7 +31,16 @@ namespace Microsoft.Maui.Handlers
 			if (ContainerView is WrapperView wrapperView)
 			{
 				wrapperView.CrossPlatformLayout = VirtualView as ICrossPlatformLayout;
+				wrapperView.LayoutListener = this;
 			}
+		}
+
+		void IWrapperViewLayoutListener.OnWrappedViewSizeChanged(WrapperView wrapper, UIView child)
+		{
+			if (ReferenceEquals(ContainerView, wrapper) &&
+				ReferenceEquals(((IPlatformViewHandler)this).PlatformView, child) &&
+				((IViewHandler)this).VirtualView is not null)
+				UpdateValue(nameof(IButtonStroke.CornerRadius));
 		}
 
 		protected override void ConnectHandler(UIButton platformView)
@@ -87,7 +96,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			var platformView = ((IPlatformViewHandler)this).PlatformView;
 			var virtualView = ((IViewHandler)this).VirtualView;
-			var previousSize = ContainerView?.Bounds.Size ?? platformView?.Bounds.Size;
+			var previousSize = platformView?.Bounds.Size;
 			base.PlatformArrange(rect);
 
 			// The Frame command can disconnect or replace the views during arrange.
@@ -96,10 +105,12 @@ namespace Microsoft.Maui.Handlers
 				!ReferenceEquals(((IViewHandler)this).VirtualView, virtualView))
 				return;
 
-			ContainerView?.LayoutIfNeeded();
-			if (ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) &&
+			var container = ContainerView;
+			container?.LayoutIfNeeded();
+			if (!ReferenceEquals(container?.LayoutListener, this) &&
+				ReferenceEquals(((IPlatformViewHandler)this).PlatformView, platformView) &&
 				ReferenceEquals(((IViewHandler)this).VirtualView, virtualView) &&
-				previousSize != (ContainerView?.Bounds.Size ?? platformView.Bounds.Size))
+				previousSize != platformView.Bounds.Size)
 			{
 				UpdateValue(nameof(IButtonStroke.CornerRadius));
 			}

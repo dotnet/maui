@@ -6,6 +6,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -46,8 +47,14 @@ namespace Microsoft.Maui.DeviceTests
 				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
 			};
 
-			var radii = await GetValueAsync(imageButton, handler =>
+			var radii = await InvokeOnMainThreadAsync(() =>
 			{
+				var cornerRadiusMapped = false;
+				var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => cornerRadiusMapped = true);
+				var handler = new ImageButtonHandler(mapper);
+				InitializeViewHandler(imageButton, handler);
+
 				double GetGradientCornerRadius()
 				{
 					var backgroundLayer = handler.PlatformView.Layer.Sublayers?.FirstOrDefault(layer => layer.Name == "MauiBackgroundLayer");
@@ -62,13 +69,24 @@ namespace Microsoft.Maui.DeviceTests
 				handler.PlatformArrange(resizedBounds);
 				var resizedRadius = GetGradientCornerRadius();
 				handler.PlatformArrange(resizedBounds);
+				var sameSizeRadius = GetGradientCornerRadius();
 
-				return (initialRadius, resizedRadius, sameSizeRadius: GetGradientCornerRadius());
+				var wrapper = Assert.IsAssignableFrom<WrapperView>(handler.ContainerView);
+				cornerRadiusMapped = false;
+				wrapper.Bounds = new CGRect(0, 0, 100, 100);
+				wrapper.SetNeedsLayout();
+				wrapper.LayoutIfNeeded();
+
+				Assert.True(cornerRadiusMapped);
+				return (initialRadius, resizedRadius, sameSizeRadius,
+					nativeRadius: (double)handler.PlatformView.Layer.CornerRadius, nativeGradientRadius: GetGradientCornerRadius());
 			});
 
 			Assert.Equal(25, radii.initialRadius, Precision);
 			Assert.Equal(20, radii.resizedRadius, Precision);
 			Assert.Equal(20, radii.sameSizeRadius, Precision);
+			Assert.Equal(50, radii.nativeRadius, Precision);
+			Assert.Equal(50, radii.nativeGradientRadius, Precision);
 		}
 
 		[Fact]

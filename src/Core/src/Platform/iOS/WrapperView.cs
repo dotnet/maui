@@ -27,6 +27,14 @@ namespace Microsoft.Maui.Platform
 			set => ((ICrossPlatformLayoutBacking)this).CrossPlatformLayout = value;
 		}
 
+		WeakReference<IWrapperViewLayoutListener>? _layoutListenerReference;
+
+		internal IWrapperViewLayoutListener? LayoutListener
+		{
+			get => _layoutListenerReference is not null && _layoutListenerReference.TryGetTarget(out var listener) ? listener : null;
+			set => _layoutListenerReference = value is null ? null : new(value);
+		}
+
 		double _lastMeasureHeight = double.NaN;
 		double _lastMeasureWidth = double.NaN;
 
@@ -110,6 +118,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var child = subviews[0];
+			var layoutListener = LayoutListener;
+			var previousChildSize = layoutListener is null ? default : child.Bounds.Size;
 			child.Frame = Bounds;
 
 			if (MaskLayer is not null)
@@ -134,10 +144,15 @@ namespace Microsoft.Maui.Platform
 			}
 
 			CrossPlatformLayout?.CrossPlatformArrange(Bounds.ToRectangle());
+
+			if (layoutListener is not null && ReferenceEquals(LayoutListener, layoutListener) &&
+				previousChildSize != child.Bounds.Size)
+				layoutListener.OnWrappedViewSizeChanged(this, child);
 		}
 
 		internal void Disconnect()
 		{
+			LayoutListener = null;
 			MaskLayer = null;
 			BackgroundMaskLayer = null;
 			_borderView?.RemoveFromSuperview();
