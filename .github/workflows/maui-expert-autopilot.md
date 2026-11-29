@@ -494,13 +494,13 @@ jobs:
             fi
             # The agent authored only the difference from Git's own merge.
             FROM="$(git merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-            git diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${NEW}" > /tmp/regenerated.patch
+            git diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${NEW}" > /tmp/regenerated.patch
           else
             # Plain commits on the PR head.
             git merge-base --is-ancestor "${PR_HEAD}" "${NEW}" || { echo "::error::${NEW} does not build on ${PR_HEAD}."; exit 1; }
             [ -z "$(git rev-list --merges "${PR_HEAD}..${NEW}")" ] || { echo "::error::Merge commits are not allowed in a fix round."; exit 1; }
             FROM="${PR_HEAD}"
-            git format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
+            git format-patch --stdout --no-signature --no-stat --no-renames --full-index "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
           fi
           # Threat detection reviewed exactly this change.
           if ! cmp -s /tmp/regenerated.patch /tmp/autopilot-agent/aw-autopilot-publish.patch; then
@@ -1052,14 +1052,14 @@ post-steps:
           echo "HEAD is not a merge of ${BASE_SHA} into ${PR_HEAD}; nothing to publish."; exit 0
         fi
         FROM="$(G merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-        G diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
+        G diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
         G update-ref refs/autopilot/new "${HEAD}"
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}" "^${BASE_SHA}"
       else
         if [ "${HEAD}" = "${PR_HEAD}" ] || ! G merge-base --is-ancestor "${PR_HEAD}" "${HEAD}"; then
           echo "No new commits on ${PR_HEAD}; nothing to publish."; exit 0
         fi
-        G format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${HEAD}" > "${OUT}/publish.patch"
+        G format-patch --stdout --no-signature --no-stat --no-renames --full-index "${PR_HEAD}..${HEAD}" > "${OUT}/publish.patch"
         G update-ref refs/autopilot/new "${HEAD}"
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}"
       fi
