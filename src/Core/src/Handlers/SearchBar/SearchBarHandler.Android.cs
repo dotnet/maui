@@ -213,7 +213,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnQueryTextChange(object? sender, QueryTextChangeEventArgs e)
 		{
-			VirtualView.UpdateText(e.NewText);
+			VirtualView.UpdateTextFromEchoingHandler(this, e.NewText);
 			e.Handled = true;
 			// Typing always repositions the cursor; schedule a deferred cursor/selection read.
 			OnQueryEditorSelectionChanged();

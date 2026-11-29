@@ -7,9 +7,20 @@ using Android.Text;
 
 namespace Microsoft.Maui
 {
+	internal interface ITextInputWithNativeEcho
+	{
+		void SetTextFromEchoingHandler(IElementHandler handler, string text);
+	}
+
 	public static class ITextInputExtensions
 	{
-		public static void UpdateText(this ITextInput textInput, string? text)
+		public static void UpdateText(this ITextInput textInput, string? text) =>
+			UpdateTextCore(textInput, text, null);
+
+		internal static void UpdateTextFromEchoingHandler(this ITextInput textInput, IElementHandler handler, string? text) =>
+			UpdateTextCore(textInput, text, handler);
+
+		static void UpdateTextCore(ITextInput textInput, string? text, IElementHandler? echoingHandler)
 		{
 			// Even though <null> is technically different to "", it has no
 			// functional difference to apps. Thus, hide it.
@@ -22,7 +33,12 @@ namespace Microsoft.Maui
 				platformText = platformText.Substring(0, maxLength);
 
 			if (mauiText != platformText)
-				textInput.Text = platformText;
+			{
+				if (echoingHandler is not null && textInput is ITextInputWithNativeEcho input)
+					input.SetTextFromEchoingHandler(echoingHandler, platformText);
+				else
+					textInput.Text = platformText;
+			}
 		}
 
 #if __IOS__
@@ -61,15 +77,14 @@ namespace Microsoft.Maui
 #endif
 
 #if ANDROID
-		public static void UpdateText(this ITextInput textInput, TextChangedEventArgs e)
-		{
-			if (e.Text is Java.Lang.ICharSequence cs)
-				textInput.UpdateText(cs.ToString());
-			else if (e.Text != null)
-				textInput.UpdateText(String.Concat(e.Text));
-			else
-				textInput.UpdateText((string?)null);
-		}
+		public static void UpdateText(this ITextInput textInput, TextChangedEventArgs e) =>
+			textInput.UpdateText(GetPlatformText(e));
+
+		internal static void UpdateTextFromEchoingHandler(this ITextInput textInput, IElementHandler handler, TextChangedEventArgs e) =>
+			textInput.UpdateTextFromEchoingHandler(handler, GetPlatformText(e));
+
+		static string? GetPlatformText(TextChangedEventArgs e) =>
+			e.Text is Java.Lang.ICharSequence cs ? cs.ToString() : e.Text is not null ? String.Concat(e.Text) : null;
 #endif
 	}
 }

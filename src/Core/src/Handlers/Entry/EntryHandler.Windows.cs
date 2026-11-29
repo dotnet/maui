@@ -119,9 +119,9 @@ namespace Microsoft.Maui.Handlers
 		void OnPlatformTextChanged(object sender, TextChangedEventArgs args)
 		{
 			if (PlatformView is MauiPasswordTextBox passwordBox)
-				VirtualView?.UpdateText(passwordBox.Password);
+				VirtualView?.UpdateTextFromEchoingHandler(this, passwordBox.Password);
 			else
-				VirtualView?.UpdateText(PlatformView.Text);
+				VirtualView?.UpdateTextFromEchoingHandler(this, PlatformView.Text);
 		}
 
 		void OnPlatformLostFocus(object sender, RoutedEventArgs args)

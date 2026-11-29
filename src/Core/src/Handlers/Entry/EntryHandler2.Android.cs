@@ -274,7 +274,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		// Let the mapping know that the update is coming from changes to the platform control
 		DataFlowDirection = DataFlowDirection.FromPlatform;
 
-		VirtualView.UpdateText(e);
+		VirtualView.UpdateTextFromEchoingHandler(this, e);
 
 		// Reset to the default direction
 		DataFlowDirection = DataFlowDirection.ToPlatform;

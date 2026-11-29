@@ -127,6 +127,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task EntryHandlerWithReplacementTextListenerPreservesRawInput() =>
+			AssertNativeEditWithBinding<ReplacementTextListenerEntryHandler>("aB");
+
+		[Fact]
+		public Task EntryHandlerSubclassWithStockListenersRaisesOneTransformedChange() =>
+			AssertNativeEditWithBinding<StockTextListenerEntryHandler>("AB");
+
+		async Task AssertNativeEditWithBinding<THandler>(string expected)
+			where THandler : EntryHandler, new()
+		{
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<THandler>(entry, handler =>
+			{
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+				var text = handler.PlatformView.EditableText;
+				text.Replace(0, text.Length(), "aB");
+
+				Assert.Equal("AB", handler.PlatformView.Text);
+				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, source.Text);
+				Assert.Equal(expected, Assert.Single(changes));
+			});
+		}
+
+		sealed class StockTextListenerEntryHandler : EntryHandler
+		{
+		}
+
+		sealed class ReplacementTextListenerEntryHandler : EntryHandler
+		{
+			bool _forwardingText;
+
+			protected override void ConnectHandler(MauiAppCompatEditText platformView) =>
+				platformView.TextChanged += OnTextChanged;
+
+			protected override void DisconnectHandler(MauiAppCompatEditText platformView) =>
+				platformView.TextChanged -= OnTextChanged;
+
+			void OnTextChanged(object sender, Android.Text.TextChangedEventArgs args)
+			{
+				if (_forwardingText)
+					return;
+
+				_forwardingText = true;
+				try
+				{
+					VirtualView?.UpdateText(PlatformView.Text);
+				}
+				finally
+				{
+					_forwardingText = false;
+				}
+			}
+		}
+
+		[Fact]
 		public async Task Material3NonSecureNativeTextEditRaisesOneTransformedChange()
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };

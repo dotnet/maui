@@ -238,7 +238,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         }
 
         var newText = editText.Text ?? string.Empty;
-        VirtualView.UpdateText(newText);
+        VirtualView.UpdateTextFromEchoingHandler(this, newText);
 
         // Update clear button visibility based on text content
         PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(newText));

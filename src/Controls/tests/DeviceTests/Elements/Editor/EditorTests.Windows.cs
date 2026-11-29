@@ -37,6 +37,42 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(editorHandler).Text = text;
 
 		[Fact]
+		public async Task EditorHandlerWithLostFocusTextListenerPreservesRawInput()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<LostFocusTextListenerEditorHandler>(editor, handler =>
+			{
+				var changes = new List<string?>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				handler.PlatformView.Text = "aB";
+				Assert.Empty(changes);
+				handler.CommitText();
+
+				Assert.Equal("AB", handler.PlatformView.Text);
+				Assert.Equal("aB", editor.Text);
+				Assert.Equal("aB", source.Text);
+				Assert.Equal("aB", Assert.Single(changes));
+			});
+		}
+
+		sealed class LostFocusTextListenerEditorHandler : EditorHandler
+		{
+			protected override void ConnectHandler(TextBox platformView) =>
+				platformView.LostFocus += OnLostFocus;
+
+			protected override void DisconnectHandler(TextBox platformView) =>
+				platformView.LostFocus -= OnLostFocus;
+
+			void OnLostFocus(object sender, Microsoft.UI.Xaml.RoutedEventArgs args) => CommitText();
+
+			public void CommitText() => VirtualView?.UpdateText(PlatformView.Text);
+		}
+
+		[Fact]
 		public async Task NativeTextEditRaisesOneTransformedChange()
 		{
 			var editor = new Editor { TextTransform = TextTransform.Uppercase };

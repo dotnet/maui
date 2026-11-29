@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateKeyboard(editor);
 
 		void OnTextChanged(object sender, TextChangedEventArgs args) =>
-			VirtualView?.UpdateText(PlatformView.Text);
+			VirtualView?.UpdateTextFromEchoingHandler(this, PlatformView.Text);
 
 		void OnLostFocus(object? sender, RoutedEventArgs e) =>
 			VirtualView?.Completed();

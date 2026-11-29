@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 	/// A base class for views that obtain text input from the user.
 	/// </summary>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class InputView : View, IPlaceholderElement, ITextElement, ITextInput, IFontElement
+	public partial class InputView : View, IPlaceholderElement, ITextElement, ITextInput, IFontElement, ITextInputWithNativeEcho
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(InputView), defaultBindingMode: BindingMode.TwoWay,
@@ -316,40 +316,60 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(CursorPositionProperty, value, SetterSpecificity.FromHandler);
 		}
 
+		IElementHandler _pendingNativeTextHandler;
+
 		string ITextInput.Text
 		{
 			get => Text;
 			set
 			{
-#if WINDOWS
-				if (this is SearchBar && Handler is ISearchBarHandler)
-				{
-					// AutoSuggestBox ignores the mapper's programmatic echo: only the display is transformed.
-					SetValue(TextProperty, value, SetterSpecificity.FromHandler);
-					return;
-				}
+#if IOS || MACCATALYST
+				SetHandlerText(value, normalize: true);
+#else
+				var handler = _pendingNativeTextHandler;
+				_pendingNativeTextHandler = null;
+				SetHandlerText(value, normalize: handler is not null && ReferenceEquals(Handler, handler));
 #endif
-				// Normalize only when a built-in mapper will echo the native edit.
-				var transformedText = value;
-				if (value is not null && UsesEchoingTextMapping() && !IsPasswordInput)
-				{
-					var textElement = GetHandlerTextElement();
-					var transform = textElement?.TextTransform ?? TextTransform;
-					if (transform is TextTransform.Lowercase or TextTransform.Uppercase)
-						transformedText = textElement is not null
-							? textElement.UpdateFormsText(value, transform)
-							: TextTransformUtilities.GetTransformedText(value, transform);
-				}
-
-				if (value != transformedText && Text == transformedText)
-				{
-					// The native edit needs correcting even though the managed value hasn't changed.
-					Handler?.UpdateValue(nameof(ITextInput.Text));
-					return;
-				}
-
-				SetValue(TextProperty, transformedText, SetterSpecificity.FromHandler);
 			}
+		}
+
+		void ITextInputWithNativeEcho.SetTextFromEchoingHandler(IElementHandler handler, string text)
+		{
+			// Keep interface dispatch for derived controls, but consume provenance before notifying bindings and events.
+			var previousHandler = _pendingNativeTextHandler;
+			_pendingNativeTextHandler = handler;
+			try
+			{
+				((ITextInput)this).Text = text;
+			}
+			finally
+			{
+				_pendingNativeTextHandler = previousHandler;
+			}
+		}
+
+		void SetHandlerText(string value, bool normalize)
+		{
+			// Normalize only when the stock listener and mapper can echo the native edit.
+			var transformedText = value;
+			if (normalize && value is not null && UsesEchoingTextMapping() && !IsPasswordInput)
+			{
+				var textElement = GetHandlerTextElement();
+				var transform = textElement?.TextTransform ?? TextTransform;
+				if (transform is TextTransform.Lowercase or TextTransform.Uppercase)
+					transformedText = textElement is not null
+						? textElement.UpdateFormsText(value, transform)
+						: TextTransformUtilities.GetTransformedText(value, transform);
+			}
+
+			if (value != transformedText && Text == transformedText)
+			{
+				// The native edit needs correcting even though the managed value hasn't changed.
+				Handler?.UpdateValue(nameof(ITextInput.Text));
+				return;
+			}
+
+			SetValue(TextProperty, transformedText, SetterSpecificity.FromHandler);
 		}
 
 		bool UsesEchoingTextMapping()
@@ -382,7 +402,7 @@ namespace Microsoft.Maui.Controls
 #elif IOS || MACCATALYST
 				(SearchBar searchBar, SearchBarHandler searchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping
 					&& searchBarHandler.IsListeningForTextSetOrChanged(searchBar),
-#else
+#elif !WINDOWS
 				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
 #endif
 #if IOS || MACCATALYST
@@ -392,7 +412,6 @@ namespace Microsoft.Maui.Controls
 				(Editor editor, EditorHandler editorHandler) => mapping == EditorHandler.BuiltInTextMapping
 					&& editorHandler.IsListeningForTextSetOrChanged(editor),
 #else
-				// Reusing the mapper through an interface doesn't install the stock native listeners.
 				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
 				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
 #endif

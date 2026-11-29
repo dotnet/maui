@@ -30,14 +30,81 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				view.TextChanged += (_, args) => changes.Add(args);
 
 				var textInput = (ITextInput)view;
-				textInput.UpdateText(input);
-				textInput.UpdateText(expected); // Simulate the native echo after mapping.
+				textInput.UpdateTextFromEchoingHandler(view.Handler, input);
+				textInput.UpdateTextFromEchoingHandler(view.Handler, expected); // Simulate the native echo after mapping.
 
 				Assert.Equal(expected, view.Text);
 				var change = Assert.Single(changes);
 				Assert.Equal("123", change.OldTextValue);
 				Assert.Equal(expected, change.NewTextValue);
 			}
+		}
+
+		[Fact]
+		public void HandlerSubclassUsingOrdinaryTextUpdatePreservesRawInput()
+		{
+			var source = new Entry { Text = "initial" };
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			entry.Handler = new BuiltInTextEntryHandler();
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+			((ITextInput)entry).UpdateText("aB");
+
+			Assert.Equal("aB", entry.Text);
+			Assert.Equal("aB", source.Text);
+			Assert.Equal("aB", Assert.Single(changes));
+		}
+
+		[Fact]
+		public void OrdinaryTextUpdateFromTextChangedDoesNotInheritNativeProvenance()
+		{
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			entry.Handler = new BuiltInTextEntryHandler();
+			var input = (ITextInput)entry;
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) =>
+			{
+				changes.Add(args.NewTextValue);
+				if (args.NewTextValue == "AB")
+					input.UpdateText("cD");
+			};
+
+			input.UpdateTextFromEchoingHandler(entry.Handler, "aB");
+
+			Assert.Equal(new[] { "AB", "cD" }, changes);
+			Assert.Equal("cD", entry.Text);
+		}
+
+		[Fact]
+		public void StockCallbackStillUsesCustomTextInputSetter()
+		{
+			var entry = new CustomTextInputEntry { TextTransform = TextTransform.Uppercase };
+			entry.Handler = new BuiltInTextEntryHandler();
+
+			((ITextInput)entry).UpdateTextFromEchoingHandler(entry.Handler, "aB");
+
+			Assert.Equal("custom: aB", entry.Text);
+		}
+
+		[Fact]
+		public void CallbackFromPreviousHandlerDoesNotNormalizeText()
+		{
+			var source = new Entry { Text = "initial" };
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			entry.Handler = new BuiltInTextEntryHandler();
+			var previousHandler = entry.Handler;
+			entry.Handler = new BuiltInTextEntryHandler();
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+			((ITextInput)entry).UpdateTextFromEchoingHandler(previousHandler, "aB");
+
+			Assert.Equal("aB", entry.Text);
+			Assert.Equal("aB", source.Text);
+			Assert.Equal("aB", Assert.Single(changes));
 		}
 
 		[Theory]
@@ -71,10 +138,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var entry = new Entry { IsPassword = true, TextTransform = transform };
 			var boundEntry = new Entry();
 			entry.SetBinding(InputView.TextProperty, new Binding(nameof(InputView.Text), source: boundEntry));
+			entry.Handler = new BuiltInTextEntryHandler();
 			var changes = new List<TextChangedEventArgs>();
 			entry.TextChanged += (_, args) => changes.Add(args);
 
-			((ITextInput)entry).Text = "aB";
+			((ITextInput)entry).UpdateTextFromEchoingHandler(entry.Handler, "aB");
 
 			Assert.Equal("aB", entry.Text);
 			Assert.Equal("aB", boundEntry.Text);
@@ -95,7 +163,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
 
 			handler.PlatformText = input;
-			((ITextInput)entry).UpdateText(input);
+			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, input);
 
 			Assert.Equal(input, handler.PlatformText);
 			Assert.Equal(input, entry.Text);
@@ -150,6 +218,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(input, entry.Text);
 			Assert.Equal(input, source.Text);
 			Assert.Equal(input, Assert.Single(changes));
+		}
+
+		class CustomTextInputEntry : Entry, ITextInput
+		{
+			string ITextInput.Text
+			{
+				get => Text;
+				set => Text = "custom: " + value;
+			}
 		}
 
 		class InterfaceEntryHandler : ViewHandler<IEntry, object>, IEntryHandler
