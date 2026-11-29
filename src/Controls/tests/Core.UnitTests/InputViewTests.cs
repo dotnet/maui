@@ -104,13 +104,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(null)]
-		[InlineData("x")]
-		public void DirectTextInputNullAssignmentPreservesNull(string initialText)
+		[InlineData(null, TextTransform.Default)]
+		[InlineData("x", TextTransform.Default)]
+		[InlineData(null, TextTransform.Uppercase)]
+		[InlineData("x", TextTransform.Uppercase)]
+		[InlineData("x", TextTransform.Lowercase)]
+		public void DirectTextInputNullAssignmentPreservesNull(string initialText, TextTransform transform)
 		{
 			var source = new Entry { Text = initialText };
-			var editor = new Editor();
+			var editor = new Editor { TextTransform = transform };
 			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			if (transform != TextTransform.Default)
+				editor.Handler = new BuiltInTextEditorHandler();
 			var changes = new List<TextChangedEventArgs>();
 			editor.TextChanged += (_, args) => changes.Add(args);
 
