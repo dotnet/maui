@@ -205,6 +205,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NegativeZeroIsPreservedLikeLegacy()
+		{
+			var legacy = new Pair();
+			var typed = new Pair();
+			legacy.SetValue(Pair.LegacyProperty, -0.0);
+			typed.SetValue(Pair.TypedProperty, -0.0);
+
+			long expected = BitConverter.DoubleToInt64Bits((double)legacy.GetValue(Pair.LegacyProperty));
+			Assert.Equal(expected, BitConverter.DoubleToInt64Bits(typed.GetValue(Pair.TypedProperty)));
+			Assert.Equal(expected, BitConverter.DoubleToInt64Bits((double)typed.GetValue((BindableProperty)Pair.TypedProperty)));
+		}
+
+		[Fact]
 		public void StringTypedSetMatchesObjectSet()
 		{
 			static List<string> Run(Pair e, Action<string> set, BindableProperty p)
