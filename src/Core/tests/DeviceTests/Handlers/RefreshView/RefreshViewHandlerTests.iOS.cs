@@ -142,8 +142,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PendingRefreshOnReattachKeepsScrollPosition()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(100)]
+		public async Task PendingRefreshOnReattachKeepsScrollPosition(int topInset)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -153,7 +155,8 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
 				{
-					ContentSize = new CGSize(300, 1200)
+					ContentSize = new CGSize(300, 1200),
+					ContentInset = new UIEdgeInsets(topInset, 0, 0, 0)
 				};
 
 				refreshView.AddSubview(scrollView);
@@ -277,6 +280,40 @@ namespace Microsoft.Maui.DeviceTests
 						() => refreshView.RefreshControl.Refreshing,
 						timeout: 2000,
 						message: "The pending refresh did not start after the layout pass");
+				});
+			});
+		}
+
+		[Fact]
+		public async Task PendingRefreshCancelledAfterTheLayoutPassDoesNotStart()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var host = new UIView(new CGRect(0, 0, 300, 300));
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await host.AttachAndRun(async () =>
+				{
+					host.AddSubview(refreshView);
+					refreshView.LayoutIfNeeded();
+					var offset = scrollView.ContentOffset.Y;
+
+					refreshView.IsRefreshing = false;
+					await Task.Delay(500);
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal((double)offset, (double)scrollView.ContentOffset.Y);
 				});
 			});
 		}
