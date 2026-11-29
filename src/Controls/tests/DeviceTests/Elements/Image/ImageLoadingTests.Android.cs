@@ -78,8 +78,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			_server.Respond(_ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
 			var image = CreateImage(new UriImageSource { Uri = RedUri });
-			// 2000x1000 pixels, shown at 50x50.
-			image.ErrorSource = "big_white_horizontal.png";
+			// 2000x1000 pixels, shown at 50x50. (A file: Glide does not decode app resources smaller.)
+			image.ErrorSource = CreateLargeWhiteFile(2000, 1000);
 
 			await RunWithImages(async () =>
 			{
@@ -90,6 +90,16 @@ namespace Microsoft.Maui.DeviceTests
 				var bitmap = Assert.IsType<global::Android.Graphics.Drawables.BitmapDrawable>(imageView.Drawable).Bitmap;
 				Assert.InRange(bitmap.Width, 1, 1000);
 			}, image);
+		}
+
+		static FileImageSource CreateLargeWhiteFile(int width, int height)
+		{
+			var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"large-{Guid.NewGuid():N}.png");
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!)!;
+			bitmap.EraseColor(global::Android.Graphics.Color.White);
+			using (var stream = System.IO.File.Create(path))
+				bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png!, 100, stream);
+			return new FileImageSource { File = path };
 		}
 
 		[Fact]
