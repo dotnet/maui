@@ -373,8 +373,14 @@ namespace Microsoft.Maui.Controls
 #else
 				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
 #endif
+#if IOS || MACCATALYST
+				// EntryHandler subclasses can keep the mapper but replace the stock listener.
+				(Entry entry, EntryHandler entryHandler) => mapping == EntryHandler.BuiltInTextMapping
+					&& entryHandler.IsListeningForTextPropertySet(entry),
+#else
 				// Reusing the mapper through an interface doesn't install the stock native listeners.
 				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
+#endif
 				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
 				_ => false
 			};

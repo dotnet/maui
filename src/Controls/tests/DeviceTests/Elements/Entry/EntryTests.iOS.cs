@@ -32,27 +32,64 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).Text = text;
 
 		[Fact]
-		public async Task InterfaceEntryHandlerTransformsDisplayWithoutChangingRawInput()
+		public Task InterfaceEntryHandlerTransformsDisplayWithoutChangingRawInput() =>
+			AssertEditingChanged<EditingOnlyEntryHandler>("aB");
+
+		[Fact]
+		public Task EntryHandlerWithReplacementListenersPreservesRawInput() =>
+			AssertEditingChanged<ReplacementListenersEntryHandler>("aB");
+
+		[Fact]
+		public Task EntryHandlerSubclassWithStockListenersRaisesOneTransformedChange() =>
+			AssertEditingChanged<StockListenersEntryHandler>("AB");
+
+		async Task AssertEditingChanged<THandler>(string expected)
+			where THandler : ViewHandler<IEntry, MauiTextField>, new()
 		{
 			const string input = "aB";
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
 			var source = new Entry();
 			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
 
-			await AttachAndRun<EditingOnlyEntryHandler>(entry, handler =>
+			await AttachAndRun<THandler>(entry, handler =>
 			{
 				var changes = new List<string>();
 				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
 				var textField = handler.PlatformView;
 
-				textField.Text = input;
+				textField.SuppressTextPropertySet(true);
+				try
+				{
+					textField.Text = input;
+				}
+				finally
+				{
+					textField.SuppressTextPropertySet(false);
+				}
 				textField.SendActionForControlEvents(UIControlEvent.EditingChanged);
 
 				Assert.Equal("AB", textField.Text);
-				Assert.Equal(input, entry.Text);
-				Assert.Equal(input, source.Text);
-				Assert.Equal(input, Assert.Single(changes));
+				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, source.Text);
+				Assert.Equal(expected, Assert.Single(changes));
 			});
+		}
+
+		sealed class StockListenersEntryHandler : EntryHandler
+		{
+		}
+
+		sealed class ReplacementListenersEntryHandler : EntryHandler
+		{
+			// Intentionally replace the stock listeners, forwarding only the native edit.
+			protected override void ConnectHandler(MauiTextField platformView) =>
+				platformView.EditingChanged += OnEditingChanged;
+
+			protected override void DisconnectHandler(MauiTextField platformView) =>
+				platformView.EditingChanged -= OnEditingChanged;
+
+			void OnEditingChanged(object sender, EventArgs args) =>
+				VirtualView?.UpdateText(PlatformView.Text);
 		}
 
 		sealed class EditingOnlyEntryHandler : ViewHandler<IEntry, MauiTextField>, IEntryHandler

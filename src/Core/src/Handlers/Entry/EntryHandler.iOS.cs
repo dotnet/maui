@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly MauiTextFieldProxy _proxy = new();
 
+		internal bool IsListeningForTextPropertySet(IEntry entry) =>
+			PlatformView is not null && _proxy.IsConnectedTo(entry);
+
 		protected override MauiTextField CreatePlatformView()
 		{
 			var platformEntry = new MauiTextField
@@ -150,6 +153,8 @@ namespace Microsoft.Maui.Handlers
 			WeakReference<IEntry>? _virtualView;
 
 			IEntry? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
+
+			public bool IsConnectedTo(IEntry entry) => ReferenceEquals(VirtualView, entry);
 
 			public void Connect(IEntry virtualView, MauiTextField platformView)
 			{
