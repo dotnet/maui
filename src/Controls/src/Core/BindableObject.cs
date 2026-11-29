@@ -1135,6 +1135,8 @@ namespace Microsoft.Maui.Controls
 		internal sealed class ObjectBindablePropertyContext : BindablePropertyContext
 		{
 			public SetterSpecificityList<object> Store;
+
+			public ObjectBindablePropertyContext() : base(isTyped: false) { }
 		}
 
 		readonly struct ObjectValuesStore : IValueStore
@@ -1191,9 +1193,12 @@ namespace Microsoft.Maui.Controls
 			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
 			public ValuesView Values => new ValuesView(this);
 
-			// Set by BindablePropertyContext<T>. Untyped contexts use ObjectValues directly, so the legacy path pays a
-			// predictable branch instead of a virtual call.
-			public bool IsTyped;
+			private protected BindablePropertyContext(bool isTyped) => IsTyped = isTyped;
+
+			// Fixed by the concrete type: ObjectValues reinterprets this as ObjectBindablePropertyContext when false.
+			// Untyped contexts use ObjectValues directly, so the legacy path pays a predictable branch instead of a
+			// virtual call.
+			public readonly bool IsTyped;
 
 			private protected virtual int TypedValueCount => 0;
 			private protected virtual SetterSpecificity TypedGetSpecificity() => default;

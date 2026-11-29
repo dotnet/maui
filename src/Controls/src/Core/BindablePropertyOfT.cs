@@ -48,7 +48,11 @@ namespace Microsoft.Maui.Controls
 			TypedPropertyChanging = propertyChanging;
 			TypedCoerceValue = coerceValue;
 			TypedDefaultValueCreator = defaultValueCreator;
+			IsPlainTypedSet = !isReadOnly && validateValue is null && coerceValue is null;
 		}
+
+		// SetValue<T> can skip validation, coercion and the read-only check.
+		internal readonly bool IsPlainTypedSet;
 
 		internal T TypedDefaultValue { get; }
 		internal ValidateValueDelegate<T> TypedValidateValue { get; }
@@ -149,6 +153,27 @@ namespace Microsoft.Maui.Controls
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
 
+			// The common case: a plain property, set manually, nothing above the manual value (trigger, animation,
+			// handler), no binding argument and no set in progress. Everything else goes to SetValueTypedSlow.
+			if (property.IsPlainTypedSet && (typeof(T).IsValueType || value is not BindingBase))
+			{
+				var context = Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property));
+				var originalSpecificity = context.TypedValues.GetSpecificity();
+				if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) == 0
+					&& context.AnimationOwner is null
+					&& originalSpecificity <= SetterSpecificity.ManualValueSetter)
+				{
+					SetValueTypedGuarded(property, context, value, null, SetterSpecificity.ManualValueSetter, originalSpecificity);
+					return;
+				}
+			}
+
+			SetValueTypedSlow(property, value);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetValueTypedSlow<T>(BindableProperty<T> property, T value)
+		{
 			if (!typeof(T).IsValueType && value is BindingBase binding && !typeof(T).IsAssignableFrom(typeof(BindingBase)))
 			{
 				SetBinding(property, binding);
@@ -291,7 +316,7 @@ namespace Microsoft.Maui.Controls
 		{
 			public SetterSpecificityList<T> TypedValues;
 
-			public BindablePropertyContext() => IsTyped = true;
+			public BindablePropertyContext() : base(isTyped: true) { }
 
 			// Box of TypedValues.GetValue(), value types only. Cleared when the effective entry changes.
 			object _boxedValue;
