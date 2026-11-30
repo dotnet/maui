@@ -310,11 +310,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3, false, false)]
-		[InlineData(10, true, false)]
-		[InlineData(10, false, true)]
-		[InlineData(10, true, true)]
-		public async Task CornerRadiusUpdatePreservesCustomGradientRadius(int gradientRadius, bool useCustomButtonRadius, bool clipsGradient)
+		[InlineData(3, false, false, false)]
+		[InlineData(10, true, false, false)]
+		[InlineData(10, false, true, true)]
+		[InlineData(10, true, true, true)]
+		[InlineData(10, true, false, true)]
+		public async Task CornerRadiusUpdatePreservesCustomGradientRadius(int gradientRadius, bool useCustomButtonRadius, bool clipsGradient, bool conditional)
 		{
 			var checkMappedGradientRadius = false;
 			var conditionalGradientWrites = 0;
@@ -328,8 +329,9 @@ namespace Microsoft.Maui.DeviceTests
 					if (checkMappedGradientRadius)
 						Assert.Equal(10, (double)layer.CornerRadius, Precision);
 					if (clipsGradient)
-					{
 						layer.MasksToBounds = true;
+					if (conditional)
+					{
 						// The arranged remap already has this radius: no native write to observe.
 						if ((double)layer.CornerRadius != gradientRadius)
 						{
