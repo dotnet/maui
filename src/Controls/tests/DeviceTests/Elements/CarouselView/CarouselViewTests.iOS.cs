@@ -67,6 +67,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task SelectionDuringHeightOnlyResizeStillAnimates(bool loop, bool useCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = loop,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				var collectionView = controller.CollectionView;
+				var bounds = collectionView.Bounds;
+				carousel.HeightRequest = (double)bounds.Height - 40;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				controller.ViewWillLayoutSubviews();
+				Assert.True(controller.IsRotatingOrResizing());
+				if (useCurrentItem)
+				{
+					carousel.CurrentItem = items[3];
+				}
+				else
+				{
+					carousel.Position = 3;
+				}
+
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+
+				// The paired selection property updates when the animation reaches the target,
+				// not synchronously as part of the unanimated restoration.
+				if (useCurrentItem)
+				{
+					Assert.Equal(0, carousel.Position);
+				}
+				else
+				{
+					Assert.Same(items[0], carousel.CurrentItem);
+				}
+
+				var target = controller.GetScrollToIndexPath(3);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]) &&
+					Array.Exists(collectionView.IndexPathsForVisibleItems, path => path.Equals(target)));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 0)]
 		[InlineData(false, 3)]

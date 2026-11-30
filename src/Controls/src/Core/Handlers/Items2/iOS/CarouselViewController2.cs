@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isRotating = false;
 		bool _orientationChangePending;
 		bool _isResizing = false;
+		bool _pagingAxisChanged;
+		bool _animateBoundsSelection;
 		CGSize _lastBoundsSize = CGSize.Empty;
 		int _positionBeforeBoundsChange = -1;
 		(Items.IItemsViewSource Source, int Position, object Item)? _boundsSelectionSync;
@@ -122,6 +124,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				CapturePositionBeforeBoundsChange();
 				_isResizing = true;
+				_pagingAxisChanged |= IsHorizontal
+					? boundsSize.Width != _lastBoundsSize.Width
+					: boundsSize.Height != _lastBoundsSize.Height;
 				_isRotating |= _orientationChangePending;
 				_orientationChangePending = false;
 			}
@@ -168,6 +173,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
 			{
 				CancelBoundsChangeRestoration();
+				return;
+			}
+
+			if (!_isRotating && !_pagingAxisChanged && _animateBoundsSelection && carousel.PeekAreaInsets == Thickness.Zero)
+			{
+				// The layout is replaying the latest selection; don't replay it again from the Position mapper.
+				_scrollDebounce?.Cancel();
+				_scrollDebounce?.Dispose();
+				_scrollDebounce = null;
+				CancelBoundsChangeRestoration();
+				_gotoPosition = -1;
+				ScrollToPosition(position, carousel.Position, true, forceScroll: true);
 				return;
 			}
 
@@ -229,6 +246,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Native restoration is complete. Selection callbacks may now request a different item.
 			_isRotating = false;
 			_isResizing = false;
+			_pagingAxisChanged = false;
+			_animateBoundsSelection = false;
 			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
 			{
 				_gotoPosition = position;
@@ -735,6 +754,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isRotating = false;
 			_isResizing = false;
 			_orientationChangePending = false;
+			_pagingAxisChanged = false;
+			_animateBoundsSelection = false;
 			_positionBeforeBoundsChange = -1;
 		}
 
@@ -748,7 +769,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void UpdateLoop()
 		{
-			if (!InitialPositionSet)
+			if (token.IsCancellationRequested || !InitialPositionSet)
 			{
 				return;
 			}
@@ -806,6 +827,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (_isRotating || _isResizing)
 				{
 					_positionBeforeBoundsChange = goToPosition;
+					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
 					return;
 				}
 
@@ -986,6 +1008,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Restoration can run before the debounced scroll and overwrite the requested Position.
 				_positionBeforeBoundsChange = carouselPosition;
+				_animateBoundsSelection = carousel.AnimatePositionChanges && carouselPosition != currentItemPosition;
 			}
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))
