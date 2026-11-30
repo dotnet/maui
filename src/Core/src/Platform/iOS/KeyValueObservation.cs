@@ -47,6 +47,15 @@ internal sealed class KeyValueObservation : IDisposable
 		return observation;
 	}
 
+	/// <summary>Invokes <paramref name="handler"/> whenever the layer's corner radius is assigned.</summary>
+	public static KeyValueObservation ObserveCornerRadius(CALayer layer, Action handler)
+	{
+		var observation = new KeyValueObservation(handler);
+		var (observer, nativeHandler) = observation.Start();
+		observer.ObserveCornerRadius(layer, nativeHandler);
+		return observation;
+	}
+
 	/// <summary>Invokes <paramref name="handler"/> whenever the view's frame changes.</summary>
 	public static KeyValueObservation ObserveFrame(UIView view, Action handler)
 	{

@@ -60,6 +60,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		public async Task CornerRadiusUsesFinalNativeBoundsWhenWrapperSizeIsUnchanged(bool constrainMinimumWidth)
 		{
+			var mappingCalls = 0;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => mappingCalls++);
 			var arrangedHeight = constrainMinimumWidth ? 50 : 40;
 			var imageButton = new ImageButtonStub
 			{
@@ -67,7 +70,8 @@ namespace Microsoft.Maui.DeviceTests
 				Width = 50,
 				Height = arrangedHeight,
 				CornerRadius = 10,
-				DesiredSize = new Microsoft.Maui.Graphics.Size(50, arrangedHeight)
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, arrangedHeight),
+				PropertyMapperOverrides = mapper
 			};
 			if (constrainMinimumWidth)
 				imageButton.MinimumWidth = 50;
@@ -108,6 +112,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(arrangedHeight, (double)handler.PlatformView.Bounds.Height, Precision);
 				Assert.Equal(20, (double)backgroundLayer.CornerRadius, Precision);
 				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(2, mappingCalls);
 				return true;
 			});
 		}
@@ -173,6 +178,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(before, (mappingCalls, paddingCalls));
 				Assert.Equal(40, (double)handler.PlatformView.Bounds.Width, Precision);
 				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
+		public async Task LayoutClampsObserverOnlyCornerRadiusMapperWithoutInvokingIt()
+		{
+			var mappingCalls = 0;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => mappingCalls++);
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50),
+				PropertyMapperOverrides = mapper
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				Assert.Equal(1, mappingCalls);
+				Assert.Equal(25, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				var background = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+				Assert.Equal(1, mappingCalls);
+				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(20, (double)background.CornerRadius, Precision);
 				return true;
 			});
 		}
