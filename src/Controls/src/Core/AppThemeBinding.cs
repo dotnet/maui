@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			_weakTarget = new WeakReference<BindableObject>(bindObj);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Controls
 			_appThemeProxy = null;
 
 			base.Unapply(fromBindingContextChanged);
-			_weakTarget = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
 		}
 

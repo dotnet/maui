@@ -26,6 +26,8 @@ namespace Microsoft.Maui.Controls
 		BindableProperty _targetProperty;
 		WeakReference<object> _weakSource;
 		WeakReference<BindableObject> _weakTarget;
+		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
+		bool _isApplied;
 		List<WeakReference<Element>> _ancestryChain;
 		bool _isBindingContextRelativeSource;
 		SetterSpecificity _specificity;
@@ -47,16 +49,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void Apply(bool fromTarget = false)
 		{
-			if (_weakSource == null || _weakTarget == null)
+			if (!_isApplied)
 				return;
 
-			if (!_weakTarget.TryGetTarget(out BindableObject target))
+			if (_weakTarget?.TryGetTarget(out BindableObject target) != true)
 			{
 				Unapply();
 				return;
 			}
 
-			if (_weakSource.TryGetTarget(out var source) && _targetProperty != null)
+			if (_weakSource?.TryGetTarget(out var source) == true && _targetProperty != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
@@ -91,8 +93,9 @@ namespace Microsoft.Maui.Controls
 			if (_weakSource != null && _weakSource.TryGetTarget(out var previousSource) && !ReferenceEquals(previousSource, sourceObject))
 				throw new InvalidOperationException("Binding instances cannot be reused");
 
-			_weakSource = new WeakReference<object>(sourceObject);
-			_weakTarget = new WeakReference<BindableObject>(target);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, sourceObject);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, target);
+			_isApplied = true;
 
 			ApplyCore(sourceObject, target, property, false, specificity);
 		}
@@ -112,8 +115,9 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			_weakSource = null;
-			_weakTarget = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			_isApplied = false;
 
 			ClearAncestryChangeSubscriptions();
 		}
