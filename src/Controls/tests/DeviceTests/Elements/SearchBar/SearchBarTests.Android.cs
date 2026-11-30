@@ -51,6 +51,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, "aB", "aB")]
 		[InlineData(true, false, false, "d", "D")]
 		[InlineData(true, false, true, "i", "\u0130")]
+		// The explicitly selected legacy handler keeps the Core mapper in this profile.
+		[InlineData(false, false, false, "aB", "aB")]
 #else
 		[InlineData(false, false, false, "aB", "AB")]
 		[InlineData(false, true, false, "aB", "AB")]
@@ -79,7 +81,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, SearchBar.HasMaterial3TextMapping);
 				if (!material3)
-					Assert.True(SearchBar.HasLegacyTextMapping);
+					Assert.Equal(!RuntimeFeature.IsMaterial3Enabled, SearchBar.HasLegacyTextMapping);
 				Assert.NotNull(queryEditor);
 				var changes = new List<string>();
 				searchBar.TextChanged += (_, args) => changes.Add(args.NewTextValue);
