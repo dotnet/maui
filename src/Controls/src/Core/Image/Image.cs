@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 	/// Use the <see cref="Source"/> property to specify the image, and the <see cref="Aspect"/> property to control how the image is scaled.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class Image : View, IImageController, IElementConfiguration<Image>, IViewController, IImageElement, IImage, IImageSourcePartEvents, IImageSourcePartFallbacks
+	public partial class Image : View, IImageController, IElementConfiguration<Image>, IViewController, IImageElement, IImage, IImageSourcePartEvents, IImageSourcePartFallbacks, IImageSourcePartLoadingCancelled
 	{
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
 		public static readonly BindableProperty SourceProperty = ImageElement.SourceProperty;
@@ -237,6 +237,9 @@ namespace Microsoft.Maui.Controls
 			LoadingState = ImageLoadingState.Loaded;
 			ImageLoaded?.Invoke(this, EventArgs.Empty);
 		}
+
+		void IImageSourcePartLoadingCancelled.LoadingCancelled() =>
+			LoadingState = ImageLoadingState.Idle;
 
 		void IImageSourcePartEvents.LoadingFailed(Exception exception)
 		{

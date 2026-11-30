@@ -22,9 +22,11 @@ namespace Microsoft.Maui
 			if (!UriImageLoader.CanLoad(imageSource))
 				throw new InvalidOperationException("Unable to load URI as a stream.");
 
+			// Read on the calling thread: the image source may be a bindable object.
+			var uri = imageSource.Uri;
+
 			try
 			{
-				var uri = imageSource.Uri;
 				var cachingEnabled = imageSource.CachingEnabled;
 				var cacheValidity = imageSource.CacheValidity;
 				var fetch = UriImageLoader.GetCustomFetch(imageSource);
@@ -44,7 +46,7 @@ namespace Microsoft.Maui
 				catch (Exception) when (!cancellationToken.IsCancellationRequested)
 				{
 					// The data could not be decoded: do not keep it in the cache.
-					Loader.Invalidate(imageSource.Uri, bytes);
+					Loader.Invalidate(uri, bytes);
 					throw;
 				}
 
@@ -54,7 +56,7 @@ namespace Microsoft.Maui
 			}
 			catch (Exception ex)
 			{
-				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", imageSource.Uri);
+				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", uri);
 				throw;
 			}
 		}

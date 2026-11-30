@@ -138,7 +138,11 @@ namespace Microsoft.Maui.Controls
 			{
 				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
 				// Resumes on the caller's context, like awaiting the load directly.
-				return await load(linked.Token);
+				var result = await load(linked.Token);
+
+				// Cancelled after the load finished, but before its result was used.
+				linked.Token.ThrowIfCancellationRequested();
+				return result;
 			}
 			finally
 			{

@@ -335,12 +335,40 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitFor(() => _server.RequestCount == 1 && image.IsLoading);
 
 				Assert.True(await source.Cancel());
-				await WaitFor(() => !image.IsLoading);
+				await WaitFor(() => !image.IsLoading && image.LoadingState == ImageLoadingState.Idle);
 
 				release.SetResult(true);
 				await Task.Delay(500);
-				Assert.NotEqual(ImageLoadingState.Loaded, image.LoadingState);
+				Assert.Equal(ImageLoadingState.Idle, image.LoadingState);
 				Assert.False(image.IsLoading);
+			}, image);
+		}
+
+		[Fact]
+		public async Task CancellingTheImageSourceRemovesThePlaceholder()
+		{
+			SetupBuilder();
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async _ =>
+			{
+				await release.Task;
+				return Png(Colors.Red);
+			});
+
+			var source = new UriImageSource { Uri = RedUri };
+			var image = CreateImage(source);
+			image.PlaceholderSource = "blue.png";
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => _server.RequestCount == 1 && image.IsLoading);
+				await AssertColor(image, Colors.Blue);
+
+				Assert.True(await source.Cancel());
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Idle);
+				await Task.Delay(200);
+				await image.ToPlatform().AssertDoesNotContainColor(Colors.Blue, image.Handler.MauiContext);
+				release.SetResult(true);
 			}, image);
 		}
 

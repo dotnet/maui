@@ -16,7 +16,8 @@ namespace Microsoft.Maui.Platform
 			CancellationToken cancellationToken = default,
 			Action<Exception>? onFailed = null,
 			ImageDecodeOptions? decodeOptions = null,
-			Action<IImageSourceServiceResult>? onImageShown = null)
+			Action<IImageSourceServiceResult>? onImageShown = null,
+			Action? onCancelled = null)
 		{
 			image.UpdateIsLoading(false);
 
@@ -84,7 +85,13 @@ namespace Microsoft.Maui.Platform
 			}
 			catch (OperationCanceledException)
 			{
-				// no-op
+				// Cancelled by the image source itself (for example UriImageSource.Cancel()), not replaced by a newer load.
+				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+				{
+					onCancelled?.Invoke();
+					(image as IImageSourcePartLoadingCancelled)?.LoadingCancelled();
+				}
+
 				events?.LoadingCompleted(false);
 			}
 			catch (Exception) when (cancellationToken.IsCancellationRequested)

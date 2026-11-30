@@ -64,4 +64,13 @@ namespace Microsoft.Maui
 
 		void LoadingFailed(Exception exception);
 	}
+
+	/// <summary>
+	/// Notified when the load of the image is cancelled by its image source itself (for example <c>UriImageSource.Cancel()</c>),
+	/// rather than replaced by a newer load.
+	/// </summary>
+	internal interface IImageSourcePartLoadingCancelled
+	{
+		void LoadingCancelled();
+	}
 }

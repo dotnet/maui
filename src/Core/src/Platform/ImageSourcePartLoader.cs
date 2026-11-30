@@ -151,18 +151,20 @@ namespace Microsoft.Maui.Platform
 				Action<Exception>? onFailed = errorSource is null
 					? null
 					: _ => ShowFallbackAsync(errorSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => true, fallbackToken).FireAndForget();
+				var cancelledBySource = false;
+				Action onCancelled = () => cancelledBySource = true;
 #endif
 
 #if IOS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
 				_decodedFor = null;
 				var decodeOptions = GetDecodeOptions(platformView, scale, handler);
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, decodeOptions, onImageShown);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, decodeOptions, onImageShown, onCancelled);
 #elif WINDOWS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, onImageShown);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, onImageShown, onCancelled);
 #elif ANDROID
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, onFailed, onKeptImageReplaced, onImageShown);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, onFailed, onKeptImageReplaced, onImageShown, onCancelled);
 #endif
 
 #if IOS || ANDROID || WINDOWS
@@ -190,6 +192,23 @@ namespace Microsoft.Maui.Platform
 					if (!registered)
 						result?.Dispose();
 #endif
+					return;
+				}
+
+				if (cancelledBySource)
+				{
+					// The image source cancelled the load (for example UriImageSource.Cancel()). A kept image stays shown;
+					// otherwise nothing is shown, like after a failure without an error image (not the placeholder).
+					if (!keepPrevious)
+					{
+#if ANDROID
+						RemoveOwnedImageFromView();
+#endif
+						Setter.SetImageSource(null);
+						ReleaseOwnedResult();
+					}
+					_isLoadedImageShown = keepPrevious;
+					SourceManager.CompleteLoad(null);
 					return;
 				}
 
@@ -286,10 +305,10 @@ namespace Microsoft.Maui.Platform
 				var handler = Setter.Handler;
 				// Also before the view is in a window (for example when the image starts loading right away).
 				var scale = (platformView.Window ?? handler?.MauiContext?.GetOptionalPlatformWindow())?.GetDisplayDensity() ?? 1.0f;
-				// A large placeholder or error image is decoded at most at the size of the window. (Unlike the image,
+				// A large placeholder or error image is decoded at most at the size of the screen. (Unlike the image,
 				// it is not decoded again when the view grows, so it is not decoded at the size of the view.)
 				var platformResult = handler is not null && service is IImageSourceServiceWithDecodeOptions decodingService &&
-					GetDecodeOptions(platformView, scale, handler, forWindow: true) is { } decodeOptions
+					GetDecodeOptions(platformView, scale, handler, forFallback: true) is { } decodeOptions
 					? await decodingService.GetImageAsync(source, scale, decodeOptions, token)
 					: await service.GetImageAsync(source, scale, token);
 				result = platformResult;
@@ -424,8 +443,9 @@ namespace Microsoft.Maui.Platform
 		/// Gets the size the image of an <see cref="IImage"/> will be displayed at, so that a large image can be decoded at that size.
 		/// </summary>
 		/// <remarks>With <paramref name="useBounds"/>, the view's current size (after layout) is used, rather than the size the new image is expected to have.</remarks>
-		/// <remarks>With <paramref name="forWindow"/>, the size of the window (or the view, if it is larger) is used, even when the size of the view is known.</remarks>
-		ImageDecodeOptions? GetDecodeOptions(PlatformView platformView, float density, IElementHandler handler, bool useBounds = false, bool forWindow = false)
+		/// <remarks>With <paramref name="forFallback"/>, for a placeholder or error image, which is not decoded again: the size of the screen
+		/// (or the view, if it is larger), which the image is never shown larger than.</remarks>
+		ImageDecodeOptions? GetDecodeOptions(PlatformView platformView, float density, IElementHandler handler, bool useBounds = false, bool forFallback = false)
 		{
 			if (!RuntimeFeature.IsImageDownsamplingEnabled || platformView is not MauiImageView || Setter.ImageSourcePart is not IImage image)
 				return null;
@@ -439,7 +459,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// The size of the view only does not depend on the image when it is requested explicitly.
-			if (!forWindow && Primitives.Dimension.IsExplicitSet(image.Width) && Primitives.Dimension.IsExplicitSet(image.Height) && image.Width > 0 && image.Height > 0)
+			if (!forFallback && Primitives.Dimension.IsExplicitSet(image.Width) && Primitives.Dimension.IsExplicitSet(image.Height) && image.Width > 0 && image.Height > 0)
 				return new ImageDecodeOptions(image.Width * density, image.Height * density, image.Aspect, isViewSizeKnown: true);
 
 			// Otherwise the current size may be the size of the previous image. The image is rarely shown larger than the window
@@ -448,9 +468,11 @@ namespace Microsoft.Maui.Platform
 			if (window is null || window.Bounds.Width <= 0 || window.Bounds.Height <= 0)
 				return null;
 
-			var width = Math.Max(window.Bounds.Width, bounds.Width);
-			var height = Math.Max(window.Bounds.Height, bounds.Height);
-			return new ImageDecodeOptions(width * density, height * density, image.Aspect, isViewSizeKnown: false);
+			// A window (on Mac Catalyst) can grow up to the size of its screen.
+			var area = forFallback && window.WindowScene?.Screen is { } screen ? screen.Bounds.Size : window.Bounds.Size;
+			var width = Math.Max(Math.Max(area.Width, window.Bounds.Width), bounds.Width);
+			var height = Math.Max(Math.Max(area.Height, window.Bounds.Height), bounds.Height);
+			return new ImageDecodeOptions(width * density, height * density, image.Aspect, isViewSizeKnown: forFallback);
 		}
 
 		/// <summary>
