@@ -7,9 +7,9 @@
 //  - Stephane Delcroix (.NET port)
 //
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Microsoft.Maui.Layouts.Flex
 {
@@ -1027,12 +1027,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				ordered_indices = null;
 				if (item.ShouldOrderChildren && item.Count > 0)
 				{
-					// Sort original indices by each child's Order using a stable sort.
-					// OrderBy is guaranteed stable in .NET, preserving insertion order
-					// for children with equal Order values.
-					ordered_indices = Enumerable.Range(0, item.Count)
-						.OrderBy(i => item[i].Order)
-						.ToArray();
+					ordered_indices = GetOrderedIndices(item);
 				}
 
 				flex_dim = 0;
@@ -1058,6 +1053,38 @@ namespace Microsoft.Maui.Layouts.Flex
 				lines = null;
 				lines_count = 0;
 				lines_sizes = 0;
+			}
+
+			// Sorts the original indices by each child's Order using a stable sort, preserving
+			// insertion order for children with equal Order values. Each key packs the Order into
+			// the high 32 bits and the original index into the low 32 bits, so a plain sort is stable.
+			static int[] GetOrderedIndices(Item item)
+			{
+				int count = item.Count;
+				long[]? rented = null;
+				Span<long> keys = count <= 128
+					? stackalloc long[count]
+					: (rented = ArrayPool<long>.Shared.Rent(count)).AsSpan(0, count);
+
+				for (int i = 0; i < count; i++)
+				{
+					keys[i] = ((long)item[i].Order << 32) | (uint)i;
+				}
+
+				keys.Sort();
+
+				var indices = new int[count];
+				for (int i = 0; i < count; i++)
+				{
+					indices[i] = (int)(uint)keys[i];
+				}
+
+				if (rented is not null)
+				{
+					ArrayPool<long>.Shared.Return(rented);
+				}
+
+				return indices;
 			}
 
 			public Item child_at(Item item, int i) =>

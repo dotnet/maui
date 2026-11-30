@@ -143,23 +143,23 @@ namespace Microsoft.Maui
 
 		static Typeface? LoadDefaultTypeface(string fontfamily)
 		{
-			switch (fontfamily.ToLowerInvariant())
+			if (string.Equals(fontfamily, "monospace", StringComparison.OrdinalIgnoreCase))
+				return Typeface.Monospace;
+
+			if (string.Equals(fontfamily, "sansserif", StringComparison.OrdinalIgnoreCase) ||
+				string.Equals(fontfamily, "sans-serif", StringComparison.OrdinalIgnoreCase))
+				return Typeface.SansSerif;
+
+			if (string.Equals(fontfamily, "serif", StringComparison.OrdinalIgnoreCase))
+				return Typeface.Serif;
+
+			if (fontfamily.StartsWith("sansserif-", StringComparison.OrdinalIgnoreCase) ||
+				fontfamily.StartsWith("sans-serif-", StringComparison.OrdinalIgnoreCase))
 			{
-				case "monospace":
-					return Typeface.Monospace;
-				case "sansserif":
-				case "sans-serif":
-					return Typeface.SansSerif;
-				case "serif":
-					return Typeface.Serif;
-				default:
-					if (fontfamily.StartsWith("sansserif-", StringComparison.OrdinalIgnoreCase) ||
-						fontfamily.StartsWith("sans-serif-", StringComparison.OrdinalIgnoreCase))
-					{
-						return Typeface.Create(fontfamily, TypefaceStyle.Normal);
-					}
-					return null;
+				return Typeface.Create(fontfamily, TypefaceStyle.Normal);
 			}
+
+			return null;
 		}
 
 		Typeface? CreateTypeface((string? fontFamilyName, FontWeight weight, bool italic) fontData)

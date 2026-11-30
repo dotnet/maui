@@ -107,10 +107,12 @@ internal struct CompiledBindingMarkup
 		// If we cannot, we need to generate a ShouldUseSetter helper method.
 		bool generateSetter = false;
 		bool generateShouldUseSetter = false;
+		bool isOneTime = false;
 		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
 		{
 			if (modeNode is ValueNode { Value: string mode })
 			{
+				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{
 					"OneWayToSource" => true,
@@ -186,7 +188,16 @@ internal struct CompiledBindingMarkup
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
 		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
-		BindingCodeWriter.AppendSubscriber(code, binding);
+		if (isOneTime)
+		{
+			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
+			code.WriteLine("listenerCount: 0,");
+			code.Write("subscriber: null");
+		}
+		else
+		{
+			BindingCodeWriter.AppendSubscriber(code, binding);
+		}
 		code.Write(")");
 		code.Indent--;
 

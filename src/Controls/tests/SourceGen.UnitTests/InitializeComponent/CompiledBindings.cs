@@ -787,6 +787,74 @@ public class TestViewModel
 		Assert.Matches(@"listenerCount:\s*0,\s*subscriber:\s*null\)", generated);
 	}
 
+	// A OneTime binding doesn't observe its path, so it doesn't need a subscriber. A mode that isn't a literal could be OneWay
+	// or TwoWay at runtime.
+	[Theory]
+	[InlineData("Mode=OneTime", false)]
+	[InlineData("Mode=OneWay", true)]
+	[InlineData("Mode=TwoWay", true)]
+	[InlineData("Mode=Default", true)]
+	[InlineData("Mode={x:Static BindingMode.OneTime}", true)]
+	[InlineData("", true)]
+	public void OnlyBindingsThatCanObserveTheirPathGetASubscriber(string mode, bool hasSubscriber)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestViewModel">
+	<Label Text="{Binding Child.Name{{(mode.Length > 0 ? ", " + mode : "")}}}"/>
+</ContentPage>
+""";
+
+		var code =
+"""
+#nullable enable
+using System;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public TestPage()
+	{
+		InitializeComponent();
+	}
+}
+
+public class TestViewModel
+{
+	public TestChild Child { get; set; } = new TestChild();
+}
+
+public class TestChild
+{
+	public string Name { get; set; } = "Name";
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		if (hasSubscriber)
+		{
+			Assert.Matches(@"listenerCount:\s*2,\s*subscriber:\s*static \(global::Test\.TestViewModel source", generated);
+		}
+		else
+		{
+			Assert.Matches(@"listenerCount:\s*0,\s*subscriber:\s*null\)", generated);
+			Assert.DoesNotContain("TypedBindingListeners", generated, StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public void ValueTypeAtEndOfConditionalAccessPath()
 	{

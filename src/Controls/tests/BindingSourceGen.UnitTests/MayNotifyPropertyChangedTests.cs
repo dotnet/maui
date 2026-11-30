@@ -61,10 +61,10 @@ public class MayNotifyPropertyChangedTests
 				{
 					public {{type}} Value = default!;
 				}
-				""")],
+				""", cancellationToken: TestContext.Current.CancellationToken)],
 			[.. References, EmitExternalLibrary()],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-		Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+		Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(static d => d.Severity == DiagnosticSeverity.Error));
 
 		var field = compilation.GetTypeByMetadataName("Probe`1")!.GetMembers("Value").OfType<IFieldSymbol>().Single();
 
