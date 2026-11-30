@@ -154,7 +154,8 @@ readonly struct ChildListChangeDiff(
 	XmlType? parentXmlType,
 	IReadOnlyList<ChildChangeEntry> newChildren,
 	IReadOnlyList<string> removedNodeIds,
-	IReadOnlyList<RemovedNameEntry> removedNames)
+	IReadOnlyList<RemovedNameEntry> removedNames,
+	XmlType? singleRemovedChildXmlType = null)
 {
 	/// <summary>Stable path of the parent node whose children changed.</summary>
 	public string ParentNodeId { get; } = parentNodeId;
@@ -177,6 +178,9 @@ readonly struct ChildListChangeDiff(
 	public IReadOnlyList<string> RemovedNodeIds { get; } = removedNodeIds;
 
 	public IReadOnlyList<RemovedNameEntry> RemovedNames { get; } = removedNames;
+
+	/// <summary>The type of the sole removed direct child, excluding its descendants.</summary>
+	public XmlType? SingleRemovedChildXmlType { get; } = singleRemovedChildXmlType;
 }
 
 readonly struct RemovedNameEntry(string name, string nodeId)
@@ -938,7 +942,8 @@ static class XamlNodeDiff
 		foreach (var oldSubtreeRoot in rebuiltOldSubtrees)
 			CollectRebuiltSubtreeNames(oldSubtreeRoot, oldIds, removedNames);
 
-		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames));
+		var singleRemovedChildXmlType = removedOldIndices.Count == 1 ? oldChildren[removedOldIndices[0]].XmlType : null;
+		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames, singleRemovedChildXmlType));
 		return true;
 	}
 
