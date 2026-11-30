@@ -677,7 +677,17 @@ namespace Microsoft.Maui.Handlers
 					viewHandler.ReconnectContainer();
 #endif
 
-				handler.HasContainer = viewHandler.NeedsContainer;
+				var needsContainer = viewHandler.NeedsContainer;
+
+#if IOS || MACCATALYST
+				// Swapping the wrapper in and out reparents the platform view and invalidates layout,
+				// which is expensive when Clip/Shadow toggle frequently (for example while scrolling).
+				// An idle WrapperView is visually inert, so keep it until the handler disconnects.
+				if (!needsContainer && hasContainerOldValue && viewHandler.CanRetainUnneededContainer)
+					needsContainer = true;
+#endif
+
+				handler.HasContainer = needsContainer;
 			}
 			else
 				handler.HasContainer = view.NeedsContainer();
