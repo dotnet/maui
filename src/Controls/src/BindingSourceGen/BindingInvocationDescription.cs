@@ -43,6 +43,17 @@ public sealed record TypeDescription(
 	bool IsNullable = false,
 	bool IsGenericParameter = false)
 {
+	/// <summary>
+	/// Overrides <see cref="MayNotifyPropertyChanged"/> when the type analysis disagrees with the default.
+	/// </summary>
+	public bool? NotifiesPropertyChanged { get; init; }
+
+	/// <summary>
+	/// Whether an object of this type may implement <c>INotifyPropertyChanged</c> at runtime.
+	/// By default, reference types other than <see cref="string"/> may notify and value types don't.
+	/// </summary>
+	public bool MayNotifyPropertyChanged => NotifiesPropertyChanged ?? (!IsValueType && GlobalName != "string");
+
 	public override string ToString()
 		=> IsNullable
 			? $"{GlobalName}?"

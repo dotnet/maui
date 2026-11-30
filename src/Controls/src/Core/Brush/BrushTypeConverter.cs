@@ -97,6 +97,8 @@ namespace Microsoft.Maui.Controls
 
 		public class GradientBrushParser
 		{
+			static readonly char[] s_gradientSeparators = { '(', ')', ',' };
+
 			readonly ColorTypeConverter _colorConverter;
 			GradientBrush? _gradient;
 			string[]? _parts;
@@ -114,12 +116,8 @@ namespace Microsoft.Maui.Controls
 					return _gradient;
 				}
 
-#if NETSTANDARD2_0
-				_parts = css!.Replace("\r\n", "")
-#else
 				_parts = css!.Replace("\r\n", "", StringComparison.Ordinal)
-#endif
-					.Split(new[] { '(', ')', ',' }, StringSplitOptions.RemoveEmptyEntries);
+					.Split(s_gradientSeparators, StringSplitOptions.RemoveEmptyEntries);
 
 				while (_position < _parts.Length)
 				{
@@ -128,7 +126,7 @@ namespace Microsoft.Maui.Controls
 					// Hex Color
 					if (part.StartsWith("#", StringComparison.Ordinal))
 					{
-						var parts = part.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+						var parts = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 						var color = (Color)_colorConverter.ConvertFromInvariantString(parts[0])!;
 
 						if (TryParseOffsets(parts, out var offsets))
@@ -138,10 +136,10 @@ namespace Microsoft.Maui.Controls
 					}
 
 					// Color by name
-					var colorParts = part.Split('.');
-					if (colorParts[0].Equals("Color", StringComparison.Ordinal))
+					var dotIndex = part.IndexOf('.', StringComparison.Ordinal);
+					if ((dotIndex < 0 ? part.AsSpan() : part.AsSpan(0, dotIndex)).Equals("Color", StringComparison.Ordinal))
 					{
-						var parts = part.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+						var parts = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 						var color = (Color)_colorConverter.ConvertFromInvariantString(parts[0])!;
 
 						if (TryParseOffsets(parts, out var offsets))
@@ -174,7 +172,7 @@ namespace Microsoft.Maui.Controls
 						colorString.Append(')');
 
 						var color = (Color)_colorConverter.ConvertFromInvariantString(colorString.ToString())!;
-						var parts = GetNextPart().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+						var parts = GetNextPart().Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
 						if (TryParseOffsets(parts, out var offsets))
 							AddGradientStops(color, offsets);
@@ -328,7 +326,7 @@ namespace Microsoft.Maui.Controls
 				var part = GetPart().Trim();
 
 				int gradientCenterPosition = 1;
-				var parts = part.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+				var parts = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
 				if (parts.Length > gradientCenterPosition)
 				{
@@ -381,7 +379,7 @@ namespace Microsoft.Maui.Controls
 				if (part.EndsWith(unit))
 				{
 					var index = part.LastIndexOf(unit, StringComparison.OrdinalIgnoreCase);
-					var number = part.Substring(0, index);
+					var number = part.AsSpan(0, index);
 
 					if (float.TryParse(number, NumberStyles.Any, CultureInfo.InvariantCulture, out var value))
 					{

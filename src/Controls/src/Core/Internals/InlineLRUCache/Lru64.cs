@@ -1,9 +1,7 @@
 #nullable disable
 
 // This fixed-capacity (max 64) LRU building block relies on [InlineArray] and
-// Vector<T> span APIs that are only available on .NET 8+. It is intentionally
-// excluded from the netstandard2.0/2.1 targets of Controls.Core.
-#if !NETSTANDARD
+// Vector<T> span APIs.
 
 using System;
 using System.Numerics;
@@ -296,4 +294,3 @@ internal static class Lru64InvariantHelpers
 	}
 }
 
-#endif

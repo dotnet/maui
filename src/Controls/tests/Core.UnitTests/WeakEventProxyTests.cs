@@ -44,6 +44,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(fired);
 		}
 
+		[Fact]
+		public void ResubscribeDetachesOldCallback()
+		{
+			var first = new ObservableCollection<string>();
+			var second = new ObservableCollection<string>();
+			var proxy = new WeakNotifyCollectionChangedProxy();
+			int firstCalls = 0;
+			int secondCalls = 0;
+			NotifyCollectionChangedEventHandler firstHandler = (s, e) => firstCalls++;
+			NotifyCollectionChangedEventHandler secondHandler = (s, e) => secondCalls++;
+			proxy.Subscribe(first, firstHandler);
+			first.Add("before");
+			Assert.Equal(1, firstCalls);
+
+			proxy.Subscribe(second, secondHandler);
+			first.Add("old source");
+			Assert.Equal(1, firstCalls);
+			Assert.Equal(0, secondCalls);
+
+			second.Add("new source");
+			Assert.Equal(1, secondCalls);
+			proxy.Unsubscribe();
+			second.Add("after unsubscribe");
+			Assert.Equal(1, secondCalls);
+			GC.KeepAlive(firstHandler);
+			GC.KeepAlive(secondHandler);
+		}
+
 		class Subscriber
 		{
 			public void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e) { }
