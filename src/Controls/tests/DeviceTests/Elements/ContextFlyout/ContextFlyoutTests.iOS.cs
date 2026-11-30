@@ -354,9 +354,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("File")]
-		[InlineData("Edit")]
-		public async Task ProgrammaticNativeMenuOpensReservedSubmenuAndRefreshesMetadata(string title)
+		[InlineData("File", false)]
+		[InlineData("Edit", false)]
+		[InlineData("File", true)]
+		public async Task ProgrammaticNativeMenuOpensReservedSubmenuAndRefreshesMetadata(string title, bool clearOnlySubmenuIcon)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 				return;
@@ -394,9 +395,12 @@ namespace Microsoft.Maui.DeviceTests
 					var submenuHandlerChanges = 0;
 					submenu.HandlerChanging += (_, _) => submenuHandlerChanges++;
 					submenu.HandlerChanged += (_, _) => submenuHandlerChanges++;
-					item.Text = "After";
-					item.IconImageSource = null;
-					submenu.Text = "Renamed";
+					if (!clearOnlySubmenuIcon)
+					{
+						item.Text = "After";
+						item.IconImageSource = null;
+						submenu.Text = "Renamed";
+					}
 					submenu.IconImageSource = null;
 
 					FlyoutBase.ShowContextFlyout(label);
@@ -408,12 +412,15 @@ namespace Microsoft.Maui.DeviceTests
 					button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 					section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
 					nativeSubmenu = Assert.IsType<UIMenu>(Assert.Single(section.Children));
-					Assert.Equal("Renamed", nativeSubmenu.Title);
+					Assert.Equal(clearOnlySubmenuIcon ? title : "Renamed", nativeSubmenu.Title);
 					Assert.Null(nativeSubmenu.Image);
 					nestedSection = Assert.IsType<UIMenu>(Assert.Single(nativeSubmenu.Children));
 					action = Assert.IsType<UIAction>(Assert.Single(nestedSection.Children));
-					Assert.Equal("After", action.Title);
-					Assert.Null(action.Image);
+					Assert.Equal(clearOnlySubmenuIcon ? "Before" : "After", action.Title);
+					if (clearOnlySubmenuIcon)
+						Assert.NotNull(action.Image);
+					else
+						Assert.Null(action.Image);
 				}
 				finally
 				{
