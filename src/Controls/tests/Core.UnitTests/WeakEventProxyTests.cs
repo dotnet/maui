@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var reference = Subscribe(proxy, list);
 
 			Assert.False(await reference.WaitForCollect(), "Subscriber should not be alive!");
+			GC.KeepAlive(list);
+			GC.KeepAlive(proxy);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

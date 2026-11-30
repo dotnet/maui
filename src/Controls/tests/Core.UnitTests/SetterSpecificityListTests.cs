@@ -37,26 +37,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var list = new SetterSpecificityList<object>();
 			list.SetValue(SetterSpecificity.DefaultValue, nameof(SetterSpecificity.DefaultValue));
 			list.SetValue(SetterSpecificity.FromHandler, nameof(SetterSpecificity.FromHandler));
-			var weakReference = SetNewValue(list, SetterSpecificity.FromBinding);
+			var weakReference = SetNewValue(ref list, SetterSpecificity.FromBinding);
 
+			Assert.Equal(3, list.Count);
 			list.Remove(SetterSpecificity.FromBinding);
+			Assert.Equal(2, list.Count);
 
 			Assert.False(await weakReference.WaitForCollect());
+			GC.KeepAlive(list);
 		}
 
 		[Fact]
 		public async Task RemovingLastValueDoesNotLeak()
 		{
 			var list = new SetterSpecificityList<object>();
-			var weakReference = SetNewValue(list, SetterSpecificity.ManualValueSetter);
+			var weakReference = SetNewValue(ref list, SetterSpecificity.ManualValueSetter);
 
+			Assert.Equal(1, list.Count);
 			list.Remove(SetterSpecificity.ManualValueSetter);
+			Assert.Equal(0, list.Count);
 
 			Assert.False(await weakReference.WaitForCollect());
+			GC.KeepAlive(list);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference SetNewValue(SetterSpecificityList<object> list, SetterSpecificity specificity)
+		static WeakReference SetNewValue(ref SetterSpecificityList<object> list, SetterSpecificity specificity)
 		{
 			var o = new object();
 			list.SetValue(specificity, o);

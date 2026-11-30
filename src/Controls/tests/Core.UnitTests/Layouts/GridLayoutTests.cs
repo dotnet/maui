@@ -340,6 +340,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			await TestHelpers.Collect();
 
 			Assert.False(await reference.WaitForCollect(), "Grid should not be alive!");
+			GC.KeepAlive(row);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

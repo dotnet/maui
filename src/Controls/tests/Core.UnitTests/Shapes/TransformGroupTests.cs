@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 			Assert.False(await weakGroup.WaitForCollect(),
 				"TransformGroup should be collected after Children replacement. " +
 				"Shared child transform is keeping it alive via stale PropertyChanged subscription.");
+			GC.KeepAlive(sharedTransform);
 		}
 
 		[Fact]
@@ -73,6 +74,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 				Assert.False(await weakRefs[i].WaitForCollect(),
 					$"TransformGroup #{i} should be collected. Shared transform is retaining it.");
 			}
+
+			GC.KeepAlive(sharedTransform);
 		}
 
 		[Fact]
@@ -84,6 +87,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 			Assert.False(await weakGroup.WaitForCollect(),
 				"TransformGroup should be collected after Children.Clear(). " +
 				"Shared child transform is keeping it alive via stale PropertyChanged subscription.");
+			GC.KeepAlive(sharedTransform);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

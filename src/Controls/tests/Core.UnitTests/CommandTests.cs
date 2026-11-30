@@ -293,6 +293,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				Assert.False(await weakRef.WaitForCollect());
 			}
+
+			GC.KeepAlive(command);
 		}
 
 		// Must not be async: with runtime async, locals that are live across an await are spilled into

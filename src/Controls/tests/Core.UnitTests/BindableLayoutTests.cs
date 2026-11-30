@@ -612,6 +612,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.False(await controllerRef.WaitForCollect(), "BindableLayoutController should not be alive!");
 			Assert.False(await proxyRef.WaitForCollect(), "WeakCollectionChangedProxy should not be alive!");
+			GC.KeepAlive(list);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

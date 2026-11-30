@@ -776,7 +776,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
-			_ = new TestWindow(navPage);
+			var window = new TestWindow(navPage);
 
 			var isFinalized = false;
 
@@ -788,6 +788,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.WaitForPendingFinalizers();
 
 			Assert.True(isFinalized);
+			GC.KeepAlive(window);
 		}
 
 		// Keeps the page out of ReleasesPoppedPage's runtime-async continuations, which can outlive the await.
