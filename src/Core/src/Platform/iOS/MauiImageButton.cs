@@ -13,6 +13,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _writingButtonRadius;
 	NFloat _buttonRadiusBeingWritten;
 	bool _ownsBackgroundRadius;
+	int _backgroundRequestedRadius = -1;
 	NFloat? _independentBackgroundRadius;
 	bool _writingBackgroundRadius;
 	NFloat _backgroundRadiusBeingWritten;
@@ -37,6 +38,7 @@ internal sealed class MauiImageButton : UIButton
 	internal void SetCornerRadius(int radius)
 	{
 		_requestedRadius = radius;
+		_backgroundRequestedRadius = radius;
 		_ownsRadius = true;
 		if (_cornerRadiusMappingDepth != 0 && radius >= 0 && Handle != IntPtr.Zero)
 		{
@@ -85,7 +87,7 @@ internal sealed class MauiImageButton : UIButton
 		_suspendedClamp = state.SuspendedClamp;
 	}
 
-	internal void SetBackgroundLayer(CALayer? layer)
+	internal void SetBackgroundLayer(CALayer? layer, int requestedRadius = -1)
 	{
 		_backgroundRadiusObservation?.Dispose();
 		_backgroundBoundsObservation?.Dispose();
@@ -93,6 +95,7 @@ internal sealed class MauiImageButton : UIButton
 		_backgroundLayer = layer;
 		_writingBackgroundRadius = false;
 		_ownsBackgroundRadius = layer is not null;
+		_backgroundRequestedRadius = requestedRadius;
 		// If the app already owns the button radius, keep the gradient's own radius from Background mapping.
 		_independentBackgroundRadius = _ownsRadius ? null : layer?.CornerRadius;
 		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);
@@ -109,7 +112,10 @@ internal sealed class MauiImageButton : UIButton
 					button.SetBackgroundLayer(null);
 			});
 		}
-		UpdateBackgroundCornerRadius();
+		// If Background precedes CornerRadius (including handler reuse), leave the
+		// incoming stroke value visible to callbacks, not the previous view's request.
+		if (requestedRadius == _requestedRadius)
+			UpdateBackgroundCornerRadius();
 	}
 
 	static void SetBackgroundRemovalCallback(CALayer? layer, Action? callback)
@@ -169,7 +175,7 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
-		if (_requestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping || _suspendedClamp)
+		if (_backgroundRequestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping || _suspendedClamp)
 			return;
 
 		if (_writingBackgroundRadius && background.CornerRadius != _backgroundRadiusBeingWritten)
@@ -184,7 +190,7 @@ internal sealed class MauiImageButton : UIButton
 			return;
 
 		var radius = GetClampedRadius(background, !_ownsRadius && _independentBackgroundRadius is { } independentRadius
-			? independentRadius : (NFloat)_requestedRadius);
+			? independentRadius : (NFloat)_backgroundRequestedRadius);
 		if (background.CornerRadius == radius)
 			return;
 

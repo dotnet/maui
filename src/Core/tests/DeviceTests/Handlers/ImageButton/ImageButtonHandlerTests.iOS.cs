@@ -436,6 +436,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ReusedHandlerMapsIncomingGradientRadiusBeforeCustomization()
+		{
+			var oldView = new ImageButtonStub { CornerRadius = 10 };
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var observed = -1d;
+			mapper.AppendToMapping(nameof(IImageButton.Background), (handler, _) =>
+			{
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				observed = (double)gradient.CornerRadius;
+				if (observed != 10)
+					gradient.CornerRadius = 10;
+			});
+			var newView = new ImageButtonStub
+			{
+				CornerRadius = 100,
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(oldView, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				handler.SetVirtualView(newView);
+				Assert.Same(button, handler.PlatformView);
+				Assert.Equal(100, observed, Precision);
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(10, (double)gradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(3, true)]
 		[InlineData(10, true)] // A matching radius at insertion does not transfer ownership to MAUI.
