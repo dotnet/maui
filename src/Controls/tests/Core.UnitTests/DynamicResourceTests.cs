@@ -219,8 +219,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceDictionary ? "OUTER" : "INNER", label.Text);
 		}
 
-		[Fact]
-		public void RemovingImplicitStyleRetainsDynamicResourceUsingSameKey()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingImplicitStyleRetainsDynamicResourceUsingSameKey(bool replaceWithNull)
 		{
 			var style = new Style(typeof(BindableResourceView))
 			{
@@ -238,7 +240,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Red, view.BackgroundColor);
 			Assert.Same(style, view.Resource);
 
-			parent.Resources.Remove(key);
+			if (replaceWithNull)
+				parent.Resources[key] = null;
+			else
+				parent.Resources.Remove(key);
 
 			Assert.Null(view.BackgroundColor);
 			Assert.Same(style, view.Resource);
@@ -247,7 +252,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue } },
 			};
-			parent.Resources.Add(replacement);
+			parent.Resources[key] = replacement;
 			Assert.Equal(Colors.Blue, view.BackgroundColor);
 			Assert.Same(replacement, view.Resource);
 		}

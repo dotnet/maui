@@ -1005,7 +1005,11 @@ namespace Microsoft.Maui.Controls
 				// Only now do we look up the value - on demand
 				object value = resolver(key);
 				if (value == null)
+				{
+					if (changedResources.Any(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0))
+						OnImplicitStyleResourcesRemoved(new[] { key });
 					continue;
+				}
 
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);

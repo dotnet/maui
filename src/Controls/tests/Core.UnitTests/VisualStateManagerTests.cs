@@ -877,6 +877,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
 		}
 
+		[Fact]
+		public void ReplacingImplicitStyleWithNullUnappliesState()
+		{
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources[typeof(Button).FullName] = null;
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
 		[Theory]
 		[InlineData("Page", false)]
 		[InlineData("Page", true)]
