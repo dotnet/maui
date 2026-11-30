@@ -498,6 +498,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReentrantCornerRadiusWriteSurvivesNestedNativeResize(bool customizeGradient)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var gradient = Assert.Single(button.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				var customized = customizeGradient ? gradient : button.Layer;
+				var other = customizeGradient ? button.Layer : gradient;
+				Assert.Equal(25, (double)customized.CornerRadius, Precision);
+				var didResize = false;
+				using var observation = KeyValueObservation.ObserveCornerRadius(customized, () =>
+				{
+					if (didResize)
+						return;
+
+					didResize = true;
+					customized.CornerRadius = 3;
+					if (customizeGradient)
+						customized.Bounds = new CGRect(0, 0, 30, 30);
+					else
+						button.Bounds = new CGRect(0, 0, 30, 30);
+				});
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.True(didResize);
+				Assert.Equal(3, (double)customized.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				Assert.Equal(3, (double)customized.CornerRadius, Precision);
+				Assert.Equal(10, (double)other.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public async Task LayoutDoesNotClampDetachedGradient()
 		{

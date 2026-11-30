@@ -65,6 +65,7 @@ internal sealed class MauiImageButton : UIButton
 		_backgroundBoundsObservation?.Dispose();
 		SetBackgroundRemovalCallback(_backgroundLayer, null);
 		_backgroundLayer = layer;
+		_writingBackgroundRadius = false;
 		_ownsBackgroundRadius = layer is not null;
 		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);
 		// The layer auto-sizes separately; observe its final bounds rather than
@@ -97,7 +98,11 @@ internal sealed class MauiImageButton : UIButton
 		if (!_clampAfterMapping && _requestedRadius >= 0 && _ownsRadius)
 		{
 			var layer = Layer;
-			WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer) : (NFloat)_requestedRadius);
+			// A radius observer can replace the value and resize before our setter returns.
+			if (_writingButtonRadius && layer.CornerRadius != _buttonRadiusBeingWritten)
+				_ownsRadius = false;
+			else
+				WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer) : (NFloat)_requestedRadius);
 		}
 
 		UpdateBackgroundCornerRadius();
@@ -139,6 +144,12 @@ internal sealed class MauiImageButton : UIButton
 		if (_requestedRadius < 0 || !_ownsBackgroundRadius)
 			return;
 
+		if (_writingBackgroundRadius && background.CornerRadius != _backgroundRadiusBeingWritten)
+		{
+			_ownsBackgroundRadius = false;
+			return;
+		}
+
 		// Stock backgrounds rely on the button for clipping. Enabling clipping on
 		// the background opts out of radius updates even without a CornerRadius write.
 		if (background.MasksToBounds)
@@ -160,7 +171,8 @@ internal sealed class MauiImageButton : UIButton
 		}
 		finally
 		{
-			_writingBackgroundRadius = wasWriting;
+			if (ReferenceEquals(_backgroundLayer, background))
+				_writingBackgroundRadius = wasWriting;
 		}
 	}
 
