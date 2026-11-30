@@ -116,6 +116,9 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = handler.PlatformView;
+				platform.HorizontalAlignment = UIControlContentHorizontalAlignment.Leading;
+				platform.VerticalAlignment = UIControlContentVerticalAlignment.Top;
+				platform.TitleLabel.TextAlignment = UITextAlignment.Left;
 				var originalHorizontal = platform.HorizontalAlignment;
 				var originalVertical = platform.VerticalAlignment;
 				var originalTitle = platform.TitleLabel.TextAlignment;

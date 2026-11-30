@@ -43,9 +43,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(UIButton platformView)
 		{
-			_defaultHorizontalAlignment = platformView.HorizontalAlignment;
-			_defaultVerticalAlignment = platformView.VerticalAlignment;
-			_defaultTitleAlignment = platformView.TitleLabel.TextAlignment;
 			_horizontalTextAlignmentSet = _verticalTextAlignmentSet = false;
 			_proxy.Connect(VirtualView, platformView);
 
@@ -118,6 +115,12 @@ namespace Microsoft.Maui.Handlers
 
 		void UpdateHorizontalTextAlignment(UIButton platformView, TextAlignment? horizontal)
 		{
+			if (horizontal.HasValue && !_horizontalTextAlignmentSet)
+			{
+				_defaultHorizontalAlignment = platformView.HorizontalAlignment;
+				_defaultTitleAlignment = platformView.TitleLabel.TextAlignment;
+			}
+
 			var horizontalAlignment = horizontal.HasValue
 				? horizontal.Value switch
 				{
@@ -150,6 +153,11 @@ namespace Microsoft.Maui.Handlers
 
 		void UpdateVerticalTextAlignment(UIButton platformView, TextAlignment? vertical)
 		{
+			if (vertical.HasValue && !_verticalTextAlignmentSet)
+			{
+				_defaultVerticalAlignment = platformView.VerticalAlignment;
+			}
+
 			var verticalAlignment = vertical.HasValue
 				? vertical.Value.ToPlatformVertical()
 				: _verticalTextAlignmentSet ? _defaultVerticalAlignment : platformView.VerticalAlignment;
