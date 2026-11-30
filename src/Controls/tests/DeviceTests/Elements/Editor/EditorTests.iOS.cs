@@ -228,6 +228,22 @@ namespace Microsoft.Maui.DeviceTests
 			return -1;
 		}
 
+		[Fact]
+		public async Task NativeTextEditRemapsWhenTextChangedChangesTextTransform()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				editor.TextChanged += (_, _) => editor.TextTransform = TextTransform.Lowercase;
+
+				SetPlatformText(handler, "aB");
+
+				Assert.Equal(TextTransform.Lowercase, editor.TextTransform);
+				Assert.Equal("ab", GetPlatformControl(handler).Text);
+			});
+		}
+
 		Task<float> GetPlatformOpacity(EditorHandler editorHandler)
 		{
 			return InvokeOnMainThreadAsync(() =>

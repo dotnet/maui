@@ -50,10 +50,11 @@ namespace Microsoft.Maui.Controls.Platform
 			// a different length that the one that has been set in the control.
 			var newTextLength = !string.IsNullOrWhiteSpace(text) ? textInput.TextInRange(textRange)?.Length ?? 0 : 0;
 
-			var newText = textElement is InputView { BoundedNativeText: string boundedText } && text == boundedText
-				? boundedText
-				: textElement.UpdateFormsText(text,
-					textInput.GetSecureTextEntry() ? TextTransform.Default : textElement.TextTransform);
+			var transform = textInput.GetSecureTextEntry() ? TextTransform.Default : textElement.TextTransform;
+			var newText = textElement is InputView { BoundedNativeText: { } bounded }
+				&& text == bounded.Text && transform == bounded.Transform
+				? bounded.Text
+				: textElement.UpdateFormsText(text, transform);
 
 			if (oldText != newText)
 				newTextLength = newText.Length;

@@ -319,7 +319,7 @@ namespace Microsoft.Maui.Controls
 		(IElementHandler Handler, bool RejectedNativeEdit) _pendingNativeText;
 		bool _correctingNativeText;
 #if IOS || MACCATALYST
-		internal string BoundedNativeText { get; private set; }
+		internal (string Text, TextTransform Transform)? BoundedNativeText { get; private set; }
 #endif
 
 		string ITextInput.Text
@@ -355,6 +355,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 			bool useBoundedNativeText = false;
 			bool wasTruncated = false;
+			TextTransform boundedTransform = default;
 #endif
 			if (normalize && value is not null && UsesEchoingTextMapping() && !IsPasswordInput)
 			{
@@ -372,6 +373,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 						useBoundedNativeText = true;
 						wasTruncated = transformedText.Length > maxLength;
+						boundedTransform = transform;
 #endif
 						if (transformedText.Length > maxLength)
 							transformedText = transformedText.Substring(0, maxLength);
@@ -394,7 +396,7 @@ namespace Microsoft.Maui.Controls
 
 			// Don't let the Apple mapper expand a result that's already been checked against MaxLength.
 			var previous = BoundedNativeText;
-			BoundedNativeText = useBoundedNativeText ? transformedText : null;
+			BoundedNativeText = useBoundedNativeText ? (transformedText, boundedTransform) : null;
 			try
 			{
 				ApplyHandlerText(value, transformedText);

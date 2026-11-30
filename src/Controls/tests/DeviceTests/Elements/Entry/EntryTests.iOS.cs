@@ -372,6 +372,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeTextEditRemapsWhenTextChangedChangesTextTransform()
+		{
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+
+			await AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				entry.TextChanged += (_, _) => entry.TextTransform = TextTransform.Lowercase;
+
+				SetPlatformText(handler, "aB");
+
+				Assert.Equal(TextTransform.Lowercase, entry.TextTransform);
+				Assert.Equal("ab", GetPlatformControl(handler).Text);
+			});
+		}
+
+		[Fact]
 		public async Task NativeSecureTextEntryPreservesCasing()
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
