@@ -730,6 +730,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DirectCornerRadiusMappingPreservesCapturedBackgroundOverride(bool useIndexer)
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var captured = mapper.GetProperty(nameof(IView.Background))!;
+			var radiusSeen = -1d;
+			mapper.PrependToMapping(nameof(IButtonStroke.CornerRadius), (handler, view) =>
+			{
+				captured(handler, view);
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				radiusSeen = (double)gradient.CornerRadius;
+				if (radiusSeen != 25)
+					gradient.CornerRadius = 25;
+			});
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				if (useIndexer)
+					mapper[nameof(IButtonStroke.CornerRadius)](handler, imageButton);
+				else
+					mapper.GetProperty(nameof(IButtonStroke.CornerRadius))!(handler, imageButton);
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(100, radiusSeen, Precision);
+				Assert.Equal(25, (double)gradient.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(25, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
 		{

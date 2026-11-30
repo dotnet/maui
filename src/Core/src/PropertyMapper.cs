@@ -755,6 +755,16 @@ namespace Microsoft.Maui
 
 				EnlistCornerRadiusMapping(handler, button);
 
+				// Direct invocations do not get a Background scope from InvokeMapping.
+				var ownsBackground = !ReferenceEquals(t_mappingComposition.BackgroundHandler, handler);
+				var previousBackgroundHandler = t_mappingComposition.BackgroundHandler;
+				var previousBackgroundButton = t_mappingComposition.BackgroundButton;
+				if (ownsBackground)
+				{
+					t_mappingComposition.BackgroundHandler = handler;
+					t_mappingComposition.BackgroundButton = null;
+				}
+
 				button.BeginCornerRadiusMapping();
 				try
 				{
@@ -762,7 +772,20 @@ namespace Microsoft.Maui
 				}
 				finally
 				{
-					button.EndCornerRadiusMapping();
+					try
+					{
+						button.EndCornerRadiusMapping();
+					}
+					finally
+					{
+						if (ownsBackground)
+						{
+							var enlisted = t_mappingComposition.BackgroundButton;
+							t_mappingComposition.BackgroundHandler = previousBackgroundHandler;
+							t_mappingComposition.BackgroundButton = previousBackgroundButton;
+							enlisted?.EndBackgroundMapping();
+						}
+					}
 				}
 			}
 		}
