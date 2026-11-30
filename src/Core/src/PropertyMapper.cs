@@ -1137,6 +1137,12 @@ namespace Microsoft.Maui
 		where TVirtualView : IElement
 		where TViewHandler : IElementHandler
 	{
+#if IOS || MACCATALYST
+		static readonly bool s_mayMapImageButton =
+			typeof(TVirtualView).IsAssignableFrom(typeof(IImageButton)) ||
+			typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView));
+#endif
+
 		public PropertyMapper()
 		{
 		}
@@ -1193,8 +1199,8 @@ namespace Microsoft.Maui
 				}
 			};
 #if IOS || MACCATALYST
-			// A new alias may be invoked directly, before it has a MappingCustomization.
-			if (typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView)) && key != nameof(IButtonStroke.CornerRadius))
+			// Base-typed mappers can also register aliases for ImageButton.
+			if (key != nameof(IButtonStroke.CornerRadius) && s_mayMapImageButton)
 				SetPropertyCore(key, (h, v) => InvokeRadiusComposition(mapping, h, v));
 			else
 #endif

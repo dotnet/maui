@@ -236,6 +236,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DirectBaseTypedRadiusAliasPreservesConditionalOverride(bool useIndexer)
+		{
+			const string alias = "RefreshRadius";
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			var mapper = new PropertyMapper<IView, IViewHandler>(ImageButtonHandler.Mapper);
+			var inherited = mapper.GetProperty(radiusKey)!;
+			var typed = mapper[radiusKey];
+			var observed = -1d;
+			mapper[alias] = (handler, view) =>
+			{
+				if (useIndexer)
+					typed(handler, view);
+				else
+					inherited(handler, view);
+
+				var button = ((IImageButtonHandler)handler).PlatformView;
+				observed = (double)button.Layer.CornerRadius;
+				if (observed != 10)
+					button.Layer.CornerRadius = 10;
+			};
+
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				if (useIndexer)
+					mapper[alias](handler, imageButton);
+				else
+					mapper.GetProperty(alias)!(handler, imageButton);
+				Assert.Equal(30, observed, Precision);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
