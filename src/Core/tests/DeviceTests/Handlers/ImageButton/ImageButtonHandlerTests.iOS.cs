@@ -370,6 +370,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task CornerRadiusUpdatePreservesClippingImageBackgroundRadius(bool clipsBackground)
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = 10,
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50),
+				PropertyMapperOverrides = mapper
+			};
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(imageButton);
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var platformView = handler.PlatformView;
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				await platformView.UpdateBackgroundImageSourceAsync(new FileImageSourceStub("red.png"), provider);
+				var background = Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+
+				Assert.Equal(10, (double)background.CornerRadius, Precision);
+				if (clipsBackground)
+				{
+					background.MasksToBounds = true;
+					// The stock helper already wrote 10, so this customization won't notify KVO.
+					var needsRadiusWrite = (double)background.CornerRadius != 10;
+					if (needsRadiusWrite)
+						background.CornerRadius = 10;
+					Assert.False(needsRadiusWrite);
+				}
+				Assert.Equal(clipsBackground, background.MasksToBounds);
+				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
+
+				imageButton.CornerRadius = 20;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(clipsBackground ? 10 : 20, (double)background.CornerRadius, Precision);
+				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
+
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 30, 30));
+				LayoutImageButton(handler);
+				Assert.Equal(clipsBackground ? 10 : 15, (double)background.CornerRadius, Precision);
+				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
+			});
+		}
+
 		[Fact]
 		public async Task LayoutDoesNotClampDetachedGradient()
 		{

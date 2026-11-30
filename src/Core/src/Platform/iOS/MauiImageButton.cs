@@ -107,9 +107,9 @@ internal sealed class MauiImageButton : UIButton
 		if (_requestedRadius < 0 || !_ownsBackgroundRadius)
 			return;
 
-		// Stock gradients rely on the button for clipping. If a custom mapper enables
-		// clipping on the gradient itself, leave its radius alone even if it wasn't reassigned.
-		if (background is StaticCAGradientLayer && background.MasksToBounds)
+		// Stock backgrounds rely on the button for clipping. Enabling clipping on
+		// the background opts out of radius updates even without a CornerRadius write.
+		if (background.MasksToBounds)
 			return;
 
 		var radius = GetClampedRadius(background);
