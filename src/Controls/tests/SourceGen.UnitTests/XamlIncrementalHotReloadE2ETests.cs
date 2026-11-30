@@ -2,10 +2,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Text.RegularExpressions;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.SourceGen;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
@@ -38,6 +41,67 @@ public class XamlIncrementalHotReloadE2ETests
 
 	static XamlHotReloadTestHarness CreateHarness([CallerMemberName] string scenarioName = "") =>
 		new(scenarioName, PageClass, PageStub);
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PrecompiledXamlRegistrationsRespectRuntimeHotReloadSwitch(bool enabled)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+				<ContentPage.Resources>
+					<Color x:Key="Accent">Red</Color>
+				</ContentPage.Resources>
+				<CollectionView>
+					<CollectionView.ItemTemplate>
+						<DataTemplate>
+							<Label Text="Item" />
+						</DataTemplate>
+					</CollectionView.ItemTemplate>
+				</CollectionView>
+			</ContentPage>
+			""";
+		const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+		var previous = !AppContext.TryGetSwitch(switchName, out var value) || value;
+		using var harness = CreateHarness();
+		var updatedXaml = xaml[..xaml.IndexOf("<CollectionView>", StringComparison.Ordinal)] +
+			"<Label Text=\"Other\" /></ContentPage>";
+		var generation = harness.Generate(xaml, updatedXaml);
+		var source = Assert.IsType<string>(generation[0].InitializeComponentSource);
+		var node = Regex.Match(source, @"XamlComponentRegistry\.Register\(this, ""([^""]+)""");
+		var templateNode = Regex.Match(source, @"XamlComponentRegistry\.RegisterTemplateComponent\(this, ""([^""]+)""");
+		Assert.True(node.Success);
+		Assert.True(templateNode.Success);
+		Assert.Contains("XamlComponentRegistry.RegisterResourceKeys", source, StringComparison.Ordinal);
+		Assert.Contains("XamlComponentRegistry.Unregister(this,", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		var compiledLibrary = harness.Compile(generation[0]);
+		var loadContext = new AssemblyLoadContext(nameof(PrecompiledXamlRegistrationsRespectRuntimeHotReloadSwitch), isCollectible: true);
+
+		try
+		{
+			AppContext.SetSwitch(switchName, enabled);
+			using var stream = new MemoryStream(compiledLibrary.PeImage.ToArray(), writable: false);
+			var pageType = loadContext.LoadFromStream(stream).GetType(PageClass);
+			Assert.NotNull(pageType);
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+			var collection = Assert.IsType<CollectionView>(page.Content);
+			var template = Assert.IsType<DataTemplate>(collection.ItemTemplate);
+			var label = Assert.IsType<Label>(template.CreateContent());
+			Assert.Equal("Item", label.Text);
+			Assert.True(page.Resources.ContainsKey("Accent"));
+
+			Assert.Equal(enabled, XamlComponentRegistry.TryGet(page, node.Groups[1].Value, out _));
+			Assert.Equal(enabled, XamlComponentRegistry.GetTemplateComponents(page, templateNode.Groups[1].Value).Contains(label));
+			Assert.Equal(enabled, XamlComponentRegistry.GetResourceKeys(page).Contains("Accent"));
+		}
+		finally
+		{
+			AppContext.SetSwitch(switchName, previous);
+			loadContext.Unload();
+		}
+	}
 
 	[MetadataUpdateFact]
 	public void PropertyChange_AppliedViaHotReload()
