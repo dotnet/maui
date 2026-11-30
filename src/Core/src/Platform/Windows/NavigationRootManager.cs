@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Platform
 		readonly WeakReference<Window> _platformWindow;
 		WindowRootView _rootView;
 		bool _disconnected = true;
+		bool _windowDeactivated;
+		Brush? _flyoutTitleForeground;
 		internal event EventHandler? OnApplyTemplateFinished;
 
 		public NavigationRootManager(Window platformWindow)
@@ -110,6 +112,8 @@ namespace Microsoft.Maui.Platform
 
 		public virtual void Connect(UIElement? platformView)
 		{
+			ClearFlyoutTitleForeground();
+
 			if (_rootView.Content != null)
 			{
 				// Clear out the toolbar that was set from the previous content
@@ -139,6 +143,7 @@ namespace Microsoft.Maui.Platform
 		public virtual void Disconnect()
 		{
 			_rootView.OnWindowTitleBarContentSizeChanged -= WindowRootViewOnWindowTitleBarContentSizeChanged;
+			ClearFlyoutTitleForeground();
 
 			if (_platformWindow.TryGetTarget(out var platformWindow))
 			{
@@ -186,17 +191,35 @@ namespace Microsoft.Maui.Platform
 
 		void OnWindowActivated(object sender, WindowActivatedEventArgs e)
 		{
-			SolidColorBrush defaultForegroundBrush = (SolidColorBrush)Application.Current.Resources["TextFillColorPrimaryBrush"];
-			SolidColorBrush inactiveForegroundBrush = (SolidColorBrush)Application.Current.Resources["TextFillColorDisabledBrush"];
+			_windowDeactivated = e.WindowActivationState == WindowActivationState.Deactivated;
+			UpdateWindowTitleForeground();
+		}
 
-			if (e.WindowActivationState == WindowActivationState.Deactivated)
-			{
-				_rootView.WindowTitleForeground = inactiveForegroundBrush;
-			}
-			else
-			{
-				_rootView.WindowTitleForeground = defaultForegroundBrush;
-			}
+		internal void SetFlyoutTitleColor(RootNavigationView navigationView, Graphics.Color? color)
+		{
+			if (_rootView.NavigationViewControl != navigationView)
+				return;
+
+			if (color is null && _flyoutTitleForeground is null)
+				return;
+
+			_flyoutTitleForeground = color?.ToPlatform();
+			UpdateWindowTitleForeground();
+		}
+
+		void ClearFlyoutTitleForeground()
+		{
+			if (_flyoutTitleForeground is null)
+				return;
+
+			_flyoutTitleForeground = null;
+			UpdateWindowTitleForeground();
+		}
+
+		void UpdateWindowTitleForeground()
+		{
+			_rootView.WindowTitleForeground = _flyoutTitleForeground ??
+				(SolidColorBrush)Application.Current.Resources[_windowDeactivated ? "TextFillColorDisabledBrush" : "TextFillColorPrimaryBrush"];
 		}
 	}
 }

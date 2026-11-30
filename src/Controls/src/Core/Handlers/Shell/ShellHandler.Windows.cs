@@ -140,6 +140,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				!Brush.IsNullOrEmpty(view.FlyoutBackground) ?
 					view.FlyoutBackground :
 					view.FlyoutBackgroundColor?.AsPaint());
+			handler.PlatformView.UpdateFlyoutTitleArea();
 		}
 
 		public static void MapFlyoutBackgroundImage(ShellHandler handler, Shell view)
@@ -147,6 +148,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (handler.PlatformView is null)
 				return;
 
+			handler.PlatformView.UpdateFlyoutTitleArea();
 			if (view.FlyoutBackgroundImage is null)
 				handler.UpdateValue(nameof(Shell.FlyoutBackground));
 

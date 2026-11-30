@@ -285,6 +285,90 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(ElementTheme.Light)]
+		[InlineData(ElementTheme.Dark)]
+		public async Task CustomFlyoutBackgroundUsesShellTitleAndForegroundColors(ElementTheme theme)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.FlyoutHeader = new Label { Text = "Header", BackgroundColor = Colors.Black };
+				Shell.SetTitleColor(shell, Colors.White);
+				shell.Items.Add(new FlyoutItem { Items = { new ContentPage() } });
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var navigationView = handler.PlatformView;
+				var rootView = GetWindowRootView(handler);
+				var previousTheme = rootView.RequestedTheme;
+				rootView.RequestedTheme = theme;
+				try
+				{
+					await AssertEventually(() => navigationView.TogglePaneButton is not null && navigationView.Toolbar is not null);
+
+					bool HasSystemTitleForeground() =>
+						ReferenceEquals(rootView.WindowTitleForeground, UI.Xaml.Application.Current.Resources["TextFillColorPrimaryBrush"]) ||
+						ReferenceEquals(rootView.WindowTitleForeground, UI.Xaml.Application.Current.Resources["TextFillColorDisabledBrush"]);
+
+					shell.FlyoutIsPresented = true;
+					await AssertEventually(() => navigationView.IsPaneOpen);
+					Assert.True(rootView.WindowTitleForeground is null || HasSystemTitleForeground());
+					Assert.Same(DependencyProperty.UnsetValue, navigationView.TogglePaneButton.ReadLocalValue(Control.ForegroundProperty));
+
+					shell.FlyoutBackgroundColor = Colors.DarkGreen;
+					void AssertColors(Color title, Color icon)
+					{
+						Assert.Equal(title.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(rootView.WindowTitleForeground).Color);
+						Assert.Equal(icon.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(navigationView.TogglePaneButton.Foreground).Color);
+						Assert.Equal(icon.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(
+							navigationView.TogglePaneButton.Resources["NavigationViewButtonForegroundPointerOver"]).Color);
+					}
+
+					AssertColors(Colors.White, Colors.White);
+					Shell.SetTitleColor(shell, Colors.Blue);
+					Shell.SetForegroundColor(shell, Colors.Yellow);
+					AssertColors(Colors.Blue, Colors.Yellow);
+
+					shell.ClearValue(Shell.ForegroundColorProperty);
+					AssertColors(Colors.Blue, Colors.Blue);
+
+					void AssertSystemColors()
+					{
+						Assert.Same(DependencyProperty.UnsetValue, navigationView.TogglePaneButton.ReadLocalValue(Control.ForegroundProperty));
+						Assert.True(HasSystemTitleForeground());
+					}
+
+					shell.ClearValue(Shell.TitleColorProperty);
+					AssertSystemColors();
+					Shell.SetTitleColor(shell, Colors.Blue);
+					AssertColors(Colors.Blue, Colors.Blue);
+
+					shell.FlyoutIsPresented = false;
+					await AssertEventually(() => !navigationView.IsPaneOpen && HasSystemTitleForeground());
+					AssertSystemColors();
+
+					shell.FlyoutIsPresented = true;
+					await AssertEventually(() => navigationView.IsPaneOpen &&
+						rootView.WindowTitleForeground is UI.Xaml.Media.SolidColorBrush titleBrush &&
+						titleBrush.Color == Colors.Blue.ToWindowsColor());
+					AssertColors(Colors.Blue, Colors.Blue);
+					shell.FlyoutBackgroundColor = null;
+					AssertSystemColors();
+					shell.FlyoutBackground = new SolidColorBrush(Colors.DarkGreen);
+					AssertColors(Colors.Blue, Colors.Blue);
+					shell.FlyoutBackground = null;
+					AssertSystemColors();
+				}
+				finally
+				{
+					rootView.RequestedTheme = previousTheme;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ClearingFlyoutBackgroundImageRestoresBackground(bool configured)

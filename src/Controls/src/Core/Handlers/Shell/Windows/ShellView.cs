@@ -28,6 +28,8 @@ namespace Microsoft.Maui.Controls.Platform
 		IMauiContext MauiContext => Element.Handler.MauiContext;
 		ShellSplitView _shellSplitView;
 		Brush _flyoutBackdrop;
+		ShellAppearance _appearance;
+		NavigationRootManager _titleAreaRootManager;
 
 		public ShellView()
 		{
@@ -36,6 +38,8 @@ namespace Microsoft.Maui.Controls.Platform
 			MenuItemsSource = FlyoutItems;
 			this.Loaded += OnLoaded;
 			SelectionChanged += OnFlyoutSelectionChanged;
+			PaneOpened += OnPaneStateChanged;
+			PaneClosed += OnPaneStateChanged;
 		}
 
 		void OnLoaded(object sender, RoutedEventArgs e)
@@ -46,7 +50,10 @@ namespace Microsoft.Maui.Controls.Platform
 				IsPaneOpen = Element.FlyoutIsPresented;
 
 			UpdateFlyoutBackdrop();
+			UpdateFlyoutTitleArea();
 		}
+
+		void OnPaneStateChanged(NavigationView sender, object args) => UpdateFlyoutTitleArea();
 
 		private protected override void UpdateFlyoutCustomContent()
 		{
@@ -73,6 +80,11 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			Loaded -= OnLoaded;
 			SelectionChanged -= OnFlyoutSelectionChanged;
+			PaneOpened -= OnPaneStateChanged;
+			PaneClosed -= OnPaneStateChanged;
+			SetPaneToggleIconColor(null);
+			_titleAreaRootManager?.SetFlyoutTitleColor(this, null);
+			_titleAreaRootManager = null;
 			ShellController.RemoveAppearanceObserver(this);
 
 			if (ItemRenderer?.PlatformView is NavigationView navigationView)
@@ -326,6 +338,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
 		{
+			_appearance = appearance;
 			global::Windows.UI.Color backgroundColor = DefaultBackgroundColor;
 			global::Windows.UI.Color titleColor = DefaultTitleColor;
 
@@ -342,6 +355,34 @@ namespace Microsoft.Maui.Controls.Platform
 
 			UpdateFlyoutBackdrop();
 			UpdateFlyoutPosition();
+			UpdateFlyoutTitleArea();
+		}
+
+		internal void UpdateFlyoutTitleArea()
+		{
+			if (Element?.Handler?.MauiContext is not IMauiContext context)
+				return;
+
+			var hasCustomBackground = !Brush.IsNullOrEmpty(Element.FlyoutBackground) ||
+				(Element.FlyoutBackgroundColor != null && Element.IsSetExplicitly(Shell.FlyoutBackgroundColorProperty)) ||
+				Element.FlyoutBackgroundImage != null;
+			var titleColor = IsLoaded && IsPaneOpen && hasCustomBackground ? _appearance?.TitleColor : null;
+			var iconColor = IsLoaded && IsPaneOpen && hasCustomBackground ? _appearance?.ForegroundColor ?? titleColor : null;
+
+			SetPaneToggleIconColor(iconColor);
+			if (titleColor != null)
+			{
+				var rootManager = context.GetNavigationRootManager();
+				if (_titleAreaRootManager != rootManager)
+					_titleAreaRootManager?.SetFlyoutTitleColor(this, null);
+				_titleAreaRootManager = rootManager;
+				rootManager.SetFlyoutTitleColor(this, titleColor);
+			}
+			else
+			{
+				_titleAreaRootManager?.SetFlyoutTitleColor(this, null);
+				_titleAreaRootManager = null;
+			}
 		}
 
 		#endregion IAppearanceObserver

@@ -487,7 +487,8 @@ namespace Microsoft.Maui.Controls
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
-		/// Defines the title color for the tab bar. If the property is unset, the <see cref = "TitleColorProperty" /> value will be used.
+		/// Defines the title color for Shell. On Windows, this also colors the default window title over an open flyout with a custom background.
+		/// If <see cref="ForegroundColorProperty"/> is unset, it also colors the flyout toggle in that state.
 		/// </summary>
 		public static readonly BindableProperty TitleColorProperty =
 			BindableProperty.CreateAttached("TitleColor", typeof(Color), typeof(Shell), null,

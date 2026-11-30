@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Platform
 		private Button? _navigationViewBackButton;
 		private Button? _togglePaneButton;
 		private Graphics.Color? _iconColor;
+		private Graphics.Color? _paneToggleIconColor;
 
 		public MauiToolbar()
 		{
@@ -160,34 +161,37 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		internal Graphics.Color? PaneToggleIconColor
+		{
+			get => _paneToggleIconColor;
+			set
+			{
+				_paneToggleIconColor = value;
+				UpdateIconColor();
+			}
+		}
+
 		void UpdateIconColor()
 		{
-			if (IconColor != null)
+			UpdateNavigationButtonColor(TogglePaneButton, PaneToggleIconColor ?? IconColor);
+			UpdateNavigationButtonColor(NavigationViewBackButton, IconColor);
+		}
+
+		static void UpdateNavigationButtonColor(Button? button, Graphics.Color? color)
+		{
+			if (color != null)
 			{
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", IconColor.ToPlatform());
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundDisabled", IconColor.ToPlatform());
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundPressed", IconColor.ToPlatform());
-
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", IconColor.ToPlatform());
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundDisabled", IconColor.ToPlatform());
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundPressed", IconColor.ToPlatform());
-
-				NavigationViewBackButton?.UpdateForegroundColor(IconColor);
-				TogglePaneButton?.UpdateForegroundColor(IconColor);
-
+				button?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", color.ToPlatform());
+				button?.SetApplicationResource("NavigationViewButtonForegroundDisabled", color.ToPlatform());
+				button?.SetApplicationResource("NavigationViewButtonForegroundPressed", color.ToPlatform());
+				button?.UpdateForegroundColor(color);
 			}
 			else
 			{
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", null);
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundDisabled", null);
-				TogglePaneButton?.SetApplicationResource("NavigationViewButtonForegroundPressed", null);
-
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", null);
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundDisabled", null);
-				NavigationViewBackButton?.SetApplicationResource("NavigationViewButtonForegroundPressed", null);
-
-				NavigationViewBackButton?.ClearValue(Button.ForegroundProperty);
-				TogglePaneButton?.ClearValue(Button.ForegroundProperty);
+				button?.SetApplicationResource("NavigationViewButtonForegroundPointerOver", null);
+				button?.SetApplicationResource("NavigationViewButtonForegroundDisabled", null);
+				button?.SetApplicationResource("NavigationViewButtonForegroundPressed", null);
+				button?.ClearValue(Button.ForegroundProperty);
 			}
 		}
 

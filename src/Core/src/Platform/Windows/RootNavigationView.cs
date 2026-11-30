@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Platform
 		double _appBarTitleHeight;
 		bool _useCustomAppTitleBar;
 		readonly FlyoutPanel _flyoutPanel = new FlyoutPanel();
+		Graphics.Color? _paneToggleIconColor;
 
 		public RootNavigationView()
 		{
@@ -46,10 +47,14 @@ namespace Microsoft.Maui.Platform
 				if (base.Toolbar == value)
 					return;
 
+				if (base.Toolbar is MauiToolbar oldToolbar)
+					oldToolbar.PaneToggleIconColor = null;
+
 				base.Toolbar = value;
 
 				if (value != null)
 				{
+					value.PaneToggleIconColor = _paneToggleIconColor;
 					value.NavigationViewBackButton = NavigationViewBackButton;
 					value.TogglePaneButton = TogglePaneButton;
 				}
@@ -58,6 +63,13 @@ namespace Microsoft.Maui.Platform
 				UpdateHeaderPropertyBinding();
 				UpdateHeaderVisibility();
 			}
+		}
+
+		internal void SetPaneToggleIconColor(Graphics.Color? color)
+		{
+			_paneToggleIconColor = color;
+			if (Toolbar != null)
+				Toolbar.PaneToggleIconColor = color;
 		}
 
 		internal Size FlyoutPaneSize
