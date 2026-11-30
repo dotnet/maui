@@ -220,6 +220,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(1, "A")]
+		[InlineData(2, "AA")]
+		public async Task ExpandingNativeTextTransformRespectsMaxLength(int maxLength, string expected)
+		{
+			var entry = new ExpandingEntry { TextTransform = TextTransform.Uppercase, MaxLength = maxLength };
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				SetPlatformText(handler, "A");
+
+				Assert.Equal(expected, GetPlatformControl(handler).Text);
+				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, source.Text);
+				Assert.Equal(expected, Assert.Single(changes));
+			});
+		}
+
+		sealed class ExpandingEntry : Entry, ITextElement
+		{
+			int _expansions;
+
+			string ITextElement.UpdateFormsText(string original, TextTransform transform)
+			{
+				if (transform == TextTransform.Uppercase && original is "A" or "AA")
+				{
+					// Fail promptly rather than overflowing the stack if the native trim loops.
+					Assert.True(++_expansions <= 10, "Native text correction did not converge.");
+					return original + "A";
+				}
+
+				return UpdateFormsText(original, transform);
+			}
+		}
+
+		[Theory]
 		[InlineData(TextTransform.Uppercase, TextTransform.None, "aB")]
 		[InlineData(TextTransform.None, TextTransform.Uppercase, "AB")]
 		public async Task NativeEditUsesInterfaceTextTransform(TextTransform concreteTransform, TextTransform interfaceTransform, string expected)

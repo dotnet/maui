@@ -317,6 +317,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		(IElementHandler Handler, bool RejectedNativeEdit) _pendingNativeText;
+		bool _correctingNativeText;
+#if IOS || MACCATALYST
+		internal string BoundedNativeText { get; private set; }
+#endif
 
 		string ITextInput.Text
 		{
@@ -348,31 +352,79 @@ namespace Microsoft.Maui.Controls
 		{
 			// Normalize only when the stock listener and mapper can echo the native edit.
 			var transformedText = value;
+#if IOS || MACCATALYST
+			bool useBoundedNativeText = false;
+			bool wasTruncated = false;
+#endif
 			if (normalize && value is not null && UsesEchoingTextMapping() && !IsPasswordInput)
 			{
 				var textElement = GetHandlerTextElement();
 				var transform = textElement?.TextTransform ?? TextTransform;
 				if (transform is TextTransform.Lowercase or TextTransform.Uppercase)
+				{
 					transformedText = textElement is not null
 						? textElement.UpdateFormsText(value, transform)
 						: TextTransformUtilities.GetTransformedText(value, transform);
+
+					var maxLength = ((ITextInput)this).MaxLength;
+					if (maxLength >= 0 && transformedText is not null)
+					{
+#if IOS || MACCATALYST
+						useBoundedNativeText = true;
+						wasTruncated = transformedText.Length > maxLength;
+#endif
+						if (transformedText.Length > maxLength)
+							transformedText = transformedText.Substring(0, maxLength);
+					}
+				}
 			}
 
 #if IOS || MACCATALYST
 			// UIKit has not applied a rejected edit. If the mapper will leave the display alone,
 			// keep the raw truncated paste as the only managed update.
-			if (rejectedNativeEdit && value != transformedText && Handler?.PlatformView is IUITextInput textInput)
+			if (rejectedNativeEdit && !wasTruncated && value != transformedText && Handler?.PlatformView is IUITextInput textInput)
 			{
 				var range = textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument);
 				if ((textInput.TextInRange(range) ?? string.Empty) == transformedText)
+				{
 					transformedText = value;
+					useBoundedNativeText = false;
+				}
 			}
-#endif
 
+			// Don't let the Apple mapper expand a result that's already been checked against MaxLength.
+			var previous = BoundedNativeText;
+			BoundedNativeText = useBoundedNativeText ? transformedText : null;
+			try
+			{
+				ApplyHandlerText(value, transformedText);
+			}
+			finally
+			{
+				BoundedNativeText = previous;
+			}
+#else
+			ApplyHandlerText(value, transformedText);
+#endif
+		}
+
+		void ApplyHandlerText(string value, string transformedText)
+		{
 			if (value != transformedText && Text == transformedText)
 			{
-				// The native edit needs correcting even though the managed value hasn't changed.
-				Handler?.UpdateValue(nameof(ITextInput.Text));
+				// A mapper may synchronously echo text that was filtered by the native view.
+				if (!_correctingNativeText)
+				{
+					_correctingNativeText = true;
+					try
+					{
+						Handler?.UpdateValue(nameof(ITextInput.Text));
+					}
+					finally
+					{
+						_correctingNativeText = false;
+					}
+				}
 				return;
 			}
 

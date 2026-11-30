@@ -220,6 +220,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(input, Assert.Single(changes));
 		}
 
+		[Fact]
+		public void UnrealizableNativeCorrectionDoesNotRecurse()
+		{
+			var entry = new Entry { Text = "A", TextTransform = TextTransform.Uppercase };
+			var handler = new RejectingCorrectionEntryHandler();
+			entry.Handler = handler;
+			var changes = 0;
+			entry.TextChanged += (_, _) => changes++;
+
+			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
+			Assert.Equal(1, handler.TextUpdates);
+
+			// A later edit can still request a fresh correction.
+			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
+			Assert.Equal(2, handler.TextUpdates);
+			Assert.Equal("A", entry.Text);
+			Assert.Equal(0, changes);
+		}
+
+		class RejectingCorrectionEntryHandler : EntryHandler
+		{
+			public int TextUpdates { get; private set; }
+
+			protected override object CreatePlatformView() => new object();
+
+			public override void UpdateValue(string property)
+			{
+				base.UpdateValue(property);
+				if (property != nameof(IEntry.Text) || VirtualView is null)
+					return;
+
+				// Simulate a native view that keeps the raw edit and echoes it back.
+				TextUpdates++;
+				if (TextUpdates < 10)
+					VirtualView.UpdateTextFromEchoingHandler(this, "a");
+			}
+		}
+
 		class CustomTextInputEntry : Entry, ITextInput
 		{
 			string ITextInput.Text

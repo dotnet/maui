@@ -177,6 +177,37 @@ namespace Microsoft.Maui.DeviceTests
 					: UpdateFormsText(original, transform);
 		}
 
+		[Theory]
+		[InlineData(1, "A")]
+		[InlineData(2, "AA")]
+		public async Task ExpandingNativeTextTransformRespectsMaxLength(int maxLength, string expected)
+		{
+			var editor = new ExpandingEditor { TextTransform = TextTransform.Uppercase, MaxLength = maxLength };
+			var source = new Editor();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Editor.Text), source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				var changes = new List<string>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				SetPlatformText(handler, "a");
+
+				Assert.Equal(expected, GetPlatformControl(handler).Text);
+				Assert.Equal(expected, editor.Text);
+				Assert.Equal(expected, source.Text);
+				Assert.Equal(expected, Assert.Single(changes));
+			});
+		}
+
+		sealed class ExpandingEditor : Editor, ITextElement
+		{
+			string ITextElement.UpdateFormsText(string original, TextTransform transform) =>
+				transform == TextTransform.Uppercase && original is "a" or "A" or "AA"
+					? UpdateFormsText(original, transform) + "A"
+					: UpdateFormsText(original, transform);
+		}
+
 		static int GetPlatformCursorPosition(EditorHandler editorHandler)
 		{
 			var nativeEditor = GetPlatformControl(editorHandler);
