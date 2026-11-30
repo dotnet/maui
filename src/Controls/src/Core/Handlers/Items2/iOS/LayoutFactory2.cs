@@ -12,6 +12,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	internal static void PerformItemsUpdate(UICollectionView collectionView, Action<UICollectionView> update)
+	{
+		if (collectionView.CollectionViewLayout is CustomUICollectionViewCompositionalLayout { KeepsFirstItemInView: true } layout &&
+			collectionView.Window is not null)
+		{
+			collectionView.PerformBatchUpdates(() => update(collectionView), layout.BeginFirstItemUpdate());
+		}
+		else
+		{
+			update(collectionView);
+		}
+	}
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -578,6 +591,10 @@ internal static class LayoutFactory2
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
 		bool _keepFirstItemInViewDuringUpdate;
+		WeakReference<CustomUICollectionViewCompositionalLayout>? _pendingFirstItemUpdate;
+
+		internal bool KeepsFirstItemInView => _groupingInfo is not null &&
+			_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -622,8 +639,40 @@ internal static class LayoutFactory2
 			base.PrepareForCollectionViewUpdates(updateItems);
 
 			// CollectionView supplies grouping info even for ungrouped layouts. CarouselView handles its own positioning.
-			_keepFirstItemInViewDuringUpdate = _groupingInfo is not null &&
-				_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView;
+			_keepFirstItemInViewDuringUpdate = KeepsFirstItemInView;
+		}
+
+		internal UICompletionHandler BeginFirstItemUpdate()
+		{
+			// The weak reference also identifies the latest batch, so older completions cannot scroll.
+			var pendingUpdate = _pendingFirstItemUpdate = new(this);
+
+			// The finalizer runs inside UIKit's update animation block, not at completion.
+			return _ =>
+			{
+				if (pendingUpdate.TryGetTarget(out var layout) && layout._pendingFirstItemUpdate == pendingUpdate)
+				{
+					layout.CompleteFirstItemUpdate();
+				}
+			};
+		}
+
+		void CompleteFirstItemUpdate()
+		{
+			_pendingFirstItemUpdate = null;
+			if (Handle == IntPtr.Zero || !KeepsFirstItemInView || _keepFirstItemInViewDuringUpdate ||
+				CollectionView is not { Window: not null } collectionView ||
+				collectionView.CollectionViewLayout != this)
+			{
+				return;
+			}
+
+			var current = collectionView.ContentOffset;
+			if (ResolveFirstItemContentOffset(collectionView, current, scrollIfFrameUnavailable: true) is { } offset &&
+				offset != current)
+			{
+				collectionView.SetContentOffset(offset, false);
+			}
 		}
 
 		public override void FinalizeCollectionViewUpdates()
@@ -650,6 +699,18 @@ internal static class LayoutFactory2
 				return offset;
 			}
 
+			var firstItemOffset = ResolveFirstItemContentOffset(collectionView, offset, scrollIfFrameUnavailable: false);
+			if (firstItemOffset is not { } target)
+			{
+				return offset;
+			}
+
+			_pendingFirstItemUpdate = null;
+			return target;
+		}
+
+		CGPoint? ResolveFirstItemContentOffset(UICollectionView collectionView, CGPoint offset, bool scrollIfFrameUnavailable)
+		{
 			var bounds = collectionView.Bounds;
 			var inset = collectionView.AdjustedContentInset;
 			var contentSize = collectionView.ContentSize;
@@ -678,7 +739,19 @@ internal static class LayoutFactory2
 
 				using var indexPath = NSIndexPath.FromItemSection(0, section);
 				var viewport = new CGRect(offset, bounds.Size);
-				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || viewport.Contains(frame))
+				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || frame.IsEmpty)
+				{
+					if (scrollIfFrameUnavailable)
+					{
+						var position = vertical ? UICollectionViewScrollPosition.Top
+							: rtl ? UICollectionViewScrollPosition.Right : UICollectionViewScrollPosition.Left;
+						collectionView.ScrollToItem(indexPath, position, false);
+					}
+
+					return null;
+				}
+
+				if (viewport.Contains(frame))
 				{
 					return offset;
 				}
