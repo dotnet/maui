@@ -35,43 +35,42 @@ namespace Microsoft.Maui.Controls
 
 			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(TextTransform), MapText);
 			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(Button.LineBreakMode), MapLineBreakMode);
-			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(HorizontalTextAlignment), MapHorizontalTextAlignment);
-			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), MapVerticalTextAlignment);
-		}
-
-		/// <summary>Maps explicitly set text alignment to the Android, iOS, and Windows button implementations.</summary>
-		/// <param name="handler">The handler associated with the button.</param>
-		/// <param name="button">The button whose alignment is being updated.</param>
-		public static void MapTextAlignment(IButtonHandler handler, Button button)
-		{
-			MapHorizontalTextAlignment(handler, button);
-			MapVerticalTextAlignment(handler, button);
-		}
-
-		static void MapHorizontalTextAlignment(IButtonHandler handler, Button button)
-		{
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-			if (handler is ButtonHandler buttonHandler)
+			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(HorizontalTextAlignment), (handler, button) =>
 			{
+				if (handler is ButtonHandler buttonHandler)
+					MapHorizontalTextAlignment(buttonHandler, button);
+			});
+			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), (handler, button) =>
+			{
+				if (handler is ButtonHandler buttonHandler)
+					MapVerticalTextAlignment(buttonHandler, button);
+			});
+		}
+
+		/// <summary>Maps the horizontal text alignment without changing the vertical text alignment.</summary>
+		/// <param name="handler">The built-in button handler or a subclass.</param>
+		/// <param name="button">The button whose horizontal text alignment is being updated.</param>
+		public static void MapHorizontalTextAlignment(ButtonHandler handler, Button button)
+		{
 #if WINDOWS
-				handler.UpdateValue(nameof(ContentLayout));
+			handler.UpdateValue(nameof(ContentLayout));
 #endif
-				buttonHandler.UpdateHorizontalTextAlignment(
-					!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(HorizontalTextAlignmentProperty)
-						? button.HorizontalTextAlignment : null);
-			}
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			handler.UpdateHorizontalTextAlignment(
+				!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(HorizontalTextAlignmentProperty)
+					? button.HorizontalTextAlignment : null);
 #endif
 		}
 
-		static void MapVerticalTextAlignment(IButtonHandler handler, Button button)
+		/// <summary>Maps the vertical text alignment without changing the horizontal text alignment.</summary>
+		/// <param name="handler">The built-in button handler or a subclass.</param>
+		/// <param name="button">The button whose vertical text alignment is being updated.</param>
+		public static void MapVerticalTextAlignment(ButtonHandler handler, Button button)
 		{
 #if ANDROID || IOS || MACCATALYST || WINDOWS
-			if (handler is ButtonHandler buttonHandler)
-			{
-				buttonHandler.UpdateVerticalTextAlignment(
-					!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(VerticalTextAlignmentProperty)
-						? button.VerticalTextAlignment : null);
-			}
+			handler.UpdateVerticalTextAlignment(
+				!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(VerticalTextAlignmentProperty)
+					? button.VerticalTextAlignment : null);
 #endif
 		}
 
