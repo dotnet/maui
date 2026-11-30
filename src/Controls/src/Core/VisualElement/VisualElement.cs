@@ -2065,6 +2065,9 @@ namespace Microsoft.Maui.Controls
 		EventHandler? _loaded;
 		EventHandler? _unloaded;
 		bool _watchingPlatformLoaded;
+		// Set once OnWindowHandlerChanged has ever been subscribed, so detaching (which allocates a
+		// delegate) is skipped for elements that never subscribed.
+		bool _subscribedToWindowHandlerChanged;
 		Rect _frame = new Rect(0, 0, -1, -1);
 		event EventHandler? _windowChanged;
 		event EventHandler? _platformContainerViewChanged;
@@ -2625,7 +2628,7 @@ namespace Microsoft.Maui.Controls
 
 			if (_unloaded is null && _loaded is null)
 			{
-				if (newWindow is not null)
+				if (newWindow is not null && _subscribedToWindowHandlerChanged)
 					newWindow.HandlerChanged -= OnWindowHandlerChanged;
 
 #if PLATFORM
@@ -2638,7 +2641,8 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (oldWindow is not null)
 			{
-				oldWindow.HandlerChanged -= OnWindowHandlerChanged;
+				if (_subscribedToWindowHandlerChanged)
+					oldWindow.HandlerChanged -= OnWindowHandlerChanged;
 				_watchingPlatformLoaded = false;
 
 				if (newWindow is null)
@@ -2652,7 +2656,10 @@ namespace Microsoft.Maui.Controls
 			if (!_watchingPlatformLoaded)
 			{
 				if (newWindow is not null)
+				{
 					newWindow.HandlerChanged += OnWindowHandlerChanged;
+					_subscribedToWindowHandlerChanged = true;
+				}
 
 				_watchingPlatformLoaded = true;
 			}

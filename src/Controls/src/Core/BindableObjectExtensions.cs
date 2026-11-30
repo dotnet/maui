@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Controls
 	/// <summary>Contains convenience extension methods for <see cref="Microsoft.Maui.Controls.BindableObject"/>.</summary>
 	public static class BindableObjectExtensions
 	{
+		internal static void RefreshPropertyValue(this BindableObject self, BindableProperty property, bool value)
+			=> RefreshPropertyValue(self, property, Internals.BooleanBoxes.Box(value));
+
 		internal static void RefreshPropertyValue(this BindableObject self, BindableProperty property, object value)
 		{
 			var ctx = self.GetContext(property);

@@ -37,12 +37,17 @@ namespace Microsoft.Maui.Controls.Internals
 		public IEnumerable<string> Keys { get; }
 
 		/// <summary>Gets the changed resource values. Enumerating this will resolve lazy resources.</summary>
-		public IEnumerable<KeyValuePair<string, object>> Values => 
+		public IEnumerable<KeyValuePair<string, object>> Values =>
 			Keys?.Select(k => new KeyValuePair<string, object>(k, _resolver?.Invoke(k)));
 
 		/// <summary>Resolves a single resource value by key.</summary>
 		/// <param name="key">The resource key.</param>
 		/// <returns>The resolved value, or null if not found.</returns>
 		public object ResolveValue(string key) => _resolver?.Invoke(key);
+
+		static readonly Func<string, object> s_nullResolver = static _ => null;
+
+		// Equivalent to the ResolveValue method group, without allocating a delegate per listener.
+		internal Func<string, object> Resolver => _resolver ?? s_nullResolver;
 	}
 }

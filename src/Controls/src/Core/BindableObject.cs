@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -866,18 +867,44 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			var prop = _properties.Values.ToArray();
-
-			for (int i = 0, propLength = prop.Length; i < propLength; i++)
+			// With no bound context, ApplyBinding would be a no-op for every context and could not run
+			// user code, so skipping the snapshot is equivalent.
+			bool hasBinding = false;
+			foreach (var context in _properties.Values)
 			{
-				BindablePropertyContext context = prop[i];
-				if (ReferenceEquals(context.Property, BindingContextProperty))
+				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
 				{
-					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
-					continue;
+					hasBinding = true;
+					break;
 				}
+			}
 
-				ApplyBinding(context, fromBindingContextChanged);
+			if (!hasBinding)
+				return;
+
+			// Snapshot every context, as applying a binding runs user code that can add contexts or bind
+			// an existing one later in this pass. Pooled so the snapshot is not garbage.
+			var count = _properties.Count;
+			var prop = ArrayPool<BindablePropertyContext>.Shared.Rent(count);
+			try
+			{
+				_properties.Values.CopyTo(prop, 0);
+
+				for (int i = 0; i < count; i++)
+				{
+					BindablePropertyContext context = prop[i];
+					if (ReferenceEquals(context.Property, BindingContextProperty))
+					{
+						// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
+						continue;
+					}
+
+					ApplyBinding(context, fromBindingContextChanged);
+				}
+			}
+			finally
+			{
+				ArrayPool<BindablePropertyContext>.Shared.Return(prop, clearArray: true);
 			}
 		}
 
