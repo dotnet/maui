@@ -317,13 +317,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Animate to the start as laid out (the controller lays the view out first): a ScrollTo the app requests as it
 				// hears the view follows its start stops the animation.
+				var start = GetStartOffset(collectionView);
 				_tracker.Engage(ScrollAnchorMode.Start);
-				_edgeAnimation = SetOffsetToStart(collectionView, animated: true)
-					? (ScrollAnchorMode.Start, GetStartOffset(collectionView))
-					: null;
+				// UIKit can raise Scrolled or an animation end before returning. A newer request's marker must survive.
+				_edgeAnimation = (ScrollAnchorMode.Start, start);
+				collectionView.SetContentOffset(new CGPoint(collectionView.ContentOffset.X, start), true);
 				if (itemsView is not null)
 				{
-					Publish(collectionView, itemsView, true);
+					Publish(collectionView, itemsView, _tracker.IsAnchored);
 				}
 
 				return;
@@ -351,11 +352,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Animate to the end as laid out (the controller lays the view out first): a ScrollTo the app requests as it
 				// hears the view follows its end stops the animation.
+				var end = GetEndOffset(collectionView);
 				_tracker.Engage(ScrollAnchorMode.End);
-				_edgeAnimation = SetOffsetToEnd(collectionView, animated: true) is double end ? (ScrollAnchorMode.End, end) : null;
+				_edgeAnimation = (ScrollAnchorMode.End, end);
+				collectionView.SetContentOffset(new CGPoint(collectionView.ContentOffset.X, end), true);
 				if (itemsView is not null)
 				{
-					Publish(collectionView, itemsView, true);
+					Publish(collectionView, itemsView, _tracker.IsAnchored);
 				}
 
 				return;
