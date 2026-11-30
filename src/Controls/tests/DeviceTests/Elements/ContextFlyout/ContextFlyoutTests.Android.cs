@@ -179,6 +179,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ProgrammaticPopupRejectsItemsDisabledAfterOpening(bool disableSubmenu)
+		{
+			SetupBuilder();
+			var clicks = 0;
+			var commandCalls = 0;
+			var item = new MenuFlyoutItem { Text = "Action", Command = new Command(() => commandCalls++) };
+			item.Clicked += (_, _) => clicks++;
+			var submenu = new MenuFlyoutSubItem { Text = "Submenu" };
+			submenu.Add(item);
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { submenu });
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					var popup = GetProgrammaticPopup(handler.PlatformView);
+					await AssertEventually(() => IsPopupShowing(popup));
+					var menu = popup.Menu.GetItem(0).SubMenu;
+					Assert.NotNull(menu);
+					var nativeItem = menu.GetItem(0);
+					if (disableSubmenu)
+						submenu.IsEnabled = false;
+					else
+						item.IsEnabled = false;
+
+					Assert.True(nativeItem.IsEnabled);
+					menu.PerformIdentifierAction(nativeItem.ItemId, 0);
+					Assert.Equal(0, clicks);
+					Assert.Equal(0, commandCalls);
+				}
+				finally
+				{
+					MauiContextMenu.Remove(handler.PlatformView);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ProgrammaticPopupReopensAfterNativeDismissal()
 		{
