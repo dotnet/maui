@@ -277,6 +277,7 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 		}
 		else
 		{
+			builder.AppendLine($"{indent}	{ConversionName}.ValidateGeneratedQueryProperties(this, typeof({GetTypeName(type)}));");
 			builder.AppendLine($"{indent}	object value;");
 			foreach (var line in body.Split('\n'))
 			{
