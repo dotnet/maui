@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+#if IOS || MACCATALYST
+using System.Runtime.CompilerServices;
+#endif
 #if HANDLER_INSTRUMENTATION
 using Microsoft.Maui.Diagnostics;
 #endif
@@ -401,6 +404,16 @@ namespace Microsoft.Maui
 
 		public virtual Action<IElementHandler, IElement>? GetProperty(string key)
 		{
+			var mapping = GetPropertyCore(key);
+#if IOS || MACCATALYST
+			if (t_directResolution == 0 && key == nameof(IButtonStroke.CornerRadius) && mapping is not null)
+				return WrapPlatformMapping(key, mapping);
+#endif
+			return mapping;
+		}
+
+		Action<IElementHandler, IElement>? GetPropertyCore(string key)
+		{
 			// A customized key holds the registration that includes the app customizations recorded so far. Later
 			// customizations register new mappings, so a caller can wrap the returned one without recursion.
 			if (_mapper.TryGetValue(key, out var action))
@@ -568,30 +581,48 @@ namespace Microsoft.Maui
 		}
 
 #if IOS || MACCATALYST
-		static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
+
+		private protected static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
 		{
-			if (key != nameof(IButtonStroke.CornerRadius))
+			if (key != nameof(IButtonStroke.CornerRadius) ||
+				(mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)))
 				return mapping;
 
+			return s_cornerRadiusMappings.GetValue(mapping, static action => new CornerRadiusMapping(action).Mapping);
+		}
+
+		sealed class CornerRadiusMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public CornerRadiusMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
 			// Scope the effective mapping, not the stock delegate inside an app's customization.
-			return (handler, view) =>
+			void Invoke(IElementHandler handler, IElement view)
 			{
 				if (handler.PlatformView is not Platform.MauiImageButton button)
 				{
-					mapping(handler, view);
+					_mapping(handler, view);
 					return;
 				}
 
 				button.BeginCornerRadiusMapping();
 				try
 				{
-					mapping(handler, view);
+					_mapping(handler, view);
 				}
 				finally
 				{
 					button.EndCornerRadiusMapping();
 				}
-			};
+			}
 		}
 #endif
 
@@ -1059,6 +1090,13 @@ namespace Microsoft.Maui
 				// replacement that wraps the returned mapping then still includes framework remaps that run lazily
 				// later, as they would have when the remaps ran at startup.
 				var sequence = MappingCustomizationSequence.Current;
+#if IOS || MACCATALYST
+				if (key == nameof(IButtonStroke.CornerRadius))
+				{
+					var scoped = WrapPlatformMapping(key, (h, v) => GetPropertyAsOf(key, sequence)?.Invoke(h, v));
+					return (h, v) => scoped(h, v);
+				}
+#endif
 				return new Action<TViewHandler, TVirtualView>((h, v) => GetPropertyAsOf(key, sequence)?.Invoke(h, v));
 			}
 			set => Add(key, value);

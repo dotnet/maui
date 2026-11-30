@@ -125,6 +125,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RetrievedCornerRadiusMappingPreservesConditionalOverride(bool useIndexer)
+		{
+			const string refreshRadius = "RefreshRadius";
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(radiusKey, (handler, _) =>
+			{
+				if ((double)handler.PlatformView.Layer.CornerRadius != 10)
+					handler.PlatformView.Layer.CornerRadius = 10;
+			});
+			if (useIndexer)
+				mapper[refreshRadius] = mapper[radiusKey];
+			else
+			{
+				var mapping = mapper.GetProperty(radiusKey)!;
+				mapper[refreshRadius] = (handler, view) => mapping(handler, view);
+			}
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = 10,
+				PropertyMapperOverrides = mapper
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				handler.UpdateValue(refreshRadius);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(3, false)]
 		[InlineData(10, false)] // Coincides with the default clamp at 20x20.
 		[InlineData(30, false)] // Coincides with the unclamped request.
