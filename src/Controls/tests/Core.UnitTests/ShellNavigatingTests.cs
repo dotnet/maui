@@ -61,6 +61,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		// https://github.com/dotnet/maui/issues/30190
+		public async Task NavigationRecoversAfterPageCreationThrows()
+		{
+			Routing.RegisterRoute("brokenpage", new ThrowingRouteFactory());
+			Routing.RegisterRoute("goodpage", typeof(ContentPage));
+
+			var shell = new TestShell
+			{
+				Items = { CreateShellItem<FlyoutItem>() }
+			};
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => shell.GoToAsync("brokenpage"));
+			Assert.False(shell.NavigationManager.AccumulateNavigatedEvents);
+
+			int navigatingCount = 0;
+			shell.Navigating += (_, _) => navigatingCount++;
+			shell.NavigatedCount = 0;
+
+			await shell.GoToAsync("goodpage");
+
+			Assert.Equal(1, navigatingCount);
+			Assert.Equal(1, shell.NavigatedCount);
+			Assert.EndsWith("/goodpage", shell.CurrentState.Location.ToString(), StringComparison.Ordinal);
+		}
+
+		class ThrowingRouteFactory : RouteFactory
+		{
+			public override Element GetOrCreate() => throw new InvalidOperationException("page creation failed");
+			public override Element GetOrCreate(IServiceProvider services) => GetOrCreate();
+		}
+
+		[Fact]
 		public async Task CancelledPushRemovesOnlyPushedPageImplicitRoute()
 		{
 			var shell = new TestShell
