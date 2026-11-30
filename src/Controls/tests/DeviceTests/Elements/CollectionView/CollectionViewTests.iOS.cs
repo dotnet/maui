@@ -605,12 +605,27 @@ namespace Microsoft.Maui.DeviceTests
 				UIView FooterView() => nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
 				UIView EmptyView() => nativeCollectionView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
 
-				await AssertEventually(() => FooterView() is { } footerView && EmptyView() is { } emptyView
-					&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5);
+				// The footer is created in a layout pass and positioned in the next one.
+				void Layout()
+				{
+					nativeCollectionView.SetNeedsLayout();
+					nativeCollectionView.LayoutIfNeeded();
+				}
+
+				await AssertEventually(() =>
+				{
+					Layout();
+					return FooterView() is { } footerView && EmptyView() is { } emptyView
+						&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5;
+				});
 
 				items.Add("Item");
-				await AssertEventually(() => EmptyView() is null && FooterView() is { } footerView
-					&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5);
+				await AssertEventually(() =>
+				{
+					Layout();
+					return EmptyView() is null && FooterView() is { } footerView
+						&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5;
+				});
 			});
 		}
 
