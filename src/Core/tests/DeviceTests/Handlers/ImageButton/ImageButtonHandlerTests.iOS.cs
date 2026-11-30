@@ -1247,8 +1247,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SameSizeDetachmentForgetsGradientWithDefaultCornerRadius()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SameSizeDetachmentForgetsGradientWithDefaultCornerRadius(bool resizeWhileDetached)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -1271,7 +1273,8 @@ namespace Microsoft.Maui.DeviceTests
 				imageButton.CornerRadius = -1;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				background.RemoveFromSuperLayer();
-				background.Bounds = new CGRect(0, 0, 20, 20);
+				if (resizeWhileDetached)
+					background.Bounds = new CGRect(0, 0, 20, 20);
 				Assert.Equal(25, (double)background.CornerRadius, Precision);
 
 				// Reattaching as a native layer must not resume MAUI's tracking of the old background.
@@ -1279,6 +1282,7 @@ namespace Microsoft.Maui.DeviceTests
 				imageButton.CornerRadius = 100;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				Assert.Equal(25, (double)platformView.Layer.CornerRadius, Precision);
+				background.Bounds = new CGRect(0, 0, 20, 20);
 				Assert.Equal(25, (double)background.CornerRadius, Precision);
 				return true;
 			});
