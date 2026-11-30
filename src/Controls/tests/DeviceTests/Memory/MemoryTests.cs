@@ -787,6 +787,7 @@ public class MemoryTests : ControlsHandlerTestBase
 
 		Assert.True(alive);
 		GC.KeepAlive(view);
+	}
 #if IOS || MACCATALYST
 	[Theory]
 	[InlineData(false)]
