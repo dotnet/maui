@@ -280,6 +280,9 @@ on:
           // Claude Opus 5.5 proposes first, in its own workflow; it then continues this fix round.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
           if (stage === 'fix' && !opusRun && source !== 'conflicts') stage = 'opus';
+          // On a comment, gh-aw checks out the PR head after setup, which would undo the round's own checkout (the
+          // conflict merge). Run the fix round as a dispatch instead.
+          if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
           core.setOutput('opus_run', opusRun);
           core.info(`#${number} @ ${head.slice(0, 7)}: ${stage}${source ? ` (${source}, round ${Math.max(round, 1)})` : ''}, on behalf of @${requester}.`);
           if (!current.has(LABEL) && stage !== 'done' && stage !== 'stop') {
@@ -311,7 +314,7 @@ on:
             ].join('\n'));
           }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
-          else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
+          else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
 
           // Fixes and conflict merges go to the PR itself. gh-aw pushes plain commits to this repository's PR
           // branches. publish_direct pushes, with the maintainer push token, the commits for a fork PR (when its
@@ -386,6 +389,16 @@ jobs:
                 : { pr_number: process.env.PR_NUMBER, suite: 'all', requested_by: process.env.REQUESTED_BY },
             });
             core.info(`#${process.env.PR_NUMBER}: requested ${review ? 'a MAUI expert review' : '/review run-tests'}.`);
+      - name: Run the fix round as a dispatch
+        if: needs.pre_activation.outputs.autopilot_stage == 'redispatch'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+              ref: context.payload.repository.default_branch, inputs: { pr_number: process.env.PR_NUMBER } });
+            core.info(`#${process.env.PR_NUMBER}: dispatched the fix round.`);
       - name: Request the Claude Opus 5.5 candidate
         if: needs.pre_activation.outputs.autopilot_stage == 'opus'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -481,13 +494,13 @@ jobs:
             fi
             # The agent authored only the difference from Git's own merge.
             FROM="$(git merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-            git diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${NEW}" > /tmp/regenerated.patch
+            git diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${NEW}" > /tmp/regenerated.patch
           else
             # Plain commits on the PR head.
             git merge-base --is-ancestor "${PR_HEAD}" "${NEW}" || { echo "::error::${NEW} does not build on ${PR_HEAD}."; exit 1; }
             [ -z "$(git rev-list --merges "${PR_HEAD}..${NEW}")" ] || { echo "::error::Merge commits are not allowed in a fix round."; exit 1; }
             FROM="${PR_HEAD}"
-            git format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
+            git format-patch --stdout --no-signature --no-stat --no-renames --full-index "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
           fi
           # Threat detection reviewed exactly this change.
           if ! cmp -s /tmp/regenerated.patch /tmp/autopilot-agent/aw-autopilot-publish.patch; then
@@ -1039,14 +1052,14 @@ post-steps:
           echo "HEAD is not a merge of ${BASE_SHA} into ${PR_HEAD}; nothing to publish."; exit 0
         fi
         FROM="$(G merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-        G diff --no-ext-diff --no-textconv --no-color --no-renames "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
+        G diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
         G update-ref refs/autopilot/new "${HEAD}"
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}" "^${BASE_SHA}"
       else
         if [ "${HEAD}" = "${PR_HEAD}" ] || ! G merge-base --is-ancestor "${PR_HEAD}" "${HEAD}"; then
           echo "No new commits on ${PR_HEAD}; nothing to publish."; exit 0
         fi
-        G format-patch --stdout --no-signature --no-stat --no-renames "${PR_HEAD}..${HEAD}" > "${OUT}/publish.patch"
+        G format-patch --stdout --no-signature --no-stat --no-renames --full-index "${PR_HEAD}..${HEAD}" > "${OUT}/publish.patch"
         G update-ref refs/autopilot/new "${HEAD}"
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}"
       fi
