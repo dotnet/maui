@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Resizetizer
 	/// </summary>
 	internal sealed class FileRetryPolicy
 	{
+		// These names match dotnet/android's file write retry settings. Resizetizer already read them before
+		// this type existed, so they are kept to avoid breaking builds that set them.
 		internal const string AttemptsVariable = "DOTNET_ANDROID_FILE_WRITE_RETRY_ATTEMPTS";
 		internal const string DelayVariable = "DOTNET_ANDROID_FILE_WRITE_RETRY_DELAY_MS";
 
