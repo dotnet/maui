@@ -1475,7 +1475,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				buttonRef = new WeakReference(button);
 
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var subscriptions = binding.GetType().GetField("_subscriptions", flags).GetValue(binding);
+				var subscriptions = typeof(TypedBindingBase).GetField("_subscriptions", flags).GetValue(binding);
 				Assert.NotNull(subscriptions);
 				subscriptionsRef = new WeakReference(subscriptions);
 			};
