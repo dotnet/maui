@@ -51,7 +51,6 @@ public class QueryPropertyGeneratorTests
 					[global::System.CodeDom.Compiler.GeneratedCode("Microsoft.Maui.Controls.SourceGen", "1.0.0.0")]
 					void global::Microsoft.Maui.Controls.IQueryAttributable.ApplyQueryProperties(global::System.Collections.Generic.IDictionary<string, object> query, global::System.Collections.Generic.IDictionary<string, object> previousQuery)
 					{
-						global::Microsoft.Maui.Controls.QueryPropertyConversion.ValidateGeneratedQueryProperties(this, typeof(DetailsPage));
 						object value;
 						if (query.TryGetValue("name", out value))
 							this.Name = global::Microsoft.Maui.Controls.QueryPropertyConversion.ConvertToString(query, "name", value);
@@ -139,7 +138,6 @@ public class QueryPropertyGeneratorTests
 		Assert.Contains(generated, tree => tree.Contains("this.Name =", StringComparison.Ordinal));
 		Assert.Contains(generated, tree => tree.Contains("typeof(global::System.Object)", StringComparison.Ordinal));
 		Assert.Contains(generated, tree => tree.Contains("default((int X, int Y))", StringComparison.Ordinal));
-		Assert.Contains(generated, tree => tree.Contains("typeof(Inner<T>)", StringComparison.Ordinal));
 		Assert.Empty(updatedCompilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
 				namespace App;
 				public partial class ObservableModel { public string? Name { get; set; } }

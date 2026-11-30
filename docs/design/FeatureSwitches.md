@@ -104,9 +104,9 @@ When this feature is disabled, any value set to [`SearchHandler.DisplayMemberNam
 
 For `partial` classes, the Controls source generator turns `[QueryProperty(...)]` attributes into an explicit implementation of `IQueryAttributable` at build time. The generated code sets the properties and converts the values without reflection.
 
-In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment fallback. A precompiled type that wasn't processed by the source generator instead fails with an `InvalidOperationException` when its attributes are applied. Rebuild referenced libraries so the type is `partial` and generated with .NET MAUI 12, or remove its `[QueryProperty]` attributes and handle the values in `IQueryAttributable.ApplyQueryAttributes`.
+In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment or validation fallback.
 
-The generator also skips classes with a handwritten `IQueryAttributable` implementation. Remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. Precompiled classes that combine both forms fail with the same diagnostic rather than silently skipping property assignment.
+The generator also skips classes with a handwritten `IQueryAttributable` implementation. Remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. This is a .NET 12 breaking change for precompiled libraries and other referenced binaries that relied on runtime reflection: rebuild them as partial with the .NET MAUI 12 source generator enabled, or remove the attributes and handle the values in `IQueryAttributable.ApplyQueryAttributes`. The source generator does not inspect referenced types, and .NET MAUI does not retry or recover query-property generation at runtime.
 
 The `MAUI1201` analyzer warning reports classes that combine `[QueryProperty]` attributes with a handwritten `IQueryAttributable` implementation, including inherited implementations and attributes. The source generator skips these classes; handle their query properties manually or remove the interface implementation to use generated setters. Implementations emitted by the Controls source generator do not trigger this warning.
 
@@ -123,6 +123,8 @@ _Note: Prefer using the `TypeConverterAttribute` as it can help the trimmer achi
 ## _MauiBindingInterceptorsSupport
 
 When enabled, MAUI will enable a source generator which will identify calls to the `SetBinding<TSource, TProperty>(this BindableObject target, BindableProperty property, Func<TSource, TProperty> getter, ...)` methods and generate optimized bindings based on the lambda expression passed as the `getter` parameter.
+
+The BindingSourceGen assembly is still loaded as a dependency of the Controls source generator when this feature is disabled, but it emits no binding interceptor implementations.
 
 This feature is a counterpart of [XAML Compiled bindings](https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings).
 
