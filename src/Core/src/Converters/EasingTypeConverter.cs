@@ -28,32 +28,53 @@ namespace Microsoft.Maui.Converters
 				return null;
 			}
 
+			ReadOnlySpan<char> name = strValue.AsSpan().Trim();
+			if (name.StartsWith("Easing.", StringComparison.OrdinalIgnoreCase))
+				name = name.Slice("Easing.".Length);
+
+			var namedEasing = FromName(name);
+			if (namedEasing is not null)
+				return namedEasing;
+
 			var parsed = EasingSyntax.Parse(strValue);
 			return parsed.Kind switch
 			{
-				EasingSyntax.Kind.Named => FromName(parsed.Name!),
+				EasingSyntax.Kind.Named => FromName(parsed.Name!) ?? throw new InvalidOperationException($"Cannot convert \"{parsed.Name}\" into {typeof(Easing)}"),
 				EasingSyntax.Kind.CubicBezier => CubicBezier(parsed.A, parsed.B, parsed.C, parsed.D),
 				EasingSyntax.Kind.Spring => Spring(parsed.A),
 				EasingSyntax.Kind.Steps => Steps((int)parsed.A, parsed.Flag),
 				_ => throw new InvalidOperationException($"Cannot convert \"{strValue}\" into {typeof(Easing)}. {parsed.Error}")
 			};
 
-			static Easing FromName(string name) => name switch
+			static Easing? FromName(ReadOnlySpan<char> name)
 			{
-				nameof(Linear) => Linear,
-				nameof(SinIn) => SinIn,
-				nameof(SinOut) => SinOut,
-				nameof(SinInOut) => SinInOut,
-				nameof(CubicIn) => CubicIn,
-				nameof(CubicOut) => CubicOut,
-				nameof(CubicInOut) => CubicInOut,
-				nameof(BounceIn) => BounceIn,
-				nameof(BounceOut) => BounceOut,
-				nameof(SpringIn) => SpringIn,
-				nameof(SpringOut) => SpringOut,
-				nameof(Hold) => Hold,
-				_ => throw new InvalidOperationException($"Cannot convert \"{name}\" into {typeof(Easing)}")
-			};
+				if (name.Equals(nameof(Linear), StringComparison.OrdinalIgnoreCase))
+					return Linear;
+				if (name.Equals(nameof(SinIn), StringComparison.OrdinalIgnoreCase))
+					return SinIn;
+				if (name.Equals(nameof(SinOut), StringComparison.OrdinalIgnoreCase))
+					return SinOut;
+				if (name.Equals(nameof(SinInOut), StringComparison.OrdinalIgnoreCase))
+					return SinInOut;
+				if (name.Equals(nameof(CubicIn), StringComparison.OrdinalIgnoreCase))
+					return CubicIn;
+				if (name.Equals(nameof(CubicOut), StringComparison.OrdinalIgnoreCase))
+					return CubicOut;
+				if (name.Equals(nameof(CubicInOut), StringComparison.OrdinalIgnoreCase))
+					return CubicInOut;
+				if (name.Equals(nameof(BounceIn), StringComparison.OrdinalIgnoreCase))
+					return BounceIn;
+				if (name.Equals(nameof(BounceOut), StringComparison.OrdinalIgnoreCase))
+					return BounceOut;
+				if (name.Equals(nameof(SpringIn), StringComparison.OrdinalIgnoreCase))
+					return SpringIn;
+				if (name.Equals(nameof(SpringOut), StringComparison.OrdinalIgnoreCase))
+					return SpringOut;
+				if (name.Equals(nameof(Hold), StringComparison.OrdinalIgnoreCase))
+					return Hold;
+
+				return null;
+			}
 		}
 
 		public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)

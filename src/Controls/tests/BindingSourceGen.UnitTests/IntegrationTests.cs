@@ -84,10 +84,8 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<string, object?>, string>[]
-                            {
-                                new(static source => source, "Length"),
-                            })
+                            listenerCount: 1,
+                            subscriber: null)
 
                             {
 
@@ -241,10 +239,8 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<string, object?>, string>[]
-                            {
-                                new(static source => source, "Length"),
-                            })
+                            listenerCount: 1,
+                            subscriber: null)
 
                             {
 
@@ -425,10 +421,13 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.A?, object?>, string>[]
+                            listenerCount: 2,
+                            subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "B"),
-                                new(static source => source?.B, "C"),
+                                if (source is null) return;
+                                listeners.Listen(source, "B");
+                                if (source?.B is not { } part1) return;
+                                listeners.Listen(part1, "C");
                             })
 
                             {
@@ -552,12 +551,17 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.A?, object?>, string>[]
+                            listenerCount: 4,
+                            subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "B"),
-                                new(static source => source?.B, "Item"),
-                                new(static source => source?.B, "Item[0]"),
-                                new(static source => source?.B?[0], "C"),
+                                if (source is null) return;
+                                listeners.Listen(source, "B");
+                                if (source?.B is not { } part1) return;
+                                listeners.Listen(part1, "Item");
+                                if (source?.B is not { } part2) return;
+                                listeners.Listen(part2, "Item[0]");
+                                if (source?.B?[0] is not { } part3) return;
+                                listeners.Listen(part3, "C");
                             })
 
                             {
@@ -616,7 +620,7 @@ public class IntegrationTests
 
                         }
                     }
-                """
+                """,
 			},
 			new object[]
 			{
@@ -646,7 +650,7 @@ public class IntegrationTests
 
                         }
                     }
-                """
+                """,
 			},
 			new object[]
 			{
@@ -676,7 +680,7 @@ public class IntegrationTests
 
                         }
                     }
-                """
+                """,
 			},
 			new object[]
 			{
@@ -706,7 +710,7 @@ public class IntegrationTests
 
                         }
                     }
-                """
+                """,
 			},
 		};
 
@@ -783,10 +787,13 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, global::MyNamespace.C?>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.A?, object?>, string>[]
+                            listenerCount: 2,
+                            subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "B"),
-                                new(static source => source?.B, "C"),
+                                if (source is null) return;
+                                listeners.Listen(source, "B");
+                                if (source?.B is not { } part1) return;
+                                listeners.Listen(part1, "C");
                             })
 
                             {
@@ -923,11 +930,15 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, global::MyNamespace.D?>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.A?, object?>, string>[]
+                            listenerCount: 3,
+                            subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "B"),
-                                new(static source => source?.B, "C"),
-                                new(static source => source?.B.C, "D"),
+                                if (source is null) return;
+                                listeners.Listen(source, "B");
+                                if (source?.B is not { } part1) return;
+                                listeners.Listen(part1, "C");
+                                if (source?.B.C is not { } part2) return;
+                                listeners.Listen(part2, "D");
                             })
 
                             {
@@ -1069,12 +1080,17 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass?>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 4,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "A"),
-                                new(static source => (source.A as global::MyNamespace.X), "B"),
-                                new(static source => ((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y), "C"),
-                                new(static source => (((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y)?.C as global::MyNamespace.Z), "D"),
+                                if (source is null) return;
+                                listeners.Listen(source, "A");
+                                if ((source.A as global::MyNamespace.X) is not { } part1) return;
+                                listeners.Listen(part1, "B");
+                                if (((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y) is not { } part2) return;
+                                listeners.Listen(part2, "C");
+                                if ((((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y)?.C as global::MyNamespace.Z) is not { } part3) return;
+                                listeners.Listen(part3, "D");
                             })
 
                             {
@@ -1211,12 +1227,17 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 4,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "A"),
-                                new(static source => (source.A as global::MyNamespace.X), "B"),
-                                new(static source => ((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y), "C"),
-                                new(static source => (((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y)?.C as global::MyNamespace.Z), "D"),
+                                if (source is null) return;
+                                listeners.Listen(source, "A");
+                                if ((source.A as global::MyNamespace.X) is not { } part1) return;
+                                listeners.Listen(part1, "B");
+                                if (((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y) is not { } part2) return;
+                                listeners.Listen(part2, "C");
+                                if ((((source.A as global::MyNamespace.X)?.B as global::MyNamespace.Y)?.C as global::MyNamespace.Z) is not { } part3) return;
+                                listeners.Listen(part3, "D");
                             })
 
                             {
@@ -1338,13 +1359,17 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.A, object?>, string>[]
+                            listenerCount: 5,
+                            subscriber: static (global::MyNamespace.A source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "X"),
-                                new(static source => (source.X as global::MyNamespace.Wrapper), "Wrapped"),
-                                new(static source => (source.X as global::MyNamespace.Wrapper)?.Wrapped, "Y"),
-                                new(static source => (source.X as global::MyNamespace.Wrapper)?.Wrapped.Y, "Value"),
-                                new(static source => (source.X as global::MyNamespace.Wrapper)?.Wrapped.Y.Value, "Length"),
+                                listeners.Listen(source, "X");
+                                if ((source.X as global::MyNamespace.Wrapper) is not { } part1) return;
+                                listeners.Listen(part1, "Wrapped");
+                                if ((source.X as global::MyNamespace.Wrapper)?.Wrapped is not { } part2) return;
+                                listeners.Listen(part2, "Y");
+                                if ((source.X as global::MyNamespace.Wrapper)?.Wrapped.Y is not { } part3) return;
+                                listeners.Listen(part3, "Value");
+                                if ((source.X as global::MyNamespace.Wrapper)?.Wrapped.Y.Value is null) return;
                             })
 
                             {
@@ -1479,14 +1504,18 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass?>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 6,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "Item"),
-                                new(static source => source, "Item[12]"),
-                                new(static source => source[12], "Indexer"),
-                                new(static source => source[12], "Indexer[Abc]"),
-                                new(static source => source[12]?["Abc"], "Item"),
-                                new(static source => source[12]?["Abc"], "Item[0]"),
+                                if (source is null) return;
+                                listeners.Listen(source, "Item");
+                                listeners.Listen(source, "Item[12]");
+                                if (source[12] is not { } part1) return;
+                                listeners.Listen(part1, "Indexer");
+                                if (source[12] is not { } part2) return;
+                                listeners.Listen(part2, "Indexer[Abc]");
+                                if (source[12]?["Abc"] is null) return;
+                                if (source[12]?["Abc"] is null) return;
                             })
 
                             {
@@ -1606,10 +1635,13 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 2,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "_button"),
-                                new(static source => GetUnsafeField__button(source), "Text"),
+                                if (source is null) return;
+                                listeners.Listen(source, "_button");
+                                if (GetUnsafeField__button(source) is not { } part1) return;
+                                listeners.Listen(part1, "Text");
                             })
 
                             {
@@ -1733,10 +1765,13 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 2,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "Button"),
-                                new(static source => GetUnsafeProperty_Button(source), "Text"),
+                                if (source is null) return;
+                                listeners.Listen(source, "Button");
+                                if (GetUnsafeProperty_Button(source) is not { } part1) return;
+                                listeners.Listen(part1, "Text");
                             })
 
                             {
@@ -1859,9 +1894,11 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 1,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "Text"),
+                                if (source is null) return;
+                                listeners.Listen(source, "Text");
                             })
 
                             {
@@ -1984,10 +2021,12 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, int>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MySourceClass, object?>, string>[]
+                            listenerCount: 2,
+                            subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "Text"),
-                            	new(static source => GetUnsafeProperty_Text(source), "Length"),
+                                if (source is null) return;
+                                listeners.Listen(source, "Text");
+                                if (GetUnsafeProperty_Text(source) is null) return;
                             })
 
                             {
@@ -2107,9 +2146,11 @@ public class IntegrationTests
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MyClass, string>(
                             getter: source => (getter(source), true),
                             setter,
-                            handlers: new global::System.Tuple<global::System.Func<global::MyNamespace.MyClass, object?>, string>[]
+                            listenerCount: 1,
+                            subscriber: static (global::MyNamespace.MyClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
-                                new(static source => source, "Text"),
+                                if (source is null) return;
+                                listeners.Listen(source, "Text");
                             })
 
                             {
@@ -2224,9 +2265,11 @@ public class IntegrationTests
 						var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Microsoft.Maui.Controls.Slider, double>(
 							getter: source => (getter(source), true),
 							setter,
-							handlers: new global::System.Tuple<global::System.Func<global::Microsoft.Maui.Controls.Slider, object?>, string>[]
+							listenerCount: 1,
+							subscriber: static (global::Microsoft.Maui.Controls.Slider source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 							{
-								new(static source => source, "Value"),
+								if (source is null) return;
+								listeners.Listen(source, "Value");
 							})
 
 							{
@@ -2344,9 +2387,11 @@ public class IntegrationTests
 						var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Microsoft.Maui.Controls.Slider, double>(
 							getter: source => (getter(source), true),
 							setter,
-							handlers: new global::System.Tuple<global::System.Func<global::Microsoft.Maui.Controls.Slider, object?>, string>[]
+							listenerCount: 1,
+							subscriber: static (global::Microsoft.Maui.Controls.Slider source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 							{
-								new(static source => source, "Value"),
+								if (source is null) return;
+								listeners.Listen(source, "Value");
 							})
 
 							{
@@ -2518,10 +2563,13 @@ public class IntegrationTests
 			            var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Foo, string?>(
 			                getter: source => (getter(source), true),
 			                setter,
-			                handlers: new global::System.Tuple<global::System.Func<global::Foo, object?>, string>[]
+			                listenerCount: 2,
+			                subscriber: static (global::Foo source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 			                {
-			                    new(static source => source, "NullableObject"),
-			                    new(static source => source.NullableObject, "StringProperty"),
+			                    if (source is null) return;
+			                    listeners.Listen(source, "NullableObject");
+			                    if (source.NullableObject is not { } part1) return;
+			                    listeners.Listen(part1, "StringProperty");
 			                })
 			                {
 			                	Mode = mode,

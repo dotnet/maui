@@ -107,10 +107,12 @@ internal struct CompiledBindingMarkup
 		// If we cannot, we need to generate a ShouldUseSetter helper method.
 		bool generateSetter = false;
 		bool generateShouldUseSetter = false;
+		bool isOneTime = false;
 		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
 		{
 			if (modeNode is ValueNode { Value: string mode })
 			{
+				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{
 					"OneWayToSource" => true,
@@ -186,8 +188,16 @@ internal struct CompiledBindingMarkup
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
 		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
-		code.Write("handlers: ");
-		AppendHandlersArray(code, binding);
+		if (isOneTime)
+		{
+			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
+			code.WriteLine("listenerCount: 0,");
+			code.Write("subscriber: null");
+		}
+		else
+		{
+			BindingCodeWriter.AppendSubscriber(code, binding);
+		}
 		code.Write(")");
 		code.Indent--;
 
@@ -333,7 +343,7 @@ internal struct CompiledBindingMarkup
 				var memberIsNullable = currentPropertyType.IsTypeNullable(enabledNullable);
 				isNullable |= memberIsNullable;
 
-				IPathPart memberAccess = new MemberAccess(p, currentPropertyType.IsValueType);
+				IPathPart memberAccess = new MemberAccess(p, currentPropertyType.IsValueType, MemberType: currentPropertyType.CreateTypeDescription(enabledNullable));
 				if (previousPartIsNullable)
 				{
 					memberAccess = new ConditionalAccess(memberAccess);
@@ -379,7 +389,7 @@ internal struct CompiledBindingMarkup
 					}
 					index = indexArgInt;
 
-					IPathPart indexAccess = new IndexAccess("", index, arrayType.ElementType.IsValueType, IsArrayElement: true);
+					IPathPart indexAccess = new IndexAccess("", index, arrayType.ElementType.IsValueType, IsArrayElement: true, ResultType: arrayType.ElementType.CreateTypeDescription(enabledNullable: true));
 					if (previousPartIsNullable)
 					{
 						indexAccess = new ConditionalAccess(indexAccess);
@@ -516,7 +526,7 @@ internal struct CompiledBindingMarkup
 						}
 
 						var actualIndexerName = indexer.MetadataName;
-						IPathPart indexAccess = new IndexAccess(actualIndexerName, index, indexer.Type.IsValueType);
+						IPathPart indexAccess = new IndexAccess(actualIndexerName, index, indexer.Type.IsValueType, ResultType: indexer.Type.CreateTypeDescription(enabledNullable: true));
 						if (previousPartIsNullable)
 						{
 							indexAccess = new ConditionalAccess(indexAccess);
@@ -683,56 +693,6 @@ internal struct CompiledBindingMarkup
 
 		code.Indent--;
 		code.WriteLine("};");
-	}
-
-	void AppendHandlersArray(IndentedTextWriter code, BindingInvocationDescription binding)
-	{
-		code.WriteLine($"new global::System.Tuple<global::System.Func<{binding.SourceType}, object?>, string>[]");
-		code.WriteLine("{");
-		code.Indent++;
-
-		string nextExpression = "source";
-		bool forceConditionalAccessToNextPart = false;
-		foreach (var part in binding.Path)
-		{
-			var previousExpression = nextExpression;
-			nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart));
-			forceConditionalAccessToNextPart = part is Cast;
-
-			// Make binding react for PropertyChanged events on indexer itself
-			if (part is IndexAccess indexAccess)
-			{
-				code.WriteLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
-			}
-			else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
-			{
-				code.WriteLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
-			}
-
-			// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
-			if (part.PropertyName is string propertyName)
-			{
-				code.WriteLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
-			}
-		}
-
-		code.Indent--;
-		code.Write("}");
-
-		static IPathPart MaybeWrapInConditionalAccess(IPathPart part, bool forceConditionalAccess)
-		{
-			if (!forceConditionalAccess)
-			{
-				return part;
-			}
-
-			return part switch
-			{
-				MemberAccess memberAccess => new ConditionalAccess(memberAccess),
-				IndexAccess indexAccess => new ConditionalAccess(indexAccess),
-				_ => part,
-			};
-		}
 	}
 }
 
