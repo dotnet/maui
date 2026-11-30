@@ -1612,8 +1612,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, vm.ListenerCount);
 		}
 
-		[Fact]
-		public void ValueThatCannotNotifyRemovesHandlerAtItsPosition()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ValueThatCannotNotifyRemovesHandlerAtItsPosition(bool failFirstRemoval)
 		{
 			var child = new Node { Name = "child" };
 			var vm = new Node { Child = child };
@@ -1633,8 +1635,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var bindable = Bind(binding, vm);
 			Assert.Equal(1, child.ListenerCount);
 
+			if (failFirstRemoval)
+				child.BeforeUnsubscribe = () =>
+				{
+					child.BeforeUnsubscribe = null;
+					throw new InvalidOperationException("Event removal failed");
+				};
+
 			observeChild = false;
 			vm.Raise(nameof(Node.Child));
+
+			if (failFirstRemoval)
+			{
+				Assert.Equal(1, child.Unsubscribes);
+				Assert.Equal(1, child.ListenerCount);
+				vm.Raise(nameof(Node.Child));
+				Assert.Equal(2, child.Unsubscribes);
+			}
 
 			Assert.Equal(0, child.ListenerCount);
 			Assert.Equal(1, vm.ListenerCount);
