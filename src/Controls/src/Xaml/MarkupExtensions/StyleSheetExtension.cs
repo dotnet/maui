@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Reflection;
-using System.Xml;
 using Microsoft.Maui.Controls.StyleSheets;
 
 namespace Microsoft.Maui.Controls.Xaml
@@ -11,7 +10,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// </summary>
 	[ContentProperty(nameof(Style))]
 	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.StyleSheetProvider")]
-	[RequireService([typeof(IXmlLineInfoProvider), typeof(IRootObjectProvider)])]
+	[RequireService([typeof(XamlLineInfo), typeof(IRootObjectProvider)])]
 	public sealed class StyleSheetExtension : IValueProvider
 	{
 		/// <summary>
@@ -27,14 +26,14 @@ namespace Microsoft.Maui.Controls.Xaml
 
 		object IValueProvider.ProvideValue(IServiceProvider serviceProvider)
 		{
-			IXmlLineInfo lineInfo;
+			XamlLineInfo lineInfo = default;
 
 			if (!string.IsNullOrEmpty(Style) && Source != null)
 				throw new XamlParseException($"StyleSheet cannot have both a Source and a content", serviceProvider);
 
 			if (Source != null)
 			{
-				lineInfo = (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) as IXmlLineInfoProvider)?.XmlLineInfo;
+				lineInfo = XamlLineInfo.FromServiceProvider(serviceProvider);
 				if (Source.IsAbsoluteUri)
 					throw new XamlParseException($"Source only accepts Relative URIs", lineInfo);
 
