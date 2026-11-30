@@ -373,12 +373,24 @@ namespace Microsoft.Maui.DeviceTests
 				var originalConfiguration = platform.Configuration;
 				var originalContentInsets = originalConfiguration?.ContentInsets;
 				Assert.True(!configured || originalConfiguration is not null);
-				Rect? start = null;
-				Rect? center = null;
-				foreach (var alignment in new[] { TextAlignment.Start, TextAlignment.Center, TextAlignment.End })
+				(TextAlignment? Horizontal, TextAlignment? Vertical)[] alignments =
+				[
+					(TextAlignment.Start, TextAlignment.End),
+					(TextAlignment.Center, TextAlignment.Center),
+					(TextAlignment.End, TextAlignment.Start),
+					(TextAlignment.Start, null),
+					(null, TextAlignment.End)
+				];
+				foreach (var (horizontal, vertical) in alignments)
 				{
-					button.HorizontalTextAlignment = alignment;
-					button.VerticalTextAlignment = alignment;
+					if (horizontal is { } h)
+						button.HorizontalTextAlignment = h;
+					else
+						button.ClearValue(Button.HorizontalTextAlignmentProperty);
+					if (vertical is { } v)
+						button.VerticalTextAlignment = v;
+					else
+						button.ClearValue(Button.VerticalTextAlignmentProperty);
 					var width = (double)platform.Bounds.Width;
 					var height = (double)platform.Bounds.Height;
 					((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, width, height));
@@ -400,21 +412,21 @@ namespace Microsoft.Maui.DeviceTests
 					var top = Math.Min(image.Top, ink.Top);
 					var group = new Rect(left, top,
 						Math.Max(image.Right, ink.Right) - left, Math.Max(image.Bottom, ink.Bottom) - top);
-					if (alignment == TextAlignment.Start)
+					// Unlike UIKit's layout rectangles, the colored pixels omit the glyph bearings, leading and descent.
+					const double tolerance = 8;
+					var horizontalSpace = width - button.Padding.HorizontalThickness - group.Width;
+					var verticalSpace = height - button.Padding.VerticalThickness - group.Height;
+					if (horizontal.HasValue)
 					{
-						start = group;
+						var expectedLeft = button.Padding.Left + horizontalSpace *
+							(horizontal == TextAlignment.Center ? 0.5 : (horizontal == TextAlignment.End) != rtl ? 1 : 0);
+						Assert.InRange(group.Left, expectedLeft - tolerance, expectedLeft + tolerance);
 					}
-					else if (alignment == TextAlignment.Center)
+					if (vertical.HasValue)
 					{
-						center = group;
-					}
-					else
-					{
-						Assert.True(start.HasValue && center.HasValue);
-						Assert.True(rtl
-							? start.Value.Left > center.Value.Left + 4 && center.Value.Left > group.Left + 4
-							: start.Value.Left + 4 < center.Value.Left && center.Value.Left + 4 < group.Left);
-						Assert.True(start.Value.Top + 4 < center.Value.Top && center.Value.Top + 4 < group.Top);
+						var expectedTop = button.Padding.Top + verticalSpace *
+							(vertical == TextAlignment.Center ? 0.5 : vertical == TextAlignment.End ? 1 : 0);
+						Assert.InRange(group.Top, expectedTop - tolerance, expectedTop + tolerance);
 					}
 				}
 				button.ClearValue(Button.HorizontalTextAlignmentProperty);

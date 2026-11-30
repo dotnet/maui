@@ -195,9 +195,24 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var platform = Assert.IsType<ButtonHandler>(button.Handler).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Layout is not null && platform.Width > 0 && platform.Height > 0);
-				foreach (var alignment in new[] { TextAlignment.Start, TextAlignment.Center, TextAlignment.End })
+				(TextAlignment? Horizontal, TextAlignment? Vertical)[] alignments =
+				[
+					(TextAlignment.Start, TextAlignment.End),
+					(TextAlignment.Center, TextAlignment.Center),
+					(TextAlignment.End, TextAlignment.Start),
+					(TextAlignment.Start, null),
+					(null, TextAlignment.End)
+				];
+				foreach (var (horizontal, vertical) in alignments)
 				{
-					button.HorizontalTextAlignment = button.VerticalTextAlignment = alignment;
+					if (horizontal is { } h)
+						button.HorizontalTextAlignment = h;
+					else
+						button.ClearValue(Button.HorizontalTextAlignmentProperty);
+					if (vertical is { } v)
+						button.VerticalTextAlignment = v;
+					else
+						button.ClearValue(Button.VerticalTextAlignmentProperty);
 					var width = platform.Width;
 					var height = platform.Height;
 					platform.Measure(
@@ -217,12 +232,10 @@ namespace Microsoft.Maui.DeviceTests
 					var top = Math.Min(image.Top, text.Top);
 					var groupWidth = Math.Max(image.Right, text.Right) - left;
 					var groupHeight = Math.Max(image.Bottom, text.Bottom) - top;
-					var horizontal = rtl && alignment != TextAlignment.Center
-						? alignment == TextAlignment.Start ? TextAlignment.End : TextAlignment.Start : alignment;
 					var expectedLeft = platform.PaddingLeft + (width - platform.PaddingLeft - platform.PaddingRight - groupWidth) *
-						(horizontal == TextAlignment.Start ? 0 : horizontal == TextAlignment.End ? 1 : 0.5);
+						(horizontal is null or TextAlignment.Center ? 0.5 : (horizontal == TextAlignment.End) != rtl ? 1 : 0);
 					var expectedTop = platform.PaddingTop + (height - platform.PaddingTop - platform.PaddingBottom - groupHeight) *
-						(alignment == TextAlignment.Start ? 0 : alignment == TextAlignment.End ? 1 : 0.5);
+						(vertical == TextAlignment.Start ? 0 : vertical == TextAlignment.End ? 1 : 0.5);
 					// Glyph ink excludes the font's leading and descent, unlike native text layout bounds.
 					Assert.InRange(Math.Abs(left - expectedLeft), 0, platform.TextSize);
 					Assert.InRange(Math.Abs(top - expectedTop), 0, platform.TextSize);
