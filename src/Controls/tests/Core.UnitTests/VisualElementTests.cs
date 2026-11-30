@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
@@ -536,6 +537,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.HeightRequest = 99;
 			Assert.Equal(2, heightMapperCalled);
 			Assert.Equal(2, widthMapperCalled);
+		}
+
+		[Theory]
+		[InlineData(11, 20, 30, 40, "X")]
+		[InlineData(10, 21, 30, 40, "Y")]
+		[InlineData(10, 20, 31, 40, "Width SizeChanged")]
+		[InlineData(10, 20, 30, 41, "Height SizeChanged")]
+		[InlineData(11, 20, 30, 41, "X Height SizeChanged")]
+		[InlineData(11, 21, 31, 41, "X Y Width Height SizeChanged")]
+		public void FrameChangeNotifiesChangedBoundsComponentsInOrder(double x, double y, double width, double height, string expected)
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var changing = new List<string>();
+			var changed = new List<string>();
+			element.PropertyChanging += (_, e) => LogBoundsComponent(changing, e.PropertyName);
+			element.PropertyChanged += (_, e) => LogBoundsComponent(changed, e.PropertyName);
+			element.SizeChanged += (_, _) => changed.Add("SizeChanged");
+
+			element.Frame = new Rect(x, y, width, height);
+
+			Assert.Equal(expected, string.Join(" ", changed));
+			Assert.Equal(changed.FindAll(name => name != "SizeChanged"), changing);
+			Assert.Equal(new Rect(x, y, width, height), new Rect(element.X, element.Y, element.Width, element.Height));
+
+			static void LogBoundsComponent(List<string> log, string propertyName)
+			{
+				if (propertyName is nameof(VisualElement.X) or nameof(VisualElement.Y) or nameof(VisualElement.Width) or nameof(VisualElement.Height))
+					log.Add(propertyName);
+			}
+		}
+
+		[Fact]
+		public void FirstFrameSetsBoundsComponentsThatKeepTheirDefaultValues()
+		{
+			var element = new VisualElement();
+			var changed = new List<string>();
+			element.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+			element.Frame = new Rect(0, 0, 30, 40);
+
+			Assert.True(element.IsSet(VisualElement.XProperty));
+			Assert.True(element.IsSet(VisualElement.YProperty));
+			Assert.DoesNotContain(nameof(VisualElement.X), changed);
+			Assert.DoesNotContain(nameof(VisualElement.Y), changed);
+		}
+
+		[Fact]
+		public void FrameChangeBoxesOnlyTheChangedBoundsComponents()
+		{
+			var element = new VisualElement();
+			var narrow = new Rect(10, 20, 30, 40);
+			var wide = new Rect(10, 20, 31, 40);
+			const int updates = 100;
+
+			// The first updates create the property contexts; then take the least of a few attempts, in case the
+			// runtime allocates on this thread during one (for example when tiered compilation replaces code).
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < updates / 2; i++)
+				{
+					element.Frame = narrow;
+					element.Frame = wide;
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// Only Width changes, so an update boxes at most one double.
+			var boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
+			Assert.True(allocated <= updates * boxedDoubleSize, $"{updates} updates allocated {allocated} bytes.");
 		}
 	}
 }
