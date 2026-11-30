@@ -2,6 +2,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -12,17 +13,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task DoesNotLeak()
 		{
-			WeakReference reference;
 			var list = new ObservableCollection<string>();
 			var proxy = new WeakNotifyCollectionChangedProxy();
-
-			{
-				var subscriber = new Subscriber();
-				proxy.Subscribe(list, subscriber.OnCollectionChanged);
-				reference = new WeakReference(subscriber);
-			}
+			var reference = Subscribe(proxy, list);
 
 			Assert.False(await reference.WaitForCollect(), "Subscriber should not be alive!");
+			GC.KeepAlive(list);
+			GC.KeepAlive(proxy);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference Subscribe(WeakNotifyCollectionChangedProxy proxy, ObservableCollection<string> list)
+		{
+			var subscriber = new Subscriber();
+			proxy.Subscribe(list, subscriber.OnCollectionChanged);
+			return new WeakReference(subscriber);
 		}
 
 		[Fact]
@@ -42,6 +47,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			list.Add("a");
 
 			Assert.True(fired);
+		}
+
+		[Fact]
+		public void ResubscribeDetachesOldCallback()
+		{
+			var first = new ObservableCollection<string>();
+			var second = new ObservableCollection<string>();
+			var proxy = new WeakNotifyCollectionChangedProxy();
+			int firstCalls = 0;
+			int secondCalls = 0;
+			NotifyCollectionChangedEventHandler firstHandler = (s, e) => firstCalls++;
+			NotifyCollectionChangedEventHandler secondHandler = (s, e) => secondCalls++;
+			proxy.Subscribe(first, firstHandler);
+			first.Add("before");
+			Assert.Equal(1, firstCalls);
+
+			proxy.Subscribe(second, secondHandler);
+			first.Add("old source");
+			Assert.Equal(1, firstCalls);
+			Assert.Equal(0, secondCalls);
+
+			second.Add("new source");
+			Assert.Equal(1, secondCalls);
+			proxy.Unsubscribe();
+			second.Add("after unsubscribe");
+			Assert.Equal(1, secondCalls);
+			GC.KeepAlive(firstHandler);
+			GC.KeepAlive(secondHandler);
 		}
 
 		class Subscriber

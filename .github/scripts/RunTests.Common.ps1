@@ -53,8 +53,8 @@ $script:RunTestsSuites = @{
         CommentMarker = '<!-- review-run-devicetests -->'; UnsupportedMarker = '<!-- review-run-devicetests-unsupported -->'
         DispatchBranchPrefix = 'run-devicetests/'; RequestPath = 'eng/pipelines/common/run-devicetests-request.yml'
         PipelinePath = 'eng/pipelines/ci-device-tests.yml'
-        # The Helix project and Windows runner apply the selection, so they come from the trusted side too.
-        TrustedPaths = @('.github', 'eng/pipelines', 'eng/devices', 'eng/helix_xharness.proj')
+        # The pipeline templates and device scripts apply the selection, so they come from the trusted side too.
+        TrustedPaths = @('.github', 'eng/pipelines', 'eng/devices')
     }
 }
 
@@ -193,7 +193,7 @@ function Get-RunTestsInventory {
     }
 }
 
-# Device test projects (eng/helix_xharness.proj MAUIScenario names) and their TestCategory sources.
+# Device test projects (eng/pipelines/arcade/stage-device-tests.yml scenario names) and their TestCategory sources.
 # Controls and Core filter by category (TestFilter=SkipCategories=...); the others run whole.
 $script:RunTestsDeviceProjects = [ordered]@{
     Controls      = @{ scenario = 'Controls'; categories = 'src/Controls/tests/DeviceTests/TestCategory.cs' }
@@ -252,8 +252,8 @@ function New-RunTestsDeviceRequestYaml {
     Content of eng/pipelines/common/run-devicetests-request.yml for a dispatch commit.
     .DESCRIPTION
     Turns a validated device selection into the variables eng/pipelines/ci-device-tests.yml and
-    eng/helix_xharness.proj read: platforms, the scenarios to run, and per filtered project the
-    categories to skip (or, on Windows, to run). Every value is checked again because it is
+    eng/pipelines/arcade/stage-device-tests.yml read: platforms, the scenarios to run, and per filtered
+    project the categories to skip (and, informationally, to run). Every value is checked again because it is
     written into pipeline YAML and MSBuild properties.
     #>
     param(
@@ -775,7 +775,7 @@ function Format-RunTestsSkipped {
         $lines.Add("**Categories not run:** $(Format-RunTestsCategoryList $skippedCategories)")
         $lines.Add('')
     }
-    $lines.Add("Each skipped platform and $(if ($script:RunTestsSuite -eq 'device') { 'project' } else { 'category' }) is listed as a **Skipped** ``$($script:RunTestsSkippedCheckPrefix) …`` check on this commit. Use ``/azp run $($script:RunTestsPipelineName)`` for the full suite.")
+    $lines.Add("Each skipped platform and $(if ($script:RunTestsSuite -eq 'device') { 'project' } else { 'category' }) is listed as a ``$($script:RunTestsSkippedCheckPrefix) …`` status on this commit. Use ``/azp run $($script:RunTestsPipelineName)`` for the full suite.")
     return @{
         count = $skipCount
         summary = "$(Format-RunTestsCount $skipCount 'category' 'categories'), $(Format-RunTestsCount $skippedPlatforms.Count 'platform' 'platforms')"
@@ -829,6 +829,8 @@ function New-RunTestsComment {
         [AllowNull()]$Build,
         [string]$QueueError,
         [string]$Requester,
+        # maui-expert-autopilot runs: the loop's own comments say who started it.
+        [switch]$OmitRequester,
         [AllowNull()]$Results,
         # The dispatch commit ({ sha; checkRunId }) maui-pr-uitests builds for this request.
         [AllowNull()]$Dispatch,
@@ -849,8 +851,10 @@ function New-RunTestsComment {
     $lines.Add('')
     $lines.Add($(if ($script:RunTestsSuite -eq 'device') { '## Selected Device Tests' } else { '## Selected UI Tests' }))
     $lines.Add('')
-    $lines.Add("> $(Get-RunTestsRequesterText $Requester) &#x2014; $(Get-RunTestsSelectedByText $Selection) for commit [``$short``](https://github.com/$repo/commit/$sha).")
-    $lines.Add('')
+    if (-not $OmitRequester) {
+        $lines.Add("> $(Get-RunTestsRequesterText $Requester) &#x2014; $(Get-RunTestsSelectedByText $Selection) for commit [``$short``](https://github.com/$repo/commit/$sha).")
+        $lines.Add('')
+    }
     $lines.Add('<p align="left">')
     $lines.Add((Get-RunTestsBadge 'Result' $status.badge $status.color))
     $lines.Add((Get-RunTestsBadge 'Platforms' (Get-RunTestsPlatformText $Selection)))
@@ -925,6 +929,7 @@ function New-RunTestsCombinedComment {
         [Parameter(Mandatory)][string]$WorkflowRunUrl,
         [string[]]$ModelNames,
         [string]$Requester,
+        [switch]$OmitRequester,
         [string[]]$Notes,
         [switch]$SelectionOnly
     )
@@ -999,8 +1004,10 @@ function New-RunTestsCombinedComment {
     $lines.Add('')
     $lines.Add('## Selected Tests')
     $lines.Add('')
-    $lines.Add("> $(Get-RunTestsRequesterText $Requester) &#x2014; AI-selected $($kinds -join ' and ')$by for commit [``$short``](https://github.com/$repo/commit/$sha).")
-    $lines.Add('')
+    if (-not $OmitRequester) {
+        $lines.Add("> $(Get-RunTestsRequesterText $Requester) &#x2014; AI-selected $($kinds -join ' and ')$by for commit [``$short``](https://github.com/$repo/commit/$sha).")
+        $lines.Add('')
+    }
     $lines.Add('<p align="left">')
     $lines.Add((Get-RunTestsBadge 'Result' 'RUNNING' '9a6700'))
     $lines.Add((Get-RunTestsBadge 'Platforms' $platformText))
@@ -1048,6 +1055,8 @@ function Update-RunTestsCombinedOverview {
     suite sections (their `run-tests-result` and `run-tests-overview` markers).
     #>
     param([Parameter(Mandatory)][string]$Body)
+    # Comments posted before the overview table existed keep a Result badge per section; leave them.
+    if (-not $Body.Contains('<!-- run-tests-overview -->')) { return $Body }
     $rows = [System.Collections.Generic.List[string]]::new()
     $results = [System.Collections.Generic.List[string]]::new()
     foreach ($section in Get-RunTestsCommentSections $Body) {
@@ -1251,6 +1260,83 @@ function New-RunTestsRunCheckUpdate {
     return $update
 }
 
+function Publish-RunTestsStatus {
+    <#
+    .SYNOPSIS
+    Sets a commit status. /review run-tests reports through commit statuses rather than check runs:
+    check runs created with the workflow token are filed under an unrelated workflow of the commit
+    and shown as "<that workflow> / <name>", while a status shows under exactly its context.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Repository, [Parameter(Mandatory)][string]$Sha,
+        [Parameter(Mandatory)][string]$Context, [Parameter(Mandatory)][ValidateSet('pending', 'success', 'failure', 'error')][string]$State,
+        [string]$Description, [string]$TargetUrl
+    )
+    $body = [ordered]@{ context = $Context; state = $State }
+    if ($Description) { $body.description = Format-RunTestsText $Description 140 }
+    if ($TargetUrl) { $body.target_url = $TargetUrl }
+    $body | ConvertTo-Json -Depth 3 | & gh api -X POST "repos/$Repository/statuses/$Sha" --input - | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not set status '$Context' on $Sha." }
+}
+
+function Get-RunTestsStatuses {
+    <#
+    .SYNOPSIS
+    The latest commit status per context on a commit, or $null when they cannot be read.
+    #>
+    param([Parameter(Mandatory)][string]$Repository, [Parameter(Mandatory)][string]$Sha)
+    $raw = & gh api --paginate --slurp "repos/$Repository/commits/$Sha/status?per_page=100"
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not list commit statuses on $Sha."; return $null }
+    return , @(($raw -join "`n") | ConvertFrom-Json -Depth 20 | ForEach-Object { $_.statuses } | Where-Object { $_ })
+}
+
+function New-RunTestsRunStatus {
+    <#
+    .SYNOPSIS
+    The "maui-pr-uitests (selected run)" commit status from the build's current state.
+    #>
+    param([Parameter(Mandatory)]$Build, [Parameter(Mandatory)]$Results)
+    $state = if (-not $Results.completed) { 'pending' } else {
+        switch ($Results.result) { 'succeeded' { 'success' } 'canceled' { 'error' } default { 'failure' } }
+    }
+    return [pscustomobject]@{
+        context = $script:RunTestsRunCheckName; state = $state
+        description = "#$($Build.id) $($Results.headline)"; target_url = [string]$Build._links.web.href
+    }
+}
+
+function New-RunTestsJobStatuses {
+    <#
+    .SYNOPSIS
+    One commit status per job of the dispatched build, for the PR head.
+
+    .DESCRIPTION
+    The build runs on a run-tests/* dispatch commit, so Azure Pipelines reports its jobs there and
+    the PR's checks panel never shows them. These mirror each job as "maui-pr-uitests (Android
+    UITests ... Shell1)" with its state and a link to its log. Commit statuses, not check runs:
+    check runs created with the workflow token are filed under an unrelated workflow of the commit
+    and shown as "<that workflow> / <name>"; a status shows under exactly this name.
+    #>
+    param([Parameter(Mandatory)]$Build, [Parameter(Mandatory)]$Results)
+    $buildUrl = [string]$Build._links.web.href
+    $run = "$($script:RunTestsPipelineName) #$($Build.id)"
+    return @($Results.jobs | ForEach-Object {
+            $state, $text = switch ($_.result) {
+                { $_ -in 'succeeded', 'succeededWithIssues' } { 'success', 'Succeeded' }
+                'failed' { 'failure', 'Failed' }
+                { $_ -in 'canceled', 'abandoned' } { 'error', 'Canceled' }
+                'pending' { 'pending', 'Queued' }
+                default { 'pending', 'Running' }
+            }
+            [pscustomobject][ordered]@{
+                context = Format-RunTestsText "$($script:RunTestsCheckPrefix) ($($_.name))" 200
+                state = $state
+                target_url = $(if ($_.url) { [string]$_.url } else { $buildUrl })
+                description = "$text in $run (selected by /review)"
+            }
+        })
+}
+
 function Get-RunTestsStatus {
     param($Selection, $Build, [string]$QueueError, $Results)
     if ($QueueError) {
@@ -1278,7 +1364,7 @@ function Get-RunTestsStatus {
             }
         }
     }
-    return @{ state = 'running'; badge = 'RUNNING'; color = '9a6700'; line = "&#x23F3; $link is running. The ``$($script:RunTestsRunCheckName)`` check on this PR follows it, and this comment updates when it finishes." }
+    return @{ state = 'running'; badge = 'RUNNING'; color = '9a6700'; line = "&#x23F3; $link is running. The ``$($script:RunTestsRunCheckName)`` status on this PR follows it, and this comment updates when it finishes." }
 }
 
 function ConvertTo-RunTestsResults {

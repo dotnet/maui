@@ -12,6 +12,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	public abstract class SelectableViewHolder : RecyclerView.ViewHolder, global::Android.Views.View.IOnClickListener
 	{
 		bool _isSelected;
+		// Whether the item view and its content show _isSelected; see UpdateIsSelected.
+		bool _isSelectionApplied;
 		Drawable _selectedDrawable;
 		Drawable _selectableItemDrawable;
 		bool _isSelectionEnabled;
@@ -46,6 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			set
 			{
 				_isSelected = value;
+				_isSelectionApplied = true;
 
 				SetSelectionStates(_isSelected);
 
@@ -54,6 +57,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				OnSelectedChanged();
 			}
 		}
+
+		/// <summary>
+		/// Sets <see cref="IsSelected"/>, unless the item view and its content already show <paramref name="isSelected"/>.
+		/// </summary>
+		/// <remarks>
+		/// The adapter sets the selection of every item it binds or recycles, and with selection off it is always false:
+		/// applying a value the item already shows would only repeat four calls into Java.
+		/// </remarks>
+		internal void UpdateIsSelected(bool isSelected)
+		{
+			if (_isSelectionApplied && _isSelected == isSelected)
+			{
+				return;
+			}
+
+			IsSelected = isSelected;
+		}
+
+		/// <summary>
+		/// Makes the next <see cref="UpdateIsSelected"/> apply the selection, because the item's content has been replaced.
+		/// </summary>
+		internal void InvalidateIsSelected() => _isSelectionApplied = false;
 
 		protected virtual bool UseDefaultSelectionColor => true;
 

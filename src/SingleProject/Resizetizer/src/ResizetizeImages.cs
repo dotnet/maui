@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Resizetizer
 		[Output]
 		public ITaskItem[] CopiedResources { get; set; }
 
+		[Output]
+		public bool OutputsUpdated { get; set; }
+
 		public string IsMacEnabled { get; set; }
 
 		public ILogger Logger => this;
@@ -42,6 +45,9 @@ namespace Microsoft.Maui.Resizetizer
 
 		public override System.Threading.Tasks.Task ExecuteAsync()
 		{
+			OutputsUpdated = false;
+			CopiedResources = Array.Empty<ITaskItem>();
+
 			intermediateOutputPath = TaskEnvironment.GetAbsolutePath(IntermediateOutputPath);
 			inputsFile = string.IsNullOrEmpty(InputsFile) ? InputsFile : TaskEnvironment.GetAbsolutePath(InputsFile);
 			retryPolicy = FileRetryPolicy.FromEnvironment(TaskEnvironment);
@@ -104,7 +110,10 @@ namespace Microsoft.Maui.Resizetizer
 
 			var copiedResources = new List<TaskItem>();
 
-			foreach (var img in resizedImages)
+			foreach (var img in resizedImages
+				.OrderBy(img => img.Filename, StringComparer.Ordinal)
+				.ThenBy(img => img.Dpi.Path, StringComparer.Ordinal)
+				.ThenBy(img => img.Dpi.Scale))
 			{
 				var attr = new Dictionary<string, string>(StringComparer.Ordinal);
 				string fullPath = Path.GetFullPath(TaskEnvironment.GetAbsolutePath(img.Filename).Value);
@@ -121,8 +130,12 @@ namespace Microsoft.Maui.Resizetizer
 				copiedResources.Add(new TaskItem(itemSpec, attr));
 				// Make sure the file is not readonly
 				Utils.SetWriteable(fullPath);
-				// force the date time so we never update an image if its not changed.
-				File.SetLastWriteTimeUtc(new AbsolutePath(fullPath), DateTime.UtcNow);
+
+				if (!img.WasUpToDate)
+				{
+					OutputsUpdated = true;
+					File.SetLastWriteTimeUtc(new AbsolutePath(fullPath), DateTime.UtcNow);
+				}
 			}
 
 			CopiedResources = copiedResources.ToArray();
@@ -156,9 +169,9 @@ namespace Microsoft.Maui.Resizetizer
 			if (hasDuplicates)
 			{
 				if (ThrowsErrorOnDuplicateOutput)
-					Log.LogError(builder.ToString());
+					LogError(builder.ToString());
 				else
-					Log.LogMessage(builder.ToString());
+					LogMessage(builder.ToString());
 			}
 
 			return imagesPairs.Values;
@@ -224,7 +237,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				if (Resizer.IsUpToDate(appIconSourceFiles, destination, inputsFile, Logger, img.ItemSpec))
 				{
-					resizedImages.Add(new ResizedImageInfo() { Dpi = dpi, Filename = destination });
+					resizedImages.Add(new ResizedImageInfo() { Dpi = dpi, Filename = destination, WasUpToDate = true });
 					continue;
 				}
 
@@ -265,7 +278,7 @@ namespace Microsoft.Maui.Resizetizer
 
 		void ILogger.Log(string message)
 		{
-			Log?.LogMessage(message);
+			LogMessage(message);
 		}
 	}
 }

@@ -431,7 +431,6 @@ namespace Microsoft.Maui.Controls
 		protected override void InvalidateMeasure()
 		{
 			base.InvalidateMeasure();
-			(this as IView)?.InvalidateMeasure();
 		}
 
 		protected override void OnBindingContextChanged()

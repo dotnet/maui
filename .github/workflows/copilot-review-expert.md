@@ -17,6 +17,8 @@ on:
   issue_comment:
     types: [created]
   roles: [admin, maintain, write]
+  # maui-expert-autopilot dispatches the next review round with GITHUB_TOKEN.
+  bots: ["github-actions[bot]"]
   reaction: none
   status-comment: false
   permissions:
@@ -29,6 +31,10 @@ on:
         # Slash-command dispatch cannot require a manual input; intake enforces it.
         required: false
         type: number
+      requested_by:
+        description: Maintainer who started a maui-expert-autopilot loop (set by maui-expert-autopilot)
+        required: false
+        type: string
   steps:
     - name: Authorize exact expert-review command
       id: command
@@ -49,18 +55,24 @@ on:
             const comment = context.payload.comment;
             if (context.payload.action !== 'created' || !context.payload.issue?.pull_request ||
                 comment?.user?.type !== 'User' || comment.user.login !== context.actor ||
-                !/^\s*\/review\s+expert-review(?:er)?(?:-with-gate)?\s*$/i.test(comment.body ?? '')) return;
+                !/^\s*\/review\s+expert-review(?:er)?\s*$/i.test(comment.body ?? '')) return;
             number = context.payload.issue.number;
             actor = comment.user.login;
           } else if (context.eventName === 'workflow_dispatch') {
             number = Number(context.payload.inputs.pr_number);
             actor = context.actor;
+            // maui-expert-autopilot dispatches as github-actions[bot] (only workflows in this repository can)
+            // on behalf of the maintainer who started the loop; that maintainer's access is checked below.
+            if (actor === 'github-actions[bot]' && context.payload.sender?.type === 'Bot') {
+              actor = String(context.payload.inputs.requested_by || '');
+            }
           } else {
             return;
           }
           if (!Number.isSafeInteger(number) || number < 1 || number > 2147483647) {
             throw new Error('Expert review requires a positive integer PR number.');
           }
+          if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(actor)) return;
           const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({
             ...context.repo, username: actor
           });
@@ -181,6 +193,134 @@ jobs:
             -Stage Complete -PRNumber "$PR_NUMBER" -Repository "$GITHUB_REPOSITORY" \
             -ContextDirectory "$RUNNER_TEMP/expert-context" \
             -ResultDirectory "$RUNNER_TEMP/expert-publication"
+  autopilot_failed:
+    # maui-expert-autopilot started this run; if it fails, retry once, then stop the loop visibly instead of stalling.
+    # Any path that doesn't hand back to the loop counts, including a failed threat detection that skips publishing.
+    needs: [pre_activation, activation, agent, safe_outputs, complete_request, autopilot_next]
+    if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.requested_by != '' && needs.autopilot_next.result != 'success'
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
+    # Room for the rate-limit wait.
+    timeout-minutes: 25
+    steps:
+      - name: Retry or stop maui-expert-autopilot
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+        with:
+          script: |
+            // Every error is reported on the PR, pinging the maintainer who started the loop.
+            const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const collectErrors = async () => {
+              const lines = [];
+              let rateLimited = false;
+              try {
+                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
+                for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
+                  const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
+                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  for (const raw of log.split('\n')) {
+                    const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+                    // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
+                    const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
+                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
+                      lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
+                    if (lines.length >= 8) break;
+                  }
+                }
+              } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited };
+            };
+            const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
+              const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
+              const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
+              const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
+              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // A repeated wait updates its comment instead of pinging again.
+              const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
+              if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+              for (const c of status)
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
+            };
+
+            const number = Number(process.env.PR_NUMBER);
+            if (!Number.isSafeInteger(number) || number < 1) return;
+            const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+            if (!labels.some(l => l.name === 's/autopilot-running')) {
+              // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              return;
+            }
+            const errors = await collectErrors();
+            const rateLimited = errors.rateLimited;
+            const requester = process.env.REQUESTED_BY;
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+            const loopStart = comments.filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
+              (c.user?.login === 'github-actions[bot]' && (c.body || '').startsWith('## MAUI Autopilot — Started'))).map(c => c.created_at).sort().pop() || '';
+            // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
+            if (rateLimited && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for the Copilot API rate limit', 'The MAUI expert review hit the Copilot API rate limit (429). The loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
+              core.info('The Copilot API rate limit was hit; waiting 15 minutes before trying again.');
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+              return core.info(`#${number}: rate limited; trying again.`);
+            }
+            // One automatic retry: a single flaky run should not end an autonomous loop.
+            if (!labels.some(l => l.name === 's/autopilot-retrying')) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-retrying', color: 'BFD4F2',
+                description: 'maui-expert-autopilot: retrying a step that failed once' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-retrying'] });
+              await reportError(number, 'Retrying', '❌ The MAUI expert review failed. The loop retries it once.', requester, errors);
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+              return core.info(`#${number}: retrying once.`);
+            }
+            for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+            await reportError(number, 'Stopped', `❌ The MAUI expert review failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`, requester, errors);
+            await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
+              description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
+            await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+  autopilot_next:
+    # maui-expert-autopilot loop: while it runs on this PR, let it decide the next step.
+    needs: [pre_activation, activation, complete_request]
+    if: needs.complete_request.result == 'success' && !cancelled()
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
+    timeout-minutes: 3
+    steps:
+      - name: Continue maui-expert-autopilot
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.pre_activation.outputs.review_pr }}
+        with:
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+            if (!labels.some(l => l.name === 's/autopilot-running')) {
+              // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              return core.info(`#${number}: maui-expert-autopilot is not running.`);
+            }
+            if (labels.some(l => l.name === 's/autopilot-retrying'))
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-retrying' }).catch(() => {});
+            await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+              ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+            core.info(`#${number}: maui-expert-autopilot continues.`);
 safe-outputs:
   runs-on: ubuntu-latest
   needs: [publication_context]
@@ -503,7 +643,8 @@ the write. An invalid inline anchor fails the entire transaction: it never
 falls back to finding text in the review body.
 It publishes only actionable
 inline comments and submits one COMMENT review with a compact trusted receipt:
-`Expert Review - N findings` and a link to the reviewed commit. It also counts
+`Expert Review - N findings` (or `No findings` / `No more findings` after an
+earlier expert review) and a link to the reviewed commit. It also counts
 Behavioral Change Disclosure findings as breaking changes and lists their
 locations as links into the reviewed commit, never their text. Completed
 zero-finding reviews also post this receipt so the requester can see the run.

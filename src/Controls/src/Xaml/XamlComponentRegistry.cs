@@ -27,11 +27,6 @@ public static class XamlComponentRegistry
 	// ConditionalWeakTable allows the page instance to be GC'd; its entry is then automatically removed.
 	static readonly ConditionalWeakTable<object, ComponentMap> s_table = new();
 
-	// Secondary index for GetInstances. ConditionalWeakTable is not enumerable on netstandard2.0,
-	// so we maintain a per-type list of weak references to page instances.
-	static readonly object s_instancesLock = new();
-	static readonly Dictionary<Type, List<WeakReference<object>>> s_instancesByType = new();
-
 	/// <summary>
 	/// Registers (or replaces) a component under <paramref name="nodeId"/> for the given <paramref name="page"/> instance.
 	/// Called from generated <c>InitializeComponent()</c>.
@@ -49,16 +44,10 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(component));
 
 		var map = s_table.GetOrCreateValue(page);
-		bool firstRegistration;
 		lock (map)
 		{
-			firstRegistration = map.IsNew;
-			map.IsNew = false;
 			map.Set(nodeId, component);
 		}
-
-		if (firstRegistration)
-			TrackInstance(page);
 	}
 
 	/// <summary>
@@ -75,16 +64,10 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(component));
 
 		var map = s_table.GetOrCreateValue(page);
-		bool firstRegistration;
 		lock (map)
 		{
-			firstRegistration = map.IsNew;
-			map.IsNew = false;
 			map.AddTemplateComponent(nodeId, component);
 		}
-
-		if (firstRegistration)
-			TrackInstance(page);
 	}
 
 	/// <summary>
@@ -165,23 +148,13 @@ public static class XamlComponentRegistry
 		if (pageType is null)
 			throw new ArgumentNullException(nameof(pageType));
 
-		List<WeakReference<object>>? weakList;
-		lock (s_instancesLock)
+		List<object>? result = null;
+		foreach (var entry in s_table)
 		{
-			if (!s_instancesByType.TryGetValue(pageType, out weakList))
-				return Array.Empty<object>();
-
-			// Snapshot for safe iteration outside the lock
-			weakList = new List<WeakReference<object>>(weakList);
+			if (entry.Key.GetType() == pageType)
+				(result ??= new List<object>()).Add(entry.Key);
 		}
-
-		var result = new List<object>(weakList.Count);
-		foreach (var weakRef in weakList)
-		{
-			if (weakRef.TryGetTarget(out var instance))
-				result.Add(instance);
-		}
-		return result;
+		return result ?? (IReadOnlyList<object>)Array.Empty<object>();
 	}
 
 	/// <summary>
@@ -194,7 +167,6 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(page));
 
 		s_table.Remove(page);
-		UntrackInstance(page);
 	}
 
 	/// <summary>
@@ -429,48 +401,6 @@ public static class XamlComponentRegistry
 			&& live.CanCascade == replacement.CanCascade
 			&& live.BaseResourceKey == replacement.BaseResourceKey;
 
-	static void TrackInstance(object page)
-	{
-		var type = page.GetType();
-		lock (s_instancesLock)
-		{
-			if (!s_instancesByType.TryGetValue(type, out var list))
-			{
-				list = new List<WeakReference<object>>();
-				s_instancesByType[type] = list;
-			}
-
-			// Prune dead entries while we have the lock
-			for (int i = list.Count - 1; i >= 0; i--)
-			{
-				if (!list[i].TryGetTarget(out _))
-					list.RemoveAt(i);
-			}
-
-			list.Add(new WeakReference<object>(page));
-		}
-	}
-
-	static void UntrackInstance(object page)
-	{
-		var type = page.GetType();
-		lock (s_instancesLock)
-		{
-			if (!s_instancesByType.TryGetValue(type, out var list))
-				return;
-
-			for (int i = list.Count - 1; i >= 0; i--)
-			{
-				if (!list[i].TryGetTarget(out var target) || ReferenceEquals(target, page))
-					list.RemoveAt(i);
-			}
-
-			// Prune the Type key when no instances remain
-			if (list.Count == 0)
-				s_instancesByType.Remove(type);
-		}
-	}
-
 	/// <summary>
 	/// Per-page map from nodeId → weak reference to component.
 	/// Separate type so it can be the value in <see cref="ConditionalWeakTable{TKey,TValue}"/>.
@@ -481,9 +411,6 @@ public static class XamlComponentRegistry
 
 		readonly Dictionary<string, WeakReference<object>> _entries = new(StringComparer.Ordinal);
 		readonly Dictionary<string, List<WeakReference<object>>> _templateEntries = new(StringComparer.Ordinal);
-
-		/// <summary>True until the first call to <see cref="Set"/>, used to detect first registration.</summary>
-		public bool IsNew { get; set; } = true;
 
 		public void Set(string nodeId, object component)
 		{

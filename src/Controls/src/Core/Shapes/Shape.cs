@@ -353,7 +353,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		internal void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 
 			// TODO: not using this.GetPath().Bounds.Size;
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves

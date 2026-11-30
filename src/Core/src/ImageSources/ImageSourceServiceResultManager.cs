@@ -11,7 +11,7 @@ using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformImage = System.Object;
 using PlatformView = System.Object;
 #endif
@@ -76,6 +76,33 @@ namespace Microsoft.Maui
 
 			IsResolutionDependent = false;
 			CurrentResolution = 1.0f;
+		}
+
+		/// <summary>
+		/// Records the result of the load that is in progress as soon as its image is shown, so that a load that is
+		/// started before it completes releases (or keeps) it.
+		/// </summary>
+		public void SetResult(IDisposable result) =>
+			_sourceResult = result;
+
+		/// <summary>
+		/// Takes the result of the completed load, so that starting the next load does not release it.
+		/// </summary>
+		public IDisposable? DetachResult()
+		{
+			var result = _sourceResult;
+			_sourceResult = null;
+			return result;
+		}
+
+		/// <summary>
+		/// Replaces the result of the completed load with another image of the same source (for example decoded at a larger size).
+		/// </summary>
+		public void ReplaceResult(IDisposable result)
+		{
+			var previous = _sourceResult;
+			_sourceResult = result;
+			previous?.Dispose();
 		}
 
 		public void Reset()

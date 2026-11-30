@@ -7,7 +7,6 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using SkiaSharp;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -175,6 +174,111 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
 
 				Assert.True(LogMessageEvents.Any(x => x.Message.Contains("Skipping ", StringComparison.OrdinalIgnoreCase)), $"Image generation should have been skipped.");
+			}
+
+			[Fact]
+			public void SkippedOutputsPreserveTheirLastWriteTimes()
+			{
+				Directory.CreateDirectory(DestinationDirectory);
+
+				var source = Path.Combine(DestinationDirectory, "camera.png");
+				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "camera.png"), source);
+
+				var inputsFile = Path.Combine(DestinationDirectory, "mauiimage.inputs");
+				File.WriteAllText(inputsFile, "ResizeQuality=Auto");
+
+				var item = new TaskItem(source);
+				var task = GetNewTask(item);
+				task.InputsFile = inputsFile;
+
+				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				Assert.True(task.OutputsUpdated);
+
+				var stableOutputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+				File.SetLastWriteTimeUtc(source, stableOutputTime.AddDays(-1));
+				File.SetLastWriteTimeUtc(inputsFile, stableOutputTime.AddDays(-1));
+
+				foreach (var output in task.CopiedResources)
+					File.SetLastWriteTimeUtc(output.ItemSpec, stableOutputTime);
+
+				LogErrorEvents.Clear();
+				LogMessageEvents.Clear();
+
+				task = GetNewTask(item);
+				task.InputsFile = inputsFile;
+
+				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				Assert.False(task.OutputsUpdated);
+				Assert.Contains(LogMessageEvents, e => e.Message.Contains("Skipping ", StringComparison.OrdinalIgnoreCase));
+				Assert.All(task.CopiedResources, output =>
+					Assert.Equal(
+						stableOutputTime,
+						File.GetLastWriteTimeUtc(output.ItemSpec)));
+			}
+
+			[Fact]
+			public void SkippedAppIconOutputsPreserveTheirLastWriteTimes()
+			{
+				Directory.CreateDirectory(DestinationDirectory);
+
+				var background = Path.Combine(DestinationDirectory, "dotnet_background.svg");
+				var foreground = Path.Combine(DestinationDirectory, "dotnet_foreground.svg");
+				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "dotnet_background.svg"), background);
+				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "dotnet_foreground.svg"), foreground);
+
+				var inputsFile = Path.Combine(DestinationDirectory, "mauiimage.inputs");
+				File.WriteAllText(inputsFile, "ResizeQuality=Auto");
+
+				var item = new TaskItem(background, new Dictionary<string, string>
+				{
+					["IsAppIcon"] = bool.TrueString,
+					["ForegroundFile"] = foreground,
+					["Link"] = "appicon",
+				});
+				var task = GetNewTask(item);
+				task.InputsFile = inputsFile;
+
+				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				Assert.True(task.OutputsUpdated);
+
+				var stableOutputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+				File.SetLastWriteTimeUtc(background, stableOutputTime.AddDays(-1));
+				File.SetLastWriteTimeUtc(foreground, stableOutputTime.AddDays(-1));
+				File.SetLastWriteTimeUtc(inputsFile, stableOutputTime.AddDays(-1));
+
+				foreach (var output in task.CopiedResources)
+					File.SetLastWriteTimeUtc(output.ItemSpec, stableOutputTime);
+
+				LogErrorEvents.Clear();
+				LogMessageEvents.Clear();
+
+				task = GetNewTask(item);
+				task.InputsFile = inputsFile;
+
+				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				Assert.False(task.OutputsUpdated);
+				Assert.Contains(LogMessageEvents, e => e.Message.Contains("Skipping ", StringComparison.OrdinalIgnoreCase));
+				Assert.All(task.CopiedResources, output =>
+					Assert.Equal(
+						stableOutputTime,
+						File.GetLastWriteTimeUtc(output.ItemSpec)));
+			}
+
+			[Fact]
+			public void CopiedResourcesUseDeterministicPathOrder()
+			{
+				var names = new[] { "zebra", "alpha", "middle", "beta" };
+				var items = names
+					.Select(name => new TaskItem(
+						"images/camera.png",
+						new Dictionary<string, string> { ["Link"] = name }))
+					.ToArray();
+
+				var task = GetNewTask(items);
+				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+
+				var paths = task.CopiedResources.Select(item => item.ItemSpec.Replace('\\', '/')).ToArray();
+				Assert.Equal(paths.OrderBy(path => path, StringComparer.Ordinal), paths);
 			}
 
 			[Fact]
