@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Graphics.Platform
 	{
 		public float Alpha { get; set; } = 1;
 		private global::Android.Graphics.Paint _fillPaint;
+		private bool _fillPaintHasShader;
 		private global::Android.Graphics.Paint _strokePaint;
 		private IFont _font;
 		private TextPaint _fontPaint;
@@ -34,14 +35,30 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public PlatformCanvasState(PlatformCanvasState prototype) : base(prototype)
 		{
+			CopyPlatformStateFrom(prototype);
+		}
+
+		/// <summary>
+		/// Makes this state a copy of <paramref name="prototype"/>, as the copy constructor does,
+		/// but copies the prototype's paints into this state's existing paints instead of creating new ones.
+		/// </summary>
+		internal void CopyFrom(PlatformCanvasState prototype)
+		{
+			CopyCanvasStateFrom(prototype);
+			CopyPlatformStateFrom(prototype);
+		}
+
+		void CopyPlatformStateFrom(PlatformCanvasState prototype)
+		{
 			Alpha = prototype.Alpha;
 			_strokeColor = prototype._strokeColor;
 			_fillColor = prototype._fillColor;
 			_fontColor = prototype._fontColor;
 
-			_fontPaint = new TextPaint(prototype.FontPaint);
-			_fillPaint = new global::Android.Graphics.Paint(prototype.FillPaint);
-			_strokePaint = new global::Android.Graphics.Paint(prototype.StrokePaint);
+			_fontPaint = CopyPaint(_fontPaint, prototype.FontPaint);
+			_fillPaint = CopyPaint(_fillPaint, prototype.FillPaint);
+			_strokePaint = CopyPaint(_strokePaint, prototype.StrokePaint);
+			_fillPaintHasShader = prototype._fillPaintHasShader;
 			_font = prototype._font;
 			_fontSize = prototype._fontSize;
 			_scaleX = prototype._scaleX;
@@ -50,12 +67,43 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_isBlurred = prototype._isBlurred;
 			_blurRadius = prototype._blurRadius;
+			// The copied paints already use the prototype's blur filter.
+			_blurFilter?.Dispose();
+			_blurFilter = null;
 
 			_shadowed = prototype._shadowed;
 			_shadowColor = prototype._shadowColor;
 			_shadowX = prototype._shadowX;
 			_shadowY = prototype._shadowY;
 			_shadowBlur = prototype._shadowBlur;
+		}
+
+		static global::Android.Graphics.Paint CopyPaint(global::Android.Graphics.Paint paint, global::Android.Graphics.Paint source)
+		{
+			if (paint is null)
+				return new global::Android.Graphics.Paint(source);
+
+			paint.Set(source);
+			return paint;
+		}
+
+		static TextPaint CopyPaint(TextPaint paint, TextPaint source)
+		{
+			if (paint is null)
+				return new TextPaint(source);
+
+			paint.Set(source);
+			return paint;
+		}
+
+		/// <summary>
+		/// Releases what this state's paints reference but no longer need while the state waits to be reused.
+		/// </summary>
+		internal void PrepareForReuse()
+		{
+			// A bitmap shader would keep its bitmap alive.
+			if (_fillPaintHasShader)
+				SetFillPaintShader(null);
 		}
 
 		public Color StrokeColor
@@ -323,6 +371,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public void SetFillPaintShader(Shader shader)
 		{
 			FillPaint.SetShader(shader);
+			_fillPaintHasShader = shader is not null;
 		}
 
 		public void SetFillPaintFilterBitmap(bool value)
