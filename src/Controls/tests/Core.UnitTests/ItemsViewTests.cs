@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Devices;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -56,6 +57,76 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			bindingContext = new object();
 			itemsView.BindingContext = bindingContext;
 			Assert.Equal(itemsView.BindingContext, linearItemsLayout.BindingContext);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void DisconnectingItemsViewNotifiesOwnerBeforeLiveCell(bool disconnectThroughTree, bool orphanDuringTeardown)
+		{
+			var ownerHandler = new TrackingItemsViewHandler();
+			var itemsView = new CollectionView { Handler = ownerHandler };
+			var cell = new Button { Handler = new HandlerStub() };
+			itemsView.AddLogicalChild(cell);
+			itemsView.TrackTemplatedItemView(cell);
+			if (orphanDuringTeardown)
+				ownerHandler.NativeTeardown = () => itemsView.RemoveLogicalChild(cell);
+
+			var notifications = new List<string>();
+			itemsView.HandlerChanged += (_, _) => notifications.Add("owner");
+			cell.HandlerChanged += (_, _) => notifications.Add("cell");
+
+			if (disconnectThroughTree)
+				itemsView.DisconnectHandlers();
+			else
+				itemsView.Handler.DisconnectHandler();
+
+			Assert.Equal(new[] { "owner", "cell" }, notifications);
+			Assert.Null(itemsView.Handler);
+			Assert.Null(cell.Handler);
+		}
+
+		[Fact]
+		public void ReplacingItemsViewHandlerCleansUpOldCellsBeforeConnectingReplacement()
+		{
+			var itemsView = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var oldCell = new Button { Handler = new HandlerStub() };
+			itemsView.AddLogicalChild(oldCell);
+			itemsView.TrackTemplatedItemView(oldCell);
+
+			var newCell = new Button { Handler = new HandlerStub() };
+			var newCellHandler = newCell.Handler;
+			var replacement = new TrackingItemsViewHandler
+			{
+				NativeConnect = () =>
+				{
+					Assert.Null(oldCell.Handler);
+					itemsView.AddLogicalChild(newCell);
+					itemsView.TrackTemplatedItemView(newCell);
+				}
+			};
+
+			itemsView.Handler = replacement;
+
+			Assert.Same(replacement, itemsView.Handler);
+			Assert.Same(newCellHandler, newCell.Handler);
+		}
+
+		class TrackingItemsViewHandler() : ViewHandler<ItemsView, object>(new PropertyMapper<IView>())
+		{
+			public Action NativeConnect { get; set; }
+			public Action NativeTeardown { get; set; }
+
+			protected override object CreatePlatformView() => new object();
+
+			protected override void ConnectHandler(object platformView) => NativeConnect?.Invoke();
+
+			protected override void DisconnectHandler(object platformView) => NativeTeardown?.Invoke();
+
+			private protected override void OnDisconnected(IElement oldVirtualView) =>
+				((ItemsView)oldVirtualView).DisconnectTemplatedItemViews();
 		}
 	}
 }

@@ -88,6 +88,43 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID || IOS || MACCATALYST
 		[Fact]
+		public async Task DisconnectingCollectionViewClearsOwnerHandlerBeforeLiveCellNotification()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", HeightRequest = 50 }),
+				ItemsSource = new[] { "Item" }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+			{
+				Label cell = null;
+				await AssertEventually(() =>
+				{
+					cell = ((IVisualTreeElement)collectionView).GetVisualChildren().OfType<Label>()
+						.FirstOrDefault(label => label.Handler is not null);
+					return cell is not null;
+				});
+				Assert.Same(collectionView, cell.Parent);
+
+				bool notified = false;
+				cell.HandlerChanged += (_, _) =>
+				{
+					Assert.Null(collectionView.Handler);
+					notified = true;
+				};
+
+				collectionView.DisconnectHandlers();
+
+				Assert.True(notified);
+				Assert.Null(cell.Handler);
+			});
+		}
+
+		[Fact]
 		public async Task DisconnectingHandlerDisconnectsCellViewsRemovedFromLogicalChildren()
 		{
 			SetupBuilder();

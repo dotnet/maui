@@ -162,11 +162,15 @@ namespace Microsoft.Maui.Handlers
 		{
 			OnDisconnectHandler(platformView);
 
-			// VirtualView has already been changed over to a new handler
-			if (VirtualView != null && VirtualView.Handler == this)
-				VirtualView.Handler = null;
+			var oldVirtualView = VirtualView;
+			// Do not clear the handler if the virtual view has already switched to a new one.
+			if (oldVirtualView?.Handler == this)
+				oldVirtualView.Handler = null;
 
 			VirtualView = null;
+
+			if (oldVirtualView is not null)
+				OnDisconnected(oldVirtualView);
 		}
 
 		void IElementHandler.DisconnectHandler()
@@ -190,6 +194,11 @@ namespace Microsoft.Maui.Handlers
 
 		// Runs while PlatformView is still set, so overrides can use it to unwind platform state.
 		private protected virtual void OnDisconnecting()
+		{
+		}
+
+		// Runs after the virtual view has released this handler.
+		private protected virtual void OnDisconnected(IElement oldVirtualView)
 		{
 		}
 	}

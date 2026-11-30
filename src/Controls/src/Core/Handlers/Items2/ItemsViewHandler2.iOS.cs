@@ -47,7 +47,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			Controller?.DisposeItemsSource();
 			Controller?.DisposeObserver();
 			base.DisconnectHandler(platformView);
-			ItemsView.DisconnectTemplatedItemViews();
+		}
+
+		private protected override void OnDisconnected(IElement oldVirtualView)
+		{
+			((TItemsView)oldVirtualView).DisconnectTemplatedItemViews();
 		}
 
 		protected override void ConnectHandler(UIView platformView)
