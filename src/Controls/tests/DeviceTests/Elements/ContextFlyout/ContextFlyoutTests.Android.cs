@@ -77,12 +77,13 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
-					var popup = GetProgrammaticPopup(target);
-					await AssertEventually(() => IsPopupShowing(popup));
+					using var popupHelper = GetPopupHelper(GetProgrammaticPopup(target));
+					await AssertEventually(() => IsPopupHelperShowing(popupHelper));
 
 					FlyoutBase.SetContextFlyout(label, replace ? new MenuFlyout { new MenuFlyoutItem { Text = "Replacement" } } : null);
 
 					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+					await AssertEventually(() => !IsPopupHelperShowing(popupHelper));
 				}
 				finally
 				{
@@ -102,14 +103,15 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
-					var popup = GetProgrammaticPopup(target);
-					await AssertEventually(() => IsPopupShowing(popup));
+					using var popupHelper = GetPopupHelper(GetProgrammaticPopup(target));
+					await AssertEventually(() => IsPopupHelperShowing(popupHelper));
 					Assert.True(target.IsAttachedToWindow);
 
 					((IElementHandler)handler).DisconnectHandler();
 
 					Assert.True(target.IsAttachedToWindow);
 					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+					await AssertEventually(() => !IsPopupHelperShowing(popupHelper));
 				}
 				finally
 				{
@@ -269,11 +271,22 @@ namespace Microsoft.Maui.DeviceTests
 
 		static bool IsPopupShowing(PopupMenu popup)
 		{
+			using var helper = GetPopupHelper(popup);
+			return IsPopupHelperShowing(helper);
+		}
+
+		static Java.Lang.Object GetPopupHelper(PopupMenu popup)
+		{
 			// PopupMenu has no public visibility API; observe AppCompat's actual popup helper.
 			using var field = popup.Class.GetDeclaredField("mPopup");
 			field.Accessible = true;
-			using var helper = field.Get(popup);
+			var helper = field.Get(popup);
 			Assert.NotNull(helper);
+			return helper;
+		}
+
+		static bool IsPopupHelperShowing(Java.Lang.Object helper)
+		{
 			using var method = helper.Class.GetMethod("isShowing");
 			using var result = method.Invoke(helper);
 			return Assert.IsType<Java.Lang.Boolean>(result).BooleanValue();
