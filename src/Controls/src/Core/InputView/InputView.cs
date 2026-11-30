@@ -482,9 +482,11 @@ namespace Microsoft.Maui.Controls
 				if (this is Entry && Handler?.PlatformView is MauiPasswordTextBox { IsPassword: true })
 					return true;
 #endif
-				return this is Entry entry && entry.IsPassword;
+				return IsManagedPasswordInput;
 			}
 		}
+
+		private protected virtual bool IsManagedPasswordInput => false;
 
 		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
 		{

@@ -125,6 +125,8 @@ namespace Microsoft.Maui.Controls
 			set { SetValue(IsPasswordProperty, BooleanBoxes.Box(value)); }
 		}
 
+		private protected override bool IsManagedPasswordInput => IsPassword;
+
 		/// <summary>
 		/// Determines what the return key on the on-screen keyboard should look like. This is a bindable property.
 		/// </summary>
