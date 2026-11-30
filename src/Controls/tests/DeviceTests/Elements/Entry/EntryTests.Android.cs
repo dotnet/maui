@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading.Tasks;
 using Android.Text;
 using AndroidX.AppCompat.Widget;
@@ -166,6 +167,37 @@ namespace Microsoft.Maui.DeviceTests
 		{
 		}
 
+		[Fact]
+		public Task NativeTextEditUsesCustomTextTransform()
+		{
+			var entry = new TurkishEntry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), BindingMode.TwoWay, source: source));
+			return AttachAndRun<EntryHandler>(entry, handler =>
+				AssertNativeEdit(entry, source, handler.PlatformView, "i", "\u0130"));
+		}
+
+		sealed class TurkishEntry : Entry, ITextElement
+		{
+			string ITextElement.UpdateFormsText(string original, TextTransform transform) =>
+				transform == TextTransform.Uppercase
+					? (original ?? string.Empty).ToUpper(CultureInfo.GetCultureInfo("tr-TR"))
+					: UpdateFormsText(original, transform);
+		}
+
+		static void AssertNativeEdit(Entry entry, Entry source, global::Android.Widget.EditText platformEntry, string input, string expected)
+		{
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+			var text = platformEntry.EditableText;
+			text.Replace(0, text.Length(), input);
+
+			Assert.Equal(expected, platformEntry.Text);
+			Assert.Equal(expected, entry.Text);
+			Assert.Equal(expected, source.Text);
+			Assert.Equal(expected, Assert.Single(changes));
+		}
+
 		sealed class SuppressTextMappingEntryHandler : EntryHandler
 		{
 			public bool SuppressTextMapping { get; set; }
@@ -204,38 +236,33 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
 #if MATERIAL3_TEXT_TESTS
+		[Theory]
 		[Category("Material3Text")]
-		public Task Material3NonSecureNativeTextEditRaisesOneTransformedChange()
+		[InlineData(false, "d", "D")]
+		[InlineData(true, "i", "\u0130")]
+		public Task Material3NonSecureNativeTextEditRaisesOneTransformedChange(bool customTransform, string input, string expected)
 		{
 			Assert.True(RuntimeFeature.IsMaterial3Enabled);
-			return AssertHandler2NativeEdit("D");
+			return AssertHandler2NativeEdit(customTransform, input, expected);
 		}
 #else
-		public Task UnmappedEntryHandler2PreservesRawEdit() => AssertHandler2NativeEdit("d");
+		[Fact]
+		public Task UnmappedEntryHandler2PreservesRawEdit() => AssertHandler2NativeEdit(false, "d", "d");
 #endif
 
-		async Task AssertHandler2NativeEdit(string expected)
+		async Task AssertHandler2NativeEdit(bool customTransform, string input, string expected)
 		{
-			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			Entry entry = customTransform ? new TurkishEntry() : new Entry();
+			entry.TextTransform = TextTransform.Uppercase;
 			var source = new Entry();
-			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), BindingMode.TwoWay, source: source));
 			await AttachAndRun<EntryHandler2>(entry, handler =>
 			{
 				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, Entry.HasMaterial3TextMapping);
 				var platformEntry = handler.PlatformView.EditText;
 				Assert.NotNull(platformEntry);
-				var changes = new List<string>();
-				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
-
-				var text = platformEntry.EditableText;
-				text.Replace(0, text.Length(), "d");
-
-				Assert.Equal(expected, platformEntry.Text);
-				Assert.Equal(expected, entry.Text);
-				Assert.Equal(expected, source.Text);
-				Assert.Equal(expected, Assert.Single(changes));
+				AssertNativeEdit(entry, source, platformEntry, input, expected);
 			});
 		}
 

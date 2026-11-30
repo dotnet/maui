@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading.Tasks;
 using Android.Text;
 using AndroidX.AppCompat.Widget;
@@ -121,6 +122,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task NativeTextEditUsesCustomTextTransform()
+		{
+			var editor = new TurkishEditor { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), BindingMode.TwoWay, source: source));
+			return AttachAndRun<EditorHandler>(editor, handler =>
+				AssertNativeEdit(editor, source, GetPlatformControl(handler), "i", "\u0130"));
+		}
+
+		sealed class TurkishEditor : Editor, ITextElement
+		{
+			string ITextElement.UpdateFormsText(string original, TextTransform transform) =>
+				transform == TextTransform.Uppercase
+					? (original ?? string.Empty).ToUpper(CultureInfo.GetCultureInfo("tr-TR"))
+					: UpdateFormsText(original, transform);
+		}
+
+		static void AssertNativeEdit(Editor editor, Entry source, global::Android.Widget.EditText platformEditor, string input, string expected)
+		{
+			var changes = new List<string>();
+			editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+			var text = platformEditor.EditableText;
+			text.Replace(0, text.Length(), input);
+
+			Assert.Equal(expected, platformEditor.Text);
+			Assert.Equal(expected, editor.Text);
+			Assert.Equal(expected, source.Text);
+			Assert.Equal(expected, Assert.Single(changes));
+		}
+
+		[Fact]
 		public async Task PasswordKeyboardPlatformTextPreservesCasing()
 		{
 			var editor = new Editor { Keyboard = Keyboard.Password, TextTransform = TextTransform.Uppercase };
@@ -141,25 +173,27 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 #if MATERIAL3_TEXT_TESTS
 		[Category("Material3Text")]
-		[InlineData(false, "d", "D")]
-		[InlineData(true, "aB", "aB")]
-		public Task Material3EditorNativeEditRaisesOneTextChanged(bool password, string input, string expected)
+		[InlineData(false, false, "d", "D")]
+		[InlineData(true, false, "aB", "aB")]
+		[InlineData(false, true, "i", "\u0130")]
+		public Task Material3EditorNativeEditRaisesOneTextChanged(bool password, bool customTransform, string input, string expected)
 		{
 			Assert.True(RuntimeFeature.IsMaterial3Enabled);
-			return AssertHandler2NativeEdit(password, input, expected);
+			return AssertHandler2NativeEdit(password, customTransform, input, expected);
 		}
 #else
 		[InlineData(false, "d")]
 		[InlineData(true, "aB")]
 		public Task UnmappedEditorHandler2PreservesRawEdit(bool password, string input) =>
-			AssertHandler2NativeEdit(password, input, input);
+			AssertHandler2NativeEdit(password, false, input, input);
 #endif
 
-		async Task AssertHandler2NativeEdit(bool password, string input, string expected)
+		async Task AssertHandler2NativeEdit(bool password, bool customTransform, string input, string expected)
 		{
-			var editor = new Editor { TextTransform = TextTransform.Uppercase };
+			Editor editor = customTransform ? new TurkishEditor() : new Editor();
+			editor.TextTransform = TextTransform.Uppercase;
 			var source = new Entry();
-			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), BindingMode.TwoWay, source: source));
 			await AttachAndRun<EditorHandler2>(editor, handler =>
 			{
 				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, Editor.HasMaterial3TextMapping);
@@ -167,15 +201,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (password)
 					platformEditor.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
 
-				var changes = new List<string>();
-				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
-				var text = platformEditor.EditableText;
-				text.Replace(0, text.Length(), input);
-
-				Assert.Equal(expected, platformEditor.Text);
-				Assert.Equal(expected, editor.Text);
-				Assert.Equal(expected, source.Text);
-				Assert.Equal(expected, Assert.Single(changes));
+				AssertNativeEdit(editor, source, platformEditor, input, expected);
 			});
 		}
 
