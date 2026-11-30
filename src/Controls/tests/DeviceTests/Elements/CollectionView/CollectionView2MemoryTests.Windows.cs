@@ -7,8 +7,10 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items2;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -160,6 +162,91 @@ public class CollectionView2MemoryTests : ControlsHandlerTestBase
 		var label = Assert.Single(owner.LogicalChildrenInternal.OfType<Label>());
 		factory.RecycleElement(new Microsoft.UI.Xaml.ElementFactoryRecycleArgs { Element = element });
 		return (factory, new[] { new WeakReference(owner), new WeakReference(label) });
+	}
+}
+
+[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+[Category(TestCategory.CollectionView)]
+public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
+{
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingItemsSourceDoesNotRecreateReleasedContent(bool clearSourceFirst)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<Grid, DisconnectTrackingLayoutHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 200,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label { Shadow = new Shadow { Brush = Colors.Black, Radius = 2 } };
+				label.SetBinding(Label.TextProperty, ".");
+				return new Grid
+				{
+					HeightRequest = 40,
+					Shadow = new Shadow { Brush = Colors.Black, Radius = 4 },
+					Children = { label }
+				};
+			})
+		};
+
+		await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+		{
+			await AssertEventually(() => handler.PlatformView.GetChildren<ElementWrapper>()
+				.Any(wrapper => wrapper?.Content is not null));
+			var oldWrappers = handler.PlatformView.GetChildren<ElementWrapper>()
+				.Where(wrapper => wrapper?.VirtualView is not null).ToArray();
+			Assert.NotEmpty(oldWrappers);
+			var oldViews = oldWrappers.Select(wrapper => wrapper.VirtualView).ToArray();
+			var oldHandlers = oldWrappers.Select(wrapper =>
+			{
+				var oldHandler = Assert.IsType<DisconnectTrackingLayoutHandler>(wrapper.VirtualView.Handler);
+				oldHandler.ItemWrapper = wrapper;
+				return oldHandler;
+			}).ToArray();
+
+			if (clearSourceFirst)
+				collectionView.ItemsSource = null;
+			collectionView.ItemsSource = new[] { "Replacement item" };
+
+			foreach (var oldHandler in oldHandlers)
+				Assert.Equal(false, oldHandler.HadContentDuringDisconnect);
+
+			foreach (var wrapper in oldWrappers)
+			{
+				Assert.Null(wrapper.Content);
+				Assert.NotNull(wrapper.XamlRoot);
+				wrapper.InvalidateMeasure();
+				wrapper.Measure(new global::Windows.Foundation.Size(300, 200));
+				Assert.Null(wrapper.Content);
+			}
+			foreach (var view in oldViews)
+				Assert.Null(view.Handler);
+
+			await AssertEventually(() => collectionView.LogicalChildrenInternal.OfType<Grid>()
+				.Any(row => Equals(row.BindingContext, "Replacement item") && row.IsLoaded));
+		});
+	}
+
+	sealed class DisconnectTrackingLayoutHandler : LayoutHandler
+	{
+		public ElementWrapper ItemWrapper { get; set; }
+		public bool? HadContentDuringDisconnect { get; private set; }
+
+		protected override void DisconnectHandler(LayoutPanel platformView)
+		{
+			if (ItemWrapper is not null)
+				HadContentDuringDisconnect = ItemWrapper.Content is not null;
+			base.DisconnectHandler(platformView);
+		}
 	}
 }
 

@@ -382,6 +382,13 @@ internal partial class ElementWrapper : ContentControl
 		}
 	}
 
+	internal void ReleaseContent()
+	{
+		// WinUI can measure a retired wrapper again; do not recreate its disconnected view.
+		VirtualView = null;
+		Content = null;
+	}
+
 	public ElementWrapper(IMauiContext context)
 	{
 		_context = context;

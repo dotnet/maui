@@ -522,6 +522,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			{
 				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
 				{
+					wrapper.ReleaseContent();
 					mauiView.DisconnectHandlers();
 					VirtualView.RemoveLogicalChild(mauiView);
 				}
