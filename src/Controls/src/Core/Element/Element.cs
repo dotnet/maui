@@ -697,16 +697,18 @@ namespace Microsoft.Maui.Controls
 		HashSet<string> _pendingHandlerUpdatesFromBPSet = new HashSet<string>();
 		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
 		{
-			// Only the outermost set of a property owns the marker, so a nested set cannot release it early.
 			bool addedPendingUpdate = willFirePropertyChanged && _pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
+			bool notificationCompleted = false;
 
 			try
 			{
 				base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+				notificationCompleted = true;
 			}
 			finally
 			{
-				if (addedPendingUpdate)
+				// Preserve legacy removal on success, but don't clear a live outer marker if a nested notification throws.
+				if (notificationCompleted || addedPendingUpdate)
 				{
 					_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
 				}

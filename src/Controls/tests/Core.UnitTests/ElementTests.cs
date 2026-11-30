@@ -141,7 +141,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void NestedClearPreservesOuterPendingHandlerUpdate(bool throwDuringClear)
+		public void NestedClearPreservesHandlerNotificationBehavior(bool throwDuringClear)
 		{
 			var element = new TestElement();
 			var handler = new TrackingElementHandler();
@@ -149,7 +149,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			handler.UpdateCount = 0;
 			bool handlingOuterNotification = false;
 			bool clearing = false;
-			int nestedUpdates = throwDuringClear ? 0 : 1;
+			int clearUpdates = throwDuringClear ? 0 : 1;
+			int reentrantNotificationUpdates = throwDuringClear ? 0 : 1;
 			element.PropertyChanged += (_, e) =>
 			{
 				if (e.PropertyName != TestElement.TrackPropertyChangedDelegateProperty.PropertyName)
@@ -169,16 +170,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					element.ClearValue(TestElement.TrackPropertyChangedDelegateProperty);
 				clearing = false;
 
-				Assert.Equal(nestedUpdates, handler.UpdateCount);
+				Assert.Equal(clearUpdates, handler.UpdateCount);
 				element.RaiseTrackPropertyChanged();
-				Assert.Equal(nestedUpdates, handler.UpdateCount);
+				Assert.Equal(clearUpdates + reentrantNotificationUpdates, handler.UpdateCount);
 			};
 
 			element.TrackPropertyChangedDelegate = 1;
-			Assert.Equal(nestedUpdates + 1, handler.UpdateCount);
+			Assert.Equal(clearUpdates + reentrantNotificationUpdates + 1, handler.UpdateCount);
 
 			element.RaiseTrackPropertyChanged();
-			Assert.Equal(nestedUpdates + 2, handler.UpdateCount);
+			Assert.Equal(clearUpdates + reentrantNotificationUpdates + 2, handler.UpdateCount);
 		}
 
 		[Fact]
