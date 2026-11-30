@@ -208,6 +208,40 @@ namespace Microsoft.Maui.DeviceTests
 					: UpdateFormsText(original, transform);
 		}
 
+		[Fact]
+		public async Task RejectedOverlongPasteWithExpandingTransformPreservesUnchangedText()
+		{
+			var editor = new PasteExpandingEditor { TextTransform = TextTransform.Uppercase, MaxLength = 2 };
+			var source = new Editor { Text = "AA" };
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Editor.Text), source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				var textView = handler.PlatformView;
+				Assert.Equal("AA", textView.Text);
+				editor.Expand = true;
+				var changes = new List<string>();
+				editor.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				Assert.False(textView.ShouldChangeText(textView, new NSRange(0, 2), "aBc"));
+
+				Assert.Equal("AA", textView.Text);
+				Assert.Equal("AA", editor.Text);
+				Assert.Equal("AA", source.Text);
+				Assert.Empty(changes);
+			});
+		}
+
+		sealed class PasteExpandingEditor : Editor, ITextElement
+		{
+			public bool Expand { get; set; }
+
+			string ITextElement.UpdateFormsText(string original, TextTransform transform) =>
+				Expand && transform == TextTransform.Uppercase && original is "aB" or "AA" or "AAA"
+					? "AAA"
+					: UpdateFormsText(original, transform);
+		}
+
 		static int GetPlatformCursorPosition(EditorHandler editorHandler)
 		{
 			var nativeEditor = GetPlatformControl(editorHandler);

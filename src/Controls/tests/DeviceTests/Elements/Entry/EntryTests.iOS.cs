@@ -259,6 +259,49 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task RejectedOverlongPasteWithExpandingTransformPreservesUnchangedText()
+		{
+			var entry = new PasteExpandingEntry { TextTransform = TextTransform.Uppercase, MaxLength = 2 };
+			var source = new Entry { Text = "AA" };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				var field = handler.PlatformView;
+				Assert.Equal("AA", field.Text);
+				entry.Expand = true;
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				if (OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26))
+				{
+					using var first = NSValue.FromRange(new NSRange(0, 1));
+					using var second = NSValue.FromRange(new NSRange(1, 1));
+					Assert.False(field.ShouldChangeCharactersInRanges(field, new[] { first, second }, "aBc"));
+				}
+				else
+				{
+					Assert.False(field.ShouldChangeCharacters(field, new NSRange(0, 2), "aBc"));
+				}
+
+				Assert.Equal("AA", field.Text);
+				Assert.Equal("AA", entry.Text);
+				Assert.Equal("AA", source.Text);
+				Assert.Empty(changes);
+			});
+		}
+
+		sealed class PasteExpandingEntry : Entry, ITextElement
+		{
+			public bool Expand { get; set; }
+
+			string ITextElement.UpdateFormsText(string original, TextTransform transform) =>
+				Expand && transform == TextTransform.Uppercase && original is "aB" or "AA" or "AAA"
+					? "AAA"
+					: UpdateFormsText(original, transform);
+		}
+
 		[Theory]
 		[InlineData(false, "AB")]
 		[InlineData(true, "A")]
