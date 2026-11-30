@@ -628,6 +628,15 @@ namespace Microsoft.Maui
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
 
+		internal static void EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
+		{
+			if (ReferenceEquals(t_mappingComposition.RadiusHandler, handler) && t_mappingComposition.RadiusButton is null)
+			{
+				button.BeginCornerRadiusMapping();
+				t_mappingComposition.RadiusButton = button;
+			}
+		}
+
 		private protected static void InvokeMappingComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
 		{
 			if (handler is not Handlers.IImageButtonHandler ||
@@ -744,12 +753,7 @@ namespace Microsoft.Maui
 					return;
 				}
 
-				// Enlist a composition only when it actually invokes a captured radius mapping.
-				if (ReferenceEquals(t_mappingComposition.RadiusHandler, handler) && t_mappingComposition.RadiusButton is null)
-				{
-					button.BeginCornerRadiusMapping();
-					t_mappingComposition.RadiusButton = button;
-				}
+				EnlistCornerRadiusMapping(handler, button);
 
 				button.BeginCornerRadiusMapping();
 				try

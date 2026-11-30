@@ -640,6 +640,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockCornerRadiusMapperAliasPreservesConditionalOverride(bool invokeDirectly)
+		{
+			const string alias = "RefreshRadius";
+			var radiusSeen = -1d;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+			{
+				[alias] = (handler, view) =>
+				{
+					ImageButtonHandler.MapCornerRadius(handler, view);
+					radiusSeen = (double)handler.PlatformView.Layer.CornerRadius;
+					if (radiusSeen != 10)
+						handler.PlatformView.Layer.CornerRadius = 10;
+				}
+			};
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				if (invokeDirectly)
+					mapper[alias](handler, imageButton);
+				else
+					handler.UpdateValue(alias);
+
+				Assert.Equal(30, radiusSeen, Precision);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
 		{
