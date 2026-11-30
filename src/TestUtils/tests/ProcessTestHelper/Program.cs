@@ -16,13 +16,36 @@ public static class Program
 				Console.Write(JsonSerializer.Serialize(arguments[1..]));
 				return 0;
 			case "flood":
-				if (arguments.Length is not (2 or 3) || !int.TryParse(arguments[1], out var byteCount) || byteCount < 0)
+				if (arguments.Length is not (2 or 3 or 4) ||
+					!int.TryParse(arguments[1], out var byteCount) || byteCount < 0)
 					return 2;
-				if (arguments.Length == 3)
+				if (arguments.Length >= 3)
 					await File.WriteAllTextAsync(arguments[2], Environment.ProcessId.ToString());
 				await Task.WhenAll(
 					WriteAsync(Console.OpenStandardOutput(), (byte)'O', byteCount),
 					WriteAsync(Console.OpenStandardError(), (byte)'E', byteCount));
+				if (arguments.Length == 4)
+					await File.WriteAllTextAsync(arguments[3], "completed");
+				return 0;
+			case "inherit":
+				if (arguments.Length != 2)
+					return 2;
+				var childInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+				{
+					UseShellExecute = false,
+				};
+				childInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
+				childInfo.ArgumentList.Add("wait");
+				childInfo.ArgumentList.Add("60000");
+				using (var child = Process.Start(childInfo) ?? throw new InvalidOperationException("Child process did not start."))
+				{
+					await File.WriteAllTextAsync(arguments[1], child.Id.ToString());
+				}
+				return 0;
+			case "wait":
+				if (arguments.Length != 2 || !int.TryParse(arguments[1], out var delay) || delay < 0)
+					return 2;
+				await Task.Delay(delay);
 				return 0;
 			default:
 				return 2;
@@ -51,9 +74,10 @@ public static class Program
 
 	static string QuoteShellArgument(string argument)
 	{
-		return OperatingSystem.IsWindows()
-			? $"\"{argument.Replace("\"", "\\\"", StringComparison.Ordinal)}\""
-			: $"'{argument.Replace("'", "'\"'\"'", StringComparison.Ordinal)}'";
+		if (OperatingSystem.IsWindows())
+			return argument.Any(char.IsWhiteSpace) ? $"\"{argument}\"" : argument;
+
+		return $"'{argument.Replace("'", "'\"'\"'", StringComparison.Ordinal)}'";
 	}
 
 	static async Task WriteAsync(Stream stream, byte value, int byteCount)

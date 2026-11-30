@@ -4,60 +4,56 @@ namespace UITest.Appium
 {
 	public static class ShellHelper
 	{
+		static readonly TimeSpan OutputDrainTimeout = TimeSpan.FromSeconds(10);
+
 		public static void ExecuteShellCommand(string command)
 		{
-			var shell = GetShell();
-			RunAndDiscard(shell, GetShellArguments(shell, command));
+			RunAndDiscard(CreateShellStartInfo(command));
 		}
 
 		public static string ExecuteShellCommandWithOutput(string command)
 		{
-			var shell = GetShell();
-			var output = RunAndCapture(shell, GetShellArguments(shell, command));
+			var output = RunAndCapture(CreateShellStartInfo(command));
 			return string.IsNullOrWhiteSpace(output.StandardOutput) ? output.StandardError : output.StandardOutput;
 		}
 
 		public static void ExecuteCommand(string fileName, params string[] arguments)
 		{
-			RunAndDiscard(fileName, arguments);
+			RunAndDiscard(CreateStartInfo(fileName, arguments));
 		}
 
 		public static string ExecuteCommandWithOutput(string fileName, params string[] arguments)
 		{
-			var output = RunAndCapture(fileName, arguments);
+			var output = RunAndCapture(CreateStartInfo(fileName, arguments));
 			return string.IsNullOrWhiteSpace(output.StandardOutput) ? output.StandardError : output.StandardOutput;
 		}
 
-		static void RunAndDiscard(string fileName, IEnumerable<string> arguments)
+		static void RunAndDiscard(ProcessStartInfo startInfo)
 		{
-			var stdoutClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var stderrClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			using var process = new Process { StartInfo = CreateStartInfo(fileName, arguments) };
-			process.OutputDataReceived += (_, e) =>
-			{
-				if (e.Data is null)
-					stdoutClosed.TrySetResult();
-			};
-			process.ErrorDataReceived += (_, e) =>
-			{
-				if (e.Data is null)
-					stderrClosed.TrySetResult();
-			};
+			using var process = new Process { StartInfo = startInfo };
+			using var drainCancellation = new CancellationTokenSource();
 			process.Start();
-			process.BeginOutputReadLine();
-			process.BeginErrorReadLine();
-			process.WaitForExit();
+			var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, drainCancellation.Token);
+			var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, drainCancellation.Token);
 
-			if (!Task.WhenAll(stdoutClosed.Task, stderrClosed.Task).Wait(TimeSpan.FromSeconds(10)))
+			process.WaitForExit(int.MaxValue);
+			var drains = Task.WhenAll(stdout, stderr);
+			try
 			{
-				process.CancelOutputRead();
-				process.CancelErrorRead();
+				drains.WaitAsync(OutputDrainTimeout).GetAwaiter().GetResult();
+			}
+			catch (TimeoutException)
+			{
+				drainCancellation.Cancel();
+				_ = drains.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+					TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+					TaskScheduler.Default);
 			}
 		}
 
-		static ProcessTextOutput RunAndCapture(string fileName, IEnumerable<string> arguments)
+		static ProcessTextOutput RunAndCapture(ProcessStartInfo startInfo)
 		{
-			return Process.RunAndCaptureTextAsync(CreateStartInfo(fileName, arguments)).GetAwaiter().GetResult();
+			return Process.RunAndCaptureTextAsync(startInfo).GetAwaiter().GetResult();
 		}
 
 		static ProcessStartInfo CreateStartInfo(string fileName, IEnumerable<string> arguments)
@@ -78,20 +74,27 @@ namespace UITest.Appium
 			return processInfo;
 		}
 
+		static ProcessStartInfo CreateShellStartInfo(string command)
+		{
+			var shell = GetShell();
+			var processInfo = CreateStartInfo(shell, Array.Empty<string>());
+			if (shell == "cmd.exe")
+				processInfo.Arguments = $"/C {command}";
+			else
+			{
+				processInfo.ArgumentList.Add("-c");
+				processInfo.ArgumentList.Add(command);
+			}
+
+			return processInfo;
+		}
+
 		internal static string GetShell()
 		{
 			if (OperatingSystem.IsWindows())
 				return "cmd.exe";
 			else
 				return "/bin/bash";
-		}
-
-		internal static string[] GetShellArguments(string shell, string command)
-		{
-			if (shell == "cmd.exe")
-				return ["/C", command];
-			else
-				return ["-c", command];
 		}
 	}
 }
