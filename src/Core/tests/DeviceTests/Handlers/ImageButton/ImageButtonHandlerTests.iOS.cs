@@ -592,11 +592,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task CapturedBackgroundAliasPreservesConditionalOverride(bool invokeDirectly, bool customizeGradient)
+		[InlineData(false, false, "Captured")]
+		[InlineData(false, true, "Captured")]
+		[InlineData(true, false, "Captured")]
+		[InlineData(true, true, "Captured")]
+		[InlineData(false, false, nameof(ViewHandler.MapBackground))]
+		[InlineData(false, true, nameof(ViewHandler.MapBackground))]
+		[InlineData(true, false, nameof(ViewHandler.MapBackground))]
+		[InlineData(true, true, nameof(ViewHandler.MapBackground))]
+		[InlineData(false, false, nameof(Microsoft.Maui.Platform.ViewExtensions.UpdateBackground))]
+		[InlineData(false, true, nameof(Microsoft.Maui.Platform.ViewExtensions.UpdateBackground))]
+		[InlineData(true, false, nameof(Microsoft.Maui.Platform.ViewExtensions.UpdateBackground))]
+		[InlineData(true, true, nameof(Microsoft.Maui.Platform.ViewExtensions.UpdateBackground))]
+		public Task BackgroundAliasPreservesConditionalOverride(bool invokeDirectly, bool customizeGradient, string mappingPath)
 		{
 			const string alias = "RefreshBackground";
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
@@ -606,7 +614,12 @@ namespace Microsoft.Maui.DeviceTests
 			var radiusSeen = -1d;
 			mapper[alias] = (handler, view) =>
 			{
-				captured(handler, view);
+				if (mappingPath == nameof(Microsoft.Maui.Platform.ViewExtensions.UpdateBackground))
+					Microsoft.Maui.Platform.ViewExtensions.UpdateBackground(handler.PlatformView, view);
+				else if (mappingPath == nameof(ViewHandler.MapBackground))
+					ViewHandler.MapBackground(handler, view);
+				else
+					captured(handler, view);
 				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
 				radiusSeen = (double)gradient.CornerRadius;

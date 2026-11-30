@@ -143,7 +143,10 @@ namespace Microsoft.Maui.Platform
 					platformView.InsertBackgroundLayer(backgroundLayer, 0);
 					// Only track layers created by MAUI, not application replacements inserted by name.
 					if (platformView is MauiImageButton imageButton)
+					{
+						PropertyMapper.EnlistBackgroundMapping(imageButton);
 						imageButton.SetBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
+					}
 				}
 			}
 		}

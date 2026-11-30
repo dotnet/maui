@@ -637,6 +637,17 @@ namespace Microsoft.Maui
 			}
 		}
 
+		internal static void EnlistBackgroundMapping(Platform.MauiImageButton button)
+		{
+			if (t_mappingComposition.BackgroundButton is null &&
+				t_mappingComposition.BackgroundHandler is Handlers.IImageButtonHandler handler &&
+				ReferenceEquals(handler.PlatformView, button))
+			{
+				button.BeginBackgroundMapping();
+				t_mappingComposition.BackgroundButton = button;
+			}
+		}
+
 		private protected static void InvokeMappingComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
 		{
 			if (handler is not Handlers.IImageButtonHandler ||
@@ -714,11 +725,8 @@ namespace Microsoft.Maui
 				}
 
 				// Keep the gradient's stock radius visible to the callback that invoked this mapping.
-				if (ReferenceEquals(t_mappingComposition.BackgroundHandler, handler) && t_mappingComposition.BackgroundButton is null)
-				{
-					button.BeginBackgroundMapping();
-					t_mappingComposition.BackgroundButton = button;
-				}
+				if (ReferenceEquals(t_mappingComposition.BackgroundHandler, handler))
+					EnlistBackgroundMapping(button);
 
 				button.BeginBackgroundMapping();
 				try
