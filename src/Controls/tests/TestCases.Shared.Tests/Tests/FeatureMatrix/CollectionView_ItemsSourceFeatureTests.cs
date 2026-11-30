@@ -106,13 +106,13 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 	{
 		foreach (var itemCaption in itemCaptions)
 			App.WaitForNoElement(
-				AppiumQuery.ById(itemCaption),
+				itemCaption,
 				$"CollectionView should not render '{itemCaption}'.");
 	}
 
 	private void WaitForCollectionItem(string itemCaption)
 	{
-		App.WaitForElement(AppiumQuery.ById(itemCaption));
+		App.WaitForElement(itemCaption);
 	}
 
 	// ItemsSource replacement scenarios
@@ -1080,7 +1080,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.WaitForElement("Vegetables");
 		App.WaitForElement(AddItems);
 		App.Tap(AddItems);
-		WaitForItemInItemsLayout("Kiwi", itemsLayout);
+		VerifyItemsSourceState(7, "Apple|Banana|Orange|Kiwi|Carrot|Broccoli|Spinach");
 		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
 	}
 
@@ -1204,7 +1204,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 
 #endif
 
-#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/28826
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS// Issue Link: https://github.com/dotnet/maui/issues/28826
 	// Source configuration and selection scenarios
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 6)]

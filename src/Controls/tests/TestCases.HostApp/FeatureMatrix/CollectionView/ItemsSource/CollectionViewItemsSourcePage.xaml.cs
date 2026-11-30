@@ -148,7 +148,9 @@ public partial class CollectionViewItemsSourcePage : ContentPage
 
 		if (button.AutomationId == "SingleModePreselection")
 		{
-			_viewModel.SelectedItems.Clear();
+			if (_viewModel.SelectedItems.Count > 0)
+				_viewModel.SelectedItems.Clear();
+
 			_viewModel.SelectionMode = SelectionMode.Single;
 			_viewModel.SelectedItem = itemsToSelect.FirstOrDefault();
 		}
