@@ -260,6 +260,69 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, "AB")]
+		[InlineData(true, "A")]
+		public async Task EditingChangedOnlyUpdatesTextIfStillAttached(bool disconnect, string expected)
+		{
+			var source = new Entry { Text = "A" };
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<CursorTrackingEntryHandler>(entry, handler =>
+			{
+				var textField = Assert.IsType<MauiTextField>(GetPlatformControl(handler));
+				Assert.True(textField.BecomeFirstResponder());
+				textField.SuppressTextPropertySet(true);
+				try
+				{
+					textField.Text = "Ab";
+					textField.SetTextRange(2, 0);
+					entry.CursorPosition = 0;
+				}
+				finally
+				{
+					textField.SuppressTextPropertySet(false);
+				}
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+				Assert.Equal(0, entry.CursorPosition);
+				var cursorNotifications = 0;
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+				entry.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Entry.CursorPosition))
+					{
+						cursorNotifications++;
+						if (disconnect)
+							entry.Handler = null;
+					}
+				};
+
+				textField.SendActionForControlEvents(UIControlEvent.EditingChanged);
+
+				Assert.Equal(1, cursorNotifications);
+				Assert.Equal(disconnect, entry.Handler is null);
+				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, source.Text);
+				if (disconnect)
+					Assert.Empty(changes);
+				else
+					Assert.Equal(expected, Assert.Single(changes));
+			});
+		}
+
+		sealed class CursorTrackingEntryHandler : EntryHandler
+		{
+			// Leave the staged native caret in place when resetting the managed cursor.
+			public CursorTrackingEntryHandler() : base(new PropertyMapper<IEntry, IEntryHandler>(Mapper)
+			{
+				[nameof(IEntry.CursorPosition)] = static (_, _) => { },
+			})
+			{
+			}
+		}
+
+		[Theory]
 		[InlineData(TextTransform.Uppercase, TextTransform.None, "aB")]
 		[InlineData(TextTransform.None, TextTransform.Uppercase, "AB")]
 		public async Task NativeEditUsesInterfaceTextTransform(TextTransform concreteTransform, TextTransform interfaceTransform, string expected)
