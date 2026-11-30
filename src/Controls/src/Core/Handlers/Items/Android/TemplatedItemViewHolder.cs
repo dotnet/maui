@@ -75,9 +75,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (templateChanging)
 			{
 				// The view is about to be replaced, so it can't stay behind as a logical child
-				if (View is not null && View.Parent == itemsView)
+				if (View?.Parent is ItemsView previousItemsView)
 				{
-					itemsView.RemoveLogicalChild(View);
+					previousItemsView.RemoveLogicalChild(View);
 				}
 
 				// Clean up any content we're still holding on to
@@ -114,8 +114,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// A view that stayed parented while its holder was pooled only needs the new data
-			if (View.Parent != itemsView)
+			var parent = View.Parent;
+			if (parent != itemsView)
 			{
+				// A pool shared with another ItemsView can hand over a view that's still a logical child of it
+				(parent as ItemsView)?.RemoveLogicalChild(View);
 				itemsView.AddLogicalChild(View);
 			}
 		}
