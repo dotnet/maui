@@ -226,6 +226,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// A slow translation moves the inset by less than 1/100 of a pixel per pass, so no single
+		// step looks like a change, but the drift still crosses a pixel boundary.
+		[Theory]
+		[InlineData(1)]
+		[InlineData(3)]
+		public async Task SlowSafeAreaDriftRemeasuresAtPixelBoundary(double scale)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+#pragma warning disable CA1422 // A scene-less window is enough to give the view an effective scale.
+				using var window = new UIWindow();
+#pragma warning restore CA1422
+				var layout = new MeasureCountingSafeAreaLayout();
+				using var view = new NoisySafeAreaView { View = layout, CrossPlatformLayout = layout, Frame = new CGRect(0, 0, 320, 120) };
+				window.AddSubview(view);
+				view.ContentScaleFactor = (nfloat)scale;
+
+				// 26 pt to one pixel more, in steps of 0.005 px
+				for (int pass = 0; pass <= 200; pass++)
+				{
+					view.BottomInset = 26 + pass * 0.005 / scale;
+					view.SafeAreaInsetsDidChange();
+					view.LayoutSubviews();
+				}
+
+				// The first pass starts applying the inset; crossing the half pixel needs a second measure
+				Assert.Equal(2, layout.MeasureCount);
+			});
+		}
+
 		class NoisySafeAreaView : MauiView
 		{
 			public double BottomInset { get; set; }
