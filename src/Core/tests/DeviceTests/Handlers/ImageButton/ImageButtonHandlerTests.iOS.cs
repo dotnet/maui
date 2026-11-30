@@ -163,6 +163,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LayoutUpdatesTheReplacementBackgroundLayer()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var original = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+
+				imageButton.Background = new SolidPaintStub(Colors.Blue);
+				handler.UpdateValue(nameof(IImageButton.Background));
+				Assert.Null(original.SuperLayer);
+
+				imageButton.Background = new LinearGradientPaintStub(Colors.Blue, Colors.Red);
+				handler.UpdateValue(nameof(IImageButton.Background));
+				var replacement = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.NotSame(original, replacement);
+				Assert.Equal(25, (double)replacement.CornerRadius, Precision);
+
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+				Assert.Equal(20, (double)replacement.CornerRadius, Precision);
+				Assert.Equal(25, (double)original.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
 		public async Task GradientCornerRadiusUpdatesWhenPropertyChanges()
 		{
 			var imageButton = new ImageButtonStub

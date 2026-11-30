@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using CoreAnimation;
 using UIKit;
 
@@ -8,6 +9,9 @@ internal sealed class MauiImageButton : UIButton
 {
 	int _requestedRadius = -1;
 	float _lastRadius = -1;
+	float _lastBackgroundRadius = -1;
+	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
+	CALayer? _backgroundLayer;
 
 	internal MauiImageButton() : base(UIButtonType.System)
 	{
@@ -16,7 +20,14 @@ internal sealed class MauiImageButton : UIButton
 	internal void SetCornerRadius(int radius)
 	{
 		_requestedRadius = radius;
-		_lastRadius = -1;
+		_lastRadius = _lastBackgroundRadius = -1;
+		UpdateCornerRadii();
+	}
+
+	internal void SetBackgroundLayer(CALayer? layer)
+	{
+		_backgroundLayer = layer;
+		_lastBackgroundRadius = -1;
 		UpdateCornerRadii();
 	}
 
@@ -31,8 +42,15 @@ internal sealed class MauiImageButton : UIButton
 		if (_requestedRadius < 0)
 			return;
 
-		ApplyCornerRadius(Layer, ref _lastRadius);
-		this.UpdateBackgroundLayerCornerRadius(_requestedRadius);
+		var layer = Layer;
+		ApplyCornerRadius(layer, ref _lastRadius);
+		if (_backgroundLayer is { } background)
+		{
+			if (background.SuperLayer == layer)
+				ApplyCornerRadius(background, ref _lastBackgroundRadius);
+			else
+				_backgroundLayer = null;
+		}
 	}
 
 	void ApplyCornerRadius(CALayer layer, ref float lastRadius)
