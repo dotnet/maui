@@ -836,6 +836,394 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("updated", bindable.GetValue(TextProperty));
 		}
 
+		static TypedBinding<Node, string?> NodeName(Shape shape, Action? onGet = null) =>
+			Create<Node, string?>(shape,
+				n =>
+				{
+					onGet?.Invoke();
+					return (n.Name, true);
+				},
+				(n, v) => n.Name = v,
+				new PathPart<Node>(n => n, nameof(Node.Name)));
+
+		// The bindings of a recycled row observe the same item. The first of them adds its own handler, as before, and the
+		// second one a handler that the others share. From the next item on, the row moves one handler.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingsOfAnObjectShareOneHandler(Shape shape)
+		{
+			var items = new[] { "first", "second", "third" }.Select(name => new Node { Name = name, Child = new Node { Name = $"{name} child" } }).ToArray();
+			var labels = new[] { new Label(), new Label(), new Label(), new Label() };
+			labels[0].SetBinding(Label.TextProperty, NodeName(shape));
+			labels[1].SetBinding(Label.TextProperty, ChildName(shape));
+			labels[2].SetBinding(Label.TextProperty, NodeName(shape));
+			labels[3].SetBinding(Label.TextProperty, NodeName(shape));
+			var row = new StackLayout();
+			foreach (var label in labels)
+				row.Children.Add(label);
+
+			row.BindingContext = items[0];
+			Assert.Equal((2, 2), (items[0].Subscribes, items[0].ListenerCount));
+			Assert.Equal(1, items[0].Child!.ListenerCount);
+
+			for (var i = 1; i < items.Length; i++)
+			{
+				row.BindingContext = items[i];
+				Assert.Equal((0, items[i - 1].Subscribes), (items[i - 1].ListenerCount, items[i - 1].Unsubscribes));
+				Assert.Equal((1, 1), (items[i].Subscribes, items[i].ListenerCount));
+				Assert.Equal(0, items[i - 1].Child!.ListenerCount);
+				Assert.Equal(1, items[i].Child!.ListenerCount);
+			}
+
+			var last = items[^1];
+			last.Name = "changed";
+			last.Child!.Name = "child changed";
+			items[0].Name = "ignored";
+			Assert.Equal(new[] { "changed", "child changed", "changed", "changed" }, labels.Select(l => l.Text));
+		}
+
+		// A view model that a thousand bindings observe has two handlers: the one of the first binding, and the shared one.
+		[Fact]
+		public void ManyBindingsOfAnObjectShareItsHandler()
+		{
+			var vm = new Node { Name = "first" };
+			var targets = Enumerable.Range(0, 1000).Select(_ => Bind(NodeName(Shape.Subscriber), vm)).ToList();
+			Assert.Equal((2, 2), (vm.Subscribes, vm.ListenerCount));
+
+			for (var i = 0; i < targets.Count; i += 2)
+				targets[i].RemoveBinding(TextProperty);
+			vm.Name = "second";
+			for (var i = 0; i < targets.Count; i += 2)
+				targets[i].SetBinding(TextProperty, NodeName(Shape.Subscriber));
+			vm.Name = "third";
+
+			Assert.All(targets, target => Assert.Equal("third", target.GetValue(TextProperty)));
+			Assert.Equal((2, 1), (vm.Subscribes, vm.ListenerCount));
+
+			foreach (var target in targets)
+				target.RemoveBinding(TextProperty);
+			Assert.Equal((2, 0), (vm.Unsubscribes, vm.ListenerCount));
+		}
+
+		// A thread finds the handlers that it used last. Bindings of more objects than that, observed in turns, are notified
+		// once by their object.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingsOfObjectsObservedInTurnsAreEachNotifiedOnce(Shape shape)
+		{
+			var nodes = Enumerable.Range(0, 6).Select(i => new Node { Name = $"node {i}" }).ToArray();
+			var gets = new int[3 * nodes.Length];
+			var targets = new MockBindable[gets.Length];
+			for (var i = 0; i < targets.Length; i++)
+			{
+				var index = i;
+				targets[i] = Bind(NodeName(shape, () => gets[index]++), nodes[i % nodes.Length]);
+			}
+
+			Array.Clear(gets);
+			foreach (var node in nodes)
+				node.Name += " changed";
+
+			Assert.All(gets, count => Assert.Equal(1, count));
+			for (var i = 0; i < targets.Length; i++)
+				Assert.Equal(nodes[i % nodes.Length].Name, targets[i].GetValue(TextProperty));
+
+			foreach (var target in targets)
+				target.RemoveBinding(TextProperty);
+			Assert.All(nodes, node => Assert.Equal(0, node.ListenerCount));
+		}
+
+		// Bindings that share a handler are notified in the order in which they started to observe the object, where the second
+		// of them added the shared handler, so a handler that other code adds between the second and the third runs after them.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingsThatShareAHandlerAreNotifiedInOrderAtItsPosition(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			var order = new List<string>();
+			void AddHandler(string name) => vm.PropertyChanged += (_, _) => order.Add(name);
+			MockBindable Named(string name) => Bind(NodeName(shape, () => order.Add(name)), vm);
+
+			AddHandler("handler added before");
+			var first = Named("first");
+			AddHandler("handler added after the first binding");
+			var second = Named("second");
+			AddHandler("handler added after the second binding");
+			var third = Named("third");
+
+			order.Clear();
+			vm.Name = "after";
+
+			Assert.Equal(
+				new[] { "handler added before", "first", "handler added after the first binding", "second", "third", "handler added after the second binding" },
+				order);
+			Assert.All(new[] { first, second, third }, target => Assert.Equal("after", target.GetValue(TextProperty)));
+		}
+
+		// A binding that user code removes while the shared handler notifies the bindings of the object isn't notified.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingRemovedDuringANotificationIsNotNotifiedByIt(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			MockBindable? removed = null;
+			var removedGets = 0;
+			var first = Bind(NodeName(shape), vm);
+			var second = Bind(NodeName(shape, () => removed?.RemoveBinding(TextProperty)), vm);
+			removed = Bind(NodeName(shape, () => removedGets++), vm);
+			removedGets = 0;
+
+			vm.Name = "after";
+
+			Assert.Equal(0, removedGets);
+			Assert.Equal(("after", "after"), (first.GetValue(TextProperty), second.GetValue(TextProperty)));
+			Assert.Equal(2, vm.ListenerCount);
+
+			first.RemoveBinding(TextProperty);
+			second.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.ListenerCount);
+		}
+
+		// A binding that user code adds while the shared handler notifies the bindings of the object is notified by the next
+		// notification.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingAddedDuringANotificationIsNotifiedByTheNextOne(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			var added = new MockBindable();
+			var addedGets = 0;
+			var add = false;
+			var first = Bind(NodeName(shape), vm);
+			var second = Bind(NodeName(shape, () =>
+			{
+				if (!add)
+					return;
+				add = false;
+				added.SetBinding(TextProperty, NodeName(shape, () => addedGets++));
+				added.BindingContext = vm;
+			}), vm);
+
+			add = true;
+			vm.Name = "after";
+			Assert.Equal((1, "after"), (addedGets, added.GetValue(TextProperty)));
+
+			vm.Name = "again";
+			Assert.Equal((2, "again"), (addedGets, added.GetValue(TextProperty)));
+			Assert.Equal(2, vm.ListenerCount);
+			Assert.All(new[] { first, second }, target => Assert.Equal("again", target.GetValue(TextProperty)));
+		}
+
+		// User code moves a row to another item while the shared handler of the first item notifies its bindings, and the
+		// handler is reused for the other item. The notification of the first item doesn't reach the bindings that it hasn't
+		// notified yet, which now observe the other item.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingsMovedToAnotherObjectDuringANotificationAreNotNotifiedByIt(Shape shape)
+		{
+			var first = new Node { Name = "first" };
+			var second = new Node { Name = "second" };
+			var row = new StackLayout();
+			var moverGets = 0;
+			var lastGets = 0;
+			var labels = new[] { new Label(), new Label(), new Label() };
+			labels[0].SetBinding(Label.TextProperty, NodeName(shape));
+			labels[1].SetBinding(Label.TextProperty, NodeName(shape, () =>
+			{
+				if (moverGets++ != 1)
+					return;
+				row.BindingContext = null;
+				row.BindingContext = second;
+			}));
+			labels[2].SetBinding(Label.TextProperty, NodeName(shape, () => lastGets++));
+			foreach (var label in labels)
+				row.Children.Add(label);
+			row.BindingContext = first;
+
+			first.Name = "changed";
+
+			Assert.Equal(2, lastGets);
+			Assert.Equal(new[] { "second", "second", "second" }, labels.Select(l => l.Text));
+			Assert.Equal((0, 1), (first.ListenerCount, second.ListenerCount));
+		}
+
+		// Adding the shared handler threw, so it may or may not be registered. The next binding of the object doesn't join it,
+		// but registers another one, which the failed binding joins when it observes the object again.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingDoesNotJoinASharedHandlerThatFailedToRegister(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			var first = Bind(NodeName(shape), vm);
+			vm.BeforeSubscribe = () =>
+			{
+				vm.BeforeSubscribe = null;
+				throw new InvalidOperationException("Event addition failed");
+			};
+			var binding = NodeName(shape);
+			var failed = new RefreshableBindable();
+
+			var failures = CollectFailures(binding, () =>
+			{
+				failed.SetBinding(TextProperty, binding);
+				failed.BindingContext = vm;
+			});
+
+			Assert.Equal("Exception thrown from getter: Event addition failed", Assert.Single(failures));
+			Assert.Equal(1, vm.ListenerCount);
+
+			var third = Bind(NodeName(shape), vm);
+			Assert.Equal(2, vm.ListenerCount);
+
+			failed.Refresh();
+			Assert.Equal(2, vm.ListenerCount);
+
+			vm.Name = "after";
+			Assert.All(new MockBindable[] { first, failed, third }, target => Assert.Equal("after", target.GetValue(TextProperty)));
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static WeakReference[] BindAndForget(Shape shape, Node source, int count) =>
+			Enumerable.Range(0, count).Select(_ => new WeakReference(Bind(NodeName(shape), source))).ToArray();
+
+		// The finalizers of collected bindings remove their listeners from the shared handler on an object that outlives them,
+		// which keeps notifying the other bindings, and from the handlers on an object that no binding observes after that.
+		[Theory, MemberData(nameof(Shapes)), Category(TestCategory.Memory)]
+		public async Task SharedHandlerIsRemovedAfterItsLastBindingIsCollected(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			var survivors = new[] { Bind(NodeName(shape), vm), Bind(NodeName(shape), vm) };
+			var forgotten = new Node { Name = "forgotten" };
+			var collected = BindAndForget(shape, vm, 3).Concat(BindAndForget(shape, forgotten, 3)).ToArray();
+			Assert.Equal((2, 2), (vm.ListenerCount, forgotten.ListenerCount));
+
+			foreach (var target in collected)
+				Assert.False(await target.WaitForCollect(), "The targets should not be kept alive by the object they observe");
+			await TestHelpers.Collect();
+			Assert.Equal((2, 0), (vm.ListenerCount, forgotten.ListenerCount));
+
+			vm.Name = "after";
+			Assert.All(survivors, target => Assert.Equal("after", target.GetValue(TextProperty)));
+
+			foreach (var survivor in survivors)
+				survivor.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.ListenerCount);
+		}
+
+		// The object notifies after the targets of the bindings that share its handler were collected, but before their
+		// finalizers ran. Their listeners leave, and the last one removes the shared handler.
+		[Theory, MemberData(nameof(Shapes)), Category(TestCategory.Memory)]
+		public void NotificationRemovesTheListenersOfCollectedBindings(Shape shape)
+		{
+			var vm = new Node { Name = "before" };
+			var survivor = Bind(NodeName(shape), vm);
+			var started = new ManualResetEventSlim();
+			var open = new ManualResetEventSlim();
+			try
+			{
+				BlockFinalizers(started, open);
+				GC.Collect();
+				Assert.True(started.Wait(TimeSpan.FromSeconds(10)), "The finalizer thread should run the gate");
+
+				var collected = BindAndForget(shape, vm, 2);
+				Assert.Equal(2, vm.ListenerCount);
+				GC.Collect();
+				Assert.All(collected, target => Assert.False(target.IsAlive, "The targets should not be kept alive by the object they observe"));
+
+				vm.Name = "after";
+				Assert.Equal("after", survivor.GetValue(TextProperty));
+				Assert.Equal(1, vm.ListenerCount);
+			}
+			finally
+			{
+				open.Set();
+			}
+
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			Assert.Equal(1, vm.ListenerCount);
+
+			survivor.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.ListenerCount);
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static WeakReference BindAndRemove(Shape shape)
+		{
+			var vm = new Node { Name = "vm" };
+			var targets = Enumerable.Range(0, 3).Select(_ => Bind(NodeName(shape), vm)).ToArray();
+			Assert.Equal(2, vm.ListenerCount);
+			foreach (var target in targets)
+				target.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.ListenerCount);
+			return new WeakReference(vm);
+		}
+
+		// A thread keeps the handlers that it used last, so that the next bindings of their objects find them. They don't keep
+		// the objects alive.
+		[Theory, MemberData(nameof(Shapes)), Category(TestCategory.Memory)]
+		public async Task ObjectIsCollectableAfterItsBindingsStopObservingIt(Shape shape)
+		{
+			var vm = BindAndRemove(shape);
+
+			Assert.False(await vm.WaitForCollect(), "The object should not be kept alive after its bindings stopped observing it");
+		}
+
+		// Another thread notifies changes of a property that no binding observes, while this thread adds and removes bindings
+		// that share the handler, and the finalizer thread removes the listeners of the bindings that were collected.
+		[Fact]
+		public void SharedHandlerWorksWithOtherThreads()
+		{
+			var vm = new ThreadSafeNode { Name = "first" };
+			var kept = new List<MockBindable>();
+			using var stop = new CancellationTokenSource();
+			var notifier = Task.Run(() =>
+			{
+				var unrelated = new PropertyChangedEventArgs("Unrelated");
+				while (!stop.IsCancellationRequested)
+					vm.Raise(unrelated);
+			});
+
+			try
+			{
+				for (var i = 0; i < 2000; i++)
+				{
+					if (i % 3 == 0)
+						kept.Add(Bind(ThreadSafeNodeName(), vm));
+					else
+						BindAndForget(vm);
+
+					if (i % 7 == 0)
+					{
+						kept[0].RemoveBinding(TextProperty);
+						kept.RemoveAt(0);
+					}
+
+					if (i % 100 == 0)
+					{
+						GC.Collect();
+						vm.Name = $"name {i}";
+						Assert.All(kept, target => Assert.Equal(vm.Name, target.GetValue(TextProperty)));
+					}
+				}
+			}
+			finally
+			{
+				stop.Cancel();
+				notifier.Wait();
+			}
+
+			foreach (var target in kept)
+				target.RemoveBinding(TextProperty);
+			for (var i = 0; i < 2; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			Assert.Equal(0, vm.HandlerCount);
+		}
+
+		static TypedBinding<ThreadSafeNode, string?> ThreadSafeNodeName() =>
+			new(n => (n.Name, true), null, 1, static (ThreadSafeNode source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(ThreadSafeNode.Name)));
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static void BindAndForget(ThreadSafeNode source) => Bind(ThreadSafeNodeName(), source);
+
 		static TypedBinding<Node, string?> ItemsAt3(Shape shape, Func<int>? onGet = null) =>
 			Create<Node, string?>(shape,
 				vm =>
@@ -3146,6 +3534,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				get => _vm;
 				set { _vm = value; OnPropertyChanged(); }
 			}
+		}
+
+		// Adds and removes its handlers atomically, as field-like events do.
+		public class ThreadSafeNode : INotifyPropertyChanged
+		{
+			string? _name;
+
+			public event PropertyChangedEventHandler? PropertyChanged;
+
+			public string? Name
+			{
+				get => _name;
+				set
+				{
+					_name = value;
+					Raise(new PropertyChangedEventArgs(nameof(Name)));
+				}
+			}
+
+			public int HandlerCount => PropertyChanged?.GetInvocationList().Length ?? 0;
+
+			public void Raise(PropertyChangedEventArgs args) => PropertyChanged?.Invoke(this, args);
 		}
 	}
 }
