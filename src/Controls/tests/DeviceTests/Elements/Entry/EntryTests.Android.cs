@@ -128,6 +128,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task RejectedNativeTextCorrectionDoesNotRetryUntilNextEdit()
+		{
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+
+			return AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				var platformEntry = GetPlatformControl(handler);
+				var changes = new List<string>();
+				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+				using var firstRejectedText = new Java.Lang.String("Ab");
+				using var secondRejectedText = new Java.Lang.String("ab");
+				using var filter = new BoundedUppercaseCorrectionFilter(firstRejectedText, secondRejectedText);
+				var originalFilters = platformEntry.GetFilters();
+				platformEntry.SetFilters([.. originalFilters, filter]);
+				try
+				{
+					var editable = platformEntry.EditableText;
+					editable.Replace(0, editable.Length(), "aB");
+
+					// The initial Text mapping and the guarded correction each get one write.
+					Assert.Equal(2, filter.CorrectionAttempts);
+					Assert.Equal("ab", platformEntry.Text);
+					Assert.Equal("AB", entry.Text);
+					Assert.Equal("AB", Assert.Single(changes));
+
+					editable.Replace(0, 1, "A");
+
+					Assert.Equal(3, filter.CorrectionAttempts);
+					Assert.Equal("AB", platformEntry.Text);
+					Assert.Equal("AB", entry.Text);
+					Assert.Equal("AB", Assert.Single(changes));
+				}
+				finally
+				{
+					platformEntry.SetFilters(originalFilters);
+				}
+			});
+		}
+
+		sealed class BoundedUppercaseCorrectionFilter(Java.Lang.ICharSequence firstRejectedText, Java.Lang.ICharSequence secondRejectedText)
+			: Java.Lang.Object, IInputFilter
+		{
+			public int CorrectionAttempts { get; private set; }
+
+			public Java.Lang.ICharSequence? FilterFormatted(Java.Lang.ICharSequence? source, int start, int end, ISpanned? dest, int dstart, int dend)
+			{
+				if (source?.ToString().Substring(start, end - start) != "AB")
+					return null;
+
+				// Each rejection changes the raw text and produces an echo. Accept later writes to bound recursion.
+				return ++CorrectionAttempts switch
+				{
+					1 => firstRejectedText,
+					2 => secondRejectedText,
+					_ => null
+				};
+			}
+		}
+
+		[Fact]
 		public Task EntryHandlerWithReplacementTextListenerPreservesRawInput() =>
 			AssertNativeEditWithBinding<ReplacementTextListenerEntryHandler>("aB");
 
