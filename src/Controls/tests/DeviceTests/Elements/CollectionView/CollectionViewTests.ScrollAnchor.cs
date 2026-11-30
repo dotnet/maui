@@ -39,6 +39,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if IOS || MACCATALYST
+		// UIKit lays rows out at an estimated height until it measures them. Rows shorter than that shrink the content under
+		// the view as UIKit measures them at the end the view went to, and UIKit then animates the view back within the content
+		// as it lays the view out, measuring more rows on the way. That animation is UIKit laying out, not a scroll: the list
+		// keeps following its end.
+		[Fact(DisplayName = "AnchorMode End shows and follows the end of rows shorter than UIKit estimates them")]
+		public async Task AnchorModeEndShowsAndFollowsTheEndOfRowsShorterThanEstimated()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<AnchorItem>(Enumerable.Range(0, 40).Select(index => new AnchorItem($"Item {index}", 20)));
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.End);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await AssertAtEnd(handler, "The list should open at the end of its content, footer included.");
+				Assert.True(collectionView.IsAnchored);
+
+				// New rows the view goes to at their estimated height, and measures shorter.
+				for (var index = 0; index < 20; index++)
+				{
+					items.Add(new AnchorItem($"Added {index}", 20));
+				}
+
+				await AssertEventually(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 20) <= AnchorTolerance, timeout: 3000, message: "The new rows should be laid out in view.");
+				await AssertAtEnd(handler, "New rows should keep the end in view.");
+
+				// Long enough for a scroll animation UIKit started to have ended.
+				await Task.Delay(500);
+				await AssertAtEnd(handler, "The list should stay at its end.");
+				Assert.True(collectionView.IsAnchored);
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "AnchorMode End follows new items and a growing last item")]
 		public async Task AnchorModeEndFollowsNewItemsAndAGrowingLastItem()
 		{
