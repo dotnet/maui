@@ -27,7 +27,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		readonly string _cacheDirectory = Path.Combine(CacheRoot, Guid.NewGuid().ToString("N"));
 
-		void SetupBuilder(Func<IServiceProvider, UriImageSourceService> createUriImageSourceService = null)
+		/// <param name="onIsAnimationPlayingMapped">App code that runs when IsAnimationPlaying is mapped (which, on iOS, happens whenever an image is set).</param>
+		void SetupBuilder(Func<IServiceProvider, UriImageSourceService> createUriImageSourceService = null, Action<Image> onIsAnimationPlayingMapped = null)
 		{
 			// Remove the caches of earlier tests.
 			try
@@ -42,7 +43,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				builder.ConfigureMauiHandlers(handlers =>
 				{
-					handlers.AddHandler<Image, ImageHandler>();
+					if (onIsAnimationPlayingMapped is null)
+					{
+						handlers.AddHandler<Image, ImageHandler>();
+					}
+					else
+					{
+						var mapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper);
+						mapper.AppendToMapping(nameof(IImage.IsAnimationPlaying), (_, view) => onIsAnimationPlayingMapped((Image)view));
+						handlers.AddHandler<Image>(_ => new ImageHandler(mapper));
+					}
 					handlers.AddHandler<Layout, LayoutHandler>();
 				});
 				// Apps register this through UseMauiApp; the test host only registers the Core interfaces.
@@ -489,6 +499,53 @@ namespace Microsoft.Maui.DeviceTests
 				// The previous image is not left in place of the image that failed to load.
 				await AssertColor(image, Colors.Lime);
 				await image.ToPlatform().AssertDoesNotContainColor(Colors.Red, image.Handler.MauiContext);
+			}, image);
+		}
+
+		[Fact]
+		public async Task RetryingAfterAFailureWhileKeepingThePreviousImageShowsThePlaceholder()
+		{
+			SetupBuilder();
+			var slowUri = new Uri("https://images.test/slow.png");
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async request =>
+			{
+				if (request.RequestUri == slowUri)
+				{
+					await release.Task;
+					return Png(Colors.Yellow);
+				}
+				return request.RequestUri == RedUri ? Png(Colors.Red) : new HttpResponseMessage(HttpStatusCode.NotFound);
+			});
+
+			var image = CreateImage(new UriImageSource { Uri = RedUri });
+			image.PlaceholderSource = "blue.png";
+			image.KeepPreviousImageWhileLoading = true;
+			var retried = false;
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+
+				// App code that loads another image when one fails (no error image is set, so the failed image is removed).
+				image.ImageFailed += (_, _) =>
+				{
+					if (!retried)
+					{
+						retried = true;
+						image.Source = new UriImageSource { Uri = slowUri };
+					}
+				};
+				image.Source = new UriImageSource { Uri = new Uri("https://images.test/missing.png") };
+				await WaitFor(() => retried);
+
+				// Nothing is kept while the next image loads, so its placeholder is shown.
+				Assert.Equal(ImageLoadingState.Loading, image.LoadingState);
+				await AssertColor(image, Colors.Blue);
+
+				release.SetResult(true);
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				await AssertColor(image, Colors.Yellow);
 			}, image);
 		}
 

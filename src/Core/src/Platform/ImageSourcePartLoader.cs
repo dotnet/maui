@@ -150,8 +150,8 @@ namespace Microsoft.Maui.Platform
 #endif
 					SourceManager.SetResult(shownResult);
 				};
-				Action<Exception>? onFailed = errorSource is null
-					? null
+				Action<Exception> onFailed = errorSource is null
+					? _ => ShowNothing(fallbackGeneration)
 					: _ => ShowFallbackAsync(errorSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => true, fallbackToken).FireAndForget();
 				var cancelledBySource = false;
 				Action onCancelled = () =>
@@ -259,13 +259,10 @@ namespace Microsoft.Maui.Platform
 					PlatformInterop.ClearImageView(imageView);
 				}
 #endif
-				Setter.SetImageSource(null);
 #if IOS || ANDROID || WINDOWS
-				_isLoadedImageShown = false;
-#if IOS
-				_decodedFor = null;
-#endif
-				ReleaseOwnedResult();
+				ShowNothing(fallbackGeneration);
+#else
+				Setter.SetImageSource(null);
 #endif
 
 				// Unless clearing the image started a new load, this "load" is complete. A load that was
@@ -331,8 +328,11 @@ namespace Microsoft.Maui.Platform
 #elif ANDROID
 				if (platformView.Context is not { } context)
 					return;
-				// Like the image, a large placeholder or error image is decoded at the size of the view.
-				var platformResult = platformView is global::Android.Widget.ImageView fallbackView
+				// Like the image, a large placeholder or error image is decoded at the size of the view. (Unless it is shown at
+				// its own size, and a load into the view would not decode it smaller either, like a stream.)
+				var decodeAtOwnSize = Setter.Handler?.VirtualView is IImage { Aspect: Aspect.Center } &&
+					service is IViewSizedImageSourceService { LoadsIntoViewAtViewSize: false };
+				var platformResult = !decodeAtOwnSize && platformView is global::Android.Widget.ImageView fallbackView
 					? await ImageSourcePartExtensions.GetDrawableForViewAsync(service, source, fallbackView, context, token)
 					: await service.GetDrawableAsync(source, context, token);
 				result = platformResult;
@@ -351,20 +351,41 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+			// The image that is shown is no longer a loaded image. This is updated before the image is set, because on
+			// iOS setting it runs mappers (such as IsAnimationPlaying), which may start a newer load that relies on it.
+			_isLoadedImageShown = false;
+#if IOS
+			_decodedFor = null;
+#endif
+
 			if (image is null)
 			{
 				// The fallback image could not be loaded either: show nothing (not an image that is no longer current).
 				result?.Dispose();
-				Setter.SetImageSource(null);
-				_isLoadedImageShown = false;
-#if IOS
-				_decodedFor = null;
-#endif
-				ReleaseOwnedResult();
+				ShowNothing(generation);
 				return;
 			}
 
 			Setter.SetImageSource(image);
+
+			if (!IsCurrent())
+			{
+				// Setting the image started a newer load, which owns the view now (and replaces this image).
+				try
+				{
+#if ANDROID
+					// That load may not have replaced it yet (for example while it reads a stream): stop showing it before it is released.
+					if (platformView is global::Android.Widget.ImageView staleView && staleView.IsAlive() && staleView.Drawable == image)
+						staleView.SetImageDrawable(null);
+#endif
+				}
+				finally
+				{
+					result?.Dispose();
+				}
+				return;
+			}
+
 			if (Setter.ImageSourcePart is { } part)
 			{
 #if ANDROID
@@ -375,11 +396,25 @@ namespace Microsoft.Maui.Platform
 					animatedView.UpdateIsAnimationPlaying(part);
 #endif
 			}
+			OwnShownResult(result, platformView);
+		}
+
+		/// <summary>
+		/// Removes the image that is shown (for example after a failure without an error image).
+		/// </summary>
+		void ShowNothing(int generation)
+		{
+			// Updated before the image is removed, because on iOS that runs mappers (such as IsAnimationPlaying),
+			// which may start a newer load that relies on it.
 			_isLoadedImageShown = false;
 #if IOS
 			_decodedFor = null;
 #endif
-			OwnShownResult(result, platformView);
+			Setter.SetImageSource(null);
+
+			// Unless a newer load started (it releases the image it replaces itself).
+			if (generation == _fallbackGeneration)
+				ReleaseOwnedResult();
 		}
 
 		void CancelFallbacks()

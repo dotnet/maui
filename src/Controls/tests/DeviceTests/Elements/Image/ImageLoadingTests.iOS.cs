@@ -120,6 +120,105 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacingTheSourceWhenTheFailedImageIsRemovedReportsTheNewImage()
+		{
+			var missingUri = new Uri("https://images.test/missing.png");
+			var slowUri = new Uri("https://images.test/slow.png");
+			var armed = false;
+			var replaced = false;
+			Image image = null;
+			// App code that runs when the image is set (here, removed after the failure) shows another image.
+			SetupBuilder(onIsAnimationPlayingMapped: view =>
+			{
+				if (armed && !replaced && view == image && view.Source is UriImageSource { Uri: var uri } && uri == missingUri)
+				{
+					replaced = true;
+					view.Source = new UriImageSource { Uri = slowUri };
+				}
+			});
+			var fail = new TaskCompletionSource<bool>();
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async request =>
+			{
+				if (request.RequestUri == slowUri)
+				{
+					await release.Task;
+					return Png(Colors.Blue);
+				}
+				await fail.Task;
+				return new HttpResponseMessage(HttpStatusCode.NotFound);
+			});
+			image = CreateImage(new UriImageSource { Uri = missingUri });
+			var failures = 0;
+			image.ImageFailed += (_, _) => failures++;
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => _server.RequestCount == 1);
+				armed = true;
+				fail.SetResult(true);
+				await WaitFor(() => replaced);
+
+				// The failure of the replaced image is not reported over the new image's state.
+				await Task.Delay(300);
+				Assert.Equal(0, failures);
+				Assert.Equal(ImageLoadingState.Loading, image.LoadingState);
+
+				release.SetResult(true);
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				await AssertColor(image, Colors.Blue);
+				Assert.Equal(0, failures);
+			}, image);
+		}
+
+		[Fact]
+		public async Task ErrorImageIsNotKeptWhenSettingItStartsANewLoad()
+		{
+			var missingUri = new Uri("https://images.test/missing.png");
+			var slowUri = new Uri("https://images.test/slow.png");
+			var replaced = false;
+			Image image = null;
+			// App code that runs when the error image is set shows another image.
+			SetupBuilder(onIsAnimationPlayingMapped: view =>
+			{
+				if (!replaced && view == image && view.Source is UriImageSource { Uri: var uri } && uri == missingUri)
+				{
+					replaced = true;
+					view.Source = new UriImageSource { Uri = slowUri };
+				}
+			});
+			var release = new TaskCompletionSource<bool>();
+			_server.Respond(async request =>
+			{
+				if (request.RequestUri == slowUri)
+				{
+					await release.Task;
+					return Png(Colors.Yellow);
+				}
+				return request.RequestUri == RedUri ? Png(Colors.Red) : new HttpResponseMessage(HttpStatusCode.NotFound);
+			});
+			image = CreateImage(new UriImageSource { Uri = RedUri });
+			image.ErrorSource = "green.png";
+			image.PlaceholderSource = "blue.png";
+			image.KeepPreviousImageWhileLoading = true;
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				image.Source = new UriImageSource { Uri = missingUri };
+				await WaitFor(() => replaced);
+
+				// Only a loaded image is kept while the next one loads, not the error image: the placeholder is shown.
+				await AssertColor(image, Colors.Blue);
+				Assert.Equal(ImageLoadingState.Loading, image.LoadingState);
+
+				release.SetResult(true);
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Loaded);
+				await AssertColor(image, Colors.Yellow);
+			}, image);
+		}
+
+		[Fact]
 		public async Task ImagesShownAtTheirOwnSizeAreNotDecodedSmaller()
 		{
 			SetupBuilder();

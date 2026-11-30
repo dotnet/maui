@@ -72,14 +72,19 @@ namespace Microsoft.Maui.DeviceTests
 			}, image);
 		}
 
-		[Fact]
-		public async Task LargeErrorImagesAreDecodedAtTheSizeOfTheView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LargeErrorImagesAreDecodedAtTheSizeOfTheView(bool stream)
 		{
 			SetupBuilder();
 			_server.Respond(_ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
 			var image = CreateImage(new UriImageSource { Uri = RedUri });
 			// 2000x1000 pixels, shown at 50x50. (A file: Glide does not decode app resources smaller.)
-			image.ErrorSource = CreateLargeWhiteFile(2000, 1000);
+			var file = CreateLargeWhiteFile(2000, 1000);
+			image.ErrorSource = stream
+				? ImageSource.FromStream(() => System.IO.File.OpenRead(file.File))
+				: file;
 
 			await RunWithImages(async () =>
 			{
@@ -89,6 +94,28 @@ namespace Microsoft.Maui.DeviceTests
 				var imageView = (ImageView)image.Handler.PlatformView;
 				var bitmap = Assert.IsType<global::Android.Graphics.Drawables.BitmapDrawable>(imageView.Drawable).Bitmap;
 				Assert.InRange(bitmap.Width, 1, 1000);
+			}, image);
+		}
+
+		[Fact]
+		public async Task LargeStreamErrorImagesShownAtTheirOwnSizeAreNotDecodedSmaller()
+		{
+			SetupBuilder();
+			_server.Respond(_ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+			var image = CreateImage(new UriImageSource { Uri = RedUri });
+			image.Aspect = Aspect.Center;
+			// Like a stream loaded as the image itself, which is decoded at its own size.
+			var file = CreateLargeWhiteFile(2000, 1000);
+			image.ErrorSource = ImageSource.FromStream(() => System.IO.File.OpenRead(file.File));
+
+			await RunWithImages(async () =>
+			{
+				await WaitFor(() => image.LoadingState == ImageLoadingState.Failed);
+				await AssertColor(image, Colors.White);
+
+				var imageView = (ImageView)image.Handler.PlatformView;
+				var bitmap = Assert.IsType<global::Android.Graphics.Drawables.BitmapDrawable>(imageView.Drawable).Bitmap;
+				Assert.Equal(2000, bitmap.Width);
 			}, image);
 		}
 

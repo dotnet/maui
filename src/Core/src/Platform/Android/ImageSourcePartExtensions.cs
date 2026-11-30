@@ -64,7 +64,10 @@ namespace Microsoft.Maui.Platform
 					{
 						// Loading into the view would clear the image that is shown right away, so load the new image
 						// for the view's size without touching the view, then replace the image in one step.
-						result = await GetDrawableForViewAsync(service, imageSource, destinationImageView, context, cancellationToken);
+						// Decoded like a load into the view would decode it, so it looks the same (for example with Aspect.Center).
+						result = service is IViewSizedImageSourceService { LoadsIntoViewAtViewSize: false }
+							? await service.GetDrawableAsync(imageSource, context, cancellationToken)
+							: await GetDrawableForViewAsync(service, imageSource, destinationImageView, context, cancellationToken);
 						applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
 						if (applied && result is IImageSourceServiceResult<Drawable> drawableResult)
 						{
@@ -136,7 +139,13 @@ namespace Microsoft.Maui.Platform
 					onFailed(ex);
 				else
 					setImage?.Invoke(null);
-				events?.LoadingFailed(ex);
+
+				// Showing the error image (or removing the image) runs mappers, which may have started a newer load;
+				// that load reports its own state.
+				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+					events?.LoadingFailed(ex);
+				else
+					events?.LoadingCompleted(false);
 			}
 			finally
 			{

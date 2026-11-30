@@ -114,7 +114,13 @@ namespace Microsoft.Maui.Platform
 					onFailed(ex);
 				else
 					setImage?.Invoke(null);
-				events?.LoadingFailed(ex);
+
+				// Showing the error image (or removing the image) runs mappers, which may have started a newer load;
+				// that load reports its own state.
+				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+					events?.LoadingFailed(ex);
+				else
+					events?.LoadingCompleted(false);
 			}
 			finally
 			{

@@ -18,5 +18,11 @@ namespace Microsoft.Maui
 		/// <param name="width">The width of the view's content, in pixels, or <see cref="SizeOriginal"/>.</param>
 		/// <param name="height">The height of the view's content, in pixels, or <see cref="SizeOriginal"/>.</param>
 		Task<IImageSourceServiceResult<Drawable>?> GetDrawableAsync(IImageSource imageSource, Context context, int width, int height, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Whether a load into the view (<see cref="IImageSourceService.LoadDrawableAsync"/>) also decodes the image at the
+		/// size of the view. Otherwise an image that replaces another one in the view is decoded at its own size, like it would be.
+		/// </summary>
+		bool LoadsIntoViewAtViewSize => true;
 	}
 }
