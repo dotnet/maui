@@ -125,18 +125,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RetrievedCornerRadiusMappingPreservesConditionalOverride(bool useIndexer)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task RetrievedCornerRadiusMappingPreservesConditionalOverride(bool useIndexer, bool customizeAlias, bool invokeDirectly)
 		{
 			const string refreshRadius = "RefreshRadius";
 			var radiusKey = nameof(IButtonStroke.CornerRadius);
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
-			mapper.AppendToMapping(radiusKey, (handler, _) =>
+			var radiusSeenByOverride = -1d;
+			void SetCustomRadius(IImageButtonHandler handler, IImageButton _)
 			{
-				if ((double)handler.PlatformView.Layer.CornerRadius != 10)
+				radiusSeenByOverride = (double)handler.PlatformView.Layer.CornerRadius;
+				if (radiusSeenByOverride != 10)
 					handler.PlatformView.Layer.CornerRadius = 10;
-			});
+			}
+
+			if (!customizeAlias)
+				mapper.AppendToMapping(radiusKey, SetCustomRadius);
+
 			if (useIndexer)
 				mapper[refreshRadius] = mapper[radiusKey];
 			else
@@ -144,6 +154,9 @@ namespace Microsoft.Maui.DeviceTests
 				var mapping = mapper.GetProperty(radiusKey)!;
 				mapper[refreshRadius] = (handler, view) => mapping(handler, view);
 			}
+			if (customizeAlias)
+				mapper.AppendToMapping(refreshRadius, SetCustomRadius);
+
 			var imageButton = new ImageButtonStub
 			{
 				CornerRadius = 10,
@@ -155,11 +168,47 @@ namespace Microsoft.Maui.DeviceTests
 				var button = handler.PlatformView;
 				button.Bounds = new CGRect(0, 0, 20, 20);
 				imageButton.CornerRadius = 30;
-				handler.UpdateValue(refreshRadius);
+				if (invokeDirectly)
+					mapper.GetProperty(refreshRadius)!(handler, imageButton);
+				else
+					handler.UpdateValue(refreshRadius);
+				Assert.Equal(30, radiusSeenByOverride, Precision);
 				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 40, 40);
 				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+
+				if (customizeAlias)
+				{
+					radiusSeenByOverride = -1;
+					handler.UpdateValue(radiusKey);
+					Assert.Equal(-1, radiusSeenByOverride, Precision);
+					Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				}
+
+				return true;
+			});
+		}
+
+		[Fact]
+		public async Task NestedCornerRadiusUpdateClampsBeforeReturningToUnrelatedMapping()
+		{
+			const string refresh = "Refresh";
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+			var radiusAfterUpdate = -1d;
+			mapper.AppendToMapping(refresh, (handler, view) =>
+			{
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				radiusAfterUpdate = (double)handler.PlatformView.Layer.CornerRadius;
+			});
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformView.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				handler.UpdateValue(refresh);
+				Assert.Equal(10, radiusAfterUpdate, Precision);
 				return true;
 			});
 		}

@@ -324,16 +324,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 					if (!HandlerInstrumentation.HasListeners)
 					{
-						action(viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView);
 						return true;
 					}
 
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 					{
-						action(viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView);
 					}
 #else
-					action(viewHandler, virtualView);
+					InvokeMapping(action, viewHandler, virtualView);
 #endif
 
 					return true;
@@ -356,16 +356,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					mapper(viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView);
 					return true;
 				}
 
 				using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 				{
-					mapper(viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView);
 				}
 #else
-				mapper(viewHandler, virtualView);
+				InvokeMapping(mapper, viewHandler, virtualView);
 #endif
 
 				return true;
@@ -487,7 +487,7 @@ namespace Microsoft.Maui
 					for (int i = 0; i < mappers.Count; i++)
 					{
 						pass.CurrentKeyIndex = i;
-						mappers[i](viewHandler, virtualView);
+						InvokeMapping(mappers[i], viewHandler, virtualView);
 					}
 
 					return;
@@ -498,14 +498,14 @@ namespace Microsoft.Maui
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
 					{
-						mappers[i](viewHandler, virtualView);
+						InvokeMapping(mappers[i], viewHandler, virtualView);
 					}
 				}
 #else
 				for (int i = 0; i < mappers.Count; i++)
 				{
 					pass.CurrentKeyIndex = i;
-					mappers[i](viewHandler, virtualView);
+					InvokeMapping(mappers[i], viewHandler, virtualView);
 				}
 #endif
 			}
@@ -580,7 +580,32 @@ namespace Microsoft.Maui
 			return merged;
 		}
 
+		static void InvokeMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
+		{
 #if IOS || MACCATALYST
+			// A nested property update is independent of delegates invoked inline by a customization.
+			if (t_radiusComposition.Handler is not null)
+			{
+				var previous = t_radiusComposition;
+				t_radiusComposition = default;
+				try
+				{
+					mapping(handler, view);
+				}
+				finally
+				{
+					t_radiusComposition = previous;
+				}
+				return;
+			}
+#endif
+			mapping(handler, view);
+		}
+
+#if IOS || MACCATALYST
+		[ThreadStatic]
+		static (IElementHandler? Handler, Platform.MauiImageButton? Button) t_radiusComposition;
+
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 
 		private protected static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
@@ -607,10 +632,17 @@ namespace Microsoft.Maui
 			// Scope the effective mapping, not the stock delegate inside an app's customization.
 			void Invoke(IElementHandler handler, IElement view)
 			{
-				if (handler.PlatformView is not Platform.MauiImageButton button)
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button })
 				{
 					_mapping(handler, view);
 					return;
+				}
+
+				// Enlist a composition only when it actually invokes a captured radius mapping.
+				if (ReferenceEquals(t_radiusComposition.Handler, handler) && t_radiusComposition.Button is null)
+				{
+					button.BeginCornerRadiusMapping();
+					t_radiusComposition.Button = button;
 				}
 
 				button.BeginCornerRadiusMapping();
@@ -719,7 +751,13 @@ namespace Microsoft.Maui
 			public void Register(bool transformed = false)
 			{
 				var index = _customizations.Count;
-				Action<IElementHandler, IElement> mapping = (handler, view) => GetMappingAt(index)?.Invoke(handler, view);
+				Action<IElementHandler, IElement> mapping =
+#if IOS || MACCATALYST
+					index > 0 && _key != nameof(IButtonStroke.CornerRadius)
+						? (handler, view) => InvokeComposition(index, handler, view)
+						:
+#endif
+					(handler, view) => GetMappingAt(index)?.Invoke(handler, view);
 				if (transformed)
 					_owner.StoreMapping(_key, mapping);
 				else
@@ -730,6 +768,31 @@ namespace Microsoft.Maui
 
 				_registeredMappings[index] = _owner._mapper.TryGetValue(_key, out var registered) ? registered : null;
 			}
+
+#if IOS || MACCATALYST
+			void InvokeComposition(int index, IElementHandler handler, IElement view)
+			{
+				var mapping = GetMappingAt(index);
+				if (handler is not Handlers.IImageButtonHandler || ReferenceEquals(t_radiusComposition.Handler, handler))
+				{
+					mapping?.Invoke(handler, view);
+					return;
+				}
+
+				var previous = t_radiusComposition;
+				t_radiusComposition = (handler, null);
+				try
+				{
+					mapping?.Invoke(handler, view);
+				}
+				finally
+				{
+					var button = t_radiusComposition.Button;
+					t_radiusComposition = previous;
+					button?.EndCornerRadiusMapping();
+				}
+			}
+#endif
 
 			/// <summary>
 			/// Gets the mapping as it was after the app customizations recorded up to <paramref name="sequence"/>.
