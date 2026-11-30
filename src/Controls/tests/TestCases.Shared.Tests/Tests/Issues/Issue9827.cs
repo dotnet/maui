@@ -19,6 +19,9 @@ public class Issue9827 : _IssuesUITest
 	const string LastVisibleItemLabelId = "Issue9827LastVisibleItem";
 	const string InnerScrollYLabelId = "Issue9827InnerScrollY";
 	const string RefreshCountLabelId = "Issue9827RefreshCount";
+	const string PageRefreshCountLabelId = "Issue9827PageRefreshCount";
+	const string ListRemainingLabelId = "Issue9827ListRemainingPx";
+	const string UsePageRefreshViewButtonId = "Issue9827UsePageRefreshView";
 	const string ScrollListToEndButtonId = "Issue9827ScrollListToEnd";
 	const string ScrollListNearEndButtonId = "Issue9827ScrollListNearEnd";
 	const string ScrollPageButtonId = "Issue9827ScrollPage";
@@ -65,16 +68,15 @@ public class Issue9827 : _IssuesUITest
 		App.WaitForElement(ScrollableListId);
 		App.Tap(ScrollListNearEndButtonId);
 		App.RetryAssert(() => Assert.That(GetNumber(FirstVisibleItemLabelId), Is.EqualTo(NearEndFirstItemIndex)));
-		Assert.That(GetNumber(LastVisibleItemLabelId), Is.LessThan(LastScrollableItemIndex));
 
-		// Short, fast swipes lift the finger before the list reaches its end, so a fling hits the end.
-		for (int i = 0; i < 4 && GetNumber(LastVisibleItemLabelId) < LastScrollableItemIndex; i++)
-		{
-			DragWithin(ScrollableListId, fromYRatio: 0.7, toYRatio: 0.3, TimeSpan.FromMilliseconds(60), TimeSpan.Zero);
-			Thread.Sleep(1000);
-		}
+		const double fromYRatio = 0.7;
+		const double toYRatio = 0.3;
+		var fingerTravel = (int)(GetVisibleRect(ScrollableListId).Height * (fromYRatio - toYRatio));
+		Assert.That(GetNumber(ListRemainingLabelId), Is.GreaterThan(fingerTravel), "The finger must lift before the list reaches its end, so only the fling can reach it.");
 
-		App.RetryAssert(() => Assert.That(GetNumber(LastVisibleItemLabelId), Is.EqualTo(LastScrollableItemIndex)));
+		DragWithin(ScrollableListId, fromYRatio, toYRatio, TimeSpan.FromMilliseconds(60), TimeSpan.Zero);
+
+		App.RetryAssert(() => Assert.That(GetNumber(ListRemainingLabelId), Is.EqualTo(0), "The fling should carry the list to its end."));
 		AssertStays(PageScrollYLabelId, 0);
 	}
 
@@ -102,6 +104,20 @@ public class Issue9827 : _IssuesUITest
 
 		App.RetryAssert(() => Assert.That(GetNumber(RefreshCountLabelId), Is.GreaterThan(0), "The RefreshView around the list should still get the pull."));
 		AssertStays(PageScrollYLabelId, 100);
+	}
+
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+	public void PullingScrollableListPassesPullToRefreshViewAroundPage()
+	{
+		App.WaitForElement(UsePageRefreshViewButtonId);
+		App.Tap(UsePageRefreshViewButtonId);
+		App.WaitForElement(ScrollableListId);
+
+		SlowDragWithin(ScrollableListId, fromYRatio: 0.1, toYRatio: 0.95);
+
+		App.RetryAssert(() => Assert.That(GetNumber(PageRefreshCountLabelId), Is.GreaterThan(0), "The page ScrollView should pass the list's pull on to the RefreshView around it."));
+		AssertStays(PageScrollYLabelId, 0);
 	}
 
 	[Test]
@@ -158,9 +174,12 @@ public class Issue9827 : _IssuesUITest
 	void SlowDragWithin(string automationId, double fromYRatio, double toYRatio) =>
 		DragWithin(automationId, fromYRatio, toYRatio, TimeSpan.FromMilliseconds(1000), TimeSpan.FromMilliseconds(500));
 
+	Rectangle GetVisibleRect(string automationId) =>
+		Intersect(App.WaitForElement(automationId).GetRect(), App.WaitForElement(PageScrollViewId).GetRect());
+
 	void DragWithin(string automationId, double fromYRatio, double toYRatio, TimeSpan moveDuration, TimeSpan holdBeforeRelease)
 	{
-		var rect = Intersect(App.WaitForElement(automationId).GetRect(), App.WaitForElement(PageScrollViewId).GetRect());
+		var rect = GetVisibleRect(automationId);
 		var x = rect.X + (rect.Width / 2);
 		var fromY = rect.Y + (int)(rect.Height * fromYRatio);
 		var toY = rect.Y + (int)(rect.Height * toYRatio);

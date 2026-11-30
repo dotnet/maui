@@ -15,19 +15,22 @@ public class Issue9827 : ContentPage
 	readonly Label _lastVisibleItemLabel;
 	readonly Label _innerScrollYLabel;
 	readonly Label _refreshCountLabel;
+	readonly Label _pageRefreshCountLabel;
+	readonly Label _listRemainingLabel;
+	readonly Grid _grid;
 	CollectionView _scrollableList;
 	int _refreshCount;
+	int _pageRefreshCount;
 
 	public Issue9827()
 	{
-		// The switch is process-wide; start each visit with the default.
-		AppContext.SetSwitch(NestedScrollIsolationSwitch, true);
-
 		_pageScrollYLabel = CreateValueLabel("Issue9827PageScrollY", "0");
 		_firstVisibleItemLabel = CreateValueLabel("Issue9827FirstVisibleItem", "0");
 		_lastVisibleItemLabel = CreateValueLabel("Issue9827LastVisibleItem", "-1");
 		_innerScrollYLabel = CreateValueLabel("Issue9827InnerScrollY", "0");
 		_refreshCountLabel = CreateValueLabel("Issue9827RefreshCount", "0");
+		_pageRefreshCountLabel = CreateValueLabel("Issue9827PageRefreshCount", "0");
+		_listRemainingLabel = CreateValueLabel("Issue9827ListRemainingPx", "-1");
 
 		_scrollableListHost = new ContentView();
 		_scrollableList = CreateScrollableList();
@@ -75,11 +78,12 @@ public class Issue9827 : ContentPage
 				CreateButton("Issue9827ScrollPage", "Page to 100", async () => await _pageScrollView.ScrollToAsync(0, 100, false)),
 				CreateButton("Issue9827UseRefreshView", "In RefreshView", UseRefreshView),
 				CreateButton("Issue9827UseInnerScrollView", "In ScrollView", UseInnerScrollView),
+				CreateButton("Issue9827UsePageRefreshView", "Page in RefreshView", UsePageRefreshView),
 				CreateButton("Issue9827DisableIsolation", "Switch off", () => AppContext.SetSwitch(NestedScrollIsolationSwitch, false))
 			}
 		};
 
-		var grid = new Grid
+		var grid = _grid = new Grid
 		{
 			RowDefinitions =
 			{
@@ -89,9 +93,10 @@ public class Issue9827 : ContentPage
 			}
 		};
 
-		grid.Add(new HorizontalStackLayout
+		// Wrap the status values so none of them is clipped off screen.
+		grid.Add(new FlexLayout
 		{
-			Spacing = 6,
+			Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap,
 			Padding = new Thickness(8, 4),
 			Children =
 			{
@@ -104,7 +109,11 @@ public class Issue9827 : ContentPage
 				new Label { Text = "Inner:" },
 				_innerScrollYLabel,
 				new Label { Text = "Refresh:" },
-				_refreshCountLabel
+				_refreshCountLabel,
+				new Label { Text = "Page refresh:" },
+				_pageRefreshCountLabel,
+				new Label { Text = "Left:" },
+				_listRemainingLabel
 			}
 		}, 0, 0);
 		grid.Add(buttons, 0, 1);
@@ -128,6 +137,7 @@ public class Issue9827 : ContentPage
 		{
 			_firstVisibleItemLabel.Text = e.FirstVisibleItemIndex.ToString(CultureInfo.InvariantCulture);
 			_lastVisibleItemLabel.Text = e.LastVisibleItemIndex.ToString(CultureInfo.InvariantCulture);
+			_listRemainingLabel.Text = GetRemainingScrollRange(list).ToString(CultureInfo.InvariantCulture);
 		};
 
 		return list;
@@ -173,8 +183,36 @@ public class Issue9827 : ContentPage
 		_scrollableListHost.Content = innerScrollView;
 	}
 
+	// Wraps the page ScrollView in a RefreshView, so a pull on the list has to be passed on by the ScrollView.
+	void UsePageRefreshView()
+	{
+		_grid.Remove(_pageScrollView);
+
+		var refreshView = new RefreshView { Content = _pageScrollView };
+		refreshView.Command = new Command(() =>
+		{
+			_pageRefreshCount++;
+			_pageRefreshCountLabel.Text = _pageRefreshCount.ToString(CultureInfo.InvariantCulture);
+			refreshView.IsRefreshing = false;
+		});
+
+		_grid.Add(refreshView, 0, 2);
+	}
+
+	// The platform list's remaining downward scroll range in pixels; 0 means it is at its end.
+	static int GetRemainingScrollRange(CollectionView list)
+	{
+#if ANDROID
+		if (list.Handler?.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recyclerView)
+		{
+			return recyclerView.ComputeVerticalScrollRange() - recyclerView.ComputeVerticalScrollExtent() - recyclerView.ComputeVerticalScrollOffset();
+		}
+#endif
+		return -1;
+	}
+
 	static Label CreateValueLabel(string automationId, string text) =>
-		new Label { AutomationId = automationId, Text = text };
+		new Label { AutomationId = automationId, Text = text, Margin = new Thickness(4, 0, 12, 0) };
 
 	static Button CreateButton(string automationId, string text, Action clicked)
 	{
