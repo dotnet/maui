@@ -85,6 +85,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 				GC.Collect();
 				vm.Text = "Text2";
 				Assert.Equal("Text2", layout.label0.Text);
+				Assert.Equal("Text0", layout.label8.Text); // OneTime
 				vm.Model.Text = "Notified through struct";
 				Assert.Equal("Notified through struct", layout.label14.Text);
 
