@@ -75,6 +75,9 @@ namespace Microsoft.Maui
 			{
 				var bytes = await LoadBytesAsync(imageSource, cancellationToken).ConfigureAwait(false);
 
+				// A newer load may have started meanwhile: do not decode an image that is not shown.
+				cancellationToken.ThrowIfCancellationRequested();
+
 				UIImage image;
 				try
 				{

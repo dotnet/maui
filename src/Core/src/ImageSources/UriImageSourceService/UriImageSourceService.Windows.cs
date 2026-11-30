@@ -35,6 +35,9 @@ namespace Microsoft.Maui
 					token => Loader.LoadAsync(uri, cachingEnabled, cacheValidity, fetch, token),
 					cancellationToken);
 
+				// A newer load may have started meanwhile: do not decode an image that is not shown.
+				cancellationToken.ThrowIfCancellationRequested();
+
 				var image = new BitmapImage();
 
 				try
