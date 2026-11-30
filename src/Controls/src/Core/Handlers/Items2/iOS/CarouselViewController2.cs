@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isResizing = false;
 		CGSize _lastBoundsSize = CGSize.Empty;
 		int _positionBeforeBoundsChange = -1;
+		(Items.IItemsViewSource Source, int Position, object Item)? _boundsSelectionSync;
 		ScrollToRequestEventArgs _boundsRestorationRequest;
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
@@ -133,8 +134,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_isRotating || _isResizing)
 			{
 				BoundsSizeChanged();
-				_isRotating = false;
-				_isResizing = false;
 			}
 		}
 
@@ -223,10 +222,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 #endif
 			}
 
-			if (_positionBeforeBoundsChange == position)
+			// Native restoration is complete. Selection callbacks may now request a different item.
+			_isRotating = false;
+			_isResizing = false;
+			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
 			{
 				_gotoPosition = position;
-				SetPosition(position);
+				var previous = _boundsSelectionSync;
+				_boundsSelectionSync = (source, position, source[NSIndexPath.FromItemSection(position, _section)]);
+				try
+				{
+					SetPosition(position);
+				}
+				finally
+				{
+					_boundsSelectionSync = previous;
+				}
 			}
 		}
 
@@ -911,6 +922,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			// The renderer's CurrentItem write maps after its change event, which may have redirected Position.
+			if (_boundsSelectionSync is { } sync && ReferenceEquals(sync.Source, ItemsSource) &&
+				Equals(carousel.CurrentItem, sync.Item))
+			{
+				return;
+			}
+
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
 			if (currentItemIndex.Row < 0)
 			{
@@ -947,6 +965,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
 			var currentItemPosition = currentItemIndex.Row;
 			var carouselPosition = carousel.Position;
+
+			if (_boundsSelectionSync is { } sync && ReferenceEquals(sync.Source, ItemsSource))
+			{
+				if (carouselPosition == sync.Position)
+				{
+					return;
+				}
+
+				if (_positionBeforeBoundsChange >= 0 && carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+				{
+					// Keep stale native callbacks from undoing the redirect before the iOS 26 debounce runs.
+					_positionBeforeBoundsChange = carouselPosition;
+				}
+			}
 
 			if (_positionBeforeBoundsChange >= 0 && (_isRotating || _isResizing) &&
 				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
