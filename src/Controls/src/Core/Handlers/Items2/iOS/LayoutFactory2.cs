@@ -577,6 +577,7 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		bool _keepFirstItemInViewDuringUpdate;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -616,9 +617,19 @@ internal static class LayoutFactory2
 			return true;
 		}
 
+		public override void PrepareForCollectionViewUpdates(UICollectionViewUpdateItem[] updateItems)
+		{
+			base.PrepareForCollectionViewUpdates(updateItems);
+
+			// CollectionView supplies grouping info even for ungrouped layouts. CarouselView handles its own positioning.
+			_keepFirstItemInViewDuringUpdate = _groupingInfo is not null &&
+				_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView;
+		}
+
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
+			_keepFirstItemInViewDuringUpdate = false;
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
@@ -629,11 +640,58 @@ internal static class LayoutFactory2
 						: UICollectionViewScrollPosition.Right;
 				ItemsViewScrollHelper.ForceScrollToLastItem(CollectionView, position);
 			}
-			else if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
-				&& CollectionView?.DataSource is not CarouselViewController2)
+		}
+
+		public override CGPoint TargetContentOffsetForProposedContentOffset(CGPoint proposedContentOffset)
+		{
+			var offset = base.TargetContentOffsetForProposedContentOffset(proposedContentOffset);
+			if (!_keepFirstItemInViewDuringUpdate || CollectionView is not { } collectionView)
 			{
-				ItemsViewScrollHelper.ScrollToFirstItem(CollectionView, _itemsLayout.Orientation);
+				return offset;
 			}
+
+			var bounds = collectionView.Bounds;
+			var inset = collectionView.AdjustedContentInset;
+			var contentSize = collectionView.ContentSize;
+			var vertical = Configuration.ScrollDirection == UICollectionViewScrollDirection.Vertical;
+			var rtl = !vertical && collectionView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			double minimum = vertical ? -inset.Top : -inset.Left;
+			double maximum = Math.Max(minimum, vertical
+				? contentSize.Height - bounds.Height + inset.Bottom
+				: contentSize.Width - bounds.Width + inset.Right);
+			double current = vertical ? offset.Y : offset.X;
+
+			// A plain list at its leading edge needs no native item layout lookup.
+			if (_headerFooterInfo?.HasHeader != true && _groupingInfo?.IsGrouped != true
+				&& (rtl ? current >= maximum : current <= minimum))
+			{
+				return offset;
+			}
+
+			var sections = collectionView.NumberOfSections();
+			for (int section = 0; section < sections; section++)
+			{
+				if (collectionView.NumberOfItemsInSection(section) == 0)
+				{
+					continue;
+				}
+
+				using var indexPath = NSIndexPath.FromItemSection(0, section);
+				var viewport = new CGRect(offset, bounds.Size);
+				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || viewport.Contains(frame))
+				{
+					return offset;
+				}
+
+				double target = vertical ? frame.Y - inset.Top
+					: rtl ? frame.Right - bounds.Width + inset.Right
+					: frame.X - inset.Left;
+				target = Math.Clamp(target, minimum, maximum);
+
+				return vertical ? new CGPoint((double)offset.X, target) : new CGPoint(target, (double)offset.Y);
+			}
+
+			return offset;
 		}
 
 		public override CGPoint TargetContentOffset(CGPoint proposedContentOffset, CGPoint scrollingVelocity)
