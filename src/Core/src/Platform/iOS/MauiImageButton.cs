@@ -88,7 +88,7 @@ internal sealed class MauiImageButton : UIButton
 		if (_backgroundLayer is not { } background)
 			return;
 
-		if (background.SuperLayer != Layer)
+		if (background.Handle == IntPtr.Zero || background.SuperLayer != Layer)
 		{
 			SetBackgroundLayer(null);
 			return;

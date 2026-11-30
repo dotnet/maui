@@ -382,6 +382,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, -1)]
+		[InlineData(false, 100)]
+		[InlineData(true, -1)]
+		[InlineData(true, 100)]
+		public Task LayoutToleratesDisposedStockBackground(bool useImage, int cornerRadius)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = cornerRadius,
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+			if (!useImage)
+				imageButton.Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue);
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(imageButton);
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				var platformView = Assert.IsType<MauiImageButton>(handler.PlatformView);
+				if (useImage)
+				{
+					var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+					await platformView.UpdateBackgroundImageSourceAsync(new FileImageSourceStub("red.png"), provider);
+				}
+
+				var background = Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				background.RemoveFromSuperLayer();
+				background.Dispose();
+				Assert.Equal(NativeHandle.Zero, background.Handle);
+
+				// Invoke layout explicitly so the default-radius cases also exercise the disposed cache entry.
+				platformView.LayoutSubviews();
+			});
+		}
+
 		[Fact]
 		public async Task LayoutForgetsDetachedGradientWithDefaultCornerRadius()
 		{
