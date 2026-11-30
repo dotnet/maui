@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 
@@ -36,26 +35,18 @@ public sealed class FontAttributesConverter : TypeConverter
 		}
 
 		FontAttributes attributes = FontAttributes.None;
-		if (strValue.IndexOf(",", StringComparison.Ordinal) != -1)
+
+		// Xaml uses ',' as the separator; CSS or a single value uses ' '
+		char separator = strValue.Contains(',', StringComparison.Ordinal) ? ',' : ' ';
+		var span = strValue.AsSpan();
+		foreach (Range range in span.Split(separator))
 		{
-			// Xaml
-			foreach (var part in strValue.Split(','))
-			{
-				attributes |= ParseSingleAttribute(part, strValue);
-			}
-		}
-		else
-		{
-			// CSS or single value
-			foreach (var part in strValue.Split(' '))
-			{
-				attributes |= ParseSingleAttribute(part, strValue);
-			}
+			attributes |= ParseSingleAttribute(span[range], strValue);
 		}
 		return attributes;
 	}
 
-	static FontAttributes ParseSingleAttribute(string part, string originalValue)
+	static FontAttributes ParseSingleAttribute(ReadOnlySpan<char> part, string originalValue)
 	{
 		part = part.Trim();
 		if (Enum.TryParse(part, true, out FontAttributes attr))
@@ -83,22 +74,12 @@ public sealed class FontAttributesConverter : TypeConverter
 			throw new NotSupportedException();
 		}
 
-		if (attr == FontAttributes.None)
+		return (attr & (FontAttributes.Bold | FontAttributes.Italic)) switch
 		{
-			return "";
-		}
-
-		var parts = new List<string>();
-		if ((attr & FontAttributes.Bold) == FontAttributes.Bold)
-		{
-			parts.Add(nameof(FontAttributes.Bold));
-		}
-
-		if ((attr & FontAttributes.Italic) == FontAttributes.Italic)
-		{
-			parts.Add(nameof(FontAttributes.Italic));
-		}
-
-		return string.Join(", ", parts);
+			FontAttributes.Bold | FontAttributes.Italic => "Bold, Italic",
+			FontAttributes.Bold => nameof(FontAttributes.Bold),
+			FontAttributes.Italic => nameof(FontAttributes.Italic),
+			_ => "",
+		};
 	}
 }

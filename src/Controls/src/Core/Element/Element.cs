@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls
 
 		IList<BindableObject> _bindableResources;
 
-		List<Action<object, ResourcesChangedEventArgs>> _changeHandlers;
+		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
@@ -372,10 +372,10 @@ namespace Microsoft.Maui.Controls
 		Dictionary<BindableProperty, SetterSpecificityList<string>> DynamicResources => _dynamicResources ?? (_dynamicResources = new Dictionary<BindableProperty, SetterSpecificityList<string>>());
 
 		/// <inheritdoc/>
-		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
+		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals)
 		{
-			_changeHandlers ??= new List<Action<object, ResourcesChangedEventArgs>>(2);
-			_changeHandlers.Add(onchanged);
+			_changeHandlers ??= new List<(Action<object, ResourcesChangedEventArgs>, bool)>(2);
+			_changeHandlers.Add((onchanged, includeRemovals));
 		}
 
 		/// <summary>Gets or sets the parent <see cref="Element"/> of this element.</summary>
@@ -417,7 +417,7 @@ namespace Microsoft.Maui.Controls
 			if (RealParent != null)
 			{
 				OnParentResourcesChangedKeys(RealParent.GetMergedResourceKeys());
-				((IElementDefinition)RealParent).AddResourcesChangedListener(OnParentResourcesChanged);
+				((IElementDefinition)RealParent).AddResourcesChangedListener(OnParentResourcesChanged, includeRemovals: true);
 			}
 
 			object context = value?.BindingContext;
@@ -472,7 +472,13 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
-			_changeHandlers.Remove(onchanged);
+			for (var i = 0; i < _changeHandlers.Count; i++)
+			{
+				if (_changeHandlers[i].Handler != onchanged)
+					continue;
+				_changeHandlers.RemoveAt(i);
+				break;
+			}
 		}
 
 		/// <summary>For internal use by .NET MAUI.</summary>
@@ -782,8 +788,28 @@ namespace Microsoft.Maui.Controls
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
+			else if (e.IsRemoval)
+				OnParentResourcesRemoved(e);
 			else
 				OnParentResourcesChangedKeys(e.Keys, e.ResolveValue);
+		}
+
+		void OnParentResourcesRemoved(ResourcesChangedEventArgs e)
+		{
+			IEnumerable<string> keys = e.Keys;
+			if (this is IResourcesProvider provider && provider.IsResourcesCreated)
+			{
+				var localKeys = new HashSet<string>(provider.Resources.MergedResourcesKeys, StringComparer.Ordinal);
+				if (localKeys.Count > 0)
+				{
+					var filteredKeys = keys.Where(key => !localKeys.Contains(key)).ToArray();
+					if (filteredKeys.Length == 0)
+						return;
+					keys = filteredKeys;
+				}
+			}
+
+			OnResourcesChangedKeys(keys, e.ResolveValue, isRemoval: true);
 		}
 
 		internal virtual void OnParentResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -841,7 +867,7 @@ namespace Microsoft.Maui.Controls
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
 			else
-				OnResourcesChangedKeys(e.Keys, e.ResolveValue);
+				OnResourcesChangedKeys(e.Keys, e.ResolveValue, e.IsRemoval);
 		}
 
 		internal void OnResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -853,7 +879,7 @@ namespace Microsoft.Maui.Controls
 #pragma warning disable CS0618 // Legacy code path for backward compatibility
 				var e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
-				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
+				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
 			if (_dynamicResources == null)
@@ -894,6 +920,23 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal void OnResourcesReplaced(ResourceDictionary oldResources, ResourceDictionary newResources)
+		{
+			object ResolveValue(string key) =>
+				newResources is not null && newResources.TryGetValue(key, out var resource) ? resource : null;
+
+			var oldKeys = oldResources?.MergedResourcesKeys.ToArray();
+			if (oldKeys?.Length > 0)
+			{
+				var changedKeys = newResources is null
+					? oldKeys
+					: oldKeys.Concat(newResources.MergedResourcesKeys).Distinct(StringComparer.Ordinal).ToArray();
+				OnResourcesChangedKeys(changedKeys, ResolveValue, isRemoval: true);
+			}
+
+			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
+		}
+
 		/// <summary>
 		/// Called when resources change, using keys only to avoid resolving lazy resources.
 		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
@@ -914,7 +957,7 @@ namespace Microsoft.Maui.Controls
 		/// Called when resources change, using keys and a resolver to avoid resolving lazy resources.
 		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
 		/// </summary>
-		internal void OnResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver)
+		internal void OnResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval = false)
 		{
 			if (keys == null)
 				return;
@@ -922,13 +965,22 @@ namespace Microsoft.Maui.Controls
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
 			if (_changeHandlers != null)
 			{
-				var e = new ResourcesChangedEventArgs(keys, resolver);
-				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
-					handler(this, e);
+				var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
+				foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
+					if (!isRemoval || includeRemovals)
+						handler(this, e);
 			}
 
 			if (_dynamicResources == null)
 				return;
+
+			if (isRemoval)
+			{
+				if (OnImplicitStyleResourcesRemoved(keys))
+					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
+				return;
+			}
+
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
 			foreach (string key in keys)
@@ -954,7 +1006,12 @@ namespace Microsoft.Maui.Controls
 				// Only now do we look up the value - on demand
 				object value = resolver(key);
 				if (value == null)
+				{
+					if (changedResources.Any(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0) &&
+						OnImplicitStyleResourcesRemoved(new[] { key }))
+						NotifyVisualStateChangedListeners(keys, resolver, isRemoval: false);
 					continue;
+				}
 
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
@@ -967,6 +1024,70 @@ namespace Microsoft.Maui.Controls
 					SetInheritedBindingContext(bindableObject, BindingContext);
 				}
 			}
+		}
+
+		void NotifyVisualStateChangedListeners(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
+		{
+			if (_changeHandlers == null)
+				return;
+
+			// State controllers must see the new implicit style before they reapply their state.
+			var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
+			foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
+				if (!includeRemovals)
+					handler(this, e);
+		}
+
+		bool OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
+		{
+			var removedKeys = keys as ICollection<string> ?? keys.ToArray();
+			List<(BindableProperty Property, SetterSpecificity Specificity, string Key)> changedResources = null;
+			foreach (var dynamicResource in DynamicResources)
+			{
+				if (dynamicResource.Key.ImplicitStyleRemovalOrder == 0)
+					continue;
+
+				var specificities = dynamicResource.Value;
+				for (var i = 0; i < specificities.Count; i++)
+				{
+					var key = specificities.GetValueAt(i);
+					if (!removedKeys.Contains(key))
+						continue;
+
+					changedResources ??= new List<(BindableProperty, SetterSpecificity, string)>();
+					changedResources.Add((dynamicResource.Key, specificities.GetSpecificityAt(i), key));
+				}
+			}
+
+			if (changedResources == null)
+				return false;
+
+			// Update less-specific styles first so a removed fallback is never applied temporarily.
+			changedResources.Sort(static (left, right) => right.Property.ImplicitStyleRemovalOrder.CompareTo(left.Property.ImplicitStyleRemovalOrder));
+			var resolvedResources = new Dictionary<string, (bool Found, object Value)>(StringComparer.Ordinal);
+			var oldGroups = this is VisualElement
+				? GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value
+				: null;
+			foreach (var resource in changedResources)
+			{
+				if (_dynamicResources == null || !_dynamicResources.TryGetValue(resource.Property, out var current) ||
+					current[resource.Specificity] != resource.Key)
+					continue;
+
+				if (!resolvedResources.TryGetValue(resource.Key, out var resolved))
+				{
+					resolved.Found = this.TryGetResource(resource.Key, out resolved.Value);
+					resolvedResources.Add(resource.Key, resolved);
+				}
+
+				if (resolved.Found)
+					OnResourceChanged(resource.Property, resolved.Value, resource.Specificity);
+				else
+					ClearValue(resource.Property, resource.Specificity);
+			}
+
+			return this is VisualElement &&
+				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
@@ -1283,46 +1404,7 @@ namespace Microsoft.Maui.Controls
 			set => HandlerProperties.SetDisconnectPolicy(this, value);
 		}
 
-		internal virtual bool TrySetValue(string text)
-		{
-			if (this is Label label)
-			{
-				label.Text = text;
-				return true;
-			}
-			else if (this is Entry entry)
-			{
-				entry.Text = text;
-				return true;
-			}
-			else if (this is Editor editor)
-			{
-				editor.Text = text;
-				return true;
-			}
-			else if (this is Switch sw && bool.TryParse(text, out bool swResult))
-			{
-				sw.IsToggled = swResult;
-				return true;
-			}
-			else if (this is RadioButton rb && bool.TryParse(text, out bool rbResult))
-			{
-				rb.IsChecked = rbResult;
-				return true;
-			}
-			else if (this is TimePicker tp && TimeSpan.TryParse(text, out TimeSpan tpResult))
-			{
-				tp.Time = tpResult;
-				return true;
-			}
-			else if (this is DatePicker dp && DateTime.TryParse(text, out DateTime dpResult))
-			{
-				dp.Date = dpResult;
-				return true;
-			}
-
-			return false;
-		}
+		internal virtual bool TrySetValue(string text) => false;
 
 		class TemporaryWrapper : IList<Element>
 		{

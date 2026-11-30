@@ -20,13 +20,14 @@ namespace Microsoft.Maui.Controls
 		internal const string CannotConvertTypeErrorMessage = "'{0}' cannot be converted to type '{1}'";
 		internal const string ParseIndexErrorMessage = "'{0}' could not be parsed as an index for a '{1}'";
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
-		static readonly char[] ExpressionSplit = new[] { '.' };
 
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
 		BindableProperty _targetProperty;
 		WeakReference<object> _weakSource;
 		WeakReference<BindableObject> _weakTarget;
+		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
+		bool _isApplied;
 		List<WeakReference<Element>> _ancestryChain;
 		bool _isBindingContextRelativeSource;
 		SetterSpecificity _specificity;
@@ -48,16 +49,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void Apply(bool fromTarget = false)
 		{
-			if (_weakSource == null || _weakTarget == null)
+			if (!_isApplied)
 				return;
 
-			if (!_weakTarget.TryGetTarget(out BindableObject target))
+			if (_weakTarget?.TryGetTarget(out BindableObject target) != true)
 			{
 				Unapply();
 				return;
 			}
 
-			if (_weakSource.TryGetTarget(out var source) && _targetProperty != null)
+			if (_weakSource?.TryGetTarget(out var source) == true && _targetProperty != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
@@ -69,8 +70,8 @@ namespace Microsoft.Maui.Controls
 			if (Binding is Binding { Source: var source, DataType: Type dataType })
 			{
 				// Skip the type-mismatch check when an explicit concrete Source is provided (e.g. Source={x:Reference}).
-  				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
-   				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
+				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
+				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
 				bool skipTypeMismatchCheck = (source is not null && source is not RelativeBindingSource)
 					|| !RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
 				if (!skipTypeMismatchCheck)
@@ -92,8 +93,9 @@ namespace Microsoft.Maui.Controls
 			if (_weakSource != null && _weakSource.TryGetTarget(out var previousSource) && !ReferenceEquals(previousSource, sourceObject))
 				throw new InvalidOperationException("Binding instances cannot be reused");
 
-			_weakSource = new WeakReference<object>(sourceObject);
-			_weakTarget = new WeakReference<BindableObject>(target);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, sourceObject);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, target);
+			_isApplied = true;
 
 			ApplyCore(sourceObject, target, property, false, specificity);
 		}
@@ -113,8 +115,9 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			_weakSource = null;
-			_weakTarget = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			_isApplied = false;
 
 			ClearAncestryChangeSubscriptions();
 		}
@@ -222,7 +225,7 @@ namespace Microsoft.Maui.Controls
 
 		void ParsePath()
 		{
-			string p = Path.Trim();
+			ReadOnlySpan<char> p = Path.AsSpan().Trim();
 
 			var last = new BindingExpressionPart(this, ".");
 			_parts.Add(last);
@@ -232,19 +235,18 @@ namespace Microsoft.Maui.Controls
 				if (p.Length == 1)
 					return;
 
-				p = p.Substring(1);
+				p = p.Slice(1);
 			}
 
-			string[] pathParts = p.Split(ExpressionSplit);
-			for (var i = 0; i < pathParts.Length; i++)
+			foreach (Range range in p.Split('.'))
 			{
-				string part = pathParts[i].Trim();
-				if (part == string.Empty)
+				ReadOnlySpan<char> part = p[range].Trim();
+				if (part.IsEmpty)
 					throw new FormatException("Path contains an empty part");
 
 				BindingExpressionPart indexer = null;
 
-				int lbIndex = part.IndexOf("[", StringComparison.Ordinal);
+				int lbIndex = part.IndexOf('[');
 				if (lbIndex != -1)
 				{
 					int rbIndex = part.Length - 1;
@@ -255,15 +257,15 @@ namespace Microsoft.Maui.Controls
 					if (argLength == 0)
 						throw new FormatException("Indexer did not contain arguments");
 
-					string argString = part.Substring(lbIndex + 1, argLength);
+					string argString = part.Slice(lbIndex + 1, argLength).ToString();
 					indexer = new BindingExpressionPart(this, argString, true);
 
-					part = part.Substring(0, lbIndex);
-					part = part.Trim();
+					part = part.Slice(0, lbIndex).Trim();
 				}
 				if (part.Length > 0)
 				{
-					var next = new BindingExpressionPart(this, part);
+					// A single-part path without surrounding whitespace can reuse the original string
+					var next = new BindingExpressionPart(this, part.Length == Path.Length ? Path : part.ToString());
 					last.NextPart = next;
 					_parts.Add(next);
 					last = next;

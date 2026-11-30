@@ -89,6 +89,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_ = new BindingExpression(binding, path);
 		}
 
+		[Theory]
+		[InlineData(".", ".")]
+		[InlineData(" . ", ".")]
+		[InlineData("Foo", ".|Foo")]
+		[InlineData(".Foo", ".|Foo")]
+		[InlineData(" Foo . Bar ", ".|Foo|Bar")]
+		[InlineData("Foo.Bar.Baz", ".|Foo|Bar|Baz")]
+		[InlineData("[1]", ".|[1]")]
+		[InlineData(".[1]", ".|[1]")]
+		[InlineData("Foo[1].Bar", ".|Foo|[1]|Bar")]
+		[InlineData("Foo [ 1 ]", ".|Foo|[ 1 ]")]
+		[InlineData("Foo\t[Key]", ".|Foo|[Key]")]
+		[InlineData("Foo[1][2]", ".|Foo|[1][2]")]
+		[InlineData("Foo]", ".|Foo]")]
+		[InlineData("(Grid.Row)", ".|(Grid|Row)")]
+		public void ParsedPathParts(string path, string expected)
+		{
+			var be = new BindingExpression(new Binding(path), path);
+
+			var parts = (System.Collections.IEnumerable)typeof(BindingExpression)
+				.GetField("_parts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+				.GetValue(be);
+
+			var actual = new List<string>();
+			foreach (var part in parts)
+			{
+				var type = part.GetType();
+				var content = (string)type.GetProperty("Content").GetValue(part);
+				var isIndexer = (bool)type.GetProperty("IsIndexer").GetValue(part);
+				actual.Add(isIndexer ? $"[{content}]" : content);
+			}
+
+			Assert.Equal(expected, string.Join("|", actual));
+		}
+
+		[Theory]
+		[InlineData("..")]
+		[InlineData("Foo..Bar")]
+		[InlineData("Foo. .Bar")]
+		[InlineData(".Foo.")]
+		[InlineData("Foo[1]Bar")]
+		[InlineData("Foo[a.b]")]
+		[InlineData(" [] ")]
+		public void InvalidPathsThrowFormatException(string path)
+		{
+			Assert.Throws<FormatException>(() => new BindingExpression(new Binding(path), path));
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("   ")]
+		public void EmptyPathThrowsIndexOutOfRange(string path)
+		{
+			Assert.Throws<IndexOutOfRangeException>(() => new BindingExpression(new Binding(), path));
+		}
+
 		static object[] TryConvertWithNumbersAndCulturesCases => new object[]
 		{
 			new object[]{ "4.2", new CultureInfo("en"), 4.2m },

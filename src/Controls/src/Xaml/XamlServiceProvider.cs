@@ -16,9 +16,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		static IValueConverterProvider defaultValueConverterProvider = new ValueConverterProvider();
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		internal XamlServiceProvider(INode node, HydrationContext context)
 		{
 			if (context != null && node != null && node.Parent != null && context.Values.TryGetValue(node.Parent, out object targetObject))
@@ -209,9 +207,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		readonly IXmlNamespaceResolver namespaceResolver;
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		public XamlTypeResolver(IXmlNamespaceResolver namespaceResolver, Assembly currentAssembly)
 			: this(namespaceResolver, XamlParser.GetElementType, currentAssembly)
 		{
@@ -225,9 +221,6 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			this.getTypeFromXmlName = getTypeFromXmlName ?? throw new ArgumentNullException();
 		}
 
-#if NETSTANDARD2_0
-		Type IXamlTypeResolver.Resolve(string qualifiedTypeName, IServiceProvider serviceProvider) => ((IXamlTypeResolver)this).Resolve(qualifiedTypeName, serviceProvider, true);
-#endif
 
 		Type IXamlTypeResolver.Resolve(string qualifiedTypeName, IServiceProvider serviceProvider, bool expandToExtension)
 		{
@@ -336,9 +329,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		public XamlDataTypeProvider(string dataType) => this.dataType = dataType;
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		internal XamlDataTypeProvider(ElementNode node, HydrationContext context)
 		{
 			Context = context;

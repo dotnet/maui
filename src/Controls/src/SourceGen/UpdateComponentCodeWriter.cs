@@ -2336,15 +2336,42 @@ static class UpdateComponentCodeWriter
 
 		var markupString = markupNode.MarkupString;
 		var propName = propDiff.PropertyName.LocalName;
+		var expansionContext = CreateConversionContext(
+			compilation,
+			sourceProductionContext,
+			xmlnsCache,
+			typeCache,
+			rootType,
+			projectItem);
 
 		// Use ExpandMarkupsVisitor to convert the MarkupNode, reusing the same
 		// classification and parsing logic as InitializeComponent.
-		var expandedNode = ExpandMarkupForUC(markupNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var expandedNode = ExpandMarkupForUC(
+			markupNode,
+			compilation,
+			xmlnsCache,
+			typeCache,
+			rootType,
+			sourceProductionContext,
+			projectItem,
+			conversionContext: expansionContext);
 
 		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression)
 		{
 			// C# expression — generate SetBinding with TypedBinding
-			return TryEmitExpressionBinding(codeWriter, markupString, propName, ownerType, targetAccessor, isRoot, compilation, xmlnsCache, typeCache, rootType, markupNode);
+			return TryEmitExpressionBinding(
+				codeWriter,
+				markupString,
+				propName,
+				ownerType,
+				targetAccessor,
+				isRoot,
+				compilation,
+				xmlnsCache,
+				typeCache,
+				rootType,
+				markupNode,
+				expansionContext);
 		}
 
 		if (expandedNode is ElementNode elementNode)
@@ -2382,19 +2409,21 @@ static class UpdateComponentCodeWriter
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem,
-		Action<Diagnostic>? diagnosticReporter = null)
+		Action<Diagnostic>? diagnosticReporter = null,
+		SourceGenContext? conversionContext = null)
 	{
 		var markupString = markupNode.MarkupString;
 
 		// Build a minimal SourceGenContext for ExpandMarkupsVisitor's parser
-		var ctx = CreateConversionContext(
-			compilation,
-			sourceProductionContext,
-			xmlnsCache,
-			typeCache,
-			rootType,
-			projectItem,
-			diagnosticReporter: diagnosticReporter);
+		var ctx = conversionContext
+			?? CreateConversionContext(
+				compilation,
+				sourceProductionContext,
+				xmlnsCache,
+				typeCache,
+				rootType,
+				projectItem,
+				diagnosticReporter: diagnosticReporter);
 
 		// Classification: expression or markup extension?
 		bool TryResolveMarkup(string name)
@@ -2414,7 +2443,7 @@ static class UpdateComponentCodeWriter
 
 		if (classification.IsExpression)
 		{
-			TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol);
+			TryResolveXDataType(markupNode, ctx, out var dataTypeSymbol);
 			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
@@ -2715,14 +2744,14 @@ static class UpdateComponentCodeWriter
 		AssemblyAttributes xmlnsCache,
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
-		MarkupNode markupNode)
+		MarkupNode markupNode,
+		SourceGenContext context)
 	{
 		// Find the BindableProperty field (or heuristic attribute for source-generated bindable properties)
 		if (!TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpName))
 			return false;
 
-		// Resolve x:DataType using shared resolver
-		if (!TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol) || dataTypeSymbol == null)
+		if (!TryResolveXDataType(markupNode, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
 		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
@@ -2734,44 +2763,14 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	/// <summary>
-	/// Walks up the XAML node tree from a MarkupNode to find the nearest x:DataType declaration.
-	/// Simplified version of <c>XDataTypeResolver.TryGetXDataType</c> that doesn't require <c>SourceGenContext</c>.
-	/// </summary>
 	static bool TryResolveXDataType(
 		MarkupNode markupNode,
-		Compilation compilation,
-		AssemblyAttributes xmlnsCache,
-		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		SourceGenContext context,
 		out ITypeSymbol? dataTypeSymbol)
 	{
 		dataTypeSymbol = null;
-
-		// Walk up: MarkupNode → parent ElementNode → ancestors
-		var current = markupNode.Parent as ElementNode;
-		while (current != null)
-		{
-			if (current.Properties.TryGetValue(XmlName.xDataType, out var dtNode))
-			{
-				return XDataTypeResolver.TryResolveXDataTypeNode(
-					dtNode,
-					current,
-					compilation,
-					xmlnsCache,
-					typeCache,
-					context: null,
-					out dataTypeSymbol);
-			}
-
-			// Walk up to parent ElementNode
-			var parent = current.Parent;
-			if (parent is ListNode listNode)
-				current = listNode.Parent as ElementNode;
-			else
-				current = parent as ElementNode;
-		}
-
-		return false;
+		return markupNode.Parent is ElementNode parentElement
+			&& XDataTypeResolver.TryGetXDataType(parentElement, context, out dataTypeSymbol);
 	}
 
 	/// <summary>
