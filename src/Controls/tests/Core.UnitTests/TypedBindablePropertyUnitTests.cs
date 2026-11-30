@@ -552,6 +552,123 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { "handler:Opacity" }, log);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CompiledBindingRunsAFailingGetterOnce(bool throws)
+		{
+			int calls = 0;
+			var target = new Target { BindingContext = new Source() };
+			target.Value = 3;
+			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s =>
+			{
+				calls++;
+				return throws ? (s.Child.Number, true) : (0, false);
+			}, null, null));
+
+			Assert.Equal(1, calls);
+			Assert.Equal(1.0, target.Value);
+		}
+
+		class ObjectTarget : View
+		{
+			public static readonly BindableProperty<object> ItemProperty = BindableProperty<object>.Create(nameof(Item), typeof(ObjectTarget));
+
+			public object Item { get => GetValue(ItemProperty); set => SetValue(ItemProperty, value); }
+		}
+
+		class ObjectSource
+		{
+			public int Writes;
+			object _item = Binding.DoNothing;
+			public object Item { get => _item; set { Writes++; _item = value; } }
+		}
+
+		[Fact]
+		public void CompiledBindingGetterReturningDoNothingLeavesTypedTargetUnchanged()
+		{
+			var target = new ObjectTarget { Item = "local" };
+			target.BindingContext = new ObjectSource();
+			target.SetBinding(ObjectTarget.ItemProperty, new TypedBinding<ObjectSource, object>(s => (s.Item, true), null, null));
+
+			Assert.Equal("local", target.Item);
+		}
+
+		[Fact]
+		public void CompiledTwoWayBindingDoesNotWriteDoNothingToTheSource()
+		{
+			var source = new ObjectSource { Item = "source" };
+			var target = new ObjectTarget { BindingContext = source };
+			target.SetBinding(ObjectTarget.ItemProperty, new TypedBinding<ObjectSource, object>(s => (s.Item, true), (s, v) => s.Item = v, null) { Mode = BindingMode.TwoWay });
+			source.Writes = 0;
+
+			target.Item = Binding.DoNothing;
+
+			Assert.Equal(0, source.Writes);
+			Assert.Equal("source", source.Item);
+		}
+
+		class CoercingTarget : View
+		{
+			public static string Replacement;
+
+			public static readonly BindableProperty<string> TextProperty = BindableProperty<string>.Create("Text", typeof(CoercingTarget),
+				coerceValue: (b, v) => Replacement ?? v);
+
+			public static readonly BindableProperty<double> NumberProperty = BindableProperty<double>.Create("Number", typeof(CoercingTarget),
+				coerceValue: (b, v) => v == 0 ? 0.0 : v);
+		}
+
+		[Fact]
+		public void ObjectWriteKeepsAnEqualButDistinctCoercedInstance()
+		{
+			var target = new CoercingTarget();
+			string written = new string('a', 3);
+			CoercingTarget.Replacement = new string('a', 3);
+			try
+			{
+				target.SetValue((BindableProperty)CoercingTarget.TextProperty, written);
+				Assert.Same(CoercingTarget.Replacement, target.GetValue((BindableProperty)CoercingTarget.TextProperty));
+				Assert.Same(CoercingTarget.Replacement, target.GetValue(CoercingTarget.TextProperty));
+			}
+			finally
+			{
+				CoercingTarget.Replacement = null;
+			}
+		}
+
+		[Fact]
+		public void ObjectWriteKeepsACoercedPositiveZero()
+		{
+			var target = new CoercingTarget();
+			target.SetValue((BindableProperty)CoercingTarget.NumberProperty, -0.0);
+
+			Assert.False(double.IsNegative((double)target.GetValue((BindableProperty)CoercingTarget.NumberProperty)));
+			Assert.False(double.IsNegative(target.GetValue(CoercingTarget.NumberProperty)));
+		}
+
+		[Fact]
+		public void ManualPropertyChangedUpdatesHandlerAfterAThrowingObjectNotification()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			bool shouldThrow = true;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(Button.Text) && shouldThrow)
+				{
+					shouldThrow = false;
+					throw new System.InvalidOperationException();
+				}
+			};
+
+			Assert.Throws<System.InvalidOperationException>(() => button.Text = "a");
+			log.Clear();
+			button.Raise(nameof(Button.Text));
+			Assert.Equal(new[] { "handler:Text" }, log);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;

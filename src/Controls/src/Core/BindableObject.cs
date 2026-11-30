@@ -893,16 +893,24 @@ namespace Microsoft.Maui.Controls
 
 			if (willFirePropertyChanged)
 			{
+				// A throwing notification must not leave the name marked: later OnPropertyChanged calls for the
+				// property would never reach the handler.
 				var outer = EnterPropertySetNotification(property.PropertyName);
-				NotifyPropertyChanged(property);
-				property.PropertyChanged?.Invoke(this, original, value);
-				ExitPropertySetNotification(outer);
+				try
+				{
+					NotifyPropertyChanged(property);
+					property.PropertyChanged?.Invoke(this, original, value);
+				}
+				finally
+				{
+					ExitPropertySetNotification(outer);
+				}
 			}
 			OnBindablePropertySetCompleted(property, didChange);
 		}
 
 		// Typed counterpart: same order, the typed callback receives the unboxed values.
-		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
+		void OnBindablePropertySet<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T original, T value)
 		{
 			if (!_tracksPropertySets)
 			{
@@ -911,7 +919,6 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			// Typed sets are exception-safe (see SetValueTypedAfterCoerce), so the marker is too.
 			var outer = EnterPropertySetNotification(property.PropertyName);
 			try
 			{
@@ -927,7 +934,6 @@ namespace Microsoft.Maui.Controls
 
 		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
 		// one, so enclosing names go to a counted map that only exists once sets nest (the same name can nest).
-		// Like .NET 11, an exception thrown by an object-path notification leaves the name marked; typed sets unmark it.
 		string _propertySetNotificationName;
 		Dictionary<string, int> _outerPropertySetNotificationNames;
 

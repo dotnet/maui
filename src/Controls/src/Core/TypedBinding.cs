@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -806,9 +807,11 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// A BindableProperty<TProperty> target with nothing to convert or format takes the value unboxed.
 				if (isTSource && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
-					&& property is BindableProperty<TProperty> typedProperty
-					&& TryApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, ref pathException))
+					&& property is BindableProperty<TProperty> typedProperty)
+				{
+					ApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, pathException);
 					return;
+				}
 
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
@@ -842,36 +845,48 @@ namespace Microsoft.Maui.Controls.Internals
 				UpdateSource(source, sourceObject, target, property, version);
 		}
 
-		// Returns false when the getter failed, so the caller applies the fallback or default value.
-		bool TryApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, ref Exception pathException)
+		// Typed counterpart of the getter and UpdateTarget. The getter runs once: when it fails, the default value is
+		// applied through the object path, as it would be without this shortcut.
+		[UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "The BindableProperty<TProperty> instance exists, so its annotated T was satisfied when it was created.")]
+		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, Exception pathException)
 		{
 			TProperty value;
+			bool success;
 			try
 			{
-				bool success;
 				(value, success) = _getter(source);
-				if (!success)
-					return false;
 			}
 			catch (Exception ex)
 			{
 				if (!IsPathException(ex))
 					pathException = ex;
-				return false;
+				value = default;
+				success = false;
+			}
+
+			if (!success)
+			{
+				var defaultValue = _hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty));
+				UpdateTarget(defaultValue, pathException, sourceObject, target, property, specificity, version, refresh);
+				return;
 			}
 
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
 
+			// The getter returned Binding.DoNothing: don't update the target.
+			if (!typeof(TProperty).IsValueType && ReferenceEquals(value, MultiBinding.DoNothing))
+				return;
+
 			// User code in the getter or a diagnostic handler applied the binding again.
 			if (version != _version || refresh != _refresh)
-				return true;
+				return;
 
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
-			return true;
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
+		[UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "The BindableProperty<TProperty> instance exists, so its annotated T was satisfied when it was created.")]
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{
@@ -880,6 +895,10 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// The target already stores TProperty, so it is passed to the setter unboxed.
 				sourceValue = target.GetValue(typedProperty);
+
+				// The target holds Binding.DoNothing: don't update the source.
+				if (!typeof(TProperty).IsValueType && ReferenceEquals(sourceValue, MultiBinding.DoNothing))
+					return;
 			}
 			else
 			{

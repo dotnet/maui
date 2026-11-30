@@ -24,7 +24,19 @@ static partial class ITypeSymbolExtensions
 		//if the property assignment is attached one, like Grid.Row, update the localname and the bpParentType
 		attached = GetNameAndTypeRef(ref bpParentType, ns, ref localName, context, iXmlLineInfo);
 		var name = $"{localName}Property";
-		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && fi.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty"), SymbolEqualityComparer.Default));
+		var bindablePropertyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
+		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && IsBindablePropertyType(fi.Type, bindablePropertyType));
+	}
+
+	// BindableProperty<T> fields are BindableProperty fields too.
+	static bool IsBindablePropertyType(ITypeSymbol? type, INamedTypeSymbol? bindablePropertyType)
+	{
+		for (; type is not null; type = type.BaseType)
+		{
+			if (type.Equals(bindablePropertyType, SymbolEqualityComparer.Default))
+				return true;
+		}
+		return false;
 	}
 
 	/// <summary>

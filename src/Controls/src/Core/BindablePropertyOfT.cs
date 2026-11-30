@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -30,12 +31,13 @@ namespace Microsoft.Maui.Controls
 				validateValue is null ? null : (bindable, value) => validateValue(bindable, (T)value),
 				propertyChanged is null ? null : (bindable, oldValue, newValue) => propertyChanged(bindable, (T)oldValue, (T)newValue),
 				propertyChanging is null ? null : (bindable, oldValue, newValue) => propertyChanging(bindable, (T)oldValue, (T)newValue),
-				// Hand back the caller's box when coercion keeps the value, so object writes don't allocate.
+				// Hand back the caller's box when coercion returns the very same value, so object writes don't allocate.
+				// Equal is not enough: a coercer may substitute an equal but distinct instance (or -0.0 for 0.0).
 				coerceValue is null ? null : (bindable, value) =>
 				{
 					T typed = (T)value;
 					T coerced = coerceValue(bindable, typed);
-					return EqualityComparer<T>.Default.Equals(coerced, typed) ? value : BindableObject.BindablePropertyContext<T>.Box(coerced);
+					return IsIdentical(coerced, typed) ? value : BindableObject.BindablePropertyContext<T>.Box(coerced);
 				},
 				bindingChanging: null,
 				isReadOnly,
@@ -49,6 +51,19 @@ namespace Microsoft.Maui.Controls
 			TypedCoerceValue = coerceValue;
 			TypedDefaultValueCreator = defaultValueCreator;
 			IsPlainTypedSet = !isReadOnly && validateValue is null && coerceValue is null;
+		}
+
+		static bool IsIdentical(T x, T y)
+		{
+			if (!typeof(T).IsValueType)
+				return ReferenceEquals(x, y);
+
+			// Bitwise for plain structs; a struct holding references is reboxed.
+			if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+				return false;
+
+			return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref x), Unsafe.SizeOf<T>())
+				.SequenceEqual(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref y), Unsafe.SizeOf<T>()));
 		}
 
 		// SetValue<T> can skip validation, coercion and the read-only check.
@@ -134,7 +149,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property for which to get the value.</param>
 		/// <returns>The value that is contained in the <see cref="BindableProperty{T}"/>.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public T GetValue<T>(BindableProperty<T> property)
+		public T GetValue<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -152,7 +167,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property on which to assign a value.</param>
 		/// <param name="value">The value to set.</param>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public void SetValue<T>(BindableProperty<T> property, T value)
+		public void SetValue<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -176,7 +191,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetValueTypedSlow<T>(BindableProperty<T> property, T value)
+		void SetValueTypedSlow<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value)
 		{
 			if (!typeof(T).IsValueType && value is BindingBase binding && !typeof(T).IsAssignableFrom(typeof(BindingBase)))
 			{
@@ -193,7 +208,7 @@ namespace Microsoft.Maui.Controls
 			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
 		}
 
-		internal void SetValueTyped<T>(BindablePropertyKey propertyKey, T value)
+		internal void SetValueTyped<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindablePropertyKey propertyKey, T value)
 		{
 			if (propertyKey == null)
 				throw new ArgumentNullException(nameof(propertyKey));
@@ -205,7 +220,7 @@ namespace Microsoft.Maui.Controls
 
 		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
+		internal void SetValueTyped<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
@@ -221,7 +236,7 @@ namespace Microsoft.Maui.Controls
 
 		// box: the object the value came in as, if any. It is reused as the object view instead of boxing again.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
+		internal void SetValueTypedAfterCoerce<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			var originalSpecificity = context.TypedValues.GetSpecificity();
 
@@ -244,7 +259,7 @@ namespace Microsoft.Maui.Controls
 		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
-		void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueTypedGuarded<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
@@ -272,7 +287,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueActual<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			T original = context.TypedValues.GetValue();
 
