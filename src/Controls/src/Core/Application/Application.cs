@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Represents the main application class that provides lifecycle management, resources, and theming.
 	/// </summary>
+	[ElementHandler(typeof(ApplicationHandler))]
 	public partial class Application : Element, IResourcesProvider, IApplicationController, IElementConfiguration<Application>, IVisualTreeElement, IApplication
 	{
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
@@ -51,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				if (systemResources is not null)
 				{
 					systemResources.ValuesChanged += OnParentResourcesChanged;
+					if (systemResources is ResourceDictionary dictionary)
+						dictionary.ValuesRemoved += OnParentResourcesChanged;
 				}
 				return systemResources;
 			});
@@ -129,7 +132,7 @@ namespace Microsoft.Maui.Controls
 				if (value is not null)
 				{
 					value.OnParentResourcesChanged(this.GetMergedResources());
-					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged);
+					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged, includeRemovals: true);
 				}
 
 				if (Windows.Count == 1)
@@ -173,6 +176,7 @@ namespace Microsoft.Maui.Controls
 
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -180,15 +184,19 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
+				var oldResources = _resources;
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
+					_resources.ValuesRemoved -= OnResourcesChanged;
+				}
 				_resources = value;
-				// Use key-only propagation with an on-demand resolver to avoid resolving lazy resources (issue #35500).
-				OnResourcesChangedKeys(
-					value?.MergedResourcesKeys,
-					key => value is not null && value.TryGetValue(key, out var resource) ? resource : null);
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+					_resources.ValuesRemoved += OnResourcesChanged;
+				}
+				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
