@@ -122,6 +122,66 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RepeatDoesNotRestartAfterFinishedCallbackAbortsOrReplacesAnimation(bool replace)
+		{
+			var ticker = Substitute.For<ITicker>();
+			ticker.SystemEnabled.Returns(true);
+			ticker.When(t => t.Stop()).Do(_ => ticker.IsRunning.Returns(false));
+			ticker.When(t => t.Start()).Do(_ => ticker.IsRunning.Returns(true));
+			using var manager = new TestAnimationManager(ticker);
+			// A stale tweener can register again without notifying its former owner.
+			var registrations = Substitute.For<IAnimationManager>();
+			registrations.Ticker.Returns(ticker);
+			registrations.When(m => m.Add(Arg.Any<Microsoft.Maui.Animations.Animation>()))
+				.Do(call => manager.Add(call.Arg<Microsoft.Maui.Animations.Animation>()));
+			registrations.When(m => m.Remove(Arg.Any<Microsoft.Maui.Animations.Animation>()))
+				.Do(call => manager.Remove(call.Arg<Microsoft.Maui.Animations.Animation>()));
+			var view = new BoxView { Handler = new AnimationReadyHandler<Ticker>(registrations) };
+			const string name = "repeat";
+			var originalCompletions = new List<bool>();
+			var replacementCompletions = new List<bool>();
+
+			try
+			{
+				view.Animate(name, static _ => { }, length: 0, repeat: static () => true,
+					finished: (_, canceled) =>
+					{
+						originalCompletions.Add(canceled);
+						if (canceled)
+							return;
+
+						if (replace)
+							view.Animate(name, static _ => { }, length: 16,
+								finished: (_, replacementCanceled) => replacementCompletions.Add(replacementCanceled));
+						else
+							Assert.True(view.AbortAnimation(name));
+					});
+
+				ticker.Fire.Invoke();
+
+				Assert.Equal(new[] { false, true }, originalCompletions);
+				registrations.Received(replace ? 2 : 1).Add(Arg.Any<Microsoft.Maui.Animations.Animation>());
+				Assert.Equal(replace, view.AnimationIsRunning(name));
+				Assert.Equal(replace, ticker.IsRunning);
+				Assert.Empty(replacementCompletions);
+
+				if (replace)
+				{
+					ticker.Fire.Invoke();
+					Assert.Equal(new[] { false }, replacementCompletions);
+					Assert.False(view.AnimationIsRunning(name));
+					Assert.False(ticker.IsRunning);
+				}
+			}
+			finally
+			{
+				view.AbortAnimation(name);
+			}
+		}
+
+		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]
 		[InlineData(16)]
