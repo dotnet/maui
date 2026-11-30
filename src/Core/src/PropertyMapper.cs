@@ -342,6 +342,10 @@ namespace Microsoft.Maui
 			// CachedMappers initially contains only the UpdateProperties keys which may not contain the key we are looking for.
 			// This should never happen, but there's a chance someone may have customized `GetKeys` to return a subset of the actual registered mapper keys.
 			var mapper = GetPropertyDirect(key);
+#if IOS || MACCATALYST
+			if (mapper is not null)
+				mapper = WrapPlatformMapping(key, mapper);
+#endif
 			cachedMappers[key] = mapper;
 
 			if (mapper is not null)
@@ -548,8 +552,12 @@ namespace Microsoft.Maui
 
 			foreach (var key in keys)
 			{
-				var mapper = GetPropertyDirect(key)!;
-				mappers.Add(mapper);
+				var mapper = GetPropertyDirect(key);
+#if IOS || MACCATALYST
+				if (mapper is not null)
+					mapper = WrapPlatformMapping(key, mapper);
+#endif
+				mappers.Add(mapper!);
 				cachedMappers[key] = mapper;
 			}
 
@@ -558,6 +566,34 @@ namespace Microsoft.Maui
 
 			return merged;
 		}
+
+#if IOS || MACCATALYST
+		static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
+		{
+			if (key != nameof(IButtonStroke.CornerRadius))
+				return mapping;
+
+			// Scope the effective mapping, not the stock delegate inside an app's customization.
+			return (handler, view) =>
+			{
+				if (handler.PlatformView is not Platform.MauiImageButton button)
+				{
+					mapping(handler, view);
+					return;
+				}
+
+				button.BeginCornerRadiusMapping();
+				try
+				{
+					mapping(handler, view);
+				}
+				finally
+				{
+					button.EndCornerRadiusMapping();
+				}
+			};
+		}
+#endif
 
 		/// <summary>
 		/// A built-in framework mapping of a sealed mapper, changed in place by lazy framework remaps.

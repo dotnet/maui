@@ -125,35 +125,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3)]
-		[InlineData(10)] // Coincides with the default clamp at 20x20.
-		[InlineData(30)] // Coincides with the unclamped request.
-		public async Task LayoutPreservesCustomCornerRadiusWithoutInvokingMapper(int customRadius)
+		[InlineData(3, false)]
+		[InlineData(10, false)] // Coincides with the default clamp at 20x20.
+		[InlineData(30, false)] // Coincides with the unclamped request.
+		[InlineData(10, true)] // A clamp before the app mapper would skip this write.
+		public async Task LayoutPreservesCustomCornerRadiusWithoutInvokingMapper(int customRadius, bool conditional)
 		{
 			var mappingCalls = 0;
 			var paddingCalls = 0;
 			double radiusAfterDefaultMapping = -1;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+			{
+				[nameof(IImageButton.Padding)] = (handler, view) =>
+				{
+					paddingCalls++;
+					ImageButtonHandler.MapPadding(handler, view);
+				}
+			};
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (handler, _) =>
+			{
+				mappingCalls++;
+				radiusAfterDefaultMapping = (double)handler.PlatformView.Layer.CornerRadius;
+				if (!conditional || radiusAfterDefaultMapping != customRadius)
+					handler.PlatformView.Layer.CornerRadius = customRadius;
+			});
 			var imageButton = new ImageButtonStub
 			{
 				Width = 20,
 				Height = 20,
 				CornerRadius = 0,
 				DesiredSize = new Microsoft.Maui.Graphics.Size(20, 20),
-				PropertyMapperOverrides = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
-				{
-					[nameof(IButtonStroke.CornerRadius)] = (handler, view) =>
-					{
-						mappingCalls++;
-						ImageButtonHandler.MapCornerRadius(handler, view);
-						radiusAfterDefaultMapping = (double)handler.PlatformView.Layer.CornerRadius;
-						handler.PlatformView.Layer.CornerRadius = customRadius;
-					},
-					[nameof(IImageButton.Padding)] = (handler, view) =>
-					{
-						paddingCalls++;
-						ImageButtonHandler.MapPadding(handler, view);
-					}
-				}
+				PropertyMapperOverrides = mapper
 			};
 
 			await GetValueAsync(imageButton, handler =>
@@ -163,7 +165,7 @@ namespace Microsoft.Maui.DeviceTests
 				imageButton.CornerRadius = 30;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				Assert.Equal(20, (double)handler.PlatformView.Bounds.Width, Precision);
-				Assert.Equal(10, radiusAfterDefaultMapping, Precision);
+				Assert.Equal(30, radiusAfterDefaultMapping, Precision);
 				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 
 				var before = (mappingCalls, paddingCalls);

@@ -15,6 +15,8 @@ internal sealed class MauiImageButton : UIButton
 	bool _ownsBackgroundRadius;
 	bool _writingBackgroundRadius;
 	NFloat _backgroundRadiusBeingWritten;
+	int _cornerRadiusMappingDepth;
+	bool _clampAfterMapping;
 	readonly KeyValueObservation _radiusObservation;
 	readonly KeyValueObservation _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
@@ -34,7 +36,27 @@ internal sealed class MauiImageButton : UIButton
 	{
 		_requestedRadius = radius;
 		_ownsRadius = true;
-		UpdateCornerRadii();
+		if (_cornerRadiusMappingDepth != 0 && radius >= 0 && Handle != IntPtr.Zero)
+		{
+			_clampAfterMapping = true;
+			WriteButtonCornerRadius(Layer, radius);
+			UpdateBackgroundCornerRadius();
+		}
+		else
+		{
+			UpdateCornerRadii();
+		}
+	}
+
+	internal void BeginCornerRadiusMapping() => _cornerRadiusMappingDepth++;
+
+	internal void EndCornerRadiusMapping()
+	{
+		if (--_cornerRadiusMappingDepth == 0 && _clampAfterMapping)
+		{
+			_clampAfterMapping = false;
+			UpdateCornerRadii();
+		}
 	}
 
 	internal void SetBackgroundLayer(CALayer? layer)
@@ -69,15 +91,20 @@ internal sealed class MauiImageButton : UIButton
 
 	void UpdateCornerRadii()
 	{
-		if (_requestedRadius >= 0 && _ownsRadius)
-			UpdateButtonCornerRadius(Layer);
+		if (Handle == IntPtr.Zero)
+			return;
+
+		if (!_clampAfterMapping && _requestedRadius >= 0 && _ownsRadius)
+		{
+			var layer = Layer;
+			WriteButtonCornerRadius(layer, GetClampedRadius(layer));
+		}
 
 		UpdateBackgroundCornerRadius();
 	}
 
-	void UpdateButtonCornerRadius(CALayer layer)
+	void WriteButtonCornerRadius(CALayer layer, NFloat radius)
 	{
-		var radius = GetClampedRadius(layer);
 		if (layer.CornerRadius == radius)
 			return;
 
