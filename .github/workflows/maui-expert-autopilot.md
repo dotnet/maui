@@ -211,7 +211,11 @@ on:
               const results = [...tests.body.matchAll(/<!-- run-tests-result: ([A-Z ]+) -->|alt="Result ([A-Z ]+)"/g)].map(m => m[1] || m[2]);
               if (states.includes('running')) stage = 'wait';
               else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
-              else if (states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) {
+              else if ((states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) &&
+                       (tests.updated_at || tests.created_at || '') < loopStart) {
+                // A test run that could not complete before this /review autopilot started: run the tests again.
+                stage = 'tests';
+              } else if (states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) {
                 stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [test run](${tests.html_url}) could not complete. A maintainer can re-run \`/review run-tests\` and comment \`/review autopilot\` again.`;
               } else {
                 stage = 'done';
