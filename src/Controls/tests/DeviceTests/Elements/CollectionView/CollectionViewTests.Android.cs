@@ -90,6 +90,9 @@ namespace Microsoft.Maui.DeviceTests
 				MeasureAndLayout();
 				AssertChildBounds(0);
 
+				// Without spacing, there is no decoration whose offsets RecyclerView would ask for every item.
+				Assert.Equal(0, recyclerView.ItemDecorationCount);
+
 				double requestedSpacing = recyclerView.Context.FromPixels(40);
 				// Android truncates each half-gap separately; derive the expected pixel gap
 				// from density conversion rather than assuming a dp/pixel round trip is exact.
@@ -102,6 +105,7 @@ namespace Microsoft.Maui.DeviceTests
 				// Do not construct a decoration or manually invalidate decoration/size caches.
 				MeasureAndLayout();
 				AssertChildBounds(expectedSpacing);
+				Assert.Equal(1, recyclerView.ItemDecorationCount);
 
 				if (orientation == ItemsLayoutOrientation.Vertical)
 				{
@@ -113,6 +117,13 @@ namespace Microsoft.Maui.DeviceTests
 					MeasureAndLayout();
 					AssertChildBounds(expectedSpacing);
 				}
+
+				// Removing the spacing again removes the decoration and its gaps.
+				layout.HorizontalItemSpacing = 0;
+				layout.VerticalItemSpacing = 0;
+				MeasureAndLayout();
+				AssertChildBounds(0);
+				Assert.Equal(0, recyclerView.ItemDecorationCount);
 			});
 		}
 
@@ -906,6 +917,79 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Far fewer rows were created than items were shown, so the checks covered recycled rows.
 				Assert.True(rowsBound.Count < 30, $"Expected recycled rows, but {rowsBound.Count} rows were created");
+			});
+		}
+
+		[Theory(DisplayName = "CollectionView linear item spacing changes between zero and non-zero")]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LinearItemSpacingChangesBetweenZeroAndNonZero(ItemsLayoutOrientation orientation)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new LinearItemsLayout(orientation);
+				var collectionView = new CollectionView
+				{
+					ItemsLayout = layout,
+					ItemTemplate = new DataTemplate(() => new Grid
+					{
+						WidthRequest = 40,
+						HeightRequest = 40
+					}),
+					ItemsSource = new[] { "First", "Second", "Third" }
+				};
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+
+				int itemSize = (int)recyclerView.Context.ToPixels(40);
+				int viewportSize = 8 * itemSize;
+				void MeasureAndLayout()
+				{
+					int spec = AView.MeasureSpec.MakeMeasureSpec(viewportSize, global::Android.Views.MeasureSpecMode.Exactly);
+					recyclerView.Measure(spec, spec);
+					recyclerView.Layout(0, 0, viewportSize, viewportSize);
+				}
+
+				void AssertItems(int spacing)
+				{
+					for (int position = 0; position < 3; position++)
+					{
+						var holder = recyclerView.FindViewHolderForAdapterPosition(position);
+						Assert.NotNull(holder);
+						var child = holder.ItemView;
+						int start = position * (itemSize + spacing);
+
+						Assert.Equal(start, orientation == ItemsLayoutOrientation.Vertical ? child.Top : child.Left);
+						Assert.Equal(start + itemSize, orientation == ItemsLayoutOrientation.Vertical ? child.Bottom : child.Right);
+					}
+				}
+
+				// Without spacing, there is no decoration whose offsets RecyclerView would ask for every item.
+				MeasureAndLayout();
+				Assert.Equal(0, recyclerView.ItemDecorationCount);
+				AssertItems(0);
+
+				double requestedSpacing = recyclerView.Context.FromPixels(40);
+				// Android truncates each half-gap separately.
+				int expectedSpacing = 2 * (int)recyclerView.Context.ToPixels(requestedSpacing / 2);
+				Assert.True(expectedSpacing > 0);
+
+				layout.ItemSpacing = requestedSpacing;
+				MeasureAndLayout();
+				Assert.Equal(1, recyclerView.ItemDecorationCount);
+				AssertItems(expectedSpacing);
+
+				layout.ItemSpacing = 0;
+				MeasureAndLayout();
+				Assert.Equal(0, recyclerView.ItemDecorationCount);
+				AssertItems(0);
+
+				layout.ItemSpacing = requestedSpacing;
+				MeasureAndLayout();
+				Assert.Equal(1, recyclerView.ItemDecorationCount);
+				AssertItems(expectedSpacing);
 			});
 		}
 
