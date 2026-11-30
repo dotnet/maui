@@ -10,6 +10,10 @@ namespace Microsoft.Maui.Controls
 	{
 		public static void MapAutomationPropertiesIsInAccessibleTree(IElementHandler handler, Element element)
 		{
+			if (handler is IViewHandler viewHandler && ReferenceEquals(handler.VirtualView, element)
+				&& Microsoft.Maui.Platform.SemanticExtensions.MapContentAccessibilityRole(viewHandler, AutomationProperties.GetIsInAccessibleTree(element)))
+				return;
+
 			// If the user hasn't set IsInAccessibleTree then just don't do anything
 			if (!element.IsSet(AutomationProperties.IsInAccessibleTreeProperty))
 				return;
