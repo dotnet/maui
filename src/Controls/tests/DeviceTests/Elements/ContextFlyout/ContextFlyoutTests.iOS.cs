@@ -899,6 +899,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FirstNativeContextMenuKeepsPrematerializedItemHandler()
+		{
+			SetupBuilder();
+			var label = CreateContextFlyoutTarget();
+			var item = new MenuFlyoutItem { Text = "Checked item" };
+			var flyout = new MenuFlyout { item };
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var original = item.ToHandler(handler.MauiContext);
+				Assert.IsType<UIAction>(original.PlatformView).State = UIMenuElementState.On;
+				Assert.Null(flyout.Handler);
+				var changes = 0;
+				item.HandlerChanged += (_, _) => changes++;
+
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				Assert.Same(original, item.Handler);
+				Assert.Equal(0, changes);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(Assert.Single(root.Children)).State);
+			});
+		}
+
+		[Fact]
 		public async Task ProgrammaticMenuHostDoesNotExpandWithWideTarget()
 		{
 			SetupBuilder();

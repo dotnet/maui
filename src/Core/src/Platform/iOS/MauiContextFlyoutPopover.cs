@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Platform
 			if (controller.IsBeingPresented || controller.IsBeingDismissed || controller.ModalPresentationStyle == UIModalPresentationStyle.Popover)
 				throw new InvalidOperationException("A context flyout cannot be presented while another popover or presentation transition is active.");
 
-			var sections = CreateSections(flyout, context);
+			var sections = CreateSections(flyout, context, trackSubmenus: true);
 			if (sections.Count == 0)
 				throw new InvalidOperationException("The attached context flyout must contain an action, not only separators.");
 
@@ -309,7 +309,7 @@ namespace Microsoft.Maui.Platform
 			menu.Dispose();
 		}
 
-		static List<List<MenuEntry>> CreateSections(IList<IMenuElement> elements, IMauiContext context)
+		static List<List<MenuEntry>> CreateSections(IList<IMenuElement> elements, IMauiContext context, bool trackSubmenus = false)
 		{
 			var sections = new List<List<MenuEntry>>();
 			List<MenuEntry>? section = null;
@@ -322,6 +322,7 @@ namespace Microsoft.Maui.Platform
 					continue;
 				}
 
+				var previousHandler = element.Handler;
 				var itemHandler = element.ToHandler(context);
 				if (itemHandler is MenuFlyoutSubItemHandler subItem)
 					subItem.RefreshContextMetadata();
@@ -344,6 +345,8 @@ namespace Microsoft.Maui.Platform
 				{
 					if (mappedElement is not UIMenu mappedMenu)
 						throw new InvalidOperationException("The submenu handler must provide a native UIMenu.");
+					if (trackSubmenus && !ReferenceEquals(previousHandler, itemHandler))
+						MauiUIContextMenuInteraction.TrackProgrammaticSubmenu(submenu, itemHandler);
 					section.Add(new MenuEntry(element, mappedMenu.Title, mappedMenu.Image, CreateSections(submenu, context)));
 				}
 				else
