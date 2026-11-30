@@ -97,7 +97,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				SetupBuilder();
 				var label = CreateContextFlyoutTarget();
-				var item = new MenuFlyoutItem { Text = "Action" };
+				var item = new MenuFlyoutItem
+				{
+					Text = "Action",
+					IconImageSource = initializationKey ? new FileImageSource { File = "big_white_horizontal.png" } : null,
+				};
 				item.Clicked += (_, _) => clicks++;
 				FlyoutBase.SetContextFlyout(label, new MenuFlyout { item });
 				await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
@@ -110,8 +114,14 @@ namespace Microsoft.Maui.DeviceTests
 						var action = Assert.IsType<UIAction>(Assert.Single(section.Children));
 						Assert.True(mappings > 0);
 						Assert.Equal("Customized action", action.Title);
+						var originalImageSize = action.Image?.Size;
 						if (initializationKey)
-							Assert.NotNull(action.Image);
+						{
+							using var sourceImage = UIImage.FromBundle("big_white_horizontal.png");
+							Assert.NotNull(sourceImage);
+							Assert.NotNull(originalImageSize);
+							Assert.NotEqual((CGSize?)sourceImage.Size, originalImageSize);
+						}
 						Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
 						button.SendAction(action);
 						Assert.Equal(0, clicks);
@@ -120,8 +130,10 @@ namespace Microsoft.Maui.DeviceTests
 						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any());
 						var originalHandler = item.Handler;
 						if (!initializationKey)
+						{
 							item.Text = "Changed action";
-						item.IconImageSource = "blue.png";
+							item.IconImageSource = "blue.png";
+						}
 						FlyoutBase.ShowContextFlyout(label);
 						button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 						section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
@@ -129,6 +141,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(originalHandler, item.Handler);
 						Assert.Equal("Customized action", action.Title);
 						Assert.NotNull(action.Image);
+						if (initializationKey)
+							Assert.Equal(originalImageSize, action.Image.Size);
 						Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
 					}
 					finally

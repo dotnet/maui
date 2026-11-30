@@ -311,15 +311,12 @@ namespace Microsoft.Maui.Platform
 					continue;
 				}
 
-				var existingHandler = element.Handler;
 				var itemHandler = element.ToHandler(context);
 				if (itemHandler is MenuFlyoutSubItemHandler subItem)
 					subItem.RefreshContextMetadata();
-				// Don't erase initialization-key images on an item with no current or previous source.
-				else if (ReferenceEquals(itemHandler, existingHandler) &&
-					!(itemHandler is MenuFlyoutItemHandler menuItem && menuItem.TryRefreshContextPlatformView()) &&
-					(element.Source is not null || itemHandler is MenuFlyoutItemHandler { ContextHadImageSource: true }))
-					itemHandler.UpdateValue(nameof(IMenuElement.Source));
+				// Leaf source changes already run their mapper. Replaying it here could erase a custom image.
+				else if (itemHandler is MenuFlyoutItemHandler menuItem)
+					menuItem.TryRefreshContextPlatformView();
 
 				var mappedElement = itemHandler.PlatformView;
 				if (mappedElement is UIAction { Attributes: var attributes } &&

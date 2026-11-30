@@ -9,7 +9,6 @@ namespace Microsoft.Maui.Handlers
 	public partial class MenuFlyoutItemHandler
 	{
 		internal static Dictionary<int, IMenuElement> menus = new Dictionary<int, IMenuElement>();
-		internal bool ContextHadImageSource { get; private set; }
 		bool _convertedToContextAction;
 
 		bool IsInContextFlyout()
@@ -58,7 +57,6 @@ namespace Microsoft.Maui.Handlers
 			// so that all of this can be the same
 			if (IsInContextFlyout())
 			{
-				ContextHadImageSource = VirtualView.Source is not null;
 				UIImage? contextUiImage = VirtualView.Source.GetPlatformMenuImage(MauiContext!);
 				var owner = new WeakReference<MenuFlyoutItemHandler>(this);
 
@@ -95,11 +93,7 @@ namespace Microsoft.Maui.Handlers
 			var image = view.Source.GetPlatformMenuImage(handler.MauiContext
 				?? throw new InvalidOperationException("The menu item handler must have a MauiContext."));
 			if (handler.PlatformView is UIAction action)
-			{
 				action.Image = image;
-				if (handler is MenuFlyoutItemHandler menuHandler)
-					menuHandler.ContextHadImageSource = view.Source is not null;
-			}
 			else if (handler.PlatformView is UICommand command)
 				command.Image = image;
 		}
