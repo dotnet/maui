@@ -222,13 +222,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+#if MATERIAL3_TEXT_TESTS
+		[Category("Material3Text")]
+#endif
 		public async Task Material3NativePasswordInputTypePreservesCasing()
 		{
+#if MATERIAL3_TEXT_TESTS
+			Assert.True(RuntimeFeature.IsMaterial3Enabled);
+#endif
 			const string input = "aB";
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
 
 			await AttachAndRun<EntryHandler2>(entry, handler =>
 			{
+				Assert.Same(handler, entry.Handler);
+				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, Entry.HasMaterial3TextMapping);
+				Assert.False(entry.IsPassword);
 				var platformEntry = handler.PlatformView.EditText;
 				Assert.NotNull(platformEntry);
 				platformEntry.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
@@ -240,6 +251,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(input, platformEntry.Text);
 				Assert.Equal(input, entry.Text);
+				Assert.Equal(input, source.Text);
 				Assert.Equal(input, Assert.Single(changes));
 			});
 		}
