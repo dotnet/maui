@@ -12,9 +12,6 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly MauiTextViewEventProxy _proxy = new();
 
-		internal bool IsListeningForTextSetOrChanged(IEditor editor) =>
-			PlatformView is not null && _proxy.IsConnectedTo(editor);
-
 		// Height from MAUI's last PlatformArrange call. Native layout containers can assign
 		// a transient placeholder height directly to a view's Bounds via UIKit, bypassing
 		// MAUI's arrange pipeline. This field is zero until MAUI explicitly arranges the view,
@@ -43,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiTextView platformView)
 		{
-			_proxy.Connect(VirtualView, platformView);
+			_proxy.Connect(this, VirtualView, platformView);
 		}
 
 		protected override void DisconnectHandler(MauiTextView platformView)
@@ -229,14 +226,16 @@ namespace Microsoft.Maui.Handlers
 		class MauiTextViewEventProxy
 		{
 			bool _set;
+			WeakReference<EditorHandler>? _handler;
 			WeakReference<IEditor>? _virtualView;
 
 			IEditor? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
-			public bool IsConnectedTo(IEditor editor) => ReferenceEquals(VirtualView, editor);
+			EditorHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
 
-			public void Connect(IEditor virtualView, MauiTextView platformView)
+			public void Connect(EditorHandler handler, IEditor virtualView, MauiTextView platformView)
 			{
+				_handler = new(handler);
 				_virtualView = new(virtualView);
 
 				platformView.ShouldChangeText += OnShouldChangeText;
@@ -248,6 +247,7 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(MauiTextView platformView)
 			{
 				_virtualView = null;
+				_handler = null;
 
 				platformView.ShouldChangeText -= OnShouldChangeText;
 				platformView.Started -= OnStarted;
@@ -282,7 +282,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			bool OnShouldChangeText(UITextView textView, NSRange range, string replacementString) =>
-				VirtualView?.TextWithinMaxLength(textView.Text, range, replacementString) ?? false;
+				VirtualView?.TextWithinMaxLength(textView.Text, range, replacementString, Handler) ?? false;
 
 			void OnStarted(object? sender, EventArgs eventArgs)
 			{
@@ -302,9 +302,7 @@ namespace Microsoft.Maui.Handlers
 			void OnTextPropertySet(object? sender, EventArgs e)
 			{
 				if (sender is MauiTextView platformView)
-				{
-					VirtualView?.UpdateText(platformView.Text);
-				}
+					VirtualView?.UpdateTextFromEchoingHandler(Handler, platformView.Text);
 			}
 		}
 	}

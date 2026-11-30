@@ -29,6 +29,33 @@ namespace Microsoft.Maui.DeviceTests
 		static void SetPlatformText(EditorHandler editorHandler, string text) =>
 			GetPlatformControl(editorHandler).Text = text;
 
+		[Theory]
+		[InlineData(TextTransform.Uppercase, "AB", "aB")]
+		[InlineData(TextTransform.Lowercase, "ab", "Ab")]
+		public async Task DirectTextInputAssignmentPreservesRawTextWhenDisplayIsUnchanged(TextTransform transform, string displayText, string rawText)
+		{
+			var source = new Entry { Text = displayText };
+			var editor = new Editor { TextTransform = transform };
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), mode: BindingMode.TwoWay, source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				Assert.Equal(displayText, editor.Text);
+				Assert.Equal(displayText, handler.PlatformView.Text);
+				var changes = new List<TextChangedEventArgs>();
+				editor.TextChanged += (_, args) => changes.Add(args);
+
+				((ITextInput)editor).Text = rawText;
+
+				Assert.Equal(rawText, editor.Text);
+				Assert.Equal(rawText, source.Text);
+				Assert.Equal(displayText, handler.PlatformView.Text);
+				var change = Assert.Single(changes);
+				Assert.Equal(displayText, change.OldTextValue);
+				Assert.Equal(rawText, change.NewTextValue);
+			});
+		}
+
 		[Fact]
 		public async Task EditorHandlerWithReplacementListenersPreservesRawInput()
 		{

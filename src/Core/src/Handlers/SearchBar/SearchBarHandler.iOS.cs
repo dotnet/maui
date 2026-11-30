@@ -11,9 +11,6 @@ namespace Microsoft.Maui.Handlers
 		UITextField? _editor;
 		readonly MauiSearchBarProxy _proxy = new();
 
-		internal bool IsListeningForTextSetOrChanged(ISearchBar searchBar) =>
-			PlatformView is not null && _proxy.IsConnectedTo(searchBar);
-
 		public UITextField? QueryEditor => _editor;
 
 		protected override MauiSearchBar CreatePlatformView()
@@ -199,8 +196,6 @@ namespace Microsoft.Maui.Handlers
 
 			ISearchBar? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
-			public bool IsConnectedTo(ISearchBar searchBar) => ReferenceEquals(VirtualView, searchBar);
-
 			SearchBarHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
 
 			public void Connect(SearchBarHandler handler, ISearchBar virtualView, MauiSearchBar platformView)
@@ -264,12 +259,9 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (VirtualView is ISearchBar virtualView)
 				{
-					virtualView.UpdateText(a.SearchText);
+					virtualView.UpdateTextFromEchoingHandler(Handler, a.SearchText);
 
-					if (Handler is SearchBarHandler handler)
-					{
-						handler.UpdateCancelButtonVisibility();
-					}
+					Handler?.UpdateCancelButtonVisibility();
 				}
 			}
 
@@ -287,9 +279,11 @@ namespace Microsoft.Maui.Handlers
 
 			void OnEditingChanged(object? sender, EventArgs e)
 			{
-				if (Handler?.QueryEditor is UITextField textField && VirtualView is ISearchBar virtualView)
+				if (Handler is SearchBarHandler textHandler
+					&& textHandler.QueryEditor is UITextField textField
+					&& VirtualView is ISearchBar virtualView)
 				{
-					virtualView.UpdateText(textField.Text);
+					virtualView.UpdateTextFromEchoingHandler(textHandler, textField.Text);
 				}
 
 				if (Handler is SearchBarHandler handler)

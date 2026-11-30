@@ -11,9 +11,6 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly MauiTextFieldProxy _proxy = new();
 
-		internal bool IsListeningForTextPropertySet(IEntry entry) =>
-			PlatformView is not null && _proxy.IsConnectedTo(entry);
-
 		protected override MauiTextField CreatePlatformView()
 		{
 			var platformEntry = new MauiTextField
@@ -35,7 +32,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiTextField platformView)
 		{
-			_proxy.Connect(VirtualView, platformView);
+			_proxy.Connect(this, VirtualView, platformView);
 		}
 
 		protected override void DisconnectHandler(MauiTextField platformView)
@@ -150,14 +147,16 @@ namespace Microsoft.Maui.Handlers
 		class MauiTextFieldProxy
 		{
 			bool _set;
+			WeakReference<EntryHandler>? _handler;
 			WeakReference<IEntry>? _virtualView;
 
 			IEntry? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
-			public bool IsConnectedTo(IEntry entry) => ReferenceEquals(VirtualView, entry);
+			EntryHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
 
-			public void Connect(IEntry virtualView, MauiTextField platformView)
+			public void Connect(EntryHandler handler, IEntry virtualView, MauiTextField platformView)
 			{
+				_handler = new(handler);
 				_virtualView = new(virtualView);
 
 				platformView.ShouldReturn += OnShouldReturn;
@@ -178,6 +177,7 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(MauiTextField platformView)
 			{
 				_virtualView = null;
+				_handler = null;
 
 				platformView.ShouldReturn -= OnShouldReturn;
 				platformView.EditingDidBegin -= OnEditingBegan;
@@ -233,13 +233,14 @@ namespace Microsoft.Maui.Handlers
 
 			void OnEditingChanged(object? sender, EventArgs e)
 			{
-				if (sender is MauiTextField platformView && VirtualView is not null)
+				if (sender is MauiTextField platformView && VirtualView is IEntry virtualView)
 				{
 					// Update cursor position before updating text so that when TextChanged event fires,
 					// the CursorPosition property reflects the current native cursor position
-					VirtualView.UpdateCursorPosition(platformView.GetCursorPosition());
+					virtualView.UpdateCursorPosition(platformView.GetCursorPosition());
 
-					VirtualView.UpdateText(platformView.Text);
+					if (ReferenceEquals(VirtualView, virtualView))
+						virtualView.UpdateTextFromEchoingHandler(Handler, platformView.Text);
 				}
 			}
 
@@ -247,7 +248,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (sender is MauiTextField platformView && VirtualView is IEntry virtualView)
 				{
-					virtualView.UpdateText(platformView.Text);
+					virtualView.UpdateTextFromEchoingHandler(Handler, platformView.Text);
 					virtualView.IsFocused = false;
 				}
 			}
@@ -255,9 +256,7 @@ namespace Microsoft.Maui.Handlers
 			void OnTextPropertySet(object? sender, EventArgs e)
 			{
 				if (sender is MauiTextField platformView)
-				{
-					VirtualView?.UpdateText(platformView.Text);
-				}
+					VirtualView?.UpdateTextFromEchoingHandler(Handler, platformView.Text);
 			}
 
 			bool ShouldChangeCharactersInRanges(UITextField textField, NSValue[] ranges, string replacementString)
@@ -301,17 +300,17 @@ namespace Microsoft.Maui.Handlers
 				var shouldChange = currentText.Length <= maxLength;
 
 				// Paste truncation feature (matches pre-iOS 26 behavior)
-				if (VirtualView is not null && !shouldChange && !string.IsNullOrWhiteSpace(replacementString) &&
+				if (VirtualView is IEntry virtualView && !shouldChange && !string.IsNullOrWhiteSpace(replacementString) &&
 					replacementString.Length >= maxLength)
 				{
-					VirtualView.Text = replacementString.AsSpan(0, maxLength).ToString();
+					virtualView.SetTextFromHandler(replacementString.AsSpan(0, maxLength).ToString(), Handler);
 				}
 
 				return shouldChange;
 			}
 
 			bool OnShouldChangeCharacters(UITextField textField, NSRange range, string replacementString) =>
-				VirtualView?.TextWithinMaxLength(textField.Text, range, replacementString) ?? false;
+				VirtualView?.TextWithinMaxLength(textField.Text, range, replacementString, Handler) ?? false;
 
 			void OnSelectionChanged(object? sender, EventArgs e)
 			{

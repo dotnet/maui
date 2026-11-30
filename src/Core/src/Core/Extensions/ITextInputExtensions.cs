@@ -17,7 +17,7 @@ namespace Microsoft.Maui
 		public static void UpdateText(this ITextInput textInput, string? text) =>
 			UpdateTextCore(textInput, text, null);
 
-		internal static void UpdateTextFromEchoingHandler(this ITextInput textInput, IElementHandler handler, string? text) =>
+		internal static void UpdateTextFromEchoingHandler(this ITextInput textInput, IElementHandler? handler, string? text) =>
 			UpdateTextCore(textInput, text, handler);
 
 		static void UpdateTextCore(ITextInput textInput, string? text, IElementHandler? echoingHandler)
@@ -33,16 +33,22 @@ namespace Microsoft.Maui
 				platformText = platformText.Substring(0, maxLength);
 
 			if (mauiText != platformText)
-			{
-				if (echoingHandler is not null && textInput is ITextInputWithNativeEcho input)
-					input.SetTextFromEchoingHandler(echoingHandler, platformText);
-				else
-					textInput.Text = platformText;
-			}
+				textInput.SetTextFromHandler(platformText, echoingHandler);
+		}
+
+		internal static void SetTextFromHandler(this ITextInput textInput, string text, IElementHandler? echoingHandler)
+		{
+			if (echoingHandler is not null && textInput is ITextInputWithNativeEcho input)
+				input.SetTextFromEchoingHandler(echoingHandler, text);
+			else
+				textInput.Text = text;
 		}
 
 #if __IOS__
-		public static bool TextWithinMaxLength(this ITextInput textInput, string? text, Foundation.NSRange range, string replacementString)
+		public static bool TextWithinMaxLength(this ITextInput textInput, string? text, Foundation.NSRange range, string replacementString) =>
+			TextWithinMaxLength(textInput, text, range, replacementString, null);
+
+		internal static bool TextWithinMaxLength(this ITextInput textInput, string? text, Foundation.NSRange range, string replacementString, IElementHandler? echoingHandler)
 		{
 			var currLength = text?.Length ?? 0;
 
@@ -62,7 +68,7 @@ namespace Microsoft.Maui
 
 			// cut text when user is pasting a text longer that maxlength
 			if(!shouldChange && !string.IsNullOrWhiteSpace(replacementString) && replacementString!.Length >= textInput.MaxLength)
-				textInput.Text = replacementString!.Substring(0, textInput.MaxLength);
+				textInput.SetTextFromHandler(replacementString!.Substring(0, textInput.MaxLength), echoingHandler);
 
 			return shouldChange;
 		}

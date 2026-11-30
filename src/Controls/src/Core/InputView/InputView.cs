@@ -323,13 +323,9 @@ namespace Microsoft.Maui.Controls
 			get => Text;
 			set
 			{
-#if IOS || MACCATALYST
-				SetHandlerText(value, normalize: true);
-#else
 				var handler = _pendingNativeTextHandler;
 				_pendingNativeTextHandler = null;
 				SetHandlerText(value, normalize: handler is not null && ReferenceEquals(Handler, handler));
-#endif
 			}
 		}
 
@@ -399,22 +395,11 @@ namespace Microsoft.Maui.Controls
 			{
 #if ANDROID
 				(SearchBar, SearchBarHandler) => SearchBar.HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping,
-#elif IOS || MACCATALYST
-				(SearchBar searchBar, SearchBarHandler searchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping
-					&& searchBarHandler.IsListeningForTextSetOrChanged(searchBar),
 #elif !WINDOWS
 				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
 #endif
-#if IOS || MACCATALYST
-				// Handler subclasses can keep the mapper but replace the stock listener.
-				(Entry entry, EntryHandler entryHandler) => mapping == EntryHandler.BuiltInTextMapping
-					&& entryHandler.IsListeningForTextPropertySet(entry),
-				(Editor editor, EditorHandler editorHandler) => mapping == EditorHandler.BuiltInTextMapping
-					&& editorHandler.IsListeningForTextSetOrChanged(editor),
-#else
 				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
 				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
-#endif
 				_ => false
 			};
 		}
