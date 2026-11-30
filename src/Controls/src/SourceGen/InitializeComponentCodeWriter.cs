@@ -515,6 +515,7 @@ $$"""
 	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
+		XDataTypeResolver.Precompute(rootnode, visitorContext);
 		rootnode.Accept(new ExpandMarkupsVisitor(visitorContext), null);
 		rootnode.Accept(new PruneIgnoredNodesVisitor(useDesignProperties), null);
 		if (useDesignProperties)

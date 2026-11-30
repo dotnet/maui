@@ -656,6 +656,29 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
+		/// Sets <paramref name="value"/> like <see cref="SetValue(BindablePropertyKey, object)"/>, without boxing it when
+		/// that call would change nothing.
+		/// </summary>
+		/// <remarks>
+		/// The call changes nothing when the property already holds a manually set value with the same bits, and
+		/// nothing defers or intercepts the write: it raises no notifications and only stores an equal box.
+		/// </remarks>
+		internal void SetValueIfChanged(BindablePropertyKey propertyKey, double value)
+		{
+			var context = GetContext(propertyKey.BindableProperty);
+			if (context is not null
+				&& (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsDefaultValueCreated)) == 0
+				&& context.Values.GetSpecificityAndValue() is { Key: var specificity, Value: double current }
+				&& specificity == SetterSpecificity.ManualValueSetter
+				&& BitConverter.DoubleToInt64Bits(current) == BitConverter.DoubleToInt64Bits(value))
+			{
+				return;
+			}
+
+			SetValue(propertyKey, value);
+		}
+
+		/// <summary>
 		/// Method for internal use to set the value of the specified property.
 		/// </summary>
 		/// <param name="property">The bindable property to assign a value to.</param>

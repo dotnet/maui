@@ -2,6 +2,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -12,17 +13,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task DoesNotLeak()
 		{
-			WeakReference reference;
 			var list = new ObservableCollection<string>();
 			var proxy = new WeakNotifyCollectionChangedProxy();
-
-			{
-				var subscriber = new Subscriber();
-				proxy.Subscribe(list, subscriber.OnCollectionChanged);
-				reference = new WeakReference(subscriber);
-			}
+			var reference = Subscribe(proxy, list);
 
 			Assert.False(await reference.WaitForCollect(), "Subscriber should not be alive!");
+			GC.KeepAlive(list);
+			GC.KeepAlive(proxy);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference Subscribe(WeakNotifyCollectionChangedProxy proxy, ObservableCollection<string> list)
+		{
+			var subscriber = new Subscriber();
+			proxy.Subscribe(list, subscriber.OnCollectionChanged);
+			return new WeakReference(subscriber);
 		}
 
 		[Fact]
