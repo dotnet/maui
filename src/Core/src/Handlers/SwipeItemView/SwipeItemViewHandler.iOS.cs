@@ -39,7 +39,10 @@ namespace Microsoft.Maui.Handlers
 		public static void MapContent(ISwipeItemViewHandler handler, ISwipeItemView page)
 		{
 			if (handler is SwipeItemViewHandler platformHandler)
+			{
 				platformHandler.UpdateContent();
+				SemanticExtensions.RefreshContentSemantics(handler);
+			}
 		}
 
 		public static void MapVisibility(ISwipeItemViewHandler handler, ISwipeItemView view)

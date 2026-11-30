@@ -73,6 +73,7 @@ namespace Microsoft.Maui.Handlers
 			// We'll use the local cross-platform layout methods defined in our handler (which wrap the ScrollView's default methods)
 			// so we can normalize the behavior of the scrollview to match the other platforms
 			UpdateContentView(scrollView, handler);
+			SemanticExtensions.RefreshContentSemantics(handler);
 		}
 
 		// We don't actually have this mapped because we don't need it, but we can't remove it because it's public

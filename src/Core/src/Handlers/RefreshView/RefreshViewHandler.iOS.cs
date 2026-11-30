@@ -53,7 +53,10 @@ namespace Microsoft.Maui.Handlers
 			=> handler.PlatformView.IsRefreshing = handler.VirtualView.IsRefreshing;
 
 		public static void MapContent(IRefreshViewHandler handler, IRefreshView refreshView)
-			=> UpdateContent(handler);
+		{
+			UpdateContent(handler);
+			SemanticExtensions.RefreshContentSemantics(handler);
+		}
 
 		public static void MapRefreshColor(IRefreshViewHandler handler, IRefreshView refreshView)
 			=> UpdateRefreshColor(handler);
