@@ -352,9 +352,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var available = Math.Max(0, size.Width - padding.HorizontalThickness - border * 2 - width);
 				var rtl = ((IVisualElementController)button).EffectiveFlowDirection.IsRightToLeft();
-				var alignment = platformButton.HorizontalAlignment == UIControlContentHorizontalAlignment.Center
-					? button.HorizontalTextAlignment
-					: platformButton.HorizontalAlignment switch
+				var alignment = platformButton.HorizontalAlignment switch
 				{
 					UIControlContentHorizontalAlignment.Leading => TextAlignment.Start,
 					UIControlContentHorizontalAlignment.Trailing => TextAlignment.End,
@@ -374,9 +372,7 @@ namespace Microsoft.Maui.Controls
 			if (button.IsSetExplicitly(VerticalTextAlignmentProperty))
 			{
 				var available = Math.Max(0, size.Height - padding.VerticalThickness - border * 2 - height);
-				var alignment = platformButton.VerticalAlignment == UIControlContentVerticalAlignment.Center
-					? button.VerticalTextAlignment
-					: platformButton.VerticalAlignment switch
+				var alignment = platformButton.VerticalAlignment switch
 				{
 					UIControlContentVerticalAlignment.Top => TextAlignment.Start,
 					UIControlContentVerticalAlignment.Bottom => TextAlignment.End,

@@ -7,6 +7,7 @@ using Microsoft.Maui.DeviceTests.ImageAnalysis;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -71,10 +72,15 @@ namespace Microsoft.Maui.DeviceTests
 			static IPropertyMapper CreateMapper()
 			{
 				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
+				// Catalyst's stock background and text color mappings can install a configuration.
+				mapper[nameof(Button.Background)] = (handler, button) =>
+					handler.PlatformView.UpdateBackground(((IView)button).Background);
+				mapper[nameof(Button.TextColor)] = (handler, button) =>
+					handler.PlatformView.UpdateTextColor(button);
 				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
-					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Trailing);
+					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center);
 				mapper.AppendToMapping(nameof(Button.VerticalTextAlignment), (handler, button) =>
-					handler.PlatformView.VerticalAlignment = UIControlContentVerticalAlignment.Bottom);
+					handler.PlatformView.VerticalAlignment = UIControlContentVerticalAlignment.Center);
 				return mapper;
 			}
 		}
@@ -291,23 +297,21 @@ namespace Microsoft.Maui.DeviceTests
 				((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
 				platform.SetNeedsLayout();
 				platform.LayoutIfNeeded();
-				Assert.Equal(UIControlContentHorizontalAlignment.Trailing, platform.HorizontalAlignment);
-				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+				Assert.Equal(UIControlContentHorizontalAlignment.Center, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Center, platform.VerticalAlignment);
 
 				var bitmap = await button.AsRawBitmapAsync();
 				var image = GetRenderedRedImageBounds(bitmap);
 				var text = GetRenderedBlueTextBounds(bitmap);
-				var groupLeft = Math.Min(image.Left, text.Left);
-				var groupTop = Math.Min(image.Top, text.Top);
 				if (horizontal)
 				{
-					Assert.True(groupLeft > (double)platform.Bounds.Width / 2,
-						$"Mapper-selected trailing alignment must move image {image} and title {text} to the right.");
+					var center = (Math.Min(image.Left, text.Left) + Math.Max(image.Right, text.Right)) / 2;
+					Assert.InRange(center, (double)platform.Bounds.Width / 2 - 8, (double)platform.Bounds.Width / 2 + 8);
 				}
 				else
 				{
-					Assert.True(groupTop > (double)platform.Bounds.Height / 2,
-						$"Mapper-selected bottom alignment must move image {image} and title {text} down.");
+					var center = (Math.Min(image.Top, text.Top) + Math.Max(image.Bottom, text.Bottom)) / 2;
+					Assert.InRange(center, (double)platform.Bounds.Height / 2 - 8, (double)platform.Bounds.Height / 2 + 8);
 				}
 			});
 		}
