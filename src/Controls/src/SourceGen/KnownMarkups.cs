@@ -402,6 +402,7 @@ internal class KnownMarkups
 		ITypeSymbol? dataTypeSymbol = null;
 		
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
+		var sourceNode = GetBindingSourceNode(markupNode);
 		
 		if (extVariable is not null)
 		{
@@ -418,27 +419,29 @@ internal class KnownMarkups
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
-			// 4. No explicit source: use x:DataType if available to produce a compiled TypedBinding.
-			//    An explicit source without a resolvable type must fall back to a string-based Binding,
-			//    unless the Binding itself declares x:DataType.
+			// 4. An omitted or explicitly null source uses the binding context at runtime and
+			//    can use inherited x:DataType. Other unresolved sources need binding-local x:DataType.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
-			TryGetRelativeSourceAncestorType(markupNode, context, out var ancestorTypeSymbol, out bool isAncestorTypeSource);
+			ITypeSymbol? ancestorTypeSymbol = null;
+			bool isAncestorTypeSource = false;
 			ITypeSymbol? xRefSourceType = null;
-			bool hasExplicitSource =
-				markupNode.Properties.ContainsKey(new XmlName("", "Source")) ||
-				markupNode.Properties.ContainsKey(new XmlName(null, "Source"));
-			if (ancestorTypeSymbol is not null)
+			if (sourceNode is ElementNode { XmlType.Name: "RelativeSourceExtension" or "RelativeSource" } relativeSourceNode)
 			{
+				TryGetRelativeSourceAncestorType(relativeSourceNode, context, out ancestorTypeSymbol, out isAncestorTypeSource);
 				dataTypeSymbol = ancestorTypeSymbol;
 			}
-
-			if (!isAncestorTypeSource && !HasRelativeSourceBinding(markupNode))
+			else
 			{
-				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context);
+				xRefSourceType = TryResolveXReferenceSourceType(markupNode, sourceNode, context);
 				dataTypeSymbol = xRefSourceType;
-				if (dataTypeSymbol is null && (!hasExplicitSource || markupNode.Properties.ContainsKey(XmlName.xDataType)))
+				bool usesBindingContext = sourceNode is null or ElementNode
+				{
+					XmlType.NamespaceUri: XamlParser.X2006Uri or XamlParser.X2009Uri,
+					XmlType.Name: "Null" or "NullExtension"
+				};
+				if (dataTypeSymbol is null && (usesBindingContext || markupNode.Properties.ContainsKey(XmlName.xDataType)))
 				{
 					TryGetXDataType(markupNode, context, out dataTypeSymbol);
 				}
@@ -536,8 +539,8 @@ internal class KnownMarkups
 			}
 			else
             {
-				if (markupNode.Properties.TryGetValue(new XmlName(null, "Source"), out var sourceNode))
-					expression += $", source: {getNodeValue(sourceNode, context.Compilation.GetTypeByMetadataName("System.String")!).ValueAccessor}";
+				if (sourceNode is not null)
+					expression += $", source: {getNodeValue(sourceNode, context.Compilation.ObjectType).ValueAccessor}";
 				expression += ") {";
 				if (markupNode.Properties.TryGetValue(new XmlName(null, "UpdateSourceEventName"), out var updateSourceEventNameNode))
 					expression += $"UpdateSourceEventName = {getNodeValue(updateSourceEventNameNode, context.Compilation.GetTypeByMetadataName("System.String")!).ValueAccessor}, ";
@@ -754,35 +757,20 @@ internal class KnownMarkups
 				&& propertyName.LocalName == "BindingContext";
 		}
 
-		// Checks if the binding has a Source property set to RelativeSource.
-		// When a binding uses RelativeSource, the source type is determined at runtime,
-		// so we should NOT compile the binding using x:DataType.
-		static bool HasRelativeSourceBinding(ElementNode bindingNode)
+		static INode? GetBindingSourceNode(ElementNode bindingNode)
 		{
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
-			{
-				return false;
-			}
-
-			if (sourceNode is ElementNode sourceElementNode)
-			{
-				return sourceElementNode.XmlType.Name is "RelativeSourceExtension"
-					or "RelativeSource";
-			}
-
-			return false;
+			return bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var sourceNode)
+				|| bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode)
+				|| bindingNode.Properties.TryGetValue(new XmlName(bindingNode.NamespaceURI, "Source"), out sourceNode)
+				? sourceNode
+				: null;
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
 		// by walking namescopes (same logic as ProvideValueForReferenceExtension).
 		// Returns null if Source is not an x:Reference or the name cannot be resolved.
-		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context)
+		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, INode? sourceNode, SourceGenContext context)
 		{
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
-				return null;
-
 			if (sourceNode is not ElementNode refNode)
 				return null;
 
@@ -827,25 +815,10 @@ internal class KnownMarkups
 		// extensions are always resolved before late ones, so context.Types is guaranteed to already
 		// contain the AncestorType symbol (if resolvable) by the time this method runs — no re-resolution
 		// or ordering fallback is needed here.
-		static bool TryGetRelativeSourceAncestorType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? ancestorType, out bool hasAncestorType)
+		static bool TryGetRelativeSourceAncestorType(ElementNode relativeSourceNode, SourceGenContext context, out ITypeSymbol? ancestorType, out bool hasAncestorType)
 		{
 			ancestorType = null;
 			hasAncestorType = false;
-
-			// Check if Source property exists
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
-			{
-				return false;
-			}
-
-			// Check if the Source is a RelativeSourceExtension
-			if (sourceNode is not ElementNode relativeSourceNode
-				|| (relativeSourceNode.XmlType.Name != "RelativeSourceExtension"
-					&& relativeSourceNode.XmlType.Name != "RelativeSource"))
-			{
-				return false;
-			}
 
 			// Find the AncestorType property on the RelativeSource node
 			if (!relativeSourceNode.Properties.TryGetValue(new XmlName("", "AncestorType"), out INode? ancestorTypeNode)

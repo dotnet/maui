@@ -8,6 +8,70 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class CompiledBindings : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("<Binding Source=\"name\" />", null)]
+	[InlineData("<Binding Source=\"{StaticResource AppName}\" Path=\"Length\" />", null)]
+	[InlineData("<Binding Source=\"{x:Static test:TestPage.Greeting}\" />", null)]
+	[InlineData("<Binding><Binding.Source><x:String>MyApp</x:String></Binding.Source></Binding>", null)]
+	[InlineData("<Binding Source=\"{x:Null}\" Path=\"Name\" />", "source.Name")]
+	[InlineData("<Binding Path=\"Name\"><Binding.Source><x:Null /></Binding.Source></Binding>", "source.Name")]
+	[InlineData("<Binding Source=\"{StaticResource AppName}\" x:DataType=\"x:String\" Path=\"Length\" />", "source.Length")]
+	public void SelectsBindingTypeForExplicitSource(string binding, string? compiledGetter)
+	{
+		var xaml = $$"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestModel">
+	<ContentPage.Resources>
+		<x:String x:Key="AppName">MyApp</x:String>
+	</ContentPage.Resources>
+	<Label>
+		<Label.Text>
+			{{binding}}
+		</Label.Text>
+	</Label>
+</ContentPage>
+""";
+		var code = """
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public static string Greeting => "Hello";
+
+	public TestPage() => InitializeComponent();
+}
+
+public class TestModel
+{
+	public string Name => "Jane";
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains(".Source = ", generated, StringComparison.Ordinal);
+		if (compiledGetter is null)
+		{
+			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.Contains("TypedBinding<", generated, StringComparison.Ordinal);
+			Assert.Contains(compiledGetter, generated, StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public void CanDetectXDataType()
 	{
