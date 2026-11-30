@@ -237,10 +237,14 @@ namespace Microsoft.Maui.Controls
 			// Collection has been cleared
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
+				var removedKeys = _collectionTrack.SelectMany(dictionary => dictionary.MergedResourcesKeys)
+					.Distinct(StringComparer.Ordinal).ToArray();
 				foreach (var dictionary in _collectionTrack)
 					dictionary.ValuesChanged -= Item_ValuesChanged;
 
 				_collectionTrack.Clear();
+				if (removedKeys.Length > 0)
+					OnKeysChanged(removedKeys, isRemoval: true);
 				return;
 			}
 
@@ -259,18 +263,23 @@ namespace Microsoft.Maui.Controls
 			// Old Items
 			if (e.OldItems != null)
 			{
+				var removedKeys = new HashSet<string>(StringComparer.Ordinal);
 				foreach (var item in e.OldItems)
 				{
 					var rd = (ResourceDictionary)item;
+					removedKeys.UnionWith(rd.MergedResourcesKeys);
 					rd.ValuesChanged -= Item_ValuesChanged;
 					_collectionTrack.Remove(rd);
 				}
+
+				if (removedKeys.Count > 0)
+					OnKeysChanged(removedKeys.ToArray(), isRemoval: true);
 			}
 		}
 
 		void Item_ValuesChanged(object sender, ResourcesChangedEventArgs e)
 		{
-			OnKeysChanged(e.Keys);
+			OnKeysChanged(e.Keys, e.IsRemoval);
 		}
 
 		void ICollection<KeyValuePair<string, object>>.Add(KeyValuePair<string, object> item)
@@ -282,7 +291,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Removes all items from the dictionary.</summary>
 		public void Clear()
 		{
+			if (_innerDictionary.Count == 0)
+				return;
+
+			var removedKeys = _innerDictionary.Keys.ToArray();
 			_innerDictionary.Clear();
+			OnKeysChanged(removedKeys, isRemoval: true);
 		}
 
 		bool ICollection<KeyValuePair<string, object>>.Contains(KeyValuePair<string, object> item)
@@ -312,7 +326,7 @@ namespace Microsoft.Maui.Controls
 			if (!((ICollection<KeyValuePair<string, object>>)_innerDictionary).Remove(item))
 				return false;
 
-			OnKeysChanged(new[] { item.Key });
+			OnKeysChanged(new[] { item.Key }, isRemoval: true);
 			return true;
 		}
 
@@ -388,7 +402,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_innerDictionary.Remove(key))
 			{
-				OnKeysChanged(new[] { key });
+				OnKeysChanged(new[] { key }, isRemoval: true);
 				return true;
 			}
 
@@ -573,11 +587,11 @@ namespace Microsoft.Maui.Controls
 			OnKeysChanged(new[] { key });
 		}
 
-		void OnKeysChanged(IEnumerable<string> keys)
+		void OnKeysChanged(IEnumerable<string> keys, bool isRemoval = false)
 		{
 			if (keys == null)
 				return;
-			RaiseValuesChanged(new ResourcesChangedEventArgs(keys, ResolveKey));
+			RaiseValuesChanged(new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval));
 		}
 
 		object ResolveKey(string key) => TryGetValue(key, out var value) ? value : null;

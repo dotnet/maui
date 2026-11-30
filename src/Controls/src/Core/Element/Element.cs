@@ -782,8 +782,28 @@ namespace Microsoft.Maui.Controls
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
+			else if (e.IsRemoval)
+				OnParentResourcesRemoved(e);
 			else
 				OnParentResourcesChangedKeys(e.Keys, e.ResolveValue);
+		}
+
+		void OnParentResourcesRemoved(ResourcesChangedEventArgs e)
+		{
+			IEnumerable<string> keys = e.Keys;
+			if (this is IResourcesProvider provider && provider.IsResourcesCreated)
+			{
+				var localKeys = new HashSet<string>(provider.Resources.MergedResourcesKeys, StringComparer.Ordinal);
+				if (localKeys.Count > 0)
+				{
+					var filteredKeys = keys.Where(key => !localKeys.Contains(key)).ToArray();
+					if (filteredKeys.Length == 0)
+						return;
+					keys = filteredKeys;
+				}
+			}
+
+			OnResourcesChangedKeys(keys, e.ResolveValue, isRemoval: true);
 		}
 
 		internal virtual void OnParentResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -841,7 +861,7 @@ namespace Microsoft.Maui.Controls
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
 			else
-				OnResourcesChangedKeys(e.Keys, e.ResolveValue);
+				OnResourcesChangedKeys(e.Keys, e.ResolveValue, e.IsRemoval);
 		}
 
 		internal void OnResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -900,27 +920,21 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void OnResourcesChangedKeys(IEnumerable<string> keys)
 		{
-			OnResourcesChangedKeys(keys, key => TryResolveResource(key, out var v) ? v : null);
-		}
-
-		bool TryResolveResource(string key, out object value)
-		{
-			// Style class keys need to be merged across the entire parent chain,
-			// not just return the first match from TryGetResource.
-			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+			OnResourcesChangedKeys(keys, key =>
 			{
-				value = this.GetMergedStyleClassResource(key);
-				return value is not null;
-			}
-
-			return this.TryGetResource(key, out value);
+				// Style class keys need to be merged across the entire parent chain,
+				// not just return the first match from TryGetResource.
+				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+					return this.GetMergedStyleClassResource(key);
+				return this.TryGetResource(key, out var v) ? v : null;
+			});
 		}
 
 		/// <summary>
 		/// Called when resources change, using keys and a resolver to avoid resolving lazy resources.
 		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
 		/// </summary>
-		internal void OnResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver)
+		internal void OnResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval = false)
 		{
 			if (keys == null)
 				return;
@@ -928,13 +942,20 @@ namespace Microsoft.Maui.Controls
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
 			if (_changeHandlers != null)
 			{
-				var e = new ResourcesChangedEventArgs(keys, resolver);
+				var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
 				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
 					handler(this, e);
 			}
 
 			if (_dynamicResources == null)
 				return;
+
+			if (isRemoval)
+			{
+				OnImplicitStyleResourcesRemoved(keys);
+				return;
+			}
+
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
 			foreach (string key in keys)
@@ -960,20 +981,7 @@ namespace Microsoft.Maui.Controls
 				// Only now do we look up the value - on demand
 				object value = resolver(key);
 				if (value == null)
-				{
-					// The key may have been removed from the dictionary that raised the change. Re-resolve it
-					// through this element's chain so it falls back to an ancestor's resource, or unset the
-					// values it provided when no resource matches anymore (#26208)
-					if (!TryResolveResource(key, out value))
-					{
-						foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
-							ClearValue(changedResource.Item1, changedResource.Item2);
-						continue;
-					}
-
-					if (value == null)
-						continue;
-				}
+					continue;
 
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
@@ -985,6 +993,52 @@ namespace Microsoft.Maui.Controls
 						_bindableResources.Add(bindableObject);
 					SetInheritedBindingContext(bindableObject, BindingContext);
 				}
+			}
+		}
+
+		void OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
+		{
+			var removedKeys = keys as ICollection<string> ?? keys.ToArray();
+			List<(BindableProperty Property, SetterSpecificity Specificity, string Key)> changedResources = null;
+			foreach (var dynamicResource in DynamicResources)
+			{
+				if (dynamicResource.Key.ImplicitStyleRemovalOrder == 0)
+					continue;
+
+				var specificities = dynamicResource.Value;
+				for (var i = 0; i < specificities.Count; i++)
+				{
+					var key = specificities.GetValueAt(i);
+					if (!removedKeys.Contains(key))
+						continue;
+
+					changedResources ??= new List<(BindableProperty, SetterSpecificity, string)>();
+					changedResources.Add((dynamicResource.Key, specificities.GetSpecificityAt(i), key));
+				}
+			}
+
+			if (changedResources == null)
+				return;
+
+			// Update less-specific styles first so a removed fallback is never applied temporarily.
+			changedResources.Sort(static (left, right) => right.Property.ImplicitStyleRemovalOrder.CompareTo(left.Property.ImplicitStyleRemovalOrder));
+			var resolvedResources = new Dictionary<string, (bool Found, object Value)>(StringComparer.Ordinal);
+			foreach (var resource in changedResources)
+			{
+				if (_dynamicResources == null || !_dynamicResources.TryGetValue(resource.Property, out var current) ||
+					current[resource.Specificity] != resource.Key)
+					continue;
+
+				if (!resolvedResources.TryGetValue(resource.Key, out var resolved))
+				{
+					resolved.Found = this.TryGetResource(resource.Key, out resolved.Value);
+					resolvedResources.Add(resource.Key, resolved);
+				}
+
+				if (resolved.Found)
+					OnResourceChanged(resource.Property, resolved.Value, resource.Specificity);
+				else
+					ClearValue(resource.Property, resource.Specificity);
 			}
 		}
 

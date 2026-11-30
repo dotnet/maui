@@ -171,8 +171,7 @@ namespace Microsoft.Maui.Controls
 			Type type = TargetType;
 			while (true)
 			{
-				BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
-						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+				BindableProperty implicitStyleProperty = CreateImplicitStyleProperty();
 				_implicitStyles.Add(implicitStyleProperty);
 				Target.SetDynamicResource(implicitStyleProperty, type.FullName);
 				type = type.BaseType;
@@ -189,13 +188,20 @@ namespace Microsoft.Maui.Controls
 			_implicitStyles.Clear();
 
 			//Register the fallback
-			BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
-						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+			BindableProperty implicitStyleProperty = CreateImplicitStyleProperty();
 			_implicitStyles.Add(implicitStyleProperty);
 			Target.SetDynamicResource(implicitStyleProperty, fallbackTypeName);
 
 			//and proceed as usual - RegisterImplicitStyles handles apply via OnImplicitStyleChanged
 			RegisterImplicitStyles();
+		}
+
+		BindableProperty CreateImplicitStyleProperty()
+		{
+			var property = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
+				propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+			property.ImplicitStyleRemovalOrder = _implicitStyles.Count + 1;
+			return property;
 		}
 
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)

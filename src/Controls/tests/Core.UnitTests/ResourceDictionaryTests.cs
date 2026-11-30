@@ -258,6 +258,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			parent.Resources["bar"] = "BAZ";
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingParentResourceDoesNotNotifyWhenLocallyShadowed(bool merged)
+		{
+			var local = new ResourceDictionary { { "foo", "LOCAL" } };
+			var resources = new ResourceDictionary();
+			if (merged)
+				resources.MergedDictionaries.Add(local);
+			else
+				resources = local;
+
+			var child = new VisualElement { Resources = resources };
+			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "PARENT" } } };
+			child.Parent = parent;
+			((IElementDefinition)child).AddResourcesChangedListener((sender, e) =>
+				throw new XunitException("A shadowed resource removal should not be propagated."));
+
+			Assert.True(parent.Resources.Remove("foo"));
+		}
+
 		[Fact]
 		public void SettingParentTriggersValuesChanged()
 		{
@@ -645,8 +666,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		//this is to keep the alignment with resources removed from RD
-		public void RemovingMergedRDDoesntTriggersValueChanged()
+		public void RemovingMergedRDRetainsDynamicResourceValue()
 		{
 			var rd = new ResourceDictionary
 			{
@@ -666,6 +686,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			rd.MergedDictionaries.Clear();
 			Assert.Equal("Foo", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingUnusedResourcesDoesNotResolveLazyFactories(bool merged)
+		{
+			var calls = 0;
+			var resources = new ResourceDictionary();
+			resources.AddFactory("unused", () =>
+			{
+				calls++;
+				return new Label();
+			});
+			var dictionary = new ResourceDictionary();
+			if (merged)
+				dictionary.MergedDictionaries.Add(resources);
+			else
+				dictionary = resources;
+
+			var button = new Button { Resources = dictionary };
+			if (merged)
+				dictionary.MergedDictionaries.Clear();
+			else
+				dictionary.Clear();
+
+			Assert.Equal(0, calls);
 		}
 
 		[Fact]

@@ -24,6 +24,12 @@ namespace Microsoft.Maui.Controls.Internals
 			_resolver = resolver;
 		}
 
+		internal ResourcesChangedEventArgs(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
+			: this(keys, resolver)
+		{
+			IsRemoval = isRemoval;
+		}
+
 		/// <summary>Creates a new <see cref="ResourcesChangedEventArgs"/> with the specified values.</summary>
 		/// <param name="values">The changed resource values.</param>
 		[Obsolete("Use the constructor with keys and resolver to avoid resolving lazy resources.")]
@@ -36,8 +42,10 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <summary>Gets the changed resource keys.</summary>
 		public IEnumerable<string> Keys { get; }
 
+		internal bool IsRemoval { get; }
+
 		/// <summary>Gets the changed resource values. Enumerating this will resolve lazy resources.</summary>
-		public IEnumerable<KeyValuePair<string, object>> Values => 
+		public IEnumerable<KeyValuePair<string, object>> Values =>
 			Keys?.Select(k => new KeyValuePair<string, object>(k, _resolver?.Invoke(k)));
 
 		/// <summary>Resolves a single resource value by key.</summary>
