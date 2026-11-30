@@ -732,6 +732,103 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Blue, button.TextColor);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingImplicitStylePreservesShellSelectedStateOnFallback(bool replaceWithNull)
+		{
+			var fallback = CreateVisualStateBackgroundStyle(Colors.Blue);
+			fallback.ApplyToDerivedTypes = replaceWithNull;
+			var fallbackGroup = ((VisualStateGroupList)fallback.Setters[0].Value)[0];
+			fallbackGroup.States[0].Setters[0].Property = VisualElement.BackgroundColorProperty;
+			fallbackGroup.States[0].Setters[0].Value = Colors.Blue;
+			fallbackGroup.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Green } },
+			});
+			Application.Current.Resources.Add(fallback);
+
+			var local = CreateVisualStateBackgroundStyle(Colors.Red, replaceWithNull ? typeof(DerivedButton) : typeof(Button));
+			var localGroup = ((VisualStateGroupList)local.Setters[0].Value)[0];
+			localGroup.States[0].Setters[0].Property = VisualElement.BackgroundColorProperty;
+			localGroup.States[0].Setters[0].Value = Colors.Red;
+			localGroup.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Orange } },
+			});
+			var button = replaceWithNull ? new DerivedButton() : new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(local);
+			Application.Current.MainPage = page;
+			var updating = false;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) =>
+			{
+				if (updating)
+					return;
+				try
+				{
+					updating = true;
+					notifications++;
+					VisualStateManager.GoToState(button, "Selected", force: true);
+				}
+				finally
+				{
+					updating = false;
+				}
+			});
+			Assert.True(VisualStateManager.GoToState(button, "Selected", force: true));
+			Assert.Equal(Colors.Orange, button.BackgroundColor);
+
+			if (replaceWithNull)
+				page.Resources[typeof(DerivedButton).FullName] = null;
+			else
+				page.Resources.Remove(typeof(Button).FullName);
+
+			Assert.Equal(Colors.Green, button.BackgroundColor);
+			Assert.Equal(replaceWithNull ? 2 : 1, notifications);
+		}
+
+		[Fact]
+		public void RemovingShadowedImplicitStyleDoesNotNotifyOrdinaryListeners()
+		{
+			var first = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Blue) };
+			var last = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.MergedDictionaries.Add(first);
+			page.Resources.MergedDictionaries.Add(last);
+			Application.Current.MainPage = page;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) => notifications++);
+
+			page.Resources.MergedDictionaries.Remove(first);
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
+		public void RemovingLessSpecificImplicitStyleDoesNotNotifyOrdinaryListeners()
+		{
+			var baseStyle = CreateVisualStateBackgroundStyle(Colors.Blue);
+			baseStyle.ApplyToDerivedTypes = true;
+			Application.Current.Resources.Add(baseStyle);
+			var button = new DerivedButton();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red, typeof(DerivedButton)));
+			Application.Current.MainPage = page;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) => notifications++);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(0, notifications);
+		}
+
 		[Fact]
 		public void RemovingApplicationImplicitStyleUpdatesWindowContent()
 		{

@@ -976,7 +976,8 @@ namespace Microsoft.Maui.Controls
 
 			if (isRemoval)
 			{
-				OnImplicitStyleResourcesRemoved(keys);
+				if (OnImplicitStyleResourcesRemoved(keys))
+					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
 				return;
 			}
 
@@ -1006,8 +1007,9 @@ namespace Microsoft.Maui.Controls
 				object value = resolver(key);
 				if (value == null)
 				{
-					if (changedResources.Any(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0))
-						OnImplicitStyleResourcesRemoved(new[] { key });
+					if (changedResources.Any(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0) &&
+						OnImplicitStyleResourcesRemoved(new[] { key }))
+						NotifyVisualStateChangedListeners(keys, resolver, isRemoval: false);
 					continue;
 				}
 
@@ -1024,7 +1026,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
+		void NotifyVisualStateChangedListeners(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
+		{
+			if (_changeHandlers == null)
+				return;
+
+			// State controllers must see the new implicit style before they reapply their state.
+			var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
+			foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
+				if (!includeRemovals)
+					handler(this, e);
+		}
+
+		bool OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
 		{
 			var removedKeys = keys as ICollection<string> ?? keys.ToArray();
 			List<(BindableProperty Property, SetterSpecificity Specificity, string Key)> changedResources = null;
@@ -1046,11 +1060,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (changedResources == null)
-				return;
+				return false;
 
 			// Update less-specific styles first so a removed fallback is never applied temporarily.
 			changedResources.Sort(static (left, right) => right.Property.ImplicitStyleRemovalOrder.CompareTo(left.Property.ImplicitStyleRemovalOrder));
 			var resolvedResources = new Dictionary<string, (bool Found, object Value)>(StringComparer.Ordinal);
+			var oldGroups = this is VisualElement
+				? GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value
+				: null;
 			foreach (var resource in changedResources)
 			{
 				if (_dynamicResources == null || !_dynamicResources.TryGetValue(resource.Property, out var current) ||
@@ -1068,6 +1085,9 @@ namespace Microsoft.Maui.Controls
 				else
 					ClearValue(resource.Property, resource.Specificity);
 			}
+
+			return this is VisualElement &&
+				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
