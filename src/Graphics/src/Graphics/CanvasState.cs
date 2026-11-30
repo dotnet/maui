@@ -75,6 +75,14 @@ namespace Microsoft.Maui.Graphics
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="prototype"/> is null.</exception>
 		protected CanvasState(CanvasState prototype)
 		{
+			CopyCanvasStateFrom(prototype);
+		}
+
+		/// <summary>
+		/// Copies the properties of <paramref name="prototype"/> into this state, as the copy constructor does.
+		/// </summary>
+		private protected void CopyCanvasStateFrom(CanvasState prototype)
+		{
 			StrokeDashPattern = prototype.StrokeDashPattern;
 			StrokeDashOffset = prototype.StrokeDashOffset;
 			StrokeSize = prototype.StrokeSize;
