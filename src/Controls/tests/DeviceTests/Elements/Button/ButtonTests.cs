@@ -47,6 +47,13 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
+#if ANDROID
+				if (position.HasValue)
+				{
+					var platform = ((ButtonHandler)button.Handler).PlatformView;
+					await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Layout is not null && !platform.IsLayoutRequested);
+				}
+#endif
 #if WINDOWS
 				var imageWidth = position.HasValue ? await GetJustificationImageWidth(button) : 0;
 				var bitmap = await GetJustificationBitmap(button);
