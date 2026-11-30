@@ -82,16 +82,8 @@ namespace Microsoft.Maui.Handlers
 			platformView.LayoutChange -= OnPlatformViewLayoutChange;
 
 			_defaultTextColors = null;
-			if (_horizontalTextAlignmentSet && OperatingSystem.IsAndroidVersionAtLeast(26))
-			{
-				platformView.JustificationMode = _defaultJustificationMode;
-			}
-
-			_horizontalTextAlignmentSet = _verticalTextAlignmentSet = false;
-			if (platformView is MauiMaterialButton mauiButton)
-			{
-				mauiButton.AlignTextAndImage = false;
-			}
+			UpdateHorizontalTextAlignment(platformView, null);
+			UpdateVerticalTextAlignment(platformView, null);
 
 			ImageSourceLoader.Reset();
 
@@ -100,11 +92,14 @@ namespace Microsoft.Maui.Handlers
 
 		internal void UpdateHorizontalTextAlignment(TextAlignment? horizontal)
 		{
-			if (PlatformView is not { } platformView)
+			if (PlatformView is { } platformView)
 			{
-				return;
+				UpdateHorizontalTextAlignment(platformView, horizontal);
 			}
+		}
 
+		void UpdateHorizontalTextAlignment(MaterialButton platformView, TextAlignment? horizontal)
+		{
 			const GravityFlags horizontalMask = GravityFlags.HorizontalGravityMask | GravityFlags.RelativeLayoutDirection;
 			if (horizontal.HasValue || _horizontalTextAlignmentSet)
 			{
@@ -127,11 +122,14 @@ namespace Microsoft.Maui.Handlers
 
 		internal void UpdateVerticalTextAlignment(TextAlignment? vertical)
 		{
-			if (PlatformView is not { } platformView)
+			if (PlatformView is { } platformView)
 			{
-				return;
+				UpdateVerticalTextAlignment(platformView, vertical);
 			}
+		}
 
+		void UpdateVerticalTextAlignment(MaterialButton platformView, TextAlignment? vertical)
+		{
 			if (vertical.HasValue || _verticalTextAlignmentSet)
 			{
 				var gravityWithoutVerticalAlignment = platformView.Gravity & ~GravityFlags.VerticalGravityMask;

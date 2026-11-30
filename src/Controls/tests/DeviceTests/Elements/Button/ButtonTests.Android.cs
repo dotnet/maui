@@ -68,6 +68,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectRestoresOwnedNativeAlignment()
+		{
+			var button = new Button { Text = "Title" };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				var originalGravity = platform.Gravity;
+				var originalTextAlignment = platform.TextAlignment;
+				button.HorizontalTextAlignment = TextAlignment.Start;
+				button.VerticalTextAlignment = TextAlignment.Start;
+				Assert.NotEqual(originalGravity, platform.Gravity);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Equal(originalGravity, platform.Gravity);
+				Assert.Equal(originalTextAlignment, platform.TextAlignment);
+			});
+		}
+
 		[Theory]
 		[InlineData(TextAlignment.Start)]
 		[InlineData(TextAlignment.Center)]
