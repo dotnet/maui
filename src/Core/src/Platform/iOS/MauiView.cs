@@ -689,6 +689,13 @@ namespace Microsoft.Maui.Platform
 				return crossPlatformSize.ToCGSize();
 			}
 
+			if (!HasBeenMeasured())
+			{
+				// Our last layout pass may have arranged children with stale sizes (e.g. a size request set in SizeChanged
+				// during an ancestor's arrange), and an unchanged frame won't trigger another one.
+				SetNeedsLayout();
+			}
+
 			crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);
 
 			CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
