@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Handlers;
 public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
 {
     public static PropertyMapper<ISearchBar, SearchBarHandler2> Mapper =
-    new(ViewMapper)
+    new PropertyMapper<ISearchBar, SearchBarHandler2>(ViewMapper)
     {
         [nameof(ISearchBar.Background)] = MapBackground,
         [nameof(ISearchBar.CharacterSpacing)] = MapCharacterSpacing,
@@ -35,7 +35,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         [nameof(ISearchBar.IsEnabled)] = MapIsEnabled,
         [nameof(ISearchBar.CursorPosition)] = MapCursorPosition,
         [nameof(ISearchBar.SelectionLength)] = MapSelectionLength,
-    };
+    }.WithFrameworkMappingsSealed();
 
     public static CommandMapper<ISearchBar, SearchBarHandler2> CommandMapper =
             new(ViewCommandMapper)
@@ -119,6 +119,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        handler.UpdateValue(nameof(ISearchBar.Text));
+
         handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
     }
 
@@ -315,5 +317,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
         VirtualView?.IsFocused = e.HasFocus;
+
+        if (VirtualView is not null)
+            PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
     }
 }

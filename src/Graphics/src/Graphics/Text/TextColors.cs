@@ -170,24 +170,24 @@ namespace Microsoft.Maui.Graphics.Text
 			if (color.Length == 7)
 			{
 				//#RRGGBB
-				red = int.Parse(color.Substring(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse(color.Substring(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse(color.Substring(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseHex(color, 1);
+				green = ParseHex(color, 3);
+				blue = ParseHex(color, 5);
 			}
 			else if (color.Length == 4)
 			{
 				//#RGB
-				red = int.Parse($"{color[1]}{color[1]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse($"{color[2]}{color[2]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse($"{color[3]}{color[3]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseShortHex(color, 1);
+				green = ParseShortHex(color, 2);
+				blue = ParseShortHex(color, 3);
 			}
 			else if (color.Length == 9)
 			{
 				//#RRGGBBAA
-				red = int.Parse(color.Substring(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse(color.Substring(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse(color.Substring(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				alpha = int.Parse(color.Substring(7, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseHex(color, 1);
+				green = ParseHex(color, 3);
+				blue = ParseHex(color, 5);
+				alpha = ParseHex(color, 7);
 			}
 
 			return new[] { red / 255f, green / 255f, blue / 255f, alpha / 255f };
@@ -213,27 +213,34 @@ namespace Microsoft.Maui.Graphics.Text
 			if (color.Length == 7)
 			{
 				//#RRGGBB
-				red = int.Parse(color.Substring(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse(color.Substring(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse(color.Substring(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseHex(color, 1);
+				green = ParseHex(color, 3);
+				blue = ParseHex(color, 5);
 			}
 			else if (color.Length == 4)
 			{
 				//#RGB
-				red = int.Parse($"{color[1]}{color[1]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse($"{color[2]}{color[2]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse($"{color[3]}{color[3]}", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseShortHex(color, 1);
+				green = ParseShortHex(color, 2);
+				blue = ParseShortHex(color, 3);
 			}
 			else if (color.Length == 9)
 			{
 				//#RRGGBBAA
-				red = int.Parse(color.Substring(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				green = int.Parse(color.Substring(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				blue = int.Parse(color.Substring(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-				alpha = int.Parse(color.Substring(7, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				red = ParseHex(color, 1);
+				green = ParseHex(color, 3);
+				blue = ParseHex(color, 5);
+				alpha = ParseHex(color, 7);
 			}
 
 			return new[] { red, green, blue, alpha };
 		}
+
+		static int ParseHex(string color, int index) =>
+			int.Parse(color.AsSpan(index, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+
+		// A single hex digit "X" is equivalent to "XX", i.e. X * 17.
+		static int ParseShortHex(string color, int index) =>
+			int.Parse(color.AsSpan(index, 1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture) * 17;
 	}
 }

@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Microsoft.Maui.Resizetizer
 {
@@ -84,7 +86,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				if (Resizer.IsUpToDate(new[] { backgroundFile }, destination, InputsFile, Logger, backgroundFile))
 				{
-					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination });
+					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true });
 					continue;
 				}
 
@@ -126,7 +128,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				if (Resizer.IsUpToDate(new[] { foregroundFile }, destination, InputsFile, Logger, foregroundFile))
 				{
-					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination });
+					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true });
 					continue;
 				}
 
@@ -168,7 +170,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				if (Resizer.IsUpToDate(new[] { monochromeFile }, destination, InputsFile, Logger, monochromeFile))
 				{
-					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination });
+					results.Add(new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true });
 					continue;
 				}
 
@@ -200,18 +202,38 @@ namespace Microsoft.Maui.Resizetizer
 				.Replace("{name}", AppIconName);
 
 			// Only write when content changed to avoid unnecessary timestamp updates
-			WriteFileIfChanged(adaptiveIconDestination, adaptiveIconXmlStr);
-			WriteFileIfChanged(adaptiveIconRoundDestination, adaptiveIconXmlStr);
+			var adaptiveIconChanged = WriteFileIfChanged(adaptiveIconDestination, adaptiveIconXmlStr);
+			var adaptiveIconRoundChanged = WriteFileIfChanged(adaptiveIconRoundDestination, adaptiveIconXmlStr);
 
-			results.Add(new ResizedImageInfo { Dpi = new DpiPath("mipmap-anydpi-v26", 1), Filename = adaptiveIconDestination });
-			results.Add(new ResizedImageInfo { Dpi = new DpiPath("mipmap-anydpi-v26", 1, "_round"), Filename = adaptiveIconRoundDestination });
+			results.Add(new ResizedImageInfo { Dpi = new DpiPath("mipmap-anydpi-v26", 1), Filename = adaptiveIconDestination, WasUpToDate = !adaptiveIconChanged });
+			results.Add(new ResizedImageInfo { Dpi = new DpiPath("mipmap-anydpi-v26", 1, "_round"), Filename = adaptiveIconRoundDestination, WasUpToDate = !adaptiveIconRoundChanged });
 		}
 
-		static void WriteFileIfChanged(string path, string content)
+		static bool WriteFileIfChanged(string path, string content)
 		{
-			if (File.Exists(path) && File.ReadAllText(path) == content)
-				return;
+			if (File.Exists(path))
+			{
+				var existing = File.ReadAllText(path);
+				if (existing == content || XmlContentEquals(existing, content))
+					return false;
+			}
+
 			File.WriteAllText(path, content);
+			return true;
+		}
+
+		static bool XmlContentEquals(string left, string right)
+		{
+			try
+			{
+				return XNode.DeepEquals(
+					XDocument.Parse(left).Root,
+					XDocument.Parse(right).Root);
+			}
+			catch (XmlException)
+			{
+				return false;
+			}
 		}
 	}
 }
