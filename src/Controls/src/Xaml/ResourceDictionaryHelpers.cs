@@ -10,9 +10,7 @@ namespace Microsoft.Maui.Controls.Xaml
 {
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	public static class ResourceDictionaryHelpers
 	{
 		// Called from XamlC and SourceGen generated code when the ResourceDictionary is not compiled
@@ -81,7 +79,6 @@ namespace Microsoft.Maui.Controls.Xaml
 		}
 	}
 
-#if !NETSTANDARD
 	internal static class ResourceDictionaryHotReloadHelper
 	{
 #pragma warning disable CA2255 // The 'ModuleInitializer' attribute should not be used in libraries
@@ -98,5 +95,4 @@ namespace Microsoft.Maui.Controls.Xaml
 			}
 		}
 	}
-#endif
 }

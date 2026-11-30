@@ -49,7 +49,7 @@ partial class TestPage : ContentPage
     <Label Text="Hello" />
 </ContentPage>
 """;
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(CodeBehind));
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(CodeBehind, cancellationToken: TestContext.Current.CancellationToken));
 		var file = new AdditionalFile(ToAdditionalText("Test.xaml", xaml), "Xaml", "Test.xaml",
 			null, "Test.TestPage.xaml", null, null, EnableIncrementalHotReload: true, EnableHotReload: false);
 		var result = RunGenerator<XamlGenerator>(compilation, file);

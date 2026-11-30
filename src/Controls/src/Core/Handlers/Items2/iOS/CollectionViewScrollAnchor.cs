@@ -27,11 +27,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	/// The scroll view delegate reports every offset change. One made while UIKit lays the view out is UIKit's, even when
 	/// the content ends up the size it was (UIKit can re-estimate rows it measured before and measure them again in one
 	/// pass, and can move the offset before it updates the content size), so it never counts as a scroll away from an
-	/// edge. The user is scrolling while the collection view is dragging or decelerating. An animated scroll the app
-	/// requested, to an item or to an edge the view doesn't follow, scrolls as the user's does, as on Android, until it ends:
-	/// it's judged by where it stops, and the content changing on its way doesn't scroll the view back to the edge it left.
-	/// An animated scroll to the edge the view follows keeps following that edge on its way there, unless a scroll stops it
-	/// short: the view is then judged by where it stopped.
+	/// edge. So is a scroll UIKit starts animating as it lays the view out, to bring the view back within content that
+	/// shrank under it (rows it measures shorter than it estimated them): a view that follows an edge stops it, and goes to
+	/// that edge instead. The user is scrolling while the collection view is dragging or decelerating. An animated scroll the
+	/// app requested, to an item or to an edge the view doesn't follow, scrolls as the user's does, as on Android, until it
+	/// ends: it's judged by where it stops, and the content changing on its way doesn't scroll the view back to the edge it
+	/// left. An animated scroll to the edge the view follows keeps following that edge on its way there, unless a scroll
+	/// stops it short: the view is then judged by where it stopped.
 	/// </para>
 	/// <para>
 	/// It holds no references: the controller passes its views in. It is vertical only.
@@ -49,6 +51,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// Whether an animated scroll the app requested is on its way (see ScrollRequested).
 		bool _animatingRequest;
+
+		// Whether UIKit animated a scroll when it started laying the view out (see LayoutStarting).
+		bool _animatingBeforeLayout;
 
 		// The content offset the scroll view delegate last reported: UIKit can move it without reporting that (see
 		// OffsetObserved).
@@ -98,9 +103,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		/// <summary>
 		/// Called before UIKit lays the view out: before the controller's view lays out its subviews, and before UIKit updates
 		/// the view for a change the controller or its items source makes (a new layout, items added, removed or moved), as
-		/// UIKit can move the content offset before it updates the content size then.
+		/// UIKit can move the content offset before it updates the content size then. It notes whether a scroll animation is
+		/// on its way then, to tell one UIKit starts as it lays the view out (see <see cref="LayoutFinished"/>).
 		/// </summary>
-		public void LayoutStarting() => _layoutDepth++;
+		public void LayoutStarting(UICollectionView collectionView)
+		{
+			if (_layoutDepth++ == 0)
+			{
+				_animatingBeforeLayout = IsScrollAnimating(collectionView);
+			}
+		}
 
 		/// <summary>Called once UIKit has laid the view out (see <see cref="LayoutStarting"/>): looks at where the view is.</summary>
 		public void LayoutFinished(UICollectionView collectionView, StructuredItemsView? itemsView, bool isVertical)
@@ -114,6 +126,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_layoutDepth > 0 || _requestingScroll || itemsView is null)
 			{
 				return;
+			}
+
+			// The content shrank under the view as UIKit laid it out, and UIKit animates the view back within it: that's UIKit
+			// laying out, not a scroll the user or the app makes. A view that follows an edge goes to that edge instead (the look
+			// below), so stop the animation where it starts: on its way, UIKit measures the rows it brings into view, and can
+			// take the view past where the edge ends up.
+			if (!_animatingBeforeLayout && isVertical && _tracker.IsAnchored && _edgeAnimation is null && !_animatingRequest
+				&& !collectionView.Dragging && !collectionView.Decelerating && IsScrollAnimating(collectionView))
+			{
+				ApplyOffset(collectionView, collectionView.ContentOffset.Y);
 			}
 
 			Look(collectionView, itemsView, isVertical, afterLayout: true);
@@ -180,7 +202,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			// A scroll UIKit animates that the anchor didn't start, as code moving the native view or a tap on the status bar
 			// make, scrolls as a fling does: scrolling to the edge would stop it, also for the content changing size just as it
-			// starts, while the view is still at the edge. It's judged once it ends, as a request's animated scroll is.
+			// starts, while the view is still at the edge. It's judged once it ends, as a request's animated scroll is. One UIKit
+			// starts as it lays out a view that follows an edge is stopped before this looks (see LayoutFinished).
 			var userScrolling = collectionView.Dragging || collectionView.Decelerating || _animatingRequest
 				|| (_edgeAnimation is null && IsScrollAnimating(collectionView));
 			if (_tracker.Update(metrics, userScrolling, sizeChanged, scrolled) is double edge)
@@ -191,9 +214,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			Publish(collectionView, itemsView, _tracker.IsAnchored);
 		}
 
-		// Whether UIKit animates a scroll. Before iOS and Mac Catalyst 17, which don't tell, it says it doesn't.
+		// Whether UIKit animates a scroll. Before iOS and Mac Catalyst 17.4, which don't tell, it says it doesn't.
 		static bool IsScrollAnimating(UICollectionView collectionView) =>
-			(OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17)) && collectionView.ScrollAnimating;
+			(OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4)) && collectionView.ScrollAnimating;
 
 		// Where the view is, measured from the start of its content, above the content inset.
 		static ScrollAnchorMetrics Measure(UICollectionView collectionView, UIEdgeInsets inset) =>
@@ -317,13 +340,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Animate to the start as laid out (the controller lays the view out first): a ScrollTo the app requests as it
 				// hears the view follows its start stops the animation.
+				var start = GetStartOffset(collectionView);
 				_tracker.Engage(ScrollAnchorMode.Start);
-				_edgeAnimation = SetOffsetToStart(collectionView, animated: true)
-					? (ScrollAnchorMode.Start, GetStartOffset(collectionView))
-					: null;
+				// UIKit can raise Scrolled or an animation end before returning. A newer request's marker must survive.
+				_edgeAnimation = (ScrollAnchorMode.Start, start);
+				collectionView.SetContentOffset(new CGPoint(collectionView.ContentOffset.X, start), true);
 				if (itemsView is not null)
 				{
-					Publish(collectionView, itemsView, true);
+					Publish(collectionView, itemsView, _tracker.IsAnchored);
 				}
 
 				return;
@@ -351,11 +375,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Animate to the end as laid out (the controller lays the view out first): a ScrollTo the app requests as it
 				// hears the view follows its end stops the animation.
+				var end = GetEndOffset(collectionView);
 				_tracker.Engage(ScrollAnchorMode.End);
-				_edgeAnimation = SetOffsetToEnd(collectionView, animated: true) is double end ? (ScrollAnchorMode.End, end) : null;
+				_edgeAnimation = (ScrollAnchorMode.End, end);
+				collectionView.SetContentOffset(new CGPoint(collectionView.ContentOffset.X, end), true);
 				if (itemsView is not null)
 				{
-					Publish(collectionView, itemsView, true);
+					Publish(collectionView, itemsView, _tracker.IsAnchored);
 				}
 
 				return;

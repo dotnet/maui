@@ -1,5 +1,4 @@
 #nullable enable
-#if !NETSTANDARD
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -231,4 +230,3 @@ public static class XamlIncrementalHotReloadHandler
 #pragma warning restore CA1031
 	}
 }
-#endif

@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public XamlIncrementalHotReloadHandlerTests()
 		{
 			// The XIHR handler dispatches the UI-thread patch through MainThread.BeginInvokeOnMainThread.
-			// In the unit-test (netstandard Essentials) harness MainThread has no platform backend, so
+			// In the unit-test (platform-neutral Essentials) harness MainThread has no platform backend, so
 			// install a synchronous one that reports "on main thread" and runs callbacks inline.
 			MainThread.SetCustomImplementation(() => true, action => action());
 		}

@@ -56,6 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// Counts the scroll requests (see StartScrollRequest).
 		int _scrollRequests;
+		int _executingScrollRequest;
 
 		// Counts the scroll animations UIKit reported ending (see ScrollAnimationEnded).
 		int _scrollAnimationsEnded;
@@ -260,7 +261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ViewWillLayoutSubviews()
 		{
-			_scrollAnchor?.LayoutStarting();
+			_scrollAnchor?.LayoutStarting(CollectionView);
 
 			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true } collectionView)
 			{
@@ -308,6 +309,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		/// </summary>
 		internal bool IsLatestScrollRequest(int request) => request == _scrollRequests;
 
+		internal bool HasSupersededNativeScrollRequest =>
+			_executingScrollRequest != 0 && !IsLatestScrollRequest(_executingScrollRequest);
+
+		readonly struct NativeScrollRequestScope : IDisposable
+		{
+			readonly ItemsViewController2<TItemsView> _controller;
+			readonly int _previousRequest;
+
+			public NativeScrollRequestScope(ItemsViewController2<TItemsView> controller, int request)
+			{
+				_controller = controller;
+				_previousRequest = controller._executingScrollRequest;
+				controller._executingScrollRequest = request;
+			}
+
+			public void Dispose() => _controller._executingScrollRequest = _previousRequest;
+		}
+
 		/// <summary>
 		/// Scrolls to an item for a <c>ScrollTo</c> request. UIKit can put the item back where this put it as it measures rows
 		/// in a later layout, unless the view scrolled after this returned: a scroll the app requests from the <c>Scrolled</c>
@@ -321,6 +340,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		/// </returns>
 		internal bool ScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition scrollPosition, bool animated)
 		{
+			using var scrollRequest = new NativeScrollRequestScope(this, _scrollRequests);
 			var scrollingToItem = _scrollingToItem;
 			_scrollingToItem = true;
 			try
@@ -334,7 +354,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			// An animation this replaced reported its end as this ran: whether one runs now is what tells.
 			return animated
-				&& (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+				&& (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 				&& CollectionView.ScrollAnimating;
 		}
 
@@ -380,7 +400,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// UIKit lays the view out for a change in the items as the items source has it update the view, and can move the
 		// content offset before it updates the content size: that's UIKit laying out, not a scroll.
-		void IItemsUpdateObserver.ItemsUpdating() => _scrollAnchor?.LayoutStarting();
+		void IItemsUpdateObserver.ItemsUpdating() => _scrollAnchor?.LayoutStarting(CollectionView);
 
 		void IItemsUpdateObserver.ItemsUpdated() =>
 			_scrollAnchor?.LayoutFinished(CollectionView, ItemsView as StructuredItemsView, ScrollDirection == UICollectionViewScrollDirection.Vertical);
@@ -492,6 +512,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return true;
 			}
 
+			using var scrollRequest = new NativeScrollRequestScope(this, request);
 			var scrollAnchor = _scrollAnchor;
 			if (scrollAnchor is not null && scrollAnchor.CanFollow(ScrollAnchorMode.Start))
 			{
@@ -542,6 +563,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return true;
 			}
 
+			using var scrollRequest = new NativeScrollRequestScope(this, request);
 			var scrollAnchor = _scrollAnchor;
 			if (scrollAnchor is not null && scrollAnchor.CanFollow(ScrollAnchorMode.End))
 			{
@@ -801,7 +823,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// MauiCollectionView.ContentOffsetListener).
 		void IContentOffsetListener.ContentOffsetChanged() => _scrollAnchor?.OffsetObserved(CollectionView);
 
-    [UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		private void MovedToWindow(object sender, EventArgs e)
 		{
 			if (CollectionView?.Window != null)
@@ -858,7 +880,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView.Delegate = Delegator;
 
 			// UIKit lays the view out for the new layout, and can move the content offset before it updates the content size.
-			_scrollAnchor?.LayoutStarting();
+			_scrollAnchor?.LayoutStarting(CollectionView);
 			try
 			{
 				var contentOffset = CollectionView.ContentOffset;

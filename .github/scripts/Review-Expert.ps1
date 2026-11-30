@@ -200,6 +200,11 @@ function Get-ExpertRequest {
     } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
         if ([string]$event.inputs.pr_number -cne [string]$PRNumber) { throw 'Dispatch target does not match the request.' }
         $login = $env:GITHUB_ACTOR
+        # maui-expert-autopilot rounds are dispatched by github-actions[bot] (only workflows in this
+        # repository can) on behalf of the maintainer who started the loop.
+        if ($login -ceq 'github-actions[bot]' -and $event.sender.type -ceq 'Bot') {
+            $login = [string]$event.inputs.requested_by
+        }
     } else {
         throw 'Unsupported expert-review event.'
     }
@@ -334,12 +339,14 @@ function Get-ExpertExpectedDimensions {
     if ($start -lt 0 -or $end -le $start) { throw 'Canonical dimension routing is missing.' }
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
         [Text.Encoding]::UTF8.GetBytes($rulebook.Substring($start, $end - $start)))).ToLowerInvariant()
-    if ($hash -cne 'f565395e12e0814f60273f6dbfa05e9051949972f6eb2630721f8078570688b6') {
+    if ($hash -cne 'fe74b82c57f28093ec9c532efc38d7b127cc55754963a0e776d785362171c1f8') {
         throw 'Canonical routing changed; update the trusted dimension mapping before reviewing.'
     }
     $rules = @(
         @{ pattern = '^src/Core/src/Layouts/'; ids = @(1, 2, 5) }
         @{ pattern = '^src/Core/src/Handlers/'; ids = @(3, 7, 4) }
+        @{ pattern = '^src/Core/src/(PropertyMapper|CommandMapper)[^/]*\.cs$|^src/Core/src/MappingCustomizationSequence\.cs$'; ids = @(3) }
+        @{ pattern = '^src/(Core|Controls)/tests/(.+/)?[^/]*Mapper[^/]*Tests\.cs$'; ids = @(3) }
         @{ pattern = '^src/Core/src/Platform/Android/'; ids = @(11, 8, 22) }
         @{ pattern = '^src/Core/src/Platform/iOS/'; ids = @(15, 2, 11, 23) }
         @{ pattern = '^src/Core/src/Platform/Windows/'; ids = @(14, 8, 24) }
@@ -349,6 +356,7 @@ function Get-ExpertExpectedDimensions {
         @{ pattern = '^src/Controls/src/Core/Handlers/Items/(iOS/|[^/]+\.iOS\.cs$)'; ids = @(19) }
         @{ pattern = '^src/Controls/src/Core/Items/[^/]+\.cs$'; ids = @(21, 12, 6) }
         @{ pattern = '^src/Controls/src/Core/Handlers/(?!Items(?:2)?/)'; ids = @(3, 9, 10) }
+        @{ pattern = '^src/Controls/src/Core/(.+/)?[^/]+\.Mapper\.cs$'; ids = @(3) }
         @{ pattern = '^src/Controls/src/Core/(Handlers/)?Shell/'; ids = @(25, 5, 6) }
         @{ pattern = '^src/Controls/src/Core/(View|Page|Layout|VisualElement|Element)/'; ids = @(7, 4, 12) }
         @{ pattern = '^src/Controls/src/Core/[^/]*Gesture[^/]*/'; ids = @(28, 5) }
@@ -748,6 +756,13 @@ function Invoke-ExpertPrepare {
         }
         $noun = if ($findingCount -eq 1) { 'finding' } else { 'findings' }
         $body = "## Expert Review $([char]0x2014) $findingCount $noun"
+        if ($findingCount -eq 0) {
+            # A clean re-review (for example in a maui-expert-autopilot loop) says so in words.
+            $earlier = @($feedback.reviews | Where-Object {
+                $_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith('## Expert Review')
+            })
+            $body = if ($earlier.Count) { "## Expert Review $([char]0x2014) No more findings" } else { "## Expert Review $([char]0x2014) No findings" }
+        }
         if ($breakingCount) {
             $breakingNoun = if ($breakingCount -eq 1) { 'breaking change' } else { 'breaking changes' }
             $body += " $([char]0x00B7) $([char]0x26A0)$([char]0xFE0F) $breakingCount $breakingNoun"
