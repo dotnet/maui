@@ -263,6 +263,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeTextEditRemapsWhenTextChangedReplacesText()
+		{
+			var editor = new Editor { TextTransform = TextTransform.Uppercase, MaxLength = 10 };
+			var source = new Entry();
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), BindingMode.TwoWay, source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				editor.TextChanged += (_, args) =>
+				{
+					if (args.NewTextValue == "AB")
+						editor.Text = "CD";
+				};
+
+				SetPlatformText(handler, "aB");
+
+				Assert.Equal("CD", GetPlatformControl(handler).Text);
+				Assert.Equal("CD", editor.Text);
+				Assert.Equal("CD", source.Text);
+			});
+		}
+
+		[Fact]
 		public async Task NativeTextEditRemapsWhenTextChangedChangesTextTransform()
 		{
 			var editor = new Editor { TextTransform = TextTransform.Uppercase };
