@@ -35,6 +35,10 @@ namespace Microsoft.Maui.Resizetizer
 		/// <summary>The files the current build expects beneath <see cref="Root"/>.</summary>
 		public ITaskItem[] KnownOutputs { get; set; }
 
+		/// <summary>Whether cleanup deleted or quarantined at least one file.</summary>
+		[Output]
+		public bool DeletedFiles { get; set; }
+
 		public override bool Execute() => Execute(null, null);
 
 		internal bool Execute(Action beforeDeletion) =>
@@ -42,6 +46,8 @@ namespace Microsoft.Maui.Resizetizer
 
 		internal bool Execute(Action beforeDeletion, Action afterIdentityValidation)
 		{
+			DeletedFiles = false;
+
 			var lexicalRoot = NormalizePath(Root);
 			if (lexicalRoot is null)
 			{
@@ -103,10 +109,12 @@ namespace Microsoft.Maui.Resizetizer
 				switch (candidate.Delete(AfterIdentityValidation, out var deleteError))
 				{
 					case StaleFileDeletionResult.Deleted:
+						DeletedFiles = true;
 						Log.LogMessage(MessageImportance.Low, $"Deleted stale output file '{path}'.");
 						break;
 
 					case StaleFileDeletionResult.Quarantined:
+						DeletedFiles = true;
 						Log.LogMessage(MessageImportance.Low, $"Moved stale output file '{path}' out of the Resizetizer output tree.");
 						break;
 

@@ -7,7 +7,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Hosting;
 #if IOS || MACCATALYST
+using Microsoft.Maui.Controls.Handlers.Items2;
 using CollectionViewHandler = Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2;
 #else
 using AndroidX.RecyclerView.Widget;
@@ -36,6 +38,40 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(collectionView.IsAnchored);
 			});
 		}
+
+#if IOS || MACCATALYST
+		// UIKit lays rows out at an estimated height until it measures them. Rows shorter than that shrink the content under
+		// the view as UIKit measures them at the end the view went to, and UIKit then animates the view back within the content
+		// as it lays the view out, measuring more rows on the way. That animation is UIKit laying out, not a scroll: the list
+		// keeps following its end.
+		[Fact(DisplayName = "AnchorMode End shows and follows the end of rows shorter than UIKit estimates them")]
+		public async Task AnchorModeEndShowsAndFollowsTheEndOfRowsShorterThanEstimated()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<AnchorItem>(Enumerable.Range(0, 40).Select(index => new AnchorItem($"Item {index}", 20)));
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.End);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await AssertAtEnd(handler, "The list should open at the end of its content, footer included.");
+				Assert.True(collectionView.IsAnchored);
+
+				// New rows the view goes to at their estimated height, and measures shorter.
+				for (var index = 0; index < 20; index++)
+				{
+					items.Add(new AnchorItem($"Added {index}", 20));
+				}
+
+				await AssertEventually(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 20) <= AnchorTolerance, timeout: 3000, message: "The new rows should be laid out in view.");
+				await AssertAtEnd(handler, "New rows should keep the end in view.");
+
+				// Long enough for a scroll animation UIKit started to have ended.
+				await Task.Delay(500);
+				await AssertAtEnd(handler, "The list should stay at its end.");
+				Assert.True(collectionView.IsAnchored);
+			});
+		}
+#endif
 
 		[Fact(DisplayName = "AnchorMode End follows new items and a growing last item")]
 		public async Task AnchorModeEndFollowsNewItemsAndAGrowingLastItem()
@@ -335,6 +371,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var items = CreateAnchorItems(40);
 			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.End);
+			// Keep the horizontal content scrollable even in a wide desktop window.
+			collectionView.WidthRequest = 300;
 			collectionView.ItemsLayout = LinearItemsLayout.Horizontal;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
@@ -1020,6 +1058,149 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertAtEnd(handler, "ScrollToEnd should reach the end once its animation ends.", timeout: 5000);
 				Assert.False(collectionView.IsAnchored);
 			});
+		}
+
+		[Fact(DisplayName = "ScrollToEnd from Scrolled while a detached ScrollToStart finishes reaches the end")]
+		public async Task ScrollToEndFromScrolledWhileADetachedScrollToStartFinishesReachesTheEnd()
+		{
+			SetupBuilder();
+			var items = CreateAnchorItems(40);
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.None);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				collectionView.ScrollToEnd(animate: false);
+				await AssertAtEnd(handler, "The list should start at the end.");
+				var platformView = handler.Controller.CollectionView;
+				var parent = platformView.Superview;
+				var scrolledToEnd = false;
+				collectionView.Scrolled += (_, _) =>
+				{
+					if (!scrolledToEnd && GetDistanceFromStart(handler) <= AnchorTolerance)
+					{
+						scrolledToEnd = true;
+						parent.AddSubview(platformView);
+						collectionView.ScrollToEnd(animate: true);
+					}
+				};
+
+				try
+				{
+					platformView.RemoveFromSuperview();
+					collectionView.ScrollToStart(animate: true);
+					await AssertEventually(() => scrolledToEnd, timeout: 5000, message: "The detached scroll should reach the start.");
+					items[^1].Height = 120;
+					await AssertEventually(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 120) <= AnchorTolerance, timeout: 5000, message: "The last cell should be laid out.");
+					await AssertAtEnd(handler, "The newer ScrollToEnd should reach the measured end.");
+				}
+				finally
+				{
+					if (platformView.Superview is null)
+					{
+						parent.AddSubview(platformView);
+					}
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Turning AnchorMode off after a reentrant animated ScrollToEnd keeps the end request")]
+		public async Task TurningAnchorModeOffAfterAReentrantAnimatedScrollToEndKeepsTheEndRequest()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
+			}));
+			var items = CreateAnchorItems(40);
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.Start | ScrollAnchorMode.End);
+			collectionView.Header = null;
+			collectionView.Footer = null;
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var platformView = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
+				await AssertEventually(() => platformView.Window is not null, timeout: 3000, message: "The list should be in a window.");
+				await AssertEventually(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 40) <= AnchorTolerance, timeout: 3000, message: "The last cell should be laid out.");
+				await AssertAtEnd(handler, "The list should start at its end.");
+				var parent = platformView.Superview;
+				var scrolledToEnd = false;
+				collectionView.Scrolled += (_, _) =>
+				{
+					if (!scrolledToEnd && GetDistanceToEnd(handler) > 100)
+					{
+						scrolledToEnd = true;
+						parent.AddSubview(platformView);
+						collectionView.ScrollToEnd(animate: true);
+					}
+				};
+				// UIKit jumps synchronously after detaching; the newer request starts back in the window.
+				platformView.DetachOnNextAnimatedScroll = true;
+				try
+				{
+					collectionView.ScrollToStart(animate: true);
+					await AssertEventually(() => scrolledToEnd, timeout: 3000, message: "The start animation should move the view.");
+					// The newer request must transfer its end correction when anchoring is disabled.
+					collectionView.AnchorMode = ScrollAnchorMode.None;
+					items[^1].Height = 160;
+					var grew = await Wait(() => Math.Abs(GetItemHeight(handler, items.Count - 1) - 160) <= AnchorTolerance, 5000);
+					Assert.True(grew, $"The last cell should grow. Offset: {GetScrollPosition(handler)}, distance: {GetDistanceToEnd(handler)}, anchored: {collectionView.IsAnchored}, marker: {handler.Controller.ScrollAnchor?.EdgeAnimation}.");
+					await AssertAtEnd(handler, "The newer end request should reach the measured end.");
+					await Task.Delay(500);
+					await AssertAtEnd(handler, "The newer end request should stay at its end.");
+					Assert.False(collectionView.IsAnchored);
+				}
+				finally
+				{
+					if (platformView.Superview is null)
+					{
+						parent.AddSubview(platformView);
+					}
+				}
+			});
+		}
+
+		class ReentrantScrollCollectionViewHandler : CollectionViewHandler2
+		{
+			public ReentrantScrollCollectionViewHandler()
+			{
+			}
+
+			protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UIKit.UICollectionViewLayout layout) =>
+				new ReentrantScrollController(itemsView, layout);
+		}
+
+		class ReentrantScrollController : ReorderableItemsViewController2<ReorderableItemsView>
+		{
+			public ReentrantScrollController(ReorderableItemsView itemsView, UIKit.UICollectionViewLayout layout) : base(itemsView, layout)
+			{
+			}
+
+			public override void LoadView()
+			{
+				base.LoadView();
+				var original = CollectionView;
+				CollectionView = new DetachingScrollCollectionView(CoreGraphics.CGRect.Empty, ItemsViewLayout);
+				original.Dispose();
+			}
+		}
+
+		class DetachingScrollCollectionView : Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView
+		{
+			public bool DetachOnNextAnimatedScroll { get; set; }
+
+			public DetachingScrollCollectionView(CoreGraphics.CGRect frame, UIKit.UICollectionViewLayout layout) : base(frame, layout)
+			{
+			}
+
+			public override void SetContentOffset(CoreGraphics.CGPoint contentOffset, bool animated)
+			{
+				if (animated && DetachOnNextAnimatedScroll)
+				{
+					DetachOnNextAnimatedScroll = false;
+					RemoveFromSuperview();
+				}
+
+				base.SetContentOffset(contentOffset, animated);
+			}
 		}
 #endif
 

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.DependencyInjection;
@@ -150,6 +151,50 @@ namespace Microsoft.Maui.DeviceTests
 			attributedText.AssertHasUnderline();
 		}
 
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task FormattingRemovedWhileTextIsEmptyStaysRemoved()
+		{
+			// UIKit can style new plain text with the attributes of the attributed text it replaces, so formatting
+			// removed while there was no text to remove it from must be removed from the next text.
+			var label = new LabelStub()
+			{
+				Text = "Formatted",
+				TextDecorations = TextDecorations.Underline,
+				CharacterSpacing = 5,
+				LineHeight = 2,
+			};
+
+			var handler = await CreateHandlerAsync(label);
+
+			var values = await InvokeOnMainThreadAsync(() =>
+			{
+				label.Text = string.Empty;
+				handler.UpdateValue(nameof(ILabel.Text));
+
+				label.TextDecorations = TextDecorations.None;
+				label.CharacterSpacing = 0;
+				label.LineHeight = -1;
+				handler.UpdateValue(nameof(ILabel.TextDecorations));
+				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+
+				label.Text = "Plain";
+				handler.UpdateValue(nameof(ILabel.Text));
+
+				return new
+				{
+					TextDecorations = GetPlatformLabel(handler).AttributedText.GetTextDecorations(),
+					CharacterSpacing = GetNativeCharacterSpacing(handler),
+					LineHeight = GetNativeLineHeight(handler),
+				};
+			});
+
+			Assert.Equal(TextDecorations.None, values.TextDecorations);
+			Assert.Equal(0, values.CharacterSpacing);
+			Assert.True(values.LineHeight <= 0, $"Expected no line height multiple, but it was {values.LineHeight}.");
+		}
+
 		[Theory(DisplayName = "HorizontalTextAlignment adjusts for FlowDirection")]
 		[InlineData(TextAlignment.Start, FlowDirection.LeftToRight, UITextAlignment.Left)]
 		[InlineData(TextAlignment.End, FlowDirection.LeftToRight, UITextAlignment.Right)]
@@ -175,6 +220,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.Equal(expected, values.PlatformViewValue);
+		}
+
+		bool GetNativeIsTextSelectable(LabelHandler labelHandler) =>
+			GetPlatformLabel(labelHandler).Subviews.OfType<UITextView>().Any(t => t.Selectable && !t.Editable);
+
+		[Fact(DisplayName = "IsTextSelectable Does Not Change Measured Size")]
+		public async Task IsTextSelectableDoesNotChangeMeasuredSize()
+		{
+			var label = new LabelStub() { Text = "Some text that wraps over a couple of lines when constrained" };
+
+			var handler = await CreateHandlerAsync(label);
+
+			var sizes = await InvokeOnMainThreadAsync(() =>
+			{
+				var before = handler.GetDesiredSize(150, double.PositiveInfinity);
+
+				label.IsTextSelectable = true;
+				handler.UpdateValue(nameof(ILabel.IsTextSelectable));
+				var after = handler.GetDesiredSize(150, double.PositiveInfinity);
+
+				return (before, after);
+			});
+
+			Assert.Equal(sizes.before, sizes.after);
+		}
+
+		[Fact(DisplayName = "IsTextSelectable Mirrors Text To Selection View")]
+		public async Task IsTextSelectableMirrorsText()
+		{
+			var label = new LabelStub() { Text = "First", IsTextSelectable = true };
+
+			var handler = await CreateHandlerAsync(label);
+
+			var text = await InvokeOnMainThreadAsync(() =>
+			{
+				label.Text = "Second";
+				handler.UpdateValue(nameof(ILabel.Text));
+				var platformLabel = GetPlatformLabel(handler);
+				platformLabel.Frame = new CoreGraphics.CGRect(0, 0, 200, 50);
+				platformLabel.LayoutIfNeeded();
+				return platformLabel.Subviews.OfType<UITextView>().Single().Text;
+			});
+
+			Assert.Equal("Second", text);
 		}
 
 		UILabel GetPlatformLabel(LabelHandler labelHandler) =>

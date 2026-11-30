@@ -515,6 +515,7 @@ $$"""
 	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
+		XDataTypeResolver.Precompute(rootnode, visitorContext);
 		rootnode.Accept(new ExpandMarkupsVisitor(visitorContext), null);
 		rootnode.Accept(new PruneIgnoredNodesVisitor(useDesignProperties), null);
 		if (useDesignProperties)
@@ -523,6 +524,10 @@ $$"""
 		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
 			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
 		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
+		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
+		if (visitorContext.ProjectItem.TrimmableStyles)
+			rootnode.Accept(new ValidateStyleTargetTypesVisitor(visitorContext), null);
+		rootnode.Accept(new MarkDeferredStyleContentVisitor(visitorContext), null);
 		rootnode.Accept(new CreateValuesVisitor(visitorContext), null);
 		rootnode.Accept(new SetNamescopesAndRegisterNamesVisitor(visitorContext), null); //set namescopes for {x:Reference} and FindByName
 		rootnode.Accept(new SetFieldsForXNamesVisitor(visitorContext), null);

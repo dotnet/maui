@@ -749,16 +749,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemDecoration != null)
 			{
 				RemoveItemDecoration(_itemDecoration);
+				_itemDecoration = null;
 			}
 
-			_itemDecoration = CreateSpacingDecoration(ItemsLayout);
-			AddItemDecoration(_itemDecoration);
+			var itemDecoration = CreateSpacingDecoration(ItemsLayout);
 
-			if (_itemDecoration is SpacingItemDecoration spacingDecoration)
+			if (itemDecoration is SpacingItemDecoration spacingDecoration)
 			{
 				// Outer-edge spacing handled by SpacingItemDecoration.GetItemOffsets for all layout types.
 				SetPadding(0, 0, 0, 0);
+
+				// Without spacing it would offset nothing, but RecyclerView would still call its GetItemOffsets for every
+				// item it lays out. A subclass might offset items on its own.
+				if (spacingDecoration.HorizontalOffset == 0 && spacingDecoration.VerticalOffset == 0
+					&& spacingDecoration.GetType() == typeof(SpacingItemDecoration))
+				{
+					spacingDecoration.Dispose();
+					return;
+				}
 			}
+
+			_itemDecoration = itemDecoration;
+			AddItemDecoration(_itemDecoration);
 		}
 
 		protected virtual ItemDecoration CreateSpacingDecoration(IItemsLayout itemsLayout)
