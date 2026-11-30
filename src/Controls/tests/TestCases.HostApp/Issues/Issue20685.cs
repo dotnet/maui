@@ -1,7 +1,3 @@
-#if MACCATALYST
-using UIKit;
-#endif
-
 namespace Maui.Controls.Sample.Issues;
 
 [Issue(IssueTracker.Github, 20685, "MenuBarItem Commands not working on Mac Catalyst",
@@ -49,7 +45,9 @@ public class Issue20685 : TestShell
 		};
 		menuItems.Add(parameterItem);
 
+#if !MACCATALYST
 		MenuBarItems.Add(menuItems);
+#endif
 
 		var contentPage = new ContentPage
 		{
@@ -79,13 +77,20 @@ public class Issue20685 : TestShell
 		};
 
 #if MACCATALYST
-		Loaded += (s, e) =>
+		// Loaded can run before the window is active, when UIKit cannot select it to build its menu.
+		var initializeMenu = new Button
 		{
-			if (OperatingSystem.IsMacCatalystVersionAtLeast(13))
+			Text = "Initialize menu",
+			AutomationId = "InitializeMenu"
+		};
+		initializeMenu.Clicked += (s, e) =>
+		{
+			if (!MenuBarItems.Contains(menuItems))
 			{
-				UIMenuSystem.MainSystem.SetNeedsRebuild();
+				MenuBarItems.Add(menuItems);
 			}
 		};
+		((VerticalStackLayout)contentPage.Content).Children.Add(initializeMenu);
 #endif
 
 		AddContentPage(contentPage);

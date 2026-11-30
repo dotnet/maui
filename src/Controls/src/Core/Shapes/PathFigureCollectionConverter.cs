@@ -567,11 +567,12 @@ namespace Microsoft.Maui.Controls.Shapes
 				}
 				else
 				{
-					string subString = currentPathString.Substring(start, currentIndex - start);
+					var number = currentPathString.AsSpan(start, currentIndex - start);
 
 					try
 					{
-						return Convert.ToDouble(subString, CultureInfo.InvariantCulture);
+						// Same styles as Convert.ToDouble(string, IFormatProvider)
+						return double.Parse(number, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
 					}
 					catch (FormatException)
 					{
@@ -602,48 +603,27 @@ namespace Microsoft.Maui.Controls.Shapes
 			foreach (var pathFigure in pathFigureCollection)
 			{
 				sb.Append('M')
-				.Append(pathFigure.StartPoint.X.ToString(CultureInfo.InvariantCulture))
-				.Append(',')
-				.Append(pathFigure.StartPoint.Y.ToString(CultureInfo.InvariantCulture))
-				.Append(' ');
+				.Append(CultureInfo.InvariantCulture, $"{pathFigure.StartPoint.X},{pathFigure.StartPoint.Y} ");
 
 				foreach (var pathSegment in pathFigure.Segments)
 				{
 					if (pathSegment is LineSegment lineSegment)
 					{
 						sb.Append('L')
-						.Append(lineSegment.Point.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(lineSegment.Point.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ');
+						.Append(CultureInfo.InvariantCulture, $"{lineSegment.Point.X},{lineSegment.Point.Y} ");
 					}
 					else if (pathSegment is BezierSegment bezierSegment)
 					{
 						sb.Append('C')
-						.Append(bezierSegment.Point1.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(bezierSegment.Point1.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ')
-						.Append(bezierSegment.Point2.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(bezierSegment.Point2.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ')
-						.Append(bezierSegment.Point3.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(bezierSegment.Point3.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ');
+						.Append(CultureInfo.InvariantCulture, $"{bezierSegment.Point1.X},{bezierSegment.Point1.Y} ")
+						.Append(CultureInfo.InvariantCulture, $"{bezierSegment.Point2.X},{bezierSegment.Point2.Y} ")
+						.Append(CultureInfo.InvariantCulture, $"{bezierSegment.Point3.X},{bezierSegment.Point3.Y} ");
 					}
 					else if (pathSegment is QuadraticBezierSegment quadraticBezierSegment)
 					{
 						sb.Append('Q')
-						.Append(quadraticBezierSegment.Point1.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(quadraticBezierSegment.Point1.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ')
-						.Append(quadraticBezierSegment.Point2.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(quadraticBezierSegment.Point2.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ');
+						.Append(CultureInfo.InvariantCulture, $"{quadraticBezierSegment.Point1.X},{quadraticBezierSegment.Point1.Y} ")
+						.Append(CultureInfo.InvariantCulture, $"{quadraticBezierSegment.Point2.X},{quadraticBezierSegment.Point2.Y} ");
 					}
 					else if (pathSegment is ArcSegment arcSegment)
 					{
@@ -658,10 +638,7 @@ namespace Microsoft.Maui.Controls.Shapes
 						.Append(',')
 						.Append(arcSegment.SweepDirection == SweepDirection.Clockwise ? "1" : "0")
 						.Append(' ')
-						.Append(arcSegment.Point.X.ToString(CultureInfo.InvariantCulture))
-						.Append(',')
-						.Append(arcSegment.Point.Y.ToString(CultureInfo.InvariantCulture))
-						.Append(' ');
+						.Append(CultureInfo.InvariantCulture, $"{arcSegment.Point.X},{arcSegment.Point.Y} ");
 					}
 				}
 

@@ -331,5 +331,7 @@ namespace Microsoft.Maui.Handlers
 				Handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 			}
 		}
+
+		internal override bool PreventGestureBubbling => true;
 	}
 }

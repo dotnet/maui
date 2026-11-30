@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Graphics
 
 		private object _platformPath;
 		private RectF? _cachedBounds;
+		private int _version;
 
 		private PathF(List<PointF> points, List<float> arcSizes, List<bool> arcClockwise, List<PathOperation> operations, int subPathCount)
 		{
@@ -1620,10 +1621,17 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		/// <summary>
+		/// Gets a number that changes whenever the path is invalidated, which every change to the path does.
+		/// Lets platform canvases reuse what they built from a path until it changes.
+		/// </summary>
+		internal int Version => _version;
+
+		/// <summary>
 		/// Clears cached bounds and releases any native platform path.
 		/// </summary>
 		public void Invalidate()
 		{
+			_version++;
 			_cachedBounds = null;
 			ReleaseNative();
 		}

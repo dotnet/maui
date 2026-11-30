@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -27,8 +28,26 @@ namespace Microsoft.Maui.Controls
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	[TypeConverter(typeof(ShellSectionTypeConverter))]
 	[DebuggerTypeProxy(typeof(ShellSectionDebugView))]
+#if IOS || MACCATALYST
+	[ShellSectionHandler]
+#elif ANDROID || WINDOWS || TIZEN
+	[ElementHandler(typeof(Handlers.ShellSectionHandler))]
+#endif
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Declares the Apple ShellSectionHandler only when the <c>UseiOSShellHandler</c> feature switch is enabled. Otherwise the
+		/// compatibility Shell renderer manages sections itself, and the handler is trimmed.
+		/// </summary>
+		internal sealed class ShellSectionHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType() =>
+				RuntimeFeature.IsiOSShellHandlerEnabled ? typeof(Handlers.ShellSectionHandler) : null;
+		}
+#endif
+
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
@@ -779,7 +798,24 @@ namespace Microsoft.Maui.Controls
 
 		void InvokeNavigationRequest(NavigationRequestedEventArgs args)
 		{
+			// A GoToAsync transition is tied to its own request (it flows with it); staged here, where the request and
+			// the page it moves are both known, it reaches a platform that applies the navigation later too.
+			var kind = args.RequestType switch
+			{
+				NavigationRequestType.Push => Animations.NavigationTransitionKind.Push,
+				NavigationRequestType.Pop or NavigationRequestType.PopToRoot => Animations.NavigationTransitionKind.Pop,
+				_ => (Animations.NavigationTransitionKind?)null,
+			};
+			var staged = kind is { } navigationKind ? Animations.PageTransitionResolver.StageShellOverride(Shell, args.Page, navigationKind) : null;
+
 			_navigationRequested?.Invoke(this, args);
+
+			if (staged is not null)
+			{
+				Task navigation = args.Task;
+				navigation ??= _handlerBasedNavigationCompletionSource?.Task;
+				Animations.PageTransitionResolver.ClearPendingWhenDone(args.Page, staged, navigation);
+			}
 		}
 
 		protected virtual void OnInsertPageBefore(Page page, Page before)
