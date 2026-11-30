@@ -155,6 +155,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DirectDisconnectFromAnotherOwnersCallbackDoesNotUseOuterTraversal()
+		{
+			var first = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var second = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var cell = new Button { Handler = new HandlerStub() };
+			second.AddLogicalChild(cell);
+			second.TrackTemplatedItemView(cell);
+			var page = new ContentPage { Content = new VerticalStackLayout { first, second } };
+			var disconnectedInCallback = false;
+
+			first.HandlerChanged += (_, _) =>
+			{
+				Assert.NotNull(cell.Handler);
+				second.Handler.DisconnectHandler();
+				Assert.Null(second.Handler);
+				Assert.Null(cell.Handler);
+				disconnectedInCallback = true;
+			};
+
+			page.DisconnectHandlers();
+
+			Assert.True(disconnectedInCallback);
+		}
+
+		[Fact]
 		public void ReplacingItemsViewHandlerCleansUpOldCellsBeforeConnectingReplacement()
 		{
 			var itemsView = new CollectionView { Handler = new TrackingItemsViewHandler() };
