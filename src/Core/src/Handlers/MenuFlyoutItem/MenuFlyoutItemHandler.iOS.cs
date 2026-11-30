@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		internal static Dictionary<int, IMenuElement> menus = new Dictionary<int, IMenuElement>();
 		internal bool ContextHadImageSource { get; private set; }
+		bool _convertedToContextAction;
 
 		bool IsInContextFlyout()
 		{
@@ -23,8 +24,35 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
+		internal bool TryRefreshContextPlatformView()
+		{
+			if (PlatformView is not UICommand || !IsInContextFlyout() ||
+				CreatePlatformElement() is not UIAction action)
+				return false;
+
+			// A menu-bar rebuild may still be pending. Replace the platform element for this
+			// handler without detaching it or mutating the command in the previous menu.
+			PlatformView = action;
+			_convertedToContextAction = true;
+			_mapper.UpdateProperties(this, VirtualView);
+			return true;
+		}
+
+		internal void RestoreMenuBarPlatformView()
+		{
+			// A move back into the menu bar before the next rebuild must restore shortcuts.
+			if (!_convertedToContextAction || PlatformView is not UIAction || IsInContextFlyout() ||
+				CreatePlatformElement() is not UICommand command)
+				return;
+
+			PlatformView = command;
+			_convertedToContextAction = false;
+			_mapper.UpdateProperties(this, VirtualView);
+		}
+
 		protected override UIMenuElement CreatePlatformElement()
 		{
+			_convertedToContextAction = false;
 			// https://github.com/dotnet/maui/issues/9332
 			// The menu code needs to be converted over to using `UIAction`
 			// so that all of this can be the same

@@ -317,6 +317,7 @@ namespace Microsoft.Maui.Platform
 					subItem.RefreshContextMetadata();
 				// Don't erase initialization-key images on an item with no current or previous source.
 				else if (ReferenceEquals(itemHandler, existingHandler) &&
+					!(itemHandler is MenuFlyoutItemHandler menuItem && menuItem.TryRefreshContextPlatformView()) &&
 					(element.Source is not null || itemHandler is MenuFlyoutItemHandler { ContextHadImageSource: true }))
 					itemHandler.UpdateValue(nameof(IMenuElement.Source));
 

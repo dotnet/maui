@@ -230,6 +230,97 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ProgrammaticAppleMenuActivatesMovedMenuBarItem(bool withAccelerator)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var clicks = 0;
+			var item = new MenuFlyoutItem { Text = "Moved item" };
+			if (withAccelerator)
+				item.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = "M", Modifiers = KeyboardAcceleratorModifiers.Cmd });
+			item.Clicked += (_, _) => clicks++;
+			var menuBarItem = new MenuBarItem { Text = "ContextFlyoutTestMenu" };
+			menuBarItem.Add(item);
+			var flyout = new MenuFlyout();
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var originalMapper = MenuFlyoutItemHandler.Mapper;
+				var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+				mapper.AppendToMapping("ContextPresentation", (itemHandler, _) =>
+				{
+					if (itemHandler.PlatformView is UIAction action)
+					{
+						action.Title = "Mapped title";
+						action.Image = UIImage.FromBundle("blue.png");
+					}
+				});
+				IElementHandler itemHandler;
+				MenuFlyoutItemHandler.Mapper = mapper;
+				try
+				{
+					itemHandler = item.ToHandler(handler.MauiContext);
+				}
+				finally
+				{
+					MenuFlyoutItemHandler.Mapper = originalMapper;
+				}
+
+				if (withAccelerator)
+					Assert.IsType<UIKeyCommand>(itemHandler.PlatformView);
+				else
+					Assert.IsType<UICommand>(itemHandler.PlatformView);
+				Assert.True(menuBarItem.Remove(item));
+				flyout.Add(item);
+				FlyoutBase.SetContextFlyout(label, flyout);
+
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.Same(itemHandler, item.Handler);
+					var mappedAction = Assert.IsType<UIAction>(itemHandler.PlatformView);
+					Assert.Equal("Mapped title", mappedAction.Title);
+					Assert.NotNull(mappedAction.Image);
+					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+					{
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						var section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
+						var action = Assert.IsType<UIAction>(Assert.Single(section.Children));
+						Assert.Equal("Mapped title", action.Title);
+						Assert.NotNull(action.Image);
+						button.SendAction(action);
+					}
+					else
+					{
+						var controller = GetContextFlyoutPresentingController(handler.PlatformView);
+						await AssertEventually(() => controller.PresentedViewController is UINavigationController);
+						var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
+						var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+						using var path = NSIndexPath.FromRowSection(0, 0);
+						page.RowSelected(page.TableView, path);
+					}
+					await AssertEventually(() => clicks == 1);
+					Assert.True(flyout.Remove(item));
+					menuBarItem.Add(item);
+					using var menu = menuBarItem.ToPlatformMenu(menuBarItem.Text, null, handler.MauiContext, null);
+					Assert.Same(itemHandler, item.Handler);
+					if (withAccelerator)
+						Assert.Equal("m", Assert.IsType<UIKeyCommand>(Assert.Single(menu.Children)).Input);
+					else
+						Assert.IsType<UICommand>(Assert.Single(menu.Children));
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ProgrammaticNativeMenuReopensAfterNativeDismissal()
 		{
