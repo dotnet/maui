@@ -22,7 +22,6 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
-using Xunit.Abstractions;
 using ContentView = Microsoft.Maui.Controls.ContentView;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
