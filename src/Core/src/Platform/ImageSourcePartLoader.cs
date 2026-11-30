@@ -60,39 +60,43 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var token = SourceManager.BeginLoad();
-			var imageSource = Setter.ImageSourcePart;
+			IDisposable? result = null;
 
-			if (imageSource?.Source is not null)
+			try
 			{
+				var imageSource = Setter.ImageSourcePart;
+				if (imageSource?.Source is not null)
+				{
 #if IOS || ANDROID || WINDOWS
-				_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();
+					_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();
 #endif
 
 #if IOS || WINDOWS
-				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
-				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token)
-					.ConfigureAwait(false);
-
-				SourceManager.CompleteLoad(result);
+					var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
+					result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token)
+						.ConfigureAwait(false);
 #elif ANDROID
-				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token)
-					.ConfigureAwait(false);
-
-				SourceManager.CompleteLoad(result);
+					result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token)
+						.ConfigureAwait(false);
 #else
-				await Task.CompletedTask;
+					await Task.CompletedTask;
 #endif
 
 #if ANDROID
-				CheckForImageLoadedOnAttached = true;
+					CheckForImageLoadedOnAttached = true;
 #endif
-			}
-			else
-			{
-				Setter.SetImageSource(null);
+				}
+				else
+				{
+					Setter.SetImageSource(null);
 #if ANDROID
-				CheckForImageLoadedOnAttached = false;
+					CheckForImageLoadedOnAttached = false;
 #endif
+				}
+			}
+			finally
+			{
+				SourceManager.CompleteLoad(result, token);
 			}
 		}
 	}
