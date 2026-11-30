@@ -63,8 +63,6 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (layer is StaticCAGradientLayer gradient)
 			gradient.Detached = callback;
-		else if (layer is StaticCALayer image)
-			image.Detached = callback;
 	}
 
 	void UpdateCornerRadii()

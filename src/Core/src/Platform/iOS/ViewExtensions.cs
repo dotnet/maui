@@ -431,12 +431,6 @@ namespace Microsoft.Maui.Platform
 			platformView.Frame = new CoreGraphics.CGRect(currentFrame.X, currentFrame.Y, view.Width, view.Height);
 		}
 
-		/// <summary>Updates the native view's background image.</summary>
-		/// <remarks>
-		/// On a stock MAUI ImageButton, the installed image layer starts with the mapped
-		/// corner radius, clamped to the layer's bounds. MAUI leaves the image layer's
-		/// radius unchanged during subsequent updates while its <c>MasksToBounds</c> is enabled.
-		/// </remarks>
 		public static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
 		{
 			if (provider == null)
@@ -475,9 +469,9 @@ namespace Microsoft.Maui.Platform
 				};
 
 				platformView.BackgroundColor = UIColor.Clear;
+				// Image backgrounds use the view's clip, not their own. Keep the image layer's
+				// native radius for apps that enable clipping on that layer themselves.
 				platformView.InsertBackgroundLayer(imageLayer, 0);
-				if (platformView is MauiImageButton imageButton)
-					imageButton.SetBackgroundLayer(imageLayer);
 
 				// Dispose the CGImage if we created it via CreateCGImage.
 				if (shouldDisposeCGImage)

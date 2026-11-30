@@ -343,7 +343,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public Task StockImageBackgroundCornerRadiusUpdatesWhenResized()
+		public Task StockImageBackgroundUsesButtonCornerRadiusWhenResized()
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -362,11 +362,14 @@ namespace Microsoft.Maui.DeviceTests
 				await platformView.UpdateBackgroundImageSourceAsync(new FileImageSourceStub("red.png"), provider);
 				var background = Assert.Single(platformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
-				Assert.Equal(25, (double)background.CornerRadius, Precision);
+				Assert.True(platformView.ClipsToBounds);
+				Assert.Equal(25, (double)platformView.Layer.CornerRadius, Precision);
+				Assert.Equal(0, (double)background.CornerRadius, Precision);
 
 				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 30, 30));
 				LayoutImageButton(handler);
-				Assert.Equal(15, (double)background.CornerRadius, Precision);
+				Assert.Equal(15, (double)platformView.Layer.CornerRadius, Precision);
+				Assert.Equal(0, (double)background.CornerRadius, Precision);
 			});
 		}
 
@@ -398,27 +401,19 @@ namespace Microsoft.Maui.DeviceTests
 				var background = Assert.Single(platformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
 
-				Assert.Equal(10, (double)background.CornerRadius, Precision);
-				if (clipsBackground)
-				{
-					background.MasksToBounds = true;
-					// The stock helper already wrote 10, so this customization won't notify KVO.
-					var needsRadiusWrite = (double)background.CornerRadius != 10;
-					if (needsRadiusWrite)
-						background.CornerRadius = 10;
-					Assert.False(needsRadiusWrite);
-				}
+				Assert.Equal(0, (double)background.CornerRadius, Precision);
+				background.MasksToBounds = clipsBackground;
 				Assert.Equal(clipsBackground, background.MasksToBounds);
 				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
 
 				imageButton.CornerRadius = 20;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.Equal(clipsBackground ? 10 : 20, (double)background.CornerRadius, Precision);
+				Assert.Equal(0, (double)background.CornerRadius, Precision);
 				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
 
 				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 30, 30));
 				LayoutImageButton(handler);
-				Assert.Equal(clipsBackground ? 10 : 15, (double)background.CornerRadius, Precision);
+				Assert.Equal(0, (double)background.CornerRadius, Precision);
 				Assert.Equal(3, (double)platformView.Layer.CornerRadius, Precision);
 			});
 		}
