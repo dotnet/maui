@@ -57,5 +57,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			itemsView.BindingContext = bindingContext;
 			Assert.Equal(itemsView.BindingContext, linearItemsLayout.BindingContext);
 		}
+
+		[Fact]
+		public void HandlersOfScrolledObserveScrolled()
+		{
+			var collectionView = new CollectionView();
+			Assert.False(collectionView.HasScrolledObservers);
+
+			EventHandler<ItemsViewScrolledEventArgs> handler = (_, _) => { };
+			collectionView.Scrolled += handler;
+			Assert.True(collectionView.HasScrolledObservers);
+
+			collectionView.Scrolled -= handler;
+			Assert.False(collectionView.HasScrolledObservers);
+		}
+
+		[Fact]
+		public void OverridesOfOnScrolledObserveScrolled()
+		{
+			Assert.True(new CollectionViewOverridingOnScrolled().HasScrolledObservers);
+			Assert.False(new CollectionViewNotOverridingOnScrolled().HasScrolledObservers);
+		}
+
+		class CollectionViewOverridingOnScrolled : CollectionView
+		{
+			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
+		}
+
+		class CollectionViewNotOverridingOnScrolled : CollectionView
+		{
+			protected override void OnRemainingItemsThresholdReached() { }
+		}
 	}
 }
