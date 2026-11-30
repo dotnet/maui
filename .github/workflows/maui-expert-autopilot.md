@@ -218,9 +218,10 @@ on:
                        (tests.updated_at || tests.created_at || '') < loopStart) {
                 // A test run that could not complete before this /review autopilot started: run the tests again.
                 stage = 'tests';
-              } else if (states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) {
-                stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [test run](${tests.html_url}) could not complete. A maintainer can re-run \`/review run-tests\` and comment \`/review autopilot\` again.`;
               } else {
+                // A test run that could not complete again (CI outage) does not block the result: conflicts, findings and
+                // review threads were handled before this point, and the maintainer can re-run the tests.
+                const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -249,7 +250,9 @@ on:
                   }
                 }
                 const short = head.slice(0, 7);
-                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
+                const testsCell = incomplete
+                  ? `⚠️ [Could not run](${tests.html_url}); re-run \`/review run-tests\` when CI is available`
+                  : results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY')
                   ? `[Selected](${tests.html_url}); this repository can't run them`

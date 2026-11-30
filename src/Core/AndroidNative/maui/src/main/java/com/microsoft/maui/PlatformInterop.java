@@ -392,8 +392,7 @@ public class PlatformInterop {
     }
 
     public static void clearImageView(ImageView imageView) {
-        MauiCustomViewTarget.onViewChanged(imageView);
-        MauiCustomViewTarget.forgetCurrent(imageView);
+        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
         if (isContextDestroyed(imageView.getContext())) {
             return;
         }

@@ -22,6 +22,9 @@ namespace Microsoft.Maui.HotReload
 		//static IMauiHandlersServiceProvider? HandlerServiceProvider;
 		public static void RegisterHandlers(IMauiHandlersCollection handlerService)
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			lock (handlerReplacementLock)
 			{
 				// Replacements already applied to a previous collection still need to be applied to this one.
@@ -31,9 +34,16 @@ namespace Microsoft.Maui.HotReload
 				HandlerService = handlerService;
 			}
 		}
-		public static void AddActiveView(IHotReloadableView view) => ActiveViews.Add(view);
+		public static void AddActiveView(IHotReloadableView view)
+		{
+			if (RuntimeFeature.IsHotReloadEnabled)
+				ActiveViews.Add(view);
+		}
 		public static void Reset()
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			Interlocked.Increment(ref handlerCacheGeneration);
 			replacedViews.Clear();
 			activatedHandlerTypes = new();
@@ -47,7 +57,7 @@ namespace Microsoft.Maui.HotReload
 		public static bool IsEnabled { get; set; } = Debugger.IsAttached;
 
 		internal static bool IsSupported
-			=> System.Reflection.Metadata.MetadataUpdater.IsSupported;
+			=> RuntimeFeature.IsHotReloadEnabled && System.Reflection.Metadata.MetadataUpdater.IsSupported;
 
 		public static void Register(IHotReloadableView view, params object[] parameters)
 		{
@@ -141,6 +151,9 @@ namespace Microsoft.Maui.HotReload
 			Justification = "Pending replacements are only populated by the AOT-incompatible Hot Reload path.")]
 		internal static void RegisterHandlerType(ServiceDescriptor descriptor, Type handlerType)
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			activatedHandlerTypes.GetValue(descriptor, static _ => new()).Type = handlerType;
 			ApplyPendingHandlerReplacement(descriptor.ServiceType, handlerType);
 		}
@@ -160,7 +173,7 @@ namespace Microsoft.Maui.HotReload
 		[UnconditionalSuppressMessage("AOT", "IL3050",
 			Justification = "Pending replacements are only populated by the AOT-incompatible Hot Reload path.")]
 		internal static bool TryApplyPendingHandlerReplacement(object collection, Type viewType, Type handlerType) =>
-			!pendingHandlerReplacements.IsEmpty
+			RuntimeFeature.IsHotReloadEnabled && !pendingHandlerReplacements.IsEmpty
 				&& ReferenceEquals(collection, HandlerService)
 				&& ApplyPendingHandlerReplacement(viewType, handlerType, reinstall: true);
 
@@ -234,6 +247,9 @@ namespace Microsoft.Maui.HotReload
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
 		internal static void RegisterHandlerReplacement(string oldHandlerType, Type newHandlerType)
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			_ = HandlerService ?? throw new ArgumentNullException(nameof(HandlerService));
 
 			List<KeyValuePair<Type, Type>> views;
@@ -287,6 +303,9 @@ namespace Microsoft.Maui.HotReload
 
 		public static void TriggerReload()
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			List<IHotReloadableView>? roots = null;
 			while (roots == null)
 			{
@@ -310,6 +329,9 @@ namespace Microsoft.Maui.HotReload
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
 		public static void UpdateApplication(Type[] types)
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			Interlocked.Increment(ref handlerCacheGeneration);
 			IsEnabled = true;
 			foreach (var t in types)
@@ -317,6 +339,9 @@ namespace Microsoft.Maui.HotReload
 		}
 		public static void ClearCache(Type[] types)
 		{
+			if (!RuntimeFeature.IsHotReloadEnabled)
+				return;
+
 			Interlocked.Increment(ref handlerCacheGeneration);
 			TriggerReload();
 		}
