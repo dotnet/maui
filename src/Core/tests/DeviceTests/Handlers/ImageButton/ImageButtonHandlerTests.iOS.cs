@@ -117,24 +117,29 @@ namespace Microsoft.Maui.DeviceTests
 			handler.PlatformView.LayoutIfNeeded();
 		}
 
-		[Fact]
-		public async Task LayoutPreservesCustomCornerRadiusWithoutInvokingMapper()
+		[Theory]
+		[InlineData(3)]
+		[InlineData(10)] // Coincides with the default clamp at 20x20.
+		[InlineData(30)] // Coincides with the unclamped request.
+		public async Task LayoutPreservesCustomCornerRadiusWithoutInvokingMapper(int customRadius)
 		{
 			var mappingCalls = 0;
 			var paddingCalls = 0;
+			double radiusAfterDefaultMapping = -1;
 			var imageButton = new ImageButtonStub
 			{
-				Width = 50,
-				Height = 50,
-				CornerRadius = 100,
-				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50),
+				Width = 20,
+				Height = 20,
+				CornerRadius = 0,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(20, 20),
 				PropertyMapperOverrides = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
 				{
 					[nameof(IButtonStroke.CornerRadius)] = (handler, view) =>
 					{
 						mappingCalls++;
 						ImageButtonHandler.MapCornerRadius(handler, view);
-						handler.PlatformView.Layer.CornerRadius = 3;
+						radiusAfterDefaultMapping = (double)handler.PlatformView.Layer.CornerRadius;
+						handler.PlatformView.Layer.CornerRadius = customRadius;
 					},
 					[nameof(IImageButton.Padding)] = (handler, view) =>
 					{
@@ -146,6 +151,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			await GetValueAsync(imageButton, handler =>
 			{
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 20, 20));
+				LayoutImageButton(handler);
+				imageButton.CornerRadius = 30;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(20, (double)handler.PlatformView.Bounds.Width, Precision);
+				Assert.Equal(10, radiusAfterDefaultMapping, Precision);
+				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+
 				var before = (mappingCalls, paddingCalls);
 				Assert.True(before.mappingCalls > 0);
 				Assert.True(before.paddingCalls > 0);
@@ -157,7 +170,8 @@ namespace Microsoft.Maui.DeviceTests
 				LayoutImageButton(handler);
 
 				Assert.Equal(before, (mappingCalls, paddingCalls));
-				Assert.Equal(3, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(40, (double)handler.PlatformView.Bounds.Width, Precision);
+				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				return true;
 			});
 		}

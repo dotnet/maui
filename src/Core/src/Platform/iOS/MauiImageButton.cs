@@ -11,6 +11,7 @@ internal sealed class MauiImageButton : UIButton
 	int _requestedRadius = -1;
 	NFloat _lastRadius = -1;
 	NFloat _lastBackgroundRadius = -1;
+	bool _usesDefaultCornerRadiusMapping;
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
 	CALayer? _backgroundLayer;
 
@@ -18,11 +19,12 @@ internal sealed class MauiImageButton : UIButton
 	{
 	}
 
-	internal void SetCornerRadius(int radius)
+	internal void SetCornerRadius(int radius, bool usesDefaultMapping)
 	{
 		_requestedRadius = radius;
+		_usesDefaultCornerRadiusMapping = usesDefaultMapping;
 		_lastRadius = -1;
-		UpdateCornerRadii();
+		UpdateCornerRadii(isMapping: true);
 	}
 
 	internal void SetBackgroundLayer(CALayer? layer)
@@ -39,13 +41,15 @@ internal sealed class MauiImageButton : UIButton
 		UpdateCornerRadii();
 	}
 
-	void UpdateCornerRadii()
+	void UpdateCornerRadii(bool isMapping = false)
 	{
 		if (_requestedRadius < 0)
 			return;
 
 		var layer = Layer;
-		ApplyCornerRadius(layer, ref _lastRadius);
+		// A custom mapper can write the same radius as MAUI, so the value alone cannot indicate ownership.
+		if (isMapping || _usesDefaultCornerRadiusMapping)
+			ApplyCornerRadius(layer, ref _lastRadius);
 		if (_backgroundLayer is { } background)
 		{
 			if (background.SuperLayer == layer)

@@ -34,6 +34,11 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}.WithFrameworkMappingsSealed();
 
+#if __IOS__ || MACCATALYST
+		static readonly System.Action<IElementHandler, IElement>? s_defaultCornerRadiusMapping =
+			PropertyMapper.GetPropertyDirect(Mapper, nameof(IButtonStroke.CornerRadius));
+#endif
+
 		public static CommandMapper<IImageButton, IImageButtonHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{
 		};
