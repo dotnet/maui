@@ -58,13 +58,10 @@ internal sealed class MauiImageButton : UIButton
 
 	void UpdateCornerRadii()
 	{
-		if (_requestedRadius < 0)
-			return;
+		if (_requestedRadius >= 0 && _ownsRadius)
+			UpdateButtonCornerRadius(Layer);
 
-		var layer = Layer;
-		if (_ownsRadius)
-			UpdateButtonCornerRadius(layer);
-
+		// Still release a detached background when the requested radius is the native default.
 		UpdateBackgroundCornerRadius();
 	}
 

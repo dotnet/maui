@@ -383,6 +383,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LayoutForgetsDetachedGradientWithDefaultCornerRadius()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				Width = 50,
+				Height = 50,
+				CornerRadius = 100,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var platformView = handler.PlatformView;
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var background = Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+
+				imageButton.CornerRadius = -1;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				background.RemoveFromSuperLayer();
+				background.Bounds = new CGRect(0, 0, 20, 20);
+				platformView.SetNeedsLayout();
+				LayoutImageButton(handler);
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+
+				// Reattaching as a native layer must not resume MAUI's tracking of the old background.
+				platformView.Layer.AddSublayer(background);
+				imageButton.CornerRadius = 100;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(25, (double)platformView.Layer.CornerRadius, Precision);
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
 		public async Task LayoutDoesNotClampUnrelatedApplicationLayer()
 		{
 			var imageButton = new ImageButtonStub
