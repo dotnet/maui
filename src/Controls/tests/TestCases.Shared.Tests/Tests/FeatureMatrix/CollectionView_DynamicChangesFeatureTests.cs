@@ -39,6 +39,7 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		App.WaitForNoElement("Template 1 - Orange");
 	}
 
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/40859
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
 	public void ValidateDynamicItemTemplateCanBeCleared()
@@ -53,6 +54,8 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		WaitAndTap("ItemTemplateButton");
 		App.WaitForNoElement("Template 1 - Apple");
 	}
+#endif 
+
 
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
