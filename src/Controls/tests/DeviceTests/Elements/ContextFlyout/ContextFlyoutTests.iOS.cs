@@ -86,6 +86,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var action = Assert.IsType<UIAction>(handler.PlatformView);
 				action.Title = "Customized action";
+				if (initializationKey)
+					action.Image = UIImage.FromBundle("red.png");
 				mappings++;
 			});
 			mapper.AppendToMapping(nameof(IMenuElement.IsEnabled), (handler, _) =>
@@ -108,6 +110,8 @@ namespace Microsoft.Maui.DeviceTests
 						var action = Assert.IsType<UIAction>(Assert.Single(section.Children));
 						Assert.True(mappings > 0);
 						Assert.Equal("Customized action", action.Title);
+						if (initializationKey)
+							Assert.NotNull(action.Image);
 						Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
 						button.SendAction(action);
 						Assert.Equal(0, clicks);
@@ -416,7 +420,10 @@ namespace Microsoft.Maui.DeviceTests
 					else if (view.Text == "Mapper hidden")
 						action.Attributes |= UIMenuElementAttributes.Hidden;
 					else
+					{
 						action.Title = "Custom enabled title";
+						action.Image = UIImage.FromBundle("red.png");
+					}
 				}
 			};
 			try
@@ -452,6 +459,7 @@ namespace Microsoft.Maui.DeviceTests
 							using var titlePath = NSIndexPath.FromRowSection(0, 0);
 							using var cell = page.GetCell(page.TableView, titlePath);
 							Assert.Equal("Custom enabled title", cell.AccessibilityLabel);
+							Assert.NotNull(Assert.IsType<UIListContentConfiguration>(cell.ContentConfiguration).Image);
 							if (opening == 0)
 							{
 								ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);

@@ -311,10 +311,13 @@ namespace Microsoft.Maui.Platform
 					continue;
 				}
 
+				var existingHandler = element.Handler;
 				var itemHandler = element.ToHandler(context);
 				if (itemHandler is MenuFlyoutSubItemHandler subItem)
 					subItem.RefreshContextMetadata();
-				else
+				// Don't erase initialization-key images on an item with no current or previous source.
+				else if (ReferenceEquals(itemHandler, existingHandler) &&
+					(element.Source is not null || itemHandler is MenuFlyoutItemHandler { ContextHadImageSource: true }))
 					itemHandler.UpdateValue(nameof(IMenuElement.Source));
 
 				var mappedElement = itemHandler.PlatformView;
