@@ -126,6 +126,42 @@ median). `-Markdown` prints a table to paste.
 An A/A comparison (the same build twice, under two variant names) shows how large a difference has to be before
 the benchmark can see it on a given machine.
 
+## Profile
+
+To see where the time and the allocations go, record a trace of a variant built with EventSource support. The app
+marks every pass with `PassStart` (pass, kind: 0 cold, 1 warm-up, 2 warm) and `PassStop` (pass, rows bound) events
+of the `Maui-CollectionViewScrollBenchmark` provider, so the trace can be cut to the warm passes. Android also needs
+the diagnostics port, which connects to `dotnet-dsrouter` through `adb reverse`:
+
+```bash
+pwsh $S/Build-ScrollBenchmark.ps1 -Variant trace -Platform maccatalyst -Properties 'EventSourceSupport=true'
+pwsh $S/Build-ScrollBenchmark.ps1 -Variant trace \
+  -Properties 'EnableDiagnostics=true;EventSourceSupport=true;DiagnosticConfiguration=127.0.0.1:9014%2Csuspend%2Cconnect'
+```
+
+`-Properties` takes MSBuild properties separated by `;`; MSBuild also splits values on `,`, hence `%2C`.
+
+The providers below record a sample of the allocations (about one every 100 KB, with its type and the allocating
+stack), the stacks of every thread every millisecond, and the pass markers:
+
+```bash
+P='Microsoft-Windows-DotNETRuntime:0x19:5,Microsoft-DotNETCore-SampleProfiler:0:5,Maui-CollectionViewScrollBenchmark:0:5'
+
+# Mac Catalyst: EventPipe writes the trace from startup until the app exits.
+DOTNET_EnableEventPipe=1 DOTNET_EventPipeOutputPath=trace.nettrace DOTNET_EventPipeConfig="$P" CVSCROLL_ARGS='passes=10,exit=1' \
+  artifacts/cvscroll/trace/CollectionViewScrollBenchmark.app/Contents/MacOS/CollectionViewScrollBenchmark
+
+# Android: the app waits at startup until dotnet-trace connects.
+adb reverse tcp:9014 tcp:9114
+dotnet-dsrouter server-server -ipcs /tmp/cvscroll.sock -tcps 127.0.0.1:9114 &
+adb shell am start -n com.microsoft.maui.cvscrollbenchmark.trace/com.microsoft.maui.cvscrollbenchmark.MainActivity --es args passes=10
+dotnet-trace collect --diagnostic-port /tmp/cvscroll.sock,connect --providers "$P" --duration 00:01:40 -o trace.nettrace
+```
+
+Tracing slows the app down, so take timings from untraced runs; allocation samples aren't affected. The sample
+profiler records a thread's managed stack, also while the thread runs native code below it, so time in UIKit or
+Android code shows under the managed frame that called into it.
+
 ## Noise and limitations
 
 - Allocations and JIT counts are (nearly) exact: the same build allocates the same bytes per row in every launch, so

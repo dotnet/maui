@@ -19,6 +19,9 @@ pwsh Build-ScrollBenchmark.ps1 -Variant main -MauiRoot ~/src/maui-main -BuildTas
 
 .EXAMPLE
 pwsh Build-ScrollBenchmark.ps1 -Variant pr -Platform maccatalyst
+
+.EXAMPLE
+pwsh Build-ScrollBenchmark.ps1 -Variant trace -Properties 'EnableDiagnostics=true;EventSourceSupport=true;DiagnosticConfiguration=127.0.0.1:9014%2Csuspend%2Cconnect'
 #>
 [CmdletBinding()]
 param(
@@ -43,8 +46,9 @@ param(
 	# Build Microsoft.Maui.BuildTasks.slnf in -MauiRoot first. Needed once per checkout.
 	[switch] $BuildTasks,
 
-	# Extra arguments for dotnet build.
-	[string[]] $BuildArguments = @()
+	# Extra MSBuild properties, as Name=Value pairs separated by ';'. MSBuild also splits values on ',', so write a comma
+	# in a value as %2C.
+	[string] $Properties
 )
 
 $ErrorActionPreference = 'Stop'
@@ -108,7 +112,7 @@ $platformArguments = switch ($Platform) {
 
 & $Dotnet build $project -c $Configuration "-p:ApplicationId=$applicationId" @platformArguments `
 	'-p:IncludeMacOSTargetFrameworks=false' '-p:IncludeWindowsTargetFrameworks=false' '-p:IncludeTizenTargetFrameworks=false' `
-	@commonArguments @BuildArguments
+	@commonArguments @(if ($Properties) { "-p:$Properties" })
 if ($LASTEXITCODE -ne 0) { throw "Building the benchmark failed ($LASTEXITCODE)." }
 
 $binDirectory = Join-Path $MauiRoot "artifacts/bin/CollectionViewScrollBenchmark/$Configuration/$tfm-$Platform"

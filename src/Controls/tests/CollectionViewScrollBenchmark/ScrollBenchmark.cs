@@ -68,12 +68,17 @@ sealed class ScrollBenchmark
 		void OnFrame(long frameTimeNanos)
 		{
 			if (frame == 0)
+			{
 				start = Snapshot.Take();
+				BenchmarkEventSource.Log.PassStart(pass, kind switch { "cold" => 0, "warmup" => 1, _ => 2 });
+			}
 
 			frameTimes[frame] = frameTimeNanos;
 			if (frame == frames)
 			{
-				completion.SetResult(new PassResult(pass, kind, start, Snapshot.Take(), frameTimes, scroller.RefreshRate));
+				var end = Snapshot.Take();
+				BenchmarkEventSource.Log.PassStop(pass, (int)(end.Rebinds + end.FirstBinds - start.Rebinds - start.FirstBinds));
+				completion.SetResult(new PassResult(pass, kind, start, end, frameTimes, scroller.RefreshRate));
 				return;
 			}
 
