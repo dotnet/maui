@@ -236,23 +236,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NestedCornerRadiusUpdateClampsBeforeReturningToAlias(bool invokeCapturedMapping)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task NestedCornerRadiusUpdateClampsBeforeReturningToAlias(bool invokeCapturedMapping, bool updateAlias)
 		{
 			const string refresh = "Refresh";
+			const string innerRefresh = "InnerRefresh";
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
 			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			var capturedRadius = mapper[radiusKey];
 			if (invokeCapturedMapping)
-				mapper[refresh] = mapper[radiusKey];
+				mapper[refresh] = capturedRadius;
+			if (updateAlias)
+				mapper[innerRefresh] = capturedRadius;
 			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
 			var radiusAfterUpdate = -1d;
 			var radiusBeforeUpdate = -1d;
+			var radiusAfterInlineMapping = -1d;
 			mapper.AppendToMapping(refresh, (handler, view) =>
 			{
 				radiusBeforeUpdate = (double)handler.PlatformView.Layer.CornerRadius;
-				handler.UpdateValue(radiusKey);
+				handler.UpdateValue(updateAlias ? innerRefresh : radiusKey);
 				radiusAfterUpdate = (double)handler.PlatformView.Layer.CornerRadius;
+				if (invokeCapturedMapping)
+				{
+					capturedRadius(handler, view);
+					radiusAfterInlineMapping = (double)handler.PlatformView.Layer.CornerRadius;
+				}
 			});
 
 			await GetValueAsync(imageButton, handler =>
@@ -261,8 +272,12 @@ namespace Microsoft.Maui.DeviceTests
 				imageButton.CornerRadius = 30;
 				handler.UpdateValue(refresh);
 				if (invokeCapturedMapping)
+				{
 					Assert.Equal(30, radiusBeforeUpdate, Precision);
+					Assert.Equal(30, radiusAfterInlineMapping, Precision);
+				}
 				Assert.Equal(10, radiusAfterUpdate, Precision);
+				Assert.Equal(10, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				return true;
 			});
 		}

@@ -593,8 +593,7 @@ namespace Microsoft.Maui
 			if (button is not null || t_radiusComposition.Handler is not null)
 			{
 				var previous = t_radiusComposition;
-				var radiusButton = isRadiusMapping ? button : null;
-				var outer = radiusButton?.SuspendCornerRadiusMapping() ?? default;
+				var outer = button?.SuspendCornerRadiusMapping() ?? default;
 				t_radiusComposition = (isAlias ? handler : null, null);
 				try
 				{
@@ -610,7 +609,7 @@ namespace Microsoft.Maui
 					}
 					finally
 					{
-						radiusButton?.RestoreCornerRadiusMapping(outer);
+						button?.RestoreCornerRadiusMapping(outer);
 						t_radiusComposition = previous;
 					}
 				}
