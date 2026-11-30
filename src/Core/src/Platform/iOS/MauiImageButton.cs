@@ -11,8 +11,10 @@ internal sealed class MauiImageButton : UIButton
 	int _requestedRadius = -1;
 	bool _ownsRadius = true;
 	bool _writingButtonRadius;
+	NFloat _buttonRadiusBeingWritten;
 	bool _ownsBackgroundRadius;
 	bool _writingBackgroundRadius;
+	NFloat _backgroundRadiusBeingWritten;
 	readonly KeyValueObservation _radiusObservation;
 	readonly KeyValueObservation _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
@@ -81,9 +83,14 @@ internal sealed class MauiImageButton : UIButton
 
 		var wasWriting = _writingButtonRadius;
 		_writingButtonRadius = true;
+		_buttonRadiusBeingWritten = radius;
 		try
 		{
 			layer.CornerRadius = radius;
+			// A synchronous observer can replace the value. Compare against the latest
+			// framework write in case the observer also triggered a native resize.
+			if (layer.Handle != IntPtr.Zero && layer.CornerRadius != _buttonRadiusBeingWritten)
+				_ownsRadius = false;
 		}
 		finally
 		{
@@ -116,9 +123,13 @@ internal sealed class MauiImageButton : UIButton
 
 		var wasWriting = _writingBackgroundRadius;
 		_writingBackgroundRadius = true;
+		_backgroundRadiusBeingWritten = radius;
 		try
 		{
 			background.CornerRadius = radius;
+			if (ReferenceEquals(_backgroundLayer, background) &&
+				background.Handle != IntPtr.Zero && background.CornerRadius != _backgroundRadiusBeingWritten)
+				_ownsBackgroundRadius = false;
 		}
 		finally
 		{
