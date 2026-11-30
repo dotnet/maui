@@ -987,6 +987,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(nativeMenu.Image);
 			});
 		}
+
+		[Fact]
+		public async Task ProgrammaticContextSubmenuRefreshesAfterMovingFromMenuBar()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var submenu = new MenuFlyoutSubItem { Text = "Group" };
+			submenu.Add(new MenuFlyoutItem { Text = "Action" });
+			var menuBarItem = new MenuBarItem { Text = "ContextFlyoutTestMenu" };
+			menuBarItem.Add(submenu);
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var submenuHandler = submenu.ToHandler(handler.MauiContext);
+				Assert.Equal("Group", Assert.IsType<UIMenu>(submenuHandler.PlatformView).Title);
+				Assert.True(menuBarItem.Remove(submenu));
+				FlyoutBase.SetContextFlyout(label, new MenuFlyout { submenu });
+				submenu.Text = "Moved group";
+				submenu.IconImageSource = "red.png";
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.Same(submenuHandler, submenu.Handler);
+					var menu = Assert.IsType<UIMenu>(submenuHandler.PlatformView);
+					Assert.Equal("Moved group", menu.Title);
+					Assert.NotNull(menu.Image);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+			});
+		}
 #endif
 
 		[Fact]

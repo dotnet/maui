@@ -13,25 +13,32 @@ namespace Microsoft.Maui.Handlers
 		internal void RefreshContextMetadata()
 		{
 			var view = VirtualView;
-			if (!_contextMenu || (view.Source is null && !_contextHasSource &&
+			bool wasContextMenu = _contextMenu;
+			if (!IsInContextFlyout() || (wasContextMenu && view.Source is null && !_contextHasSource &&
 				string.Equals(_contextText, view.Text, StringComparison.Ordinal)))
 				return;
 
 			// A source can mutate in place. Rebuild the immutable menu at presentation time,
-			// without detaching the managed handler or reentering a property mapper.
+			// without detaching the managed handler.
 			var replacement = CreatePlatformElement();
-			using var previous = PlatformView;
+			// A pending menu-bar rebuild may still reference its previous menu.
+			using var previous = wasContextMenu ? PlatformView : null;
 			PlatformView = replacement;
 			_mapper.UpdateProperties(this, view);
 		}
 
-		protected override UIMenu CreatePlatformElement()
+		bool IsInContextFlyout()
 		{
 			IElement? parent = VirtualView.Parent;
 			while (parent is not null && parent is not IMenuFlyout)
 				parent = parent.Parent;
 
-			_contextMenu = parent is IMenuFlyout;
+			return parent is IMenuFlyout;
+		}
+
+		protected override UIMenu CreatePlatformElement()
+		{
+			_contextMenu = IsInContextFlyout();
 			if (_contextMenu)
 			{
 				using var contents = VirtualView.ToPlatformMenu(MauiContext!);
