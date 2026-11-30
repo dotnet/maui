@@ -375,6 +375,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task UnclippedImageButtonKeepsRequestedCornerRadiusWhenResized()
+		{
+			double radiusSeenByMapper = -1;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (handler, view) =>
+			{
+				var button = handler.PlatformView;
+				button.ClipsToBounds = false;
+				radiusSeenByMapper = (double)button.Layer.CornerRadius;
+				if (radiusSeenByMapper != view.CornerRadius)
+					button.Layer.CornerRadius = view.CornerRadius;
+			});
+			var imageButton = new ImageButtonStub
+			{
+				Source = new FileImageSourceStub("red.png"),
+				CornerRadius = 0,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				imageButton.CornerRadius = 100;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.False(button.ClipsToBounds);
+				Assert.Equal(100, radiusSeenByMapper, Precision);
+				Assert.Equal(100, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 30, 30);
+				Assert.Equal(100, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

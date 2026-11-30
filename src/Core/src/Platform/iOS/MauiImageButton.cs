@@ -97,7 +97,7 @@ internal sealed class MauiImageButton : UIButton
 		if (!_clampAfterMapping && _requestedRadius >= 0 && _ownsRadius)
 		{
 			var layer = Layer;
-			WriteButtonCornerRadius(layer, GetClampedRadius(layer));
+			WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer) : (NFloat)_requestedRadius);
 		}
 
 		UpdateBackgroundCornerRadius();
