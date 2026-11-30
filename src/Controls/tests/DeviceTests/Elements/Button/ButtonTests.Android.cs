@@ -217,6 +217,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AlignedImageAndTextDrawDoesNotInvalidateButton()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Button, ButtonHandler>()));
+			var button = new Button
+			{
+				Text = "Title",
+				ImageSource = "red.png",
+				WidthRequest = 300,
+				HeightRequest = 260,
+				VerticalTextAlignment = TextAlignment.Start,
+				HorizontalTextAlignment = TextAlignment.Start
+			};
+
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = Assert.IsType<ButtonHandler>(button.Handler).PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Layout is not null &&
+					platform.Width > 0 && platform.Height > 0 && !platform.IsLayoutRequested);
+				var icon = Assert.IsAssignableFrom<global::Android.Graphics.Drawables.Drawable>(platform.Icon);
+				using var originalBounds = icon.CopyBounds();
+
+				using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(platform.Width, platform.Height, global::Android.Graphics.Bitmap.Config.Argb8888!)
+					?? throw new InvalidOperationException("Could not capture the Button.");
+				using var canvas = new global::Android.Graphics.Canvas(bitmap);
+				platform.Draw(canvas);
+
+				Assert.False(platform.IsDirty, "Drawing the aligned image and title must not invalidate the button.");
+				using var drawnBounds = icon.CopyBounds();
+				Assert.True(originalBounds.Equals(drawnBounds));
+				Assert.NotNull(icon.Callback);
+			});
+		}
+
 		static Rect FindDrawnContent(int[] pixels, int width, int height, int rgb)
 		{
 			var left = width;

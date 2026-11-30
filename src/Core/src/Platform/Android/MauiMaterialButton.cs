@@ -177,17 +177,33 @@ namespace Microsoft.Maui.Platform
 			icon.CopyBounds(bounds);
 			var left = (int)Math.Round(imageLeft - nativeImageLeft);
 			var top = (int)Math.Round(imageTop - nativeImageTop);
-			icon.SetBounds(left, top, left + imageWidth, top + imageHeight);
+
 			var saveCount = canvas.Save();
 			try
 			{
+				SetDrawBounds(icon, left, top, left + imageWidth, top + imageHeight);
 				canvas.Translate(targetLeft - groupLeft, targetTop - groupTop);
 				base.OnDraw(canvas);
 			}
 			finally
 			{
 				canvas.RestoreToCount(saveCount);
-				icon.SetBounds(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+				SetDrawBounds(icon, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+			}
+		}
+
+		static void SetDrawBounds(Drawable icon, int left, int top, int right, int bottom)
+		{
+			// Suppress the synthetic bounds invalidation, not callbacks from the drawable's actual Draw.
+			var callback = icon.Callback;
+			icon.SetCallback(null);
+			try
+			{
+				icon.SetBounds(left, top, right, bottom);
+			}
+			finally
+			{
+				icon.SetCallback(callback);
 			}
 		}
 
