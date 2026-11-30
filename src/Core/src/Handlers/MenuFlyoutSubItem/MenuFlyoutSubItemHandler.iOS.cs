@@ -7,23 +7,22 @@ namespace Microsoft.Maui.Handlers
 	public partial class MenuFlyoutSubItemHandler
 	{
 		string? _contextText;
-		IImageSource? _contextSource;
+		bool _contextHasSource;
 		bool _contextMenu;
-		bool _refreshingContextMenu;
-		bool _refreshContextSource;
 
 		internal void RefreshContextMetadata()
 		{
-			UpdateValue(nameof(IMenuElement.Text));
-			_refreshContextSource = VirtualView.Source is not null;
-			try
-			{
-				UpdateValue(nameof(IMenuElement.Source));
-			}
-			finally
-			{
-				_refreshContextSource = false;
-			}
+			var view = VirtualView;
+			if (!_contextMenu || (view.Source is null && !_contextHasSource &&
+				string.Equals(_contextText, view.Text, StringComparison.Ordinal)))
+				return;
+
+			// A source can mutate in place. Rebuild the immutable menu at presentation time,
+			// without detaching the managed handler or reentering a property mapper.
+			var replacement = CreatePlatformElement();
+			using var previous = PlatformView;
+			PlatformView = replacement;
+			_mapper.UpdateProperties(this, view);
 		}
 
 		protected override UIMenu CreatePlatformElement()
@@ -35,12 +34,13 @@ namespace Microsoft.Maui.Handlers
 			_contextMenu = parent is IMenuFlyout;
 			if (_contextMenu)
 			{
-				_contextText = VirtualView.Text;
-				_contextSource = VirtualView.Source;
 				using var contents = VirtualView.ToPlatformMenu(MauiContext!);
-				return UIMenu.Create(VirtualView.Text,
+				var contextMenu = UIMenu.Create(VirtualView.Text,
 					VirtualView.Source.GetPlatformMenuImage(MauiContext!),
 					UIMenuIdentifier.None, UIMenuOptions.SingleSelection, contents.Children);
+				_contextText = VirtualView.Text;
+				_contextHasSource = VirtualView.Source is not null;
+				return contextMenu;
 			}
 
 			var menuBar = VirtualView.FindParentOfType<IMenuBar>();
@@ -59,30 +59,6 @@ namespace Microsoft.Maui.Handlers
 					uIMenuBuilder);
 
 			return menu;
-		}
-
-		internal static void MapContextMetadata(IMenuFlyoutSubItemHandler handler, IMenuFlyoutSubItem view)
-		{
-			if (handler is MenuFlyoutSubItemHandler menuHandler && menuHandler._contextMenu &&
-				(menuHandler._refreshContextSource ||
-				 !string.Equals(menuHandler._contextText, view.Text, StringComparison.Ordinal) ||
-				 menuHandler._contextSource != view.Source))
-			{
-				menuHandler._refreshContextSource = false;
-				// Reconnect the same handler to replace the immutable UIMenu and replay its mappings.
-				var previous = menuHandler.PlatformView;
-				menuHandler._refreshingContextMenu = true;
-				try
-				{
-					((IElementHandler)menuHandler).DisconnectHandler();
-					menuHandler.SetVirtualView(view);
-				}
-				finally
-				{
-					menuHandler._refreshingContextMenu = false;
-				}
-				previous.Dispose();
-			}
 		}
 
 		public static void MapIsEnabled(IMenuFlyoutSubItemHandler handler, IMenuFlyoutSubItem view)

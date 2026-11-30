@@ -296,6 +296,9 @@ namespace Microsoft.Maui.DeviceTests
 						message: "Explicit dismissal must remove the native menu host before reopening.");
 					var itemHandler = item.Handler;
 					var submenuHandler = submenu.Handler;
+					var submenuHandlerChanges = 0;
+					submenu.HandlerChanging += (_, _) => submenuHandlerChanges++;
+					submenu.HandlerChanged += (_, _) => submenuHandlerChanges++;
 					item.Text = "After";
 					item.IconImageSource = null;
 					submenu.Text = "Renamed";
@@ -306,6 +309,7 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => presenter.IsNativeMenuPresented);
 					Assert.Same(itemHandler, item.Handler);
 					Assert.Same(submenuHandler, submenu.Handler);
+					Assert.Equal(0, submenuHandlerChanges);
 					button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 					section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
 					nativeSubmenu = Assert.IsType<UIMenu>(Assert.Single(section.Children));
@@ -791,6 +795,42 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 			});
 		}
+
+#if MACCATALYST
+		[Fact]
+		public async Task NativeContextSubmenuMetadataUpdatesKeepHandlerConnected()
+		{
+			SetupBuilder();
+			var submenu = new MenuFlyoutSubItem { Text = "Before" };
+			submenu.Add(new MenuFlyoutItem { Text = "Action" });
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { submenu });
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var submenuHandler = submenu.Handler;
+				Assert.NotNull(submenuHandler);
+				var changing = 0;
+				var changed = 0;
+				submenu.HandlerChanging += (_, _) => changing++;
+				submenu.HandlerChanged += (_, _) => changed++;
+
+				submenu.Text = "After";
+				submenu.IconImageSource = "red.png";
+
+				Assert.Equal(0, changing);
+				Assert.Equal(0, changed);
+				Assert.Same(submenuHandler, submenu.Handler);
+				using var updatedConfig = interaction.GetConfigurationForMenu();
+				Assert.NotNull(updatedConfig);
+				var nativeMenu = Assert.IsType<UIMenu>(submenu.Handler.PlatformView);
+				Assert.Equal("After", nativeMenu.Title);
+				Assert.NotNull(nativeMenu.Image);
+			});
+		}
+#endif
 
 		[Fact]
 		public async Task ShowContextFlyoutRequiresLoadedTarget()
