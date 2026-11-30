@@ -1218,6 +1218,7 @@ namespace Microsoft.Maui.Controls
 					return _resources;
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -1225,15 +1226,19 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
+				var oldResources = _resources;
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
+					_resources.ValuesRemoved -= OnResourcesChanged;
+				}
 				_resources = value;
-				// Use key-only propagation with an on-demand resolver to avoid resolving lazy resources (issue #35500).
-				OnResourcesChangedKeys(
-					value?.MergedResourcesKeys,
-					key => value is not null && value.TryGetValue(key, out var resource) ? resource : null);
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+					_resources.ValuesRemoved += OnResourcesChanged;
+				}
+				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
