@@ -14,6 +14,7 @@ internal sealed class MauiImageButton : UIButton
 	NFloat _buttonRadiusBeingWritten;
 	bool _ownsBackgroundRadius;
 	int _backgroundRequestedRadius = -1;
+	(int Request, NFloat Radius)? _initialBackgroundRadius;
 	NFloat? _independentBackgroundRadius;
 	bool _writingBackgroundRadius;
 	NFloat _backgroundRadiusBeingWritten;
@@ -47,6 +48,7 @@ internal sealed class MauiImageButton : UIButton
 		}
 		else
 		{
+			_initialBackgroundRadius = null;
 			UpdateCornerRadii();
 		}
 	}
@@ -58,6 +60,11 @@ internal sealed class MauiImageButton : UIButton
 		if (--_cornerRadiusMappingDepth == 0 && _clampAfterMapping)
 		{
 			_clampAfterMapping = false;
+			// A conditional Background callback can leave the initial radius untouched,
+			// so there is no native write to observe. Preserve it only at initial mapping.
+			if (!_ownsRadius && _initialBackgroundRadius is { } initial && initial.Request == _requestedRadius)
+				_independentBackgroundRadius ??= initial.Radius;
+			_initialBackgroundRadius = null;
 			var suspended = _suspendedClamp;
 			_suspendedClamp = false;
 			try
@@ -96,6 +103,7 @@ internal sealed class MauiImageButton : UIButton
 		_writingBackgroundRadius = false;
 		_ownsBackgroundRadius = layer is not null;
 		_backgroundRequestedRadius = requestedRadius;
+		_initialBackgroundRadius = layer is null ? null : (requestedRadius, layer.CornerRadius);
 		// If the app already owns the button radius, keep the gradient's own radius from Background mapping.
 		_independentBackgroundRadius = _ownsRadius ? null : layer?.CornerRadius;
 		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);

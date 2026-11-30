@@ -437,6 +437,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IImageButton.Background), (handler, _) =>
+			{
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(10, (double)gradient.CornerRadius, Precision);
+				if (gradient.CornerRadius != 10)
+					gradient.CornerRadius = 10;
+			});
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 10,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.False(gradient.MasksToBounds);
+				imageButton.CornerRadius = 20;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(10, (double)gradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
 		public Task ReusedHandlerMapsIncomingGradientRadiusBeforeCustomization()
 		{
 			var oldView = new ImageButtonStub { CornerRadius = 10 };
