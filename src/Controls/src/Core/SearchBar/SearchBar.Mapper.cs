@@ -25,6 +25,20 @@ namespace Microsoft.Maui.Controls
 			s_remappedForControls.InvokeOnce();
 		}
 
+		private protected override bool IsEchoingTextMapping(ElementHandler handler, Action<IElementHandler, IElement> mapping)
+		{
+#if ANDROID
+			if (RuntimeFeature.IsMaterial3Enabled && handler is SearchBarHandler2)
+				return HasMaterial3TextMapping && mapping == SearchBarHandler2.BuiltInTextMapping;
+
+			return handler is SearchBarHandler && HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping;
+#elif WINDOWS
+			return false;
+#else
+			return handler is SearchBarHandler && mapping == SearchBarHandler.BuiltInTextMapping;
+#endif
+		}
+
 		static void RemapForControlsOnce()
 		{
 			// Adjust the mappings to preserve Controls.SearchBar legacy behaviors

@@ -17,6 +17,15 @@ namespace Microsoft.Maui.Controls
 			s_remappedForControls.InvokeOnce();
 		}
 
+		private protected override bool IsEchoingTextMapping(ElementHandler handler, Action<IElementHandler, IElement> mapping)
+		{
+#if ANDROID
+			if (RuntimeFeature.IsMaterial3Enabled && handler is EditorHandler2)
+				return HasMaterial3TextMapping && mapping == EditorHandler2.BuiltInTextMapping;
+#endif
+			return handler is EditorHandler && mapping == EditorHandler.BuiltInTextMapping;
+		}
+
 		static void RemapForControlsOnce()
 		{
 			// Adjust the mappings to preserve Controls.Editor legacy behaviors

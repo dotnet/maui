@@ -437,35 +437,12 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			var mapping = PropertyMapper.GetPropertyDirect(handler._mapper, nameof(Text));
-			if (mapping is null)
-				return false;
-
-#if ANDROID
-			// Keep Handler2 mapper references unreachable when the linker disables Material3.
-			if (RuntimeFeature.IsMaterial3Enabled && ((this, handler) switch
-			{
-				(Entry, EntryHandler2) => Entry.HasMaterial3TextMapping && mapping == EntryHandler2.BuiltInTextMapping,
-				(Editor, EditorHandler2) => Editor.HasMaterial3TextMapping && mapping == EditorHandler2.BuiltInTextMapping,
-				(SearchBar, SearchBarHandler2) => SearchBar.HasMaterial3TextMapping && mapping == SearchBarHandler2.BuiltInTextMapping,
-				_ => false
-			}))
-				return true;
-#endif
-
 			// The sealed Text delegate stays the same when Controls remaps it.
 			// App customizations register a different delegate.
-			return (this, handler) switch
-			{
-#if ANDROID
-				(SearchBar, SearchBarHandler) => SearchBar.HasLegacyTextMapping && mapping == SearchBarHandler.BuiltInTextMapping,
-#elif !WINDOWS
-				(SearchBar, SearchBarHandler) => mapping == SearchBarHandler.BuiltInTextMapping,
-#endif
-				(Entry, EntryHandler) => mapping == EntryHandler.BuiltInTextMapping,
-				(Editor, EditorHandler) => mapping == EditorHandler.BuiltInTextMapping,
-				_ => false
-			};
+			return mapping is not null && IsEchoingTextMapping(handler, mapping);
 		}
+
+		private protected virtual bool IsEchoingTextMapping(ElementHandler handler, Action<IElementHandler, IElement> mapping) => false;
 
 		ITextElement GetHandlerTextElement()
 		{
