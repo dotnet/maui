@@ -803,13 +803,25 @@ static class UpdateComponentCodeWriter
 		else
 			parentAccessor = $"((dynamic){parentVar}!)";
 
-		// A settable collection content property (e.g. IList<View> Rows { get; set; }) holds its children
-		// in the collection InitializeComponent adds them to. Adding or removing one needs Add/Remove
-		// support this path doesn't have, and nulling the property out on removal would replace the
-		// (possibly empty) collection a fresh instance keeps.
-		if (parentType?.GetAllProperties(contentPropertyName, context: null).FirstOrDefault()?.Type.CanAdd(context: null) == true
+		var contentProperty = parentType?.GetAllProperties(contentPropertyName, context: null).FirstOrDefault();
+		if (contentProperty?.Type.CanAdd(context: null) == true
 			&& (change.NewChildren.Count != 1 || change.NewChildren[0].Kind == ChildChangeKind.Retained && change.RemovedNodeIds.Count > 0))
-			return false;
+		{
+			// A collection-shaped property can itself have been the assigned content value
+			// (such as TableView.Root). Otherwise removing an item needs collection mutation.
+			bool removesAssignedValue = change.NewChildren.Count == 0
+				&& contentProperty.Type.IsReferenceType
+				&& contentProperty.SetMethod is { IsStatic: false }
+				&& change.SingleRemovedChildXmlType is { } removedXmlType
+				&& removedXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var removedType)
+				&& removedType != null
+				&& !IsMarkupExtensionOrValueProvider(removedType)
+				&& !removedType.InheritsFrom(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context: null)
+				&& !removedType.InheritsFrom(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.DynamicResource")!, context: null)
+				&& compilation.ClassifyConversion(removedType, contentProperty.Type).IsImplicit;
+			if (!removesAssignedValue)
+				return false;
+		}
 
 		if (change.NewChildren.Count == 0)
 		{
@@ -844,8 +856,7 @@ static class UpdateComponentCodeWriter
 		// A settable content property whose type doesn't accept the child (e.g. a settable
 		// IList<View>, where InitializeComponent adds the child to the collection) can't be
 		// represented by an assignment.
-		if (parentType?.GetAllProperties(contentPropertyName, context: null).FirstOrDefault() is { } contentProperty
-			&& !compilation.ClassifyConversion(childType, contentProperty.Type).IsImplicit)
+		if (contentProperty != null && !compilation.ClassifyConversion(childType, contentProperty.Type).IsImplicit)
 			return false;
 
 		var fqName = childType.ToFQDisplayString();
@@ -1376,6 +1387,12 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
+	static bool IsMarkupExtensionOrValueProvider(ITypeSymbol type) =>
+		type.AllInterfaces.Any(i => i.OriginalDefinition.ToFQDisplayString() is
+			"global::Microsoft.Maui.Controls.Xaml.IMarkupExtension"
+			or "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<T>"
+			or "global::Microsoft.Maui.Controls.Xaml.IValueProvider");
+
 	/// <summary>
 	/// Places a newly created child into its parent's content property with the same
 	/// <see cref="SetPropertyHelpers.SetPropertyValue"/> call InitializeComponent uses for implicit
@@ -1401,10 +1418,7 @@ static class UpdateComponentCodeWriter
 	{
 		// InitializeComponent places the value a markup extension or value provider returns, which this
 		// patch doesn't compute; placing the raw instance wouldn't compile.
-		if (childType.AllInterfaces.Any(i => i.OriginalDefinition.ToFQDisplayString() is
-			"global::Microsoft.Maui.Controls.Xaml.IMarkupExtension"
-			or "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<T>"
-			or "global::Microsoft.Maui.Controls.Xaml.IValueProvider"))
+		if (IsMarkupExtensionOrValueProvider(childType))
 			return false;
 
 		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
