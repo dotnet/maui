@@ -285,6 +285,85 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PendingRefreshWaitsForReattachmentWhenDetachedAfterLayout(bool endNativeRefresh)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const double scrollY = 500;
+				using var host = new UIView(new CGRect(0, 0, 300, 300));
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				static Task DrainMainQueueAsync()
+				{
+					var marker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => marker.SetResult());
+					return marker.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await host.AttachAndRun(async () =>
+				{
+					host.AddSubview(refreshView);
+					scrollView.ContentOffset = new CGPoint(0, scrollY);
+					Assert.NotNull(refreshView.Window);
+					refreshView.SetNeedsLayout();
+					refreshView.LayoutIfNeeded();
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal(scrollY, (double)scrollView.ContentOffset.Y);
+
+					// Detach on the same queue turn as layout, before the queued start can run.
+					refreshView.RemoveFromSuperview();
+					Assert.Null(refreshView.Window);
+					Assert.NotNull(refreshView.RefreshControl.Superview);
+					await DrainMainQueueAsync();
+
+					Assert.True(refreshView.IsRefreshing);
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal(scrollY, (double)scrollView.ContentOffset.Y);
+
+					host.AddSubview(refreshView);
+					refreshView.LayoutIfNeeded();
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					await DrainMainQueueAsync();
+
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.InRange((double)scrollView.ContentOffset.Y, scrollY - (double)refreshView.RefreshControl.Frame.Height - 1, scrollY + 1);
+
+					if (endNativeRefresh)
+					{
+						// Keep the request set to detect a pending start that wasn't consumed.
+						refreshView.RefreshControl.EndRefreshing();
+						refreshView.SetNeedsLayout();
+						refreshView.LayoutIfNeeded();
+						await DrainMainQueueAsync();
+						Assert.True(refreshView.IsRefreshing);
+					}
+					else
+					{
+						refreshView.IsRefreshing = false;
+						await AssertHelpers.AssertEventually(
+							() => Math.Abs(scrollView.ContentOffset.Y - scrollY) < 1,
+							timeout: 2000,
+							message: $"ContentOffset.Y was {scrollView.ContentOffset.Y} after the refresh ended");
+					}
+					Assert.False(refreshView.RefreshControl.Refreshing);
+				});
+			});
+		}
+
 		[Fact]
 		public async Task PendingRefreshCancelledAfterTheLayoutPassDoesNotStart()
 		{
