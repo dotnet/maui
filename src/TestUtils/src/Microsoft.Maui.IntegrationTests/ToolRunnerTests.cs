@@ -132,9 +132,15 @@ public class ToolRunnerTests
 	[Fact]
 	public void RejectsNegativeTimeout()
 	{
-		Assert.Throws<ArgumentOutOfRangeException>(() =>
+		var inputActionInvoked = false;
+		var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
 			ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.ArgumentsMode),
-				out _, timeoutInSeconds: -1, output: _output));
+				out _, timeoutInSeconds: -1,
+				inputAction: _ => inputActionInvoked = true,
+				output: _output));
+
+		Assert.Equal("timeoutInSeconds", exception.ParamName);
+		Assert.False(inputActionInvoked);
 	}
 
 	[Fact]
