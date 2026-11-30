@@ -134,7 +134,11 @@ namespace Microsoft.Maui.DeviceTests
 		public Task EntryHandlerSubclassWithStockListenersRaisesOneTransformedChange() =>
 			AssertNativeEditWithBinding<StockTextListenerEntryHandler>("AB");
 
-		async Task AssertNativeEditWithBinding<THandler>(string expected)
+		[Fact]
+		public Task EntryHandlerSuppressingTextMappingPreservesRawInput() =>
+			AssertNativeEditWithBinding<SuppressTextMappingEntryHandler>("aB", "aB");
+
+		async Task AssertNativeEditWithBinding<THandler>(string expected, string expectedPlatform = "AB")
 			where THandler : EntryHandler, new()
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
@@ -145,10 +149,13 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var changes = new List<string>();
 				entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+				if (handler is SuppressTextMappingEntryHandler customHandler)
+					customHandler.SuppressTextMapping = true;
+
 				var text = handler.PlatformView.EditableText;
 				text.Replace(0, text.Length(), "aB");
 
-				Assert.Equal("AB", handler.PlatformView.Text);
+				Assert.Equal(expectedPlatform, handler.PlatformView.Text);
 				Assert.Equal(expected, entry.Text);
 				Assert.Equal(expected, source.Text);
 				Assert.Equal(expected, Assert.Single(changes));
@@ -157,6 +164,17 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class StockTextListenerEntryHandler : EntryHandler
 		{
+		}
+
+		sealed class SuppressTextMappingEntryHandler : EntryHandler
+		{
+			public bool SuppressTextMapping { get; set; }
+
+			public override void UpdateValue(string property)
+			{
+				if (!SuppressTextMapping || property != nameof(IEntry.Text))
+					base.UpdateValue(property);
+			}
 		}
 
 		sealed class ReplacementTextListenerEntryHandler : EntryHandler

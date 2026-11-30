@@ -224,37 +224,78 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void UnrealizableNativeCorrectionDoesNotRecurse()
 		{
 			var entry = new Entry { Text = "A", TextTransform = TextTransform.Uppercase };
-			var handler = new RejectingCorrectionEntryHandler();
+			var mapper = new RejectingCorrectionMapper();
+			var handler = new BuiltInTextEntryHandler(mapper);
 			entry.Handler = handler;
 			var changes = 0;
 			entry.TextChanged += (_, _) => changes++;
 
 			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
-			Assert.Equal(1, handler.TextUpdates);
+			Assert.Equal(1, mapper.TextUpdates);
 
 			// A later edit can still request a fresh correction.
 			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
-			Assert.Equal(2, handler.TextUpdates);
+			Assert.Equal(2, mapper.TextUpdates);
 			Assert.Equal("A", entry.Text);
 			Assert.Equal(0, changes);
 		}
 
-		class RejectingCorrectionEntryHandler : EntryHandler
+		class RejectingCorrectionMapper : PropertyMapper<IEntry, IEntryHandler>, IPropertyMapper
 		{
 			public int TextUpdates { get; private set; }
 
-			protected override object CreatePlatformView() => new object();
-
-			public override void UpdateValue(string property)
+			public RejectingCorrectionMapper() : base(EntryHandler.Mapper)
 			{
-				base.UpdateValue(property);
-				if (property != nameof(IEntry.Text) || VirtualView is null)
+			}
+
+			void IPropertyMapper.UpdateProperty(IElementHandler handler, IElement view, string property)
+			{
+				UpdateProperty(handler, view, property);
+				if (property != nameof(IEntry.Text))
 					return;
 
 				// Simulate a native view that keeps the raw edit and echoes it back.
 				TextUpdates++;
 				if (TextUpdates < 10)
-					VirtualView.UpdateTextFromEchoingHandler(this, "a");
+					((IEntry)view).UpdateTextFromEchoingHandler(handler, "a");
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void HandlerSuppressingTextMappingPreservesRawInput(bool explicitImplementation)
+		{
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry { Text = string.Empty };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			EntryHandler handler = explicitImplementation ? new ExplicitUpdateValueEntryHandler() : new OverridingUpdateValueEntryHandler();
+			entry.Handler = handler;
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
+
+			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "aB");
+
+			Assert.Equal("aB", entry.Text);
+			Assert.Equal("aB", source.Text);
+			Assert.Equal("aB", Assert.Single(changes));
+		}
+
+		class OverridingUpdateValueEntryHandler : BuiltInTextEntryHandler
+		{
+			public override void UpdateValue(string property)
+			{
+				if (property != nameof(IEntry.Text))
+					base.UpdateValue(property);
+			}
+		}
+
+		class ExplicitUpdateValueEntryHandler : BuiltInTextEntryHandler, IElementHandler
+		{
+			void IElementHandler.UpdateValue(string property)
+			{
+				if (property != nameof(IEntry.Text))
+					base.UpdateValue(property);
 			}
 		}
 
@@ -278,6 +319,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		class BuiltInTextEntryHandler : EntryHandler
 		{
+			public BuiltInTextEntryHandler()
+			{
+			}
+
+			public BuiltInTextEntryHandler(IPropertyMapper mapper) : base(mapper)
+			{
+			}
+
 			protected override object CreatePlatformView() => new object();
 		}
 

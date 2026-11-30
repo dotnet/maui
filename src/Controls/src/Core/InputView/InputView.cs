@@ -439,7 +439,8 @@ namespace Microsoft.Maui.Controls
 			var mapping = PropertyMapper.GetPropertyDirect(handler._mapper, nameof(Text));
 			// The sealed Text delegate stays the same when Controls remaps it.
 			// App customizations register a different delegate.
-			return mapping is not null && IsEchoingTextMapping(handler, mapping);
+			// Keep the legacy native echo path for overrides: we cannot know in advance whether they'll call the mapper.
+			return mapping is not null && IsEchoingTextMapping(handler, mapping) && handler.UsesDefaultUpdateValue;
 		}
 
 		private protected virtual bool IsEchoingTextMapping(ElementHandler handler, Action<IElementHandler, IElement> mapping) => false;

@@ -19,6 +19,11 @@ namespace Microsoft.Maui.Handlers
 		internal readonly CommandMapper? _commandMapper;
 		internal IPropertyMapper _mapper;
 		ElementHandlerState _handlerState;
+		bool? _usesDefaultUpdateValue;
+
+		// Resolve the same interface dispatch used by Element, including explicit implementations.
+		internal bool UsesDefaultUpdateValue =>
+			_usesDefaultUpdateValue ??= new Action<string>(((IElementHandler)this).UpdateValue).Method.DeclaringType == typeof(ElementHandler);
 
 		ElementHandlerState IElementHandlerStateExhibitor.State => _handlerState;
 
