@@ -170,106 +170,120 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task SupersededLoadDoesNotCompleteCurrentCancellation()
+		public async Task OlderLoadCompletionDoesNotDropCurrentCancellation()
 		{
-			var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var firstRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var secondRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var started = new[]
+			{
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+			};
+			var release = new[]
+			{
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+			};
 			var loadCount = 0;
-			CancellationToken firstToken = default;
-			CancellationToken secondToken = default;
-			CancellationTokenSource firstCancellation = null;
-			CancellationTokenSource secondCancellation = null;
+			var tokens = new CancellationToken[3];
 
 			var imageSource = new StreamImageSource
 			{
 				Stream = async token =>
 				{
-					if (Interlocked.Increment(ref loadCount) == 1)
-					{
-						firstToken = token;
-						firstStarted.TrySetResult();
-						await firstRelease.Task;
-					}
-					else
-					{
-						secondToken = token;
-						secondStarted.TrySetResult();
-						await secondRelease.Task;
-					}
+					var index = Interlocked.Increment(ref loadCount) - 1;
+					tokens[index] = token;
+					started[index].TrySetResult();
+					await release[index].Task;
 
 					return new MemoryStream();
 				}
 			};
 
-			var firstLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+			Task<Stream> firstLoad = null;
+			Task<Stream> secondLoad = null;
+			Task<Stream> thirdLoad = null;
 			try
 			{
-				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-				firstCancellation = GetCancellationSource(imageSource);
-				var secondLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
-				await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-				secondCancellation = GetCancellationSource(imageSource);
+				firstLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[0].Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-				Assert.True(firstToken.IsCancellationRequested);
+				secondLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[1].Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(tokens[0].IsCancellationRequested);
 
-				await imageSource.Cancel();
-				var cancellationCompletion = imageSource.Cancel();
+				release[0].TrySetResult();
+				(await firstLoad).Dispose();
 
-				firstRelease.TrySetResult();
-				using (await firstLoad)
-				{
-				}
+				thirdLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[2].Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-				Assert.False(cancellationCompletion.IsCompleted);
+				Assert.True(tokens[1].IsCancellationRequested);
+				Assert.False(tokens[2].IsCancellationRequested);
 
-				secondRelease.TrySetResult();
-				using (await secondLoad)
-				{
-				}
+				release[1].TrySetResult();
+				release[2].TrySetResult();
 
-				await cancellationCompletion.WaitAsync(TimeSpan.FromSeconds(5));
-				Assert.Throws<ObjectDisposedException>(() => firstCancellation.Token);
-				Assert.Throws<ObjectDisposedException>(() => secondCancellation.Token);
+				(await secondLoad).Dispose();
+				(await thirdLoad).Dispose();
 			}
 			finally
 			{
-				firstRelease.TrySetResult();
-				secondRelease.TrySetResult();
+				foreach (var gate in release)
+					gate.TrySetResult();
 			}
 		}
 
 		[Fact]
-		public async Task CompletedLoadReleasesCancellationRegistration()
+		public async Task CompletedLoadUnregistersCancellationCallback()
 		{
 			using var userCancellation = new CancellationTokenSource();
-			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			CancellationToken loadToken = default;
+			var load = await CompleteLoadAndGetLoad(userCancellation.Token);
+			using var replacementCancellation = new CancellationTokenSource();
+
+			var loadType = load.GetType();
+			SetLoadField(load, loadType, "_cancellation", replacementCancellation);
+			SetLoadField(load, loadType, "_cancellationRequested", false);
+			SetLoadField(load, loadType, "_completed", false);
+			SetLoadField(load, loadType, "_disposed", false);
+
+			userCancellation.Cancel();
+
+			Assert.False(replacementCancellation.IsCancellationRequested);
+		}
+
+		static void SetLoadField(object load, Type loadType, string name, object value)
+		{
+			try
+			{
+				loadType
+					.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+					.SetValue(load, value);
+			}
+			catch (FieldAccessException exception)
+			{
+				throw new InvalidOperationException(
+					$"Could not prepare the {name} registration probe.",
+					exception);
+			}
+		}
+
+		static async Task<object> CompleteLoadAndGetLoad(CancellationToken cancellationToken)
+		{
 			var imageSource = new StreamImageSource
 			{
 				Stream = async token =>
 				{
-					loadToken = token;
-					started.TrySetResult();
-					await release.Task;
+					await Task.Yield();
 					return new MemoryStream();
 				}
 			};
 
-			var load = ((IStreamImageSource)imageSource).GetStreamAsync(userCancellation.Token);
-			await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			var cancellation = GetCancellationSource(imageSource);
+			var load = ((IStreamImageSource)imageSource).GetStreamAsync(cancellationToken);
+			var imageSourceLoad = GetImageSourceLoad(imageSource);
+			(await load).Dispose();
 
-			release.TrySetResult();
-			using (await load)
-			{
-			}
-
-			Assert.NotEqual(default, loadToken);
-			Assert.Throws<ObjectDisposedException>(() => cancellation.Token);
-			userCancellation.Cancel();
+			return imageSourceLoad;
 		}
 
 		[Fact]
@@ -300,14 +314,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		static CancellationTokenSource GetCancellationSource(ImageSource imageSource)
 		{
-			var load = typeof(ImageSource)
-				.GetField("_load", BindingFlags.Instance | BindingFlags.NonPublic)
-				.GetValue(imageSource);
+			var load = GetImageSourceLoad(imageSource);
 			return (CancellationTokenSource)load
 				.GetType()
 				.GetField("_cancellation", BindingFlags.Instance | BindingFlags.NonPublic)
 				.GetValue(load);
 		}
+
+		static object GetImageSourceLoad(ImageSource imageSource) =>
+			typeof(ImageSource)
+				.GetField("_load", BindingFlags.Instance | BindingFlags.NonPublic)
+				.GetValue(imageSource);
 
 		[Fact]
 		public void SettingNewImageeSourceClearsParentOnOldImageSource()

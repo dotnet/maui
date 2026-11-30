@@ -157,6 +157,59 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+		[Fact]
+		public async Task ClearingPendingViewLoadCompletesServiceResult()
+		{
+			using var bitmapStream = Assert.IsType<MemoryStream>(
+				CreateBitmapStream(100, 100, Colors.Blue.ToPlatform()));
+			using var trackingStream = new TrackingStream(bitmapStream.ToArray());
+			var imageSource = new StreamImageSourceStub(trackingStream);
+			var service = new StreamImageSourceService();
+			using var imageView = new RequestTrackingImageView(
+				MauiProgram.DefaultContext,
+				trackingStream);
+
+			await InvokeOnMainThreadAsync(() => imageView.AttachAndRun(async () =>
+			{
+				var requestManager = Glide.With(imageView);
+				var requestManagerStopped = false;
+
+				try
+				{
+					var loadTask = service.LoadDrawableAsync(imageSource, imageView);
+
+					await WaitForStage(
+						trackingStream.ReadStarted.Task,
+						"the source stream read to start");
+
+					requestManager.OnStop();
+					requestManagerStopped = true;
+					trackingStream.AllowRead();
+
+					var submission = await WaitForStage(
+						imageView.RequestSubmitted.Task,
+						"Glide to submit the cleared image request");
+					Assert.False(submission.Request.IsRunning);
+
+					requestManager.Clear(imageView);
+
+					var result = await WaitForStage(
+						loadTask,
+						"the cleared image request callback to complete");
+					Assert.Null(result);
+				}
+				finally
+				{
+					trackingStream.AllowRead();
+
+					if (requestManagerStopped)
+						requestManager.OnStart();
+
+					requestManager.Clear(imageView);
+				}
+			}));
+		}
+
 		sealed class RequestTrackingImageView : ImageView
 		{
 			readonly TrackingStream _sourceStream;

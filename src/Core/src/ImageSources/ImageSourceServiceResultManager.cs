@@ -129,11 +129,19 @@ namespace Microsoft.Maui
 
 			try
 			{
-				previousResult?.Dispose();
+				try
+				{
+					previousResult?.Dispose();
+				}
+				finally
+				{
+					previousLoad?.Cancel();
+				}
 			}
-			finally
+			catch
 			{
-				previousLoad?.Cancel();
+				CompleteLoad(null, load.Token);
+				throw;
 			}
 
 			return load.Token;

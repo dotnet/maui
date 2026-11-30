@@ -79,7 +79,21 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
     protected void onResourceCleared(@Nullable Drawable placeholder) {
         if (logger.isVerboseLoggable) logger.v("onResourceCleared: " + resourceLogIdentifier);
 
-		this.view.setImageDrawable(placeholder);
+        if (completed) {
+            this.view.setImageDrawable(placeholder);
+            return;
+        }
+
+        this.completed = true;
+        this.view.setImageDrawable(placeholder);
+
+        try {
+            setIsInvokingCallbacks(true);
+            callback.onComplete(false, placeholder, null);
+        }
+        finally {
+            setIsInvokingCallbacks(false);
+        }
     }
 
     @Override

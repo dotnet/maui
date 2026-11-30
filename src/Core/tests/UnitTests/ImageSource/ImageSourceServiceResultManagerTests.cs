@@ -190,13 +190,54 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 			Assert.False(manager.IsLoading);
 		}
 
+		[Fact]
+		public void BeginLoadCompletesPublishedLoadWhenResultDisposalThrows()
+		{
+			var manager = new ImageSourceServiceResultManager();
+			var firstToken = manager.BeginLoad();
+			var result = new TrackingDisposable(() =>
+				throw new InvalidOperationException("dispose failed"));
+			manager.CompleteLoad(result, firstToken);
+
+			Assert.Throws<InvalidOperationException>(() => manager.BeginLoad());
+
+			Assert.False(manager.IsLoading);
+			Assert.Empty(GetLoads(manager));
+
+			var nextToken = manager.BeginLoad();
+			manager.CompleteLoad(null, nextToken);
+		}
+
+		[Fact]
+		public void BeginLoadDisposalFailureDoesNotClearReentrantLoad()
+		{
+			var manager = new ImageSourceServiceResultManager();
+			var reentrantToken = default(CancellationToken);
+			var firstToken = manager.BeginLoad();
+			var result = new TrackingDisposable(() =>
+			{
+				reentrantToken = manager.BeginLoad();
+				throw new InvalidOperationException("dispose failed");
+			});
+			manager.CompleteLoad(result, firstToken);
+
+			Assert.Throws<InvalidOperationException>(() => manager.BeginLoad());
+
+			Assert.NotEqual(default, reentrantToken);
+			Assert.True(manager.IsLoading);
+			Assert.Equal(reentrantToken, manager.Token);
+			Assert.False(reentrantToken.IsCancellationRequested);
+			Assert.Single(GetLoads(manager));
+
+			manager.CompleteLoad(null, reentrantToken);
+			Assert.Empty(GetLoads(manager));
+		}
+
 		static CancellationTokenSource GetCancellationSource(
 			ImageSourceServiceResultManager manager,
 			CancellationToken token)
 		{
-			var loads = (IDictionary)typeof(ImageSourceServiceResultManager)
-				.GetField("_loads", BindingFlags.Instance | BindingFlags.NonPublic)
-				.GetValue(manager);
+			var loads = GetLoads(manager);
 			var load = loads[token];
 
 			return (CancellationTokenSource)load
@@ -204,6 +245,11 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 				.GetField("_cancellation", BindingFlags.Instance | BindingFlags.NonPublic)
 				.GetValue(load);
 		}
+
+		static IDictionary GetLoads(ImageSourceServiceResultManager manager) =>
+			(IDictionary)typeof(ImageSourceServiceResultManager)
+				.GetField("_loads", BindingFlags.Instance | BindingFlags.NonPublic)
+				.GetValue(manager);
 
 		sealed class TrackingDisposable : IDisposable
 		{
