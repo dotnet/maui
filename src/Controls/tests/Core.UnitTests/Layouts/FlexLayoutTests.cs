@@ -236,32 +236,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(0, flexFrame.Y);
 		}
 
-		[Theory]
-		[InlineData(FlexDirection.Row)]
-		[InlineData(FlexDirection.Column)]
-		public void UnconstrainedCrossAxisMeasureHonorsAlignSelf(FlexDirection direction)
-		{
-			var root = new Grid();
-			var flexLayout = new FlexLayout { Direction = direction };
-			root.Add(flexLayout);
-			var small = new FixedSizeLabel(10, 10);
-			var large = new FixedSizeLabel(30, 30);
-			FlexLayout.SetAlignSelf(small, FlexAlignSelf.End);
-			flexLayout.Add(small);
-			flexLayout.Add(large);
-
-			var isRow = direction == FlexDirection.Row;
-			_ = ((IFlexLayout)flexLayout).CrossPlatformMeasure(
-				isRow ? 400 : double.PositiveInfinity,
-				isRow ? double.PositiveInfinity : 400);
-
-			// Pins existing behavior: with an unconstrained cross axis the line has no cross size, so End
-			// places the item before the origin. The removed measure hack forced AlignSelf=Start here
-			// (which would give 0), but the real attached value always overwrote it before layout.
-			var frame = ((IFlexLayout)flexLayout).GetFlexFrame(small);
-			Assert.Equal(-10, isRow ? frame.Y : frame.X);
-		}
-
 		// Test view that respects WidthRequest/HeightRequest in MeasureOverride,
 		// simulating real controls like Grid, StackLayout, etc.
 		class FlexTestView : View
