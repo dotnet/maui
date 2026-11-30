@@ -387,7 +387,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 100)]
 		[InlineData(true, -1)]
 		[InlineData(true, 100)]
-		public Task LayoutToleratesDisposedStockBackground(bool useImage, int cornerRadius)
+		public Task NativeResizeToleratesDisposedStockBackground(bool useImage, int cornerRadius)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -416,13 +416,14 @@ namespace Microsoft.Maui.DeviceTests
 				background.Dispose();
 				Assert.Equal(NativeHandle.Zero, background.Handle);
 
-				// Invoke layout explicitly so the default-radius cases also exercise the disposed cache entry.
-				platformView.LayoutSubviews();
+				platformView.Bounds = new CGRect(0, 0, 40, 40);
+				if (cornerRadius >= 0)
+					Assert.Equal(20, (double)platformView.Layer.CornerRadius, Precision);
 			});
 		}
 
 		[Fact]
-		public async Task LayoutForgetsDetachedGradientWithDefaultCornerRadius()
+		public async Task SameSizeDetachmentForgetsGradientWithDefaultCornerRadius()
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -446,8 +447,6 @@ namespace Microsoft.Maui.DeviceTests
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				background.RemoveFromSuperLayer();
 				background.Bounds = new CGRect(0, 0, 20, 20);
-				platformView.SetNeedsLayout();
-				LayoutImageButton(handler);
 				Assert.Equal(25, (double)background.CornerRadius, Precision);
 
 				// Reattaching as a native layer must not resume MAUI's tracking of the old background.
@@ -557,6 +556,42 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Equal(10, radii.initialRadius, Precision);
 			Assert.Equal(20, radii.updatedRadius, Precision);
+		}
+
+		[Fact]
+		public async Task SystemButtonClampsCornerRadiusOnNativeBoundsChanges()
+		{
+			var mappingCalls = 0;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (_, _) => mappingCalls++);
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				Assert.Equal(UIButtonType.System, button.ButtonType);
+				button.Bounds = CGRect.Empty;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(100, (double)button.Layer.CornerRadius, Precision);
+				var callsAfterMapping = mappingCalls;
+
+				var background = Assert.Single(button.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				button.Bounds = new CGRect(0, 0, 50, 60);
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 50, 40);
+				Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(20, (double)background.CornerRadius, Precision);
+				Assert.Equal(callsAfterMapping, mappingCalls);
+				return true;
+			});
 		}
 
 		[Fact]

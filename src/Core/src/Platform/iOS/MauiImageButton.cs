@@ -14,13 +14,18 @@ internal sealed class MauiImageButton : UIButton
 	bool _ownsBackgroundRadius;
 	bool _writingBackgroundRadius;
 	readonly KeyValueObservation _radiusObservation;
+	readonly KeyValueObservation _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
+	KeyValueObservation? _backgroundBoundsObservation;
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
 	CALayer? _backgroundLayer;
 
 	internal MauiImageButton() : base(UIButtonType.System)
 	{
 		_radiusObservation = KeyValueObservation.ObserveCornerRadius(Layer, OnRadiusChanged);
+		// The System button factory returns a native UIKit button, so managed
+		// LayoutSubviews overrides cannot be used to observe its geometry.
+		_boundsObservation = KeyValueObservation.ObserveBounds(Layer, UpdateCornerRadii);
 	}
 
 	internal void SetCornerRadius(int radius)
@@ -33,27 +38,33 @@ internal sealed class MauiImageButton : UIButton
 	internal void SetBackgroundLayer(CALayer? layer)
 	{
 		_backgroundRadiusObservation?.Dispose();
+		_backgroundBoundsObservation?.Dispose();
+		SetBackgroundRemovalCallback(_backgroundLayer, null);
 		_backgroundLayer = layer;
 		_ownsBackgroundRadius = layer is not null;
 		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);
+		// The layer auto-sizes separately; observe its final bounds rather than
+		// relying on the order of the button layer's bounds observers.
+		_backgroundBoundsObservation = layer is null ? null : KeyValueObservation.ObserveBounds(layer, UpdateBackgroundCornerRadius);
+		if (layer is not null)
+		{
+			// A retained background layer must not keep its owning button alive.
+			var owner = new WeakReference<MauiImageButton>(this);
+			SetBackgroundRemovalCallback(layer, () =>
+			{
+				if (owner.TryGetTarget(out var button))
+					button.SetBackgroundLayer(null);
+			});
+		}
 		UpdateBackgroundCornerRadius();
 	}
 
-	public override void LayoutSubviews()
+	static void SetBackgroundRemovalCallback(CALayer? layer, Action? callback)
 	{
-		// UIKit's own geometry/layout writes are not application customization of CornerRadius.
-		var wasWriting = _writingButtonRadius;
-		_writingButtonRadius = true;
-		try
-		{
-			base.LayoutSubviews();
-		}
-		finally
-		{
-			_writingButtonRadius = wasWriting;
-		}
-
-		UpdateCornerRadii();
+		if (layer is StaticCAGradientLayer gradient)
+			gradient.Detached = callback;
+		else if (layer is StaticCALayer image)
+			image.Detached = callback;
 	}
 
 	void UpdateCornerRadii()
@@ -61,7 +72,6 @@ internal sealed class MauiImageButton : UIButton
 		if (_requestedRadius >= 0 && _ownsRadius)
 			UpdateButtonCornerRadius(Layer);
 
-		// Still release a detached background when the requested radius is the native default.
 		UpdateBackgroundCornerRadius();
 	}
 
@@ -138,8 +148,9 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (disposing)
 		{
+			_boundsObservation.Dispose();
 			_radiusObservation.Dispose();
-			_backgroundRadiusObservation?.Dispose();
+			SetBackgroundLayer(null);
 		}
 
 		base.Dispose(disposing);
