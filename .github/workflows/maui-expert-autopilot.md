@@ -516,8 +516,12 @@ jobs:
           if [ -n "${BAD}" ]; then echo "::error::The round changes files it may not change:${BAD}"; exit 1; fi
           git diff --stat "${FROM}" "${NEW}"
           # The fetch above skipped file contents; get the ones the push may have to send (git push never fetches them).
-          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' |
-            git fetch -q --no-tags --no-write-fetch-head --stdin origin
+          # --no-filter: the clone's blob:none filter would otherwise apply to these requests too, so the server sends
+          # nothing. Skip an empty list: with no object IDs, git fetch falls back to every branch.
+          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' > /tmp/missing-objects
+          if [ -s /tmp/missing-objects ]; then
+            git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head --no-filter --stdin origin < /tmp/missing-objects
+          fi
           # Only if the branch is still exactly at the head this round worked on.
           AUTH="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)"
           echo "::add-mask::${AUTH}"
