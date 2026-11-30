@@ -154,6 +154,130 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		//https://github.com/dotnet/maui/issues/26208
+		public void RemovingResourceRetainsDynamicResourceValue()
+		{
+			var label = new Label();
+			var inner = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "INNER" } },
+				Content = label,
+			};
+			var layout = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "OUTER" } },
+				Content = inner,
+			};
+			label.SetDynamicResource(Label.TextProperty, "foo");
+			Assert.Equal("INNER", label.Text);
+
+			inner.Resources.Remove("foo");
+			Assert.Equal("INNER", label.Text);
+
+			layout.Resources.Remove("foo");
+			Assert.Equal("INNER", label.Text);
+
+			layout.Resources.Add("foo", "AGAIN");
+			Assert.Equal("AGAIN", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingOrReplacingResourcesPreservesListenerBehavior(bool replaceDictionary)
+		{
+			var label = new Label();
+			var state = new VisualState { Name = "Normal" };
+			state.Setters.Add(new Setter { Property = Label.TextProperty, Value = new DynamicResource("foo") });
+			var group = new VisualStateGroup { Name = "CommonStates", States = { state } };
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+
+			var inner = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "INNER" } },
+				Content = label,
+			};
+			_ = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "OUTER" } },
+				Content = inner,
+			};
+			// Shell flyout listeners force the current state when resources change.
+			var notifications = 0;
+			((IElementDefinition)label).AddResourcesChangedListener((sender, e) =>
+			{
+				notifications++;
+				VisualStateManager.GoToState(label, "Normal", force: true);
+			});
+
+			Assert.Equal("INNER", label.Text);
+			if (replaceDictionary)
+				inner.Resources = new ResourceDictionary();
+			else
+				inner.Resources.Remove("foo");
+			Assert.Equal(replaceDictionary ? 1 : 0, notifications);
+			Assert.Equal(replaceDictionary ? "OUTER" : "INNER", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingImplicitStyleRetainsDynamicResourceUsingSameKey(bool replaceWithNull)
+		{
+			var style = new Style(typeof(BindableResourceView))
+			{
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } },
+			};
+			var view = new BindableResourceView();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { style },
+				Content = view,
+			};
+			var key = typeof(BindableResourceView).FullName;
+			view.SetDynamicResource(BindableResourceView.ResourceProperty, key);
+
+			Assert.Equal(Colors.Red, view.BackgroundColor);
+			Assert.Same(style, view.Resource);
+
+			if (replaceWithNull)
+				parent.Resources[key] = null;
+			else
+				parent.Resources.Remove(key);
+
+			Assert.Null(view.BackgroundColor);
+			Assert.Same(style, view.Resource);
+
+			var replacement = new Style(typeof(BindableResourceView))
+			{
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue } },
+			};
+			parent.Resources[key] = replacement;
+			Assert.Equal(Colors.Blue, view.BackgroundColor);
+			Assert.Same(replacement, view.Resource);
+		}
+
+		[Fact]
+		public void RemovingStyleClassRetainsItsAppliedValue()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Class = "example",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } },
+			};
+			var label = new Label { StyleClass = new[] { "example" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { style },
+				Content = label,
+			};
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			parent.Resources.Remove(Style.StyleClassPrefix + "example");
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
 		public void ReparentResubscribe()
 		{
 			var layout0 = new ContentView { Resources = new ResourceDictionary { { "foo", "FOO" } } };

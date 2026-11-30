@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentViewHolders.Add(selectable);
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
-			selectable.IsSelected = PositionIsSelected(position);
+			selectable.UpdateIsSelected(PositionIsSelected(position));
 		}
 
 		public override void OnViewRecycled(Object holder)
@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_currentViewHolders.Remove(selectable);
 				selectable.Clicked -= SelectableClickedHandler;
-				selectable.IsSelected = false;
+				selectable.UpdateIsSelected(false);
 			}
 
 			base.OnViewRecycled(holder);
