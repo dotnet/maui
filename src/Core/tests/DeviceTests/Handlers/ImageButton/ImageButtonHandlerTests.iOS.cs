@@ -677,6 +677,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NestedBackgroundUpdateClampsBeforeReturningToAlias(bool mapRadiusFirst)
+		{
+			const string alias = "RefreshBackground";
+			const string resize = "Resize";
+			var checkNestedUpdate = false;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+			{
+				[resize] = (handler, _) =>
+				{
+					if (checkNestedUpdate)
+						handler.PlatformView.Bounds = new CGRect(0, 0, 50, 50);
+				}
+			};
+			var captured = mapper.GetProperty(nameof(IView.Background))!;
+			mapper[alias] = (handler, view) =>
+			{
+				if (!checkNestedUpdate)
+					return;
+
+				if (mapRadiusFirst)
+					ImageButtonHandler.MapCornerRadius(handler, view);
+				captured(handler, view);
+				var layers = handler.PlatformView.Layer;
+				var original = Assert.Single(layers.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				handler.UpdateValue(resize);
+				Assert.Equal(100, (double)original.CornerRadius, Precision);
+				handler.UpdateValue(nameof(IView.Background));
+				var replacement = Assert.Single(layers.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.NotSame(original, replacement);
+				Assert.Equal(25, (double)replacement.CornerRadius, Precision);
+				if (mapRadiusFirst)
+					Assert.Equal(100, (double)layers.CornerRadius, Precision);
+			};
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformView.Bounds = new CGRect(0, 0, 60, 60);
+				checkNestedUpdate = true;
+				handler.UpdateValue(alias);
+				Assert.Equal(25, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
 		{

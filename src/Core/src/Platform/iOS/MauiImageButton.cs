@@ -22,6 +22,8 @@ internal sealed class MauiImageButton : UIButton
 	bool _clampAfterMapping;
 	bool _suspendedClamp;
 	int _backgroundMappingDepth;
+	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The outer layer is retained only during synchronous mapper dispatch.")]
+	CALayer? _suspendedBackgroundLayer;
 	readonly KeyValueObservation _radiusObservation;
 	readonly KeyValueObservation _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
@@ -79,20 +81,26 @@ internal sealed class MauiImageButton : UIButton
 		}
 	}
 
-	internal (int Depth, bool PendingClamp, bool SuspendedClamp) SuspendCornerRadiusMapping()
+	internal (int RadiusDepth, bool PendingClamp, bool SuspendedClamp, int BackgroundDepth, CALayer? SuspendedBackgroundLayer) SuspendRadiusMappings()
 	{
-		var state = (_cornerRadiusMappingDepth, _clampAfterMapping, _suspendedClamp);
+		var state = (_cornerRadiusMappingDepth, _clampAfterMapping, _suspendedClamp, _backgroundMappingDepth, _suspendedBackgroundLayer);
 		_suspendedClamp |= _clampAfterMapping;
 		_cornerRadiusMappingDepth = 0;
 		_clampAfterMapping = false;
+		// Nested dispatch can finalize a replacement, but must not clamp the outer callback's layer.
+		if (_backgroundMappingDepth != 0)
+			_suspendedBackgroundLayer = _backgroundLayer;
+		_backgroundMappingDepth = 0;
 		return state;
 	}
 
-	internal void RestoreCornerRadiusMapping((int Depth, bool PendingClamp, bool SuspendedClamp) state)
+	internal void RestoreRadiusMappings((int RadiusDepth, bool PendingClamp, bool SuspendedClamp, int BackgroundDepth, CALayer? SuspendedBackgroundLayer) state)
 	{
-		_cornerRadiusMappingDepth = state.Depth;
+		_cornerRadiusMappingDepth = state.RadiusDepth;
 		_clampAfterMapping = state.PendingClamp;
 		_suspendedClamp = state.SuspendedClamp;
+		_backgroundMappingDepth = state.BackgroundDepth;
+		_suspendedBackgroundLayer = state.SuspendedBackgroundLayer;
 	}
 
 	internal void BeginBackgroundMapping() => _backgroundMappingDepth++;
@@ -101,7 +109,7 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (--_backgroundMappingDepth == 0 && Handle != IntPtr.Zero
 			&& _backgroundRequestedRadius == _requestedRadius)
-			UpdateBackgroundCornerRadius();
+			UpdateBackgroundCornerRadius(finishingBackgroundMapping: true);
 	}
 
 	internal void SetBackgroundLayer(CALayer? layer, int requestedRadius = -1)
@@ -182,7 +190,9 @@ internal sealed class MauiImageButton : UIButton
 		}
 	}
 
-	void UpdateBackgroundCornerRadius()
+	void UpdateBackgroundCornerRadius() => UpdateBackgroundCornerRadius(finishingBackgroundMapping: false);
+
+	void UpdateBackgroundCornerRadius(bool finishingBackgroundMapping)
 	{
 		if (_backgroundLayer is not { } background)
 			return;
@@ -194,8 +204,9 @@ internal sealed class MauiImageButton : UIButton
 		}
 
 		// Expose the stock radius until Background callbacks have had the chance to write their own.
-		if (_backgroundRequestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping || _suspendedClamp
-			|| _backgroundMappingDepth != 0)
+		if (_backgroundRequestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping
+			|| (_suspendedClamp && !finishingBackgroundMapping)
+			|| _backgroundMappingDepth != 0 || ReferenceEquals(_suspendedBackgroundLayer, background))
 			return;
 
 		if (_writingBackgroundRadius && background.CornerRadius != _backgroundRadiusBeingWritten)

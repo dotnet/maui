@@ -595,7 +595,7 @@ namespace Microsoft.Maui
 			if (button is not null || t_mappingComposition.RadiusHandler is not null || t_mappingComposition.BackgroundHandler is not null)
 			{
 				var previous = t_mappingComposition;
-				var outer = button?.SuspendCornerRadiusMapping() ?? default;
+				var outer = button?.SuspendRadiusMappings() ?? default;
 				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
 					button is not null && !isBackgroundMapping ? handler : null, null, null);
 				try
@@ -610,7 +610,7 @@ namespace Microsoft.Maui
 					}
 					finally
 					{
-						button?.RestoreCornerRadiusMapping(outer);
+						button?.RestoreRadiusMappings(outer);
 						t_mappingComposition = previous;
 					}
 				}
