@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	public class CarouselViewController2 : ItemsViewController2<CarouselView>
 	{
 		bool _isRotating = false;
+		bool _orientationChangePending;
 		bool _isResizing = false;
 		CGSize _lastBoundsSize = CGSize.Empty;
 		int _positionBeforeBoundsChange = -1;
@@ -89,8 +90,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (InitialPositionSet && !_isUpdating)
 			{
-				CapturePositionBeforeBoundsChange();
-				_isRotating = true;
+				// A notification is only a hint; device orientation can change without a layout transition.
+				_orientationChangePending = true;
 			}
 		}
 
@@ -121,6 +122,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				CapturePositionBeforeBoundsChange();
 				_isResizing = true;
+				_isRotating |= _orientationChangePending;
+				_orientationChangePending = false;
 			}
 
 			_lastBoundsSize = boundsSize;
@@ -129,6 +132,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override async void ViewDidLayoutSubviews()
 		{
 			base.ViewDidLayoutSubviews();
+			_orientationChangePending = false;
 			await UpdateInitialPosition();
 
 			if (_isRotating || _isResizing)
@@ -245,9 +249,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			DragStartPosition = ItemsView?.Position ?? -1;
 			//	_isDragging = true;
-			_isRotating = false;
-			_isResizing = false;
-			_positionBeforeBoundsChange = -1;
+			CancelBoundsChangeRestoration();
 			ItemsView?.SetIsDragging(true);
 		}
 
@@ -411,10 +413,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_carouselViewLoopManager?.Dispose();
 			_carouselViewLoopManager = null;
 			_isUpdating = false;
-			_isRotating = false;
-			_isResizing = false;
+			CancelBoundsChangeRestoration();
 			_lastBoundsSize = CGSize.Empty;
-			_positionBeforeBoundsChange = -1;
 			_isInternalCollectionUpdate = false;
 			// Don't let a pending scroll target survive re-attach.
 			_gotoPosition = -1;
@@ -734,6 +734,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_isRotating = false;
 			_isResizing = false;
+			_orientationChangePending = false;
 			_positionBeforeBoundsChange = -1;
 		}
 

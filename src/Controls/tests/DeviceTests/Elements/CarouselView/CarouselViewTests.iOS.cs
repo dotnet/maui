@@ -21,6 +21,52 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task OrientationNotificationWithoutResizeDoesNotDeferSelection(bool loop, bool useCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = loop,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				var collectionView = controller.CollectionView;
+				var size = collectionView.Bounds.Size;
+				Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				Assert.False(controller.IsRotatingOrResizing());
+				Assert.Equal(-1, controller.PositionBeforeBoundsChange);
+				if (useCurrentItem)
+				{
+					carousel.CurrentItem = items[3];
+				}
+				else
+				{
+					carousel.Position = 3;
+				}
+
+				var target = controller.GetScrollToIndexPath(3);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]) &&
+					Array.Exists(collectionView.IndexPathsForVisibleItems, path => path.Equals(target)));
+				Assert.Equal(size, collectionView.Bounds.Size);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 0)]
 		[InlineData(false, 3)]
