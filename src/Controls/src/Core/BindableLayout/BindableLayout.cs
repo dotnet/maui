@@ -120,7 +120,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Sets the template used to create the empty view.</summary>
 		/// <param name="b">The bindable object to set the empty view template on.</param>
-		/// <param name="value">The data template to use for the empty view.</param>
+		/// <param name="value">The data template or selector to use for the empty view. A selector receives the empty view as its item, which may be null.</param>
 		public static void SetEmptyViewTemplate(BindableObject b, DataTemplate value)
 		{
 			b.SetValue(EmptyViewTemplateProperty, value);
@@ -507,7 +507,7 @@ namespace Microsoft.Maui.Controls
 
 			if (dataTemplate != null)
 			{
-				var view = (View)dataTemplate.CreateContent();
+				var view = (View)dataTemplate.CreateContent(emptyView, layout as BindableObject);
 				return view;
 			}
 
