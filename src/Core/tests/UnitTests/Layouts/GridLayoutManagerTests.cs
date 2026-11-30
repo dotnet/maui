@@ -1157,6 +1157,68 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			collapsedView.DidNotReceive().Arrange(Arg.Any<Rect>());
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemeasuresWhenEmptyOrCollapsedGridGetsVisibleChild(bool initiallyCollapsed)
+		{
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto");
+			var view = CreateTestView(new Size(60, 40));
+
+			if (initiallyCollapsed)
+			{
+				view.Visibility.Returns(Visibility.Collapsed);
+				SubstituteChildren(grid, view);
+			}
+
+			var manager = new GridLayoutManager(grid);
+			var initialSize = manager.Measure(100, 100);
+			Assert.Equal(Size.Zero, initialSize);
+			manager.ArrangeChildren(new Rect(Point.Zero, initialSize));
+			view.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+			view.DidNotReceive().Arrange(Arg.Any<Rect>());
+
+			if (!initiallyCollapsed)
+			{
+				SubstituteChildren(grid, view);
+			}
+			view.Visibility.Returns(Visibility.Visible);
+			SetLocation(grid, view);
+
+			var measuredSize = manager.Measure(100, 100);
+			Assert.Equal(new Size(60, 40), measuredSize);
+			manager.ArrangeChildren(new Rect(Point.Zero, measuredSize));
+			AssertArranged(view, 0, 0, 60, 40);
+		}
+
+		[Fact]
+		public void RejectsNegativeChildCount()
+		{
+			var grid = CreateGridLayout();
+			grid.Count.Returns(-1);
+
+			var manager = new GridLayoutManager(grid);
+			Assert.Throws<OverflowException>(() => manager.Measure(100, 100));
+		}
+
+		[Fact]
+		public void ArrangeThrowsWhenChildrenChangeDuringArrange()
+		{
+			var first = CreateTestView(new Size(10, 10));
+			var second = CreateTestView(new Size(10, 10));
+			var children = new List<IView> { first, second };
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto", children: children);
+			grid.Count.Returns(_ => children.Count);
+			SetLocation(grid, first);
+			SetLocation(grid, second);
+
+			first.When(view => view.Arrange(Arg.Any<Rect>())).Do(_ => children.Remove(first));
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(100, 100);
+			Assert.Throws<InvalidOperationException>(() => manager.ArrangeChildren(new Rect(0, 0, 100, 100)));
+		}
+
 		[Fact]
 		public void DoesNotIgnoreHiddenViews()
 		{

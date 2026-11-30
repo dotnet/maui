@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		protected override PlatformView CreatePlatformElement() =>
 			MauiContext?.Services.GetService<PlatformView>() ?? throw new InvalidOperationException($"MauiContext did not have a valid window.");
 #endif

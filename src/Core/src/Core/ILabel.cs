@@ -21,10 +21,6 @@ namespace Microsoft.Maui
 		/// Gets a value that indicates whether the user can select the text of the Label,
 		/// for example to copy it to the clipboard.
 		/// </summary>
-#if NETSTANDARD2_0
-		bool IsTextSelectable { get; }
-#else
 		bool IsTextSelectable => false;
-#endif
 	}
 }

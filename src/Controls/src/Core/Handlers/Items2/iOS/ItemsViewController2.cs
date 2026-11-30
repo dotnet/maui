@@ -261,7 +261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ViewWillLayoutSubviews()
 		{
-			_scrollAnchor?.LayoutStarting();
+			_scrollAnchor?.LayoutStarting(CollectionView);
 
 			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true } collectionView)
 			{
@@ -400,7 +400,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// UIKit lays the view out for a change in the items as the items source has it update the view, and can move the
 		// content offset before it updates the content size: that's UIKit laying out, not a scroll.
-		void IItemsUpdateObserver.ItemsUpdating() => _scrollAnchor?.LayoutStarting();
+		void IItemsUpdateObserver.ItemsUpdating() => _scrollAnchor?.LayoutStarting(CollectionView);
 
 		void IItemsUpdateObserver.ItemsUpdated() =>
 			_scrollAnchor?.LayoutFinished(CollectionView, ItemsView as StructuredItemsView, ScrollDirection == UICollectionViewScrollDirection.Vertical);
@@ -880,7 +880,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView.Delegate = Delegator;
 
 			// UIKit lays the view out for the new layout, and can move the content offset before it updates the content size.
-			_scrollAnchor?.LayoutStarting();
+			_scrollAnchor?.LayoutStarting(CollectionView);
 			try
 			{
 				var contentOffset = CollectionView.ContentOffset;
