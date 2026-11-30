@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Xunit;
@@ -22,7 +23,7 @@ public class HotReloadBuildDefaultsTests
 	[InlineData("Debug", "<EnableMauiIncrementalHotReload>false</EnableMauiIncrementalHotReload>", "true", "false")]
 	public async Task LateOverridesAgreeWithRuntimeSwitch(string configuration, string overrides, string enabled, string incremental)
 	{
-		var directory = Path.Combine(Path.GetTempPath(), $"maui-hot-reload-{Guid.NewGuid():N}");
+		var directory = Path.Combine(Path.GetTempPath(), $"maui-hot-reload-&-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directory);
 		try
 		{
@@ -34,7 +35,11 @@ public class HotReloadBuildDefaultsTests
 			await File.WriteAllTextAsync(Path.Combine(coreDirectory, "Microsoft.Maui.Core.BundledVersions.targets"),
 				"<Project />", TestContext.Current.CancellationToken);
 			var core = Path.Combine(coreDirectory, "Microsoft.Maui.Core.targets");
-			var controls = Path.Combine(AppContext.BaseDirectory, "BuildTargets", "Controls", "Microsoft.Maui.Controls.Build.Tasks.targets");
+			var controlsDirectory = Path.Combine(directory, "controls");
+			Directory.CreateDirectory(controlsDirectory);
+			foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "BuildTargets", "Controls"), "*.targets"))
+				File.Copy(file, Path.Combine(controlsDirectory, Path.GetFileName(file)));
+			var controls = Path.Combine(controlsDirectory, "Microsoft.Maui.Controls.Build.Tasks.targets");
 			var project = Path.Combine(directory, "Test.csproj");
 			await File.WriteAllTextAsync(project, $"""
 				<Project>
@@ -43,8 +48,8 @@ public class HotReloadBuildDefaultsTests
 				    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
 				    <Configuration>{configuration}</Configuration>
 				  </PropertyGroup>
-				  <Import Project="{core}" />
-				  <Import Project="{controls}" />
+				  <Import Project="{SecurityElement.Escape(core)}" />
+				  <Import Project="{SecurityElement.Escape(controls)}" />
 				  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 				</Project>
 				""", TestContext.Current.CancellationToken);
