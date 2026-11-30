@@ -143,8 +143,12 @@ namespace Microsoft.Maui.Controls
 				}
 
 				// The finished callback may register the next iteration on this tweener.
-				_animationManagerKey = 0;
+				var animationManagerKey = _animationManagerKey;
 				Finished?.Invoke(this, EventArgs.Empty);
+				if (_animationManagerKey == animationManagerKey)
+				{
+					_animationManagerKey = 0;
+				}
 
 				Value = 0.0f;
 				return false;

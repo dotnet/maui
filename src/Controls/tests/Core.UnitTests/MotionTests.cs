@@ -36,6 +36,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void PositiveLengthTweenStopsTickerBeforeFinishedCallback()
+		{
+			var ticker = Substitute.For<ITicker>();
+			ticker.SystemEnabled.Returns(true);
+			ticker.When(t => t.Stop()).Do(_ => ticker.IsRunning.Returns(false));
+			ticker.When(t => t.Start()).Do(_ => ticker.IsRunning.Returns(true));
+			using var manager = new TestAnimationManager(ticker);
+			var view = new BoxView { Handler = new AnimationReadyHandler<Ticker>(manager) };
+			bool tickerRunningWhenFinished = true;
+
+			view.Animate("finish", static _ => { }, length: 16,
+				finished: (_, _) => tickerRunningWhenFinished = ticker.IsRunning);
+			ticker.Fire.Invoke();
+
+			Assert.False(tickerRunningWhenFinished);
+			Assert.False(ticker.IsRunning);
+		}
+
+		[Fact]
+		public void RestartingTweenInFinishedHandlerRetainsNewAnimation()
+		{
+			var ticker = Substitute.For<ITicker>();
+			ticker.SystemEnabled.Returns(true);
+			ticker.When(t => t.Stop()).Do(_ => ticker.IsRunning.Returns(false));
+			ticker.When(t => t.Start()).Do(_ => ticker.IsRunning.Returns(true));
+			using var manager = new TestAnimationManager(ticker);
+			var tweener = new Tweener(16, manager);
+			int finished = 0;
+			tweener.Finished += (_, _) =>
+			{
+				if (++finished == 1)
+					tweener.Start();
+			};
+
+			tweener.Start();
+			ticker.Fire.Invoke();
+
+			Assert.Equal(1, finished);
+			Assert.True(ticker.IsRunning);
+
+			ticker.Fire.Invoke();
+
+			Assert.Equal(2, finished);
+			Assert.False(ticker.IsRunning);
+		}
+
+		[Fact]
 		public void AbortZeroLengthRepeatImmediatelyStopsTicker()
 		{
 			var ticker = Substitute.For<ITicker>();
