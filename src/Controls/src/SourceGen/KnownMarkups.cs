@@ -402,7 +402,7 @@ internal class KnownMarkups
 		ITypeSymbol? dataTypeSymbol = null;
 		
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
-		var sourceNode = GetBindingSourceNode(markupNode);
+		var sourceNode = GetBindingSourceNode(markupNode, out bool isSourcePropertyElement);
 		
 		if (extVariable is not null)
 		{
@@ -425,7 +425,7 @@ internal class KnownMarkups
 			ITypeSymbol? ancestorTypeSymbol = null;
 			bool isAncestorTypeSource = false;
 			ITypeSymbol? xRefSourceType = null;
-			if (markupNode.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "Source"))
+			if (isSourcePropertyElement
 				&& markupNode.Properties.ContainsKey(XmlName.xDataType))
 			{
 				TryGetXDataType(markupNode, context, out dataTypeSymbol);
@@ -760,13 +760,23 @@ internal class KnownMarkups
 				&& propertyName.LocalName == "BindingContext";
 		}
 
-		static INode? GetBindingSourceNode(ElementNode bindingNode)
+		static INode? GetBindingSourceNode(ElementNode bindingNode, out bool isSourcePropertyElement)
 		{
-			return bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var sourceNode)
-				|| bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode)
-				|| bindingNode.Properties.TryGetValue(new XmlName(bindingNode.NamespaceURI, "Source"), out sourceNode)
-				? sourceNode
-				: null;
+			if (bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var sourceNode)
+				|| bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
+			{
+				isSourcePropertyElement = false;
+				return sourceNode;
+			}
+
+			if (bindingNode.Properties.TryGetValue(new XmlName(bindingNode.NamespaceURI, "Source"), out sourceNode))
+			{
+				isSourcePropertyElement = true;
+				return sourceNode;
+			}
+
+			isSourcePropertyElement = false;
+			return null;
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
