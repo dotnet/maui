@@ -1223,9 +1223,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ObserverOnlyNestedNativeResizeKeepsFrameworkCornerRadius(bool observeGradient)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ObserverOnlyNestedNativeResizeKeepsFrameworkCornerRadius(bool observeGradient, bool beforeChange)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -1242,6 +1244,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
 				Assert.Equal(25, (double)gradient.CornerRadius, Precision);
 				var didResize = false;
+				var radiusDuringNotification = -1d;
 				var observedLayer = observeGradient ? gradient : button.Layer;
 				using var observation = KeyValueObservation.ObserveCornerRadius(observedLayer, () =>
 				{
@@ -1250,10 +1253,13 @@ namespace Microsoft.Maui.DeviceTests
 
 					didResize = true;
 					observedLayer.Bounds = new CGRect(0, 0, 40, 40);
-				});
+					radiusDuringNotification = (double)observedLayer.CornerRadius;
+				}, beforeChange: beforeChange);
 
 				observedLayer.Bounds = new CGRect(0, 0, 60, 60);
 				Assert.True(didResize);
+				if (!beforeChange)
+					Assert.Equal(20, radiusDuringNotification, Precision);
 				Assert.Equal(20, (double)observedLayer.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 30, 30);

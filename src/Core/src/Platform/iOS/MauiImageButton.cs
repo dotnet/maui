@@ -13,6 +13,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _writingButtonRadius;
 	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
+	bool _reclampButtonAfterWrite;
 	bool _ownsBackgroundRadius;
 	int _backgroundRequestedRadius = -1;
 	(int Request, NFloat Radius)? _initialBackgroundRadius;
@@ -20,6 +21,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _writingBackgroundRadius;
 	bool _expectingBackgroundRadiusNotification;
 	NFloat _backgroundRadiusBeingWritten;
+	bool _reclampBackgroundAfterWrite;
 	int _cornerRadiusMappingDepth;
 	bool _clampAfterMapping;
 	bool _suspendedClamp;
@@ -142,6 +144,7 @@ internal sealed class MauiImageButton : UIButton
 		_backgroundLayer = layer;
 		_writingBackgroundRadius = false;
 		_expectingBackgroundRadiusNotification = false;
+		_reclampBackgroundAfterWrite = false;
 		_ownsBackgroundRadius = layer is not null;
 		_backgroundRequestedRadius = requestedRadius;
 		_initialBackgroundRadius = layer is null ? null : (requestedRadius, layer.CornerRadius);
@@ -178,17 +181,25 @@ internal sealed class MauiImageButton : UIButton
 		if (Handle == IntPtr.Zero)
 			return;
 
-		if (!_clampAfterMapping && !_suspendedClamp && _requestedRadius >= 0 && _ownsRadius)
+		UpdateButtonCornerRadius();
+		UpdateBackgroundCornerRadius();
+	}
+
+	void UpdateButtonCornerRadius()
+	{
+		if (Handle == IntPtr.Zero || _clampAfterMapping || _suspendedClamp || _requestedRadius < 0 || !_ownsRadius)
+			return;
+
+		var layer = Layer;
+		// A prior notification can resize the layer before the setter stores its
+		// new radius. Recompute from the final bounds after the write completes.
+		if (_writingButtonRadius && layer.CornerRadius != _buttonRadiusBeingWritten)
 		{
-			var layer = Layer;
-			// A radius observer can replace the value and resize before our setter returns.
-			if (_writingButtonRadius && layer.CornerRadius != _buttonRadiusBeingWritten)
-				_ownsRadius = false;
-			else
-				WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer, _requestedRadius) : (NFloat)_requestedRadius);
+			_reclampButtonAfterWrite = true;
+			return;
 		}
 
-		UpdateBackgroundCornerRadius();
+		WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer, _requestedRadius) : (NFloat)_requestedRadius);
 	}
 
 	void WriteButtonCornerRadius(CALayer layer, NFloat radius)
@@ -198,14 +209,15 @@ internal sealed class MauiImageButton : UIButton
 
 		var wasWriting = _writingButtonRadius;
 		var wasExpectingNotification = _expectingButtonRadiusNotification;
+		if (!wasWriting)
+			_reclampButtonAfterWrite = false;
 		_writingButtonRadius = true;
 		_expectingButtonRadiusNotification = true;
 		_buttonRadiusBeingWritten = radius;
 		try
 		{
 			layer.CornerRadius = radius;
-			// A synchronous observer can replace the value. Compare against the latest
-			// framework write in case the observer also triggered a native resize.
+			// A synchronous after-change observer can trigger another framework write.
 			if (layer.Handle != IntPtr.Zero && layer.CornerRadius != _buttonRadiusBeingWritten)
 				_ownsRadius = false;
 		}
@@ -213,6 +225,12 @@ internal sealed class MauiImageButton : UIButton
 		{
 			_writingButtonRadius = wasWriting;
 			_expectingButtonRadiusNotification = wasExpectingNotification;
+		}
+
+		if (!wasWriting && _reclampButtonAfterWrite)
+		{
+			_reclampButtonAfterWrite = false;
+			UpdateButtonCornerRadius();
 		}
 	}
 
@@ -231,19 +249,21 @@ internal sealed class MauiImageButton : UIButton
 
 		// Expose the stock radius until Background callbacks have had the chance to write their own.
 		if (_backgroundRequestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping
-			|| (_suspendedClamp && !finishingBackgroundMapping)
 			|| _backgroundMappingDepth != 0 || ReferenceEquals(_suspendedBackgroundLayer, background))
 			return;
 
-		if (_writingBackgroundRadius && background.CornerRadius != _backgroundRadiusBeingWritten)
+		// During nested Background finalization, replay geometry with the same
+		// permission once the setter returns instead of clamping the outer scope.
+		var clampSuspended = _suspendedClamp && !finishingBackgroundMapping;
+		if (_writingBackgroundRadius && (clampSuspended || background.CornerRadius != _backgroundRadiusBeingWritten))
 		{
-			_ownsBackgroundRadius = false;
+			_reclampBackgroundAfterWrite = true;
 			return;
 		}
 
 		// Stock backgrounds rely on the button for clipping. Enabling clipping on
 		// the background opts out of radius updates even without a CornerRadius write.
-		if (background.MasksToBounds)
+		if (clampSuspended || background.MasksToBounds)
 			return;
 
 		var radius = GetClampedRadius(background, !_ownsRadius && _independentBackgroundRadius is { } independentRadius
@@ -253,6 +273,8 @@ internal sealed class MauiImageButton : UIButton
 
 		var wasWriting = _writingBackgroundRadius;
 		var wasExpectingNotification = _expectingBackgroundRadiusNotification;
+		if (!wasWriting)
+			_reclampBackgroundAfterWrite = false;
 		_writingBackgroundRadius = true;
 		_expectingBackgroundRadiusNotification = true;
 		_backgroundRadiusBeingWritten = radius;
@@ -270,6 +292,12 @@ internal sealed class MauiImageButton : UIButton
 				_writingBackgroundRadius = wasWriting;
 				_expectingBackgroundRadiusNotification = wasExpectingNotification;
 			}
+		}
+
+		if (!wasWriting && ReferenceEquals(_backgroundLayer, background) && _reclampBackgroundAfterWrite)
+		{
+			_reclampBackgroundAfterWrite = false;
+			UpdateBackgroundCornerRadius(finishingBackgroundMapping);
 		}
 	}
 
