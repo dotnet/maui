@@ -250,9 +250,15 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			public int GetItemIndex(int index)
 			{
+#if NET8_0_OR_GREATER
+				ArgumentOutOfRangeException.ThrowIfNegative(index);
+				ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count);
+#else
 				if ((uint)index >= (uint)_count)
 					throw new ArgumentOutOfRangeException(nameof(index));
+#endif
 
+				// The low 32 bits of each sort key store the original child index.
 				return (int)(uint)_keys[index];
 			}
 
@@ -263,6 +269,8 @@ namespace Microsoft.Maui.Layouts.Flex
 					Array.Resize(ref _keys, _count);
 
 				for (int i = 0; i < _count; i++)
+					// Pack Order in the high 32 bits and the original index in the low 32 bits,
+					// so sorting also preserves insertion order for equal Order values.
 					_keys[i] = ((long)item[i].Order << 32) | (uint)i;
 
 				Array.Sort(_keys, 0, _count);
