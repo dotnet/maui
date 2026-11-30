@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(IMenuFlyoutSubItem.Text)] = MapText,
 			[nameof(IMenuFlyoutItem.KeyboardAccelerators)] = MapKeyboardAccelerators,
+			[nameof(IMenuElement.Source)] = MapSource,
 #endif
 #if MACCATALYST || IOS
 			[nameof(IMenuElement.Text)] = MapContextText,
