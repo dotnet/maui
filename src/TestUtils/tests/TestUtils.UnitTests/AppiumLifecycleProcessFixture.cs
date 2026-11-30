@@ -17,6 +17,7 @@ static class AppiumLifecycleProcessFixture
 		exitCode = arguments[1] switch
 		{
 			"heavy-output" => WriteHeavyOutputAsync().GetAwaiter().GetResult(),
+			"success" => 0,
 			"nonzero" => 23,
 			"sleep" => SleepForever(),
 			"timeout" => StartChildAndBlock(arguments),

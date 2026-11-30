@@ -9,6 +9,19 @@ namespace Microsoft.Maui.TestUtils.UnitTests;
 public class AppiumLifecycleProcessTests
 {
 	[Fact]
+	public void CleanZeroExitIsSuccess()
+	{
+		var result = AppiumProcessRunner.Run(FixtureCommand("success", TimeSpan.FromSeconds(10)));
+
+		Assert.True(result.Succeeded, result.DescribeFailure());
+		Assert.Equal(AppiumProcessFailure.None, result.Failure);
+		Assert.Equal(0, result.ExitCode);
+		Assert.Equal(
+			CommandResponseResult.Success,
+			AppiumLifecycleActions.ForceClose(TestDevice.Android, "com.example.success", null, _ => result).Result);
+	}
+
+	[Fact]
 	public void HeavyOutputOnBothStreamsIsDiscardedWithoutDeadlock()
 	{
 		var result = AppiumProcessRunner.Run(FixtureCommand("heavy-output", TimeSpan.FromSeconds(15)));
@@ -43,8 +56,12 @@ public class AppiumLifecycleProcessTests
 			var result = AppiumProcessRunner.Run(command);
 			childPid = ReadPid(pidFile);
 
+			Assert.False(result.Succeeded);
 			Assert.True(result.Failure.HasFlag(AppiumProcessFailure.DrainTimedOut), result.DescribeFailure());
 			Assert.Equal(0, result.ExitCode);
+			Assert.Equal(
+				CommandResponseResult.Failed,
+				AppiumLifecycleActions.ForceClose(TestDevice.Android, "com.example.incomplete-drain", null, _ => result).Result);
 		}
 		finally
 		{
