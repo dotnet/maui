@@ -115,6 +115,35 @@ Major test projects:
 
 Find all tests: `find . -name "*.UnitTests.csproj"`
 
+#### Runtime async and GC/leak tests
+
+Runtime async is enabled for the current .NET TFM in `Directory.Build.targets`.
+An async test frame can retain its target through a continuation after an
+`await`; a `{ }` scope or assigning a local to `null` does not reliably remove
+all such roots. A live `WeakReference` alone is not proof of a product leak.
+
+- Create the target in a separate synchronous `[MethodImpl(MethodImplOptions.NoInlining)]`
+  helper returning only weak references. If setup must await, isolate it in a
+  helper that completes before collection; do not keep the target in the async
+  method performing the leak assertions.
+- Call `GC.KeepAlive` on intended long-lived sources/owners **after** the leak
+  assertions (e.g. commands, shared collections, or the containing window).
+  Otherwise, collecting the source can make a real leak test pass incorrectly.
+  Do not keep the target itself alive.
+- Pass mutable structs by `ref` when a setup helper must modify the caller's
+  instance. Assert setup/removal actually occurred; mutating a copy can produce
+  a vacuous passing test.
+- Validate with runtime async enabled in both Debug and Release. An opt-out is
+  a diagnostic comparison, not a fix or proof that production code cannot leak.
+  Do not mask failures with longer delays or more GC retries.
+- Verify the test catches the real retention path (e.g. fails without the
+  product fix or with a deliberately retained reference). For unexplained
+  failures, inspect GC roots to distinguish test-frame roots from product roots.
+
+Examples: [WeakEventProxyTests](../src/Controls/tests/Core.UnitTests/WeakEventProxyTests.cs),
+[SetterSpecificityListTests](../src/Controls/tests/Core.UnitTests/SetterSpecificityListTests.cs),
+and [NavigationUnitTest](../src/Controls/tests/Core.UnitTests/NavigationUnitTest.cs).
+
 ### CI Pipelines (Azure DevOps)
 
 When referencing or triggering CI pipelines, use these current pipeline names:

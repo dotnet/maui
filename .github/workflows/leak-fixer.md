@@ -449,24 +449,32 @@ using only managed APIs. Model it on the existing leak tests — they use a `Wea
 Shape (adapt to the issue):
 
 ```csharp
+using System.Runtime.CompilerServices;
+
 [Fact]
 public async Task <Control><RootingApi>DoesNotLeak()
 {
     // A long-lived/shared root, exactly as the issue describes (e.g. a ViewModel collection).
     var sharedRoot = new ObservableCollection<string> { "a", "b", "c" };
-
-    WeakReference weakSubject;
-    {
-        var subject = new <Control>();
-        subject.<RootingApi> = sharedRoot;     // installs the non-weak subscription
-        weakSubject = new WeakReference(subject);
-        // drop the only strong ref to `subject`; `sharedRoot` stays alive.
-    }
+    var weakSubject = CreateSubject(sharedRoot);
 
     Assert.False(await weakSubject.WaitForCollect(), "<Control> should not be alive!");
     GC.KeepAlive(sharedRoot);
 }
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static WeakReference CreateSubject(ObservableCollection<string> sharedRoot)
+{
+    var subject = new <Control>();
+    subject.<RootingApi> = sharedRoot;     // installs the non-weak subscription
+    return new WeakReference(subject);
+}
 ```
+
+Do not replace the helper with a `{ }` block in the async test: runtime-async
+continuations can retain test targets across `await`. Follow the **Runtime async
+and GC/leak tests** caveat in `.github/copilot-instructions.md`, including keeping
+the shared root alive and avoiding mutable-struct copies in setup helpers.
 
 Place it in the most fitting existing test class (or a new `*MemoryTests.cs` file under
 `src/Controls/tests/Core.UnitTests/`) and keep the namespace/usings consistent with its

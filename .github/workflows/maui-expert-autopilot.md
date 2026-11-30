@@ -59,6 +59,9 @@ on:
 
           const number = Number(context.payload.issue?.number ?? context.payload.inputs?.pr_number);
           if (!Number.isSafeInteger(number) || number < 1) return core.info('No pull request number.');
+          // Comments on issues, and other comments, are not for this workflow.
+          if (context.eventName === 'issue_comment' && (!context.payload.issue?.pull_request || !COMMAND.test(context.payload.comment?.body || '')))
+            return core.info(`#${number}: not a /review autopilot command on a pull request.`);
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
           const hasLabel = pr.labels.some(l => l.name === LABEL);
           // Only the latest status comment stays visible: earlier ones are hidden as resolved.

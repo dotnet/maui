@@ -8,10 +8,10 @@ namespace Microsoft.Maui.Controls.Internals
 {
 	/// <summary>Reports the objects and properties that a compiled binding observes on <paramref name="source"/>.</summary>
 	/// <param name="source">The binding source. It is never <see langword="null"/> when called by the binding.</param>
-	/// <param name="listeners">Receives a <see cref="TypedBindingListeners.Listen(object?, string)"/> call for every observed property, in path order.</param>
+	/// <param name="listeners">Receives a <see cref="TypedBindingListeners.Listen{T}(T, string)"/> call for every observed property, in path order.</param>
 	/// <remarks>
 	/// A subscriber reads the objects of the binding path from the source, calls
-	/// <see cref="TypedBindingListeners.Listen(object?, string)"/> for each of them before it reads the next one, and returns
+	/// <see cref="TypedBindingListeners.Listen{T}(T, string)"/> for each of them before it reads the next one, and returns
 	/// when an object of the path is <see langword="null"/>. The binding runs it on every apply and whenever an observed
 	/// property changes, so it must report the same calls for the same objects.
 	/// </remarks>
@@ -44,15 +44,23 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		/// <summary>Observes <paramref name="propertyName"/> on <paramref name="part"/> when it implements <see cref="INotifyPropertyChanged"/>.</summary>
+		/// <typeparam name="T">The type of <paramref name="part"/>.</typeparam>
 		/// <param name="part">The object that owns the observed property.</param>
 		/// <param name="propertyName">The name of the observed property.</param>
 		/// <remarks>
 		/// Each call occupies the next position of the path, even when <paramref name="part"/> can't notify, so that a
-		/// position keeps its subscription while the same object stays at that position.
+		/// position keeps its subscription while the same object stays at that position. A value type that doesn't
+		/// implement <see cref="INotifyPropertyChanged"/> isn't boxed.
 		/// </remarks>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public void Listen(object? part, string propertyName) =>
-			_subscriptions?.Listen(_walk, _position++, part, propertyName);
+		public void Listen<T>(T part, string propertyName)
+		{
+			// The JIT evaluates the condition for each value type, and removes it for reference types.
+			if (typeof(T).IsValueType && part is not INotifyPropertyChanged)
+				_subscriptions?.ListenToNothing(_walk, _position++);
+			else
+				_subscriptions?.Listen(_walk, _position++, part, propertyName);
+		}
 	}
 
 	/// <summary>
@@ -268,6 +276,24 @@ namespace Microsoft.Maui.Controls.Internals
 			ListenSlow(walk, position, part, propertyName);
 		}
 
+		// Reports a position whose object can't notify. Generated subscribers report objects of one type at a position, so a
+		// value type that can't notify never finds a handler at its position. Any other subscriber may have reported an
+		// object that notifies there in an earlier walk: its handler is removed.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public void ListenToNothing(int walk, int position)
+		{
+			var listeners = _listeners;
+			if ((uint)position < (uint)listeners.Length && listeners[position] is { IsDetached: false } listener)
+				DetachSlow(walk, position, listener);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void DetachSlow(int walk, int position, Listener listener)
+		{
+			if (walk == _walk && TryDetach(listener, position) is { } failure)
+				_failure ??= failure;
+		}
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void ListenSlow(int walk, int position, object? part, string propertyName)
 		{
@@ -440,6 +466,8 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			public string? PropertyName { get; set; }
+
+			public bool IsDetached => _state == Detached;
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			public bool IsListening(object? part, string propertyName) =>

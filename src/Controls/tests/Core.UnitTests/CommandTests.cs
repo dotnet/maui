@@ -287,79 +287,85 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else
 				command = new Command(() => { });
 
-			List<WeakReference> weakReferences = new List<WeakReference>();
-
-			// Create a button in a separate scope to ensure no references remain
-			{
-				var control = (BindableObject)Activator.CreateInstance(controlType);
-				switch (control)
-				{
-					case Button b:
-						b.Command = command;
-						break;
-					case RefreshView r:
-						r.Command = command;
-						break;
-					case TextCell t:
-						t.Command = command;
-						break;
-					case ImageButton i:
-						i.Command = command;
-						break;
-					case MenuItem m:
-						m.Command = command;
-						break;
-					case SearchBar s:
-						s.SearchCommand = command;
-						break;
-					case SearchHandler sh:
-						sh.Command = command;
-						sh.ClearPlaceholderCommand = command;
-						break;
-					case BackButtonBehavior bbb:
-						bbb.Command = command;
-						break;
-					case SwipeItemView sv:
-						sv.Command = command;
-						break;
-				}
-
-				// Create a weak reference to the button
-				weakReferences.Add(new WeakReference(control));
-
-				if (control is ICommandElement commandElement)
-				{
-					// Add weak references to the command and its cleanup tracker
-					weakReferences.Add(new WeakReference(commandElement.CleanupTracker));
-					weakReferences.Add(new WeakReference(commandElement.CleanupTracker.Proxy));
-				}
-				else if (control is SearchHandler searchHandler)
-				{
-					// Add weak references to the command and its cleanup tracker
-					weakReferences.Add(new WeakReference(searchHandler.CommandSubscription));
-					weakReferences.Add(new WeakReference(searchHandler.CommandSubscription.Proxy));
-					weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription));
-					weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription.Proxy));
-				}
-
-				await TestHelpers.Collect();
-				await TestHelpers.Collect();
-
-				// Make sure everything is still alive if the button is still in scope
-				// We need to reference the button here again to keep it alive 
-				// awaiting a Task appears to move us to a new scope and causes the button to be collected
-				Assert.NotNull(control);
-
-				foreach (var weakRef in weakReferences)
-				{
-					Assert.True(weakRef.IsAlive);
-				}
-			}
+			var weakReferences = CreateControlWithCommand(controlType, command);
 
 			foreach (var weakRef in weakReferences)
 			{
 				Assert.False(await weakRef.WaitForCollect());
 			}
+
+			GC.KeepAlive(command);
+		}
+
+		// Must not be async: with runtime async, locals that are live across an await are spilled into
+		// a continuation object, which can stay reachable from the resumed frame and keep the control alive.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static List<WeakReference> CreateControlWithCommand(Type controlType, ICommand command)
+		{
+			var weakReferences = new List<WeakReference>();
+			var control = (BindableObject)Activator.CreateInstance(controlType);
+			switch (control)
+			{
+				case Button b:
+					b.Command = command;
+					break;
+				case RefreshView r:
+					r.Command = command;
+					break;
+				case TextCell t:
+					t.Command = command;
+					break;
+				case ImageButton i:
+					i.Command = command;
+					break;
+				case MenuItem m:
+					m.Command = command;
+					break;
+				case SearchBar s:
+					s.SearchCommand = command;
+					break;
+				case SearchHandler sh:
+					sh.Command = command;
+					sh.ClearPlaceholderCommand = command;
+					break;
+				case BackButtonBehavior bbb:
+					bbb.Command = command;
+					break;
+				case SwipeItemView sv:
+					sv.Command = command;
+					break;
+			}
+
+			// Create a weak reference to the button
+			weakReferences.Add(new WeakReference(control));
+
+			if (control is ICommandElement commandElement)
+			{
+				// Add weak references to the command and its cleanup tracker
+				weakReferences.Add(new WeakReference(commandElement.CleanupTracker));
+				weakReferences.Add(new WeakReference(commandElement.CleanupTracker.Proxy));
+			}
+			else if (control is SearchHandler searchHandler)
+			{
+				// Add weak references to the command and its cleanup tracker
+				weakReferences.Add(new WeakReference(searchHandler.CommandSubscription));
+				weakReferences.Add(new WeakReference(searchHandler.CommandSubscription.Proxy));
+				weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription));
+				weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription.Proxy));
+			}
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			// Make sure everything is still alive while the control is still in scope
+			foreach (var weakRef in weakReferences)
+			{
+				Assert.True(weakRef.IsAlive);
+			}
+
+			GC.KeepAlive(control);
+			return weakReferences;
 		}
 
 		[Fact]
