@@ -17,7 +17,7 @@ public static class Maui40681Holder
 
 public class Maui40681View : ContentView
 {
-	public IList<View> Items { get; } = new List<View>();
+	public IList<View> Items { get; set; } = new List<View>();
 }
 
 public partial class Maui40681 : ContentPage
