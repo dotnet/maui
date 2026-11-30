@@ -47,12 +47,15 @@ internal sealed class KeyValueObservation : IDisposable
 		return observation;
 	}
 
-	/// <summary>Invokes <paramref name="handler"/> whenever the layer's corner radius is assigned.</summary>
-	public static KeyValueObservation ObserveCornerRadius(CALayer layer, Action handler)
+	/// <summary>
+	/// Invokes <paramref name="handler"/> after the layer's corner radius is assigned,
+	/// or before the assignment when <paramref name="beforeChange"/> is true.
+	/// </summary>
+	public static KeyValueObservation ObserveCornerRadius(CALayer layer, Action handler, bool beforeChange = false)
 	{
 		var observation = new KeyValueObservation(handler);
 		var (observer, nativeHandler) = observation.Start();
-		observer.ObserveCornerRadius(layer, nativeHandler);
+		observer.ObserveCornerRadius(layer, beforeChange, nativeHandler);
 		return observation;
 	}
 

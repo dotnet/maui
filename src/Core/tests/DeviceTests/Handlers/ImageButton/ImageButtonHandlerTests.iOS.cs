@@ -1093,7 +1093,49 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ReentrantCornerRadiusWriteSurvivesNestedNativeResize(bool customizeGradient)
+		public async Task ReentrantEqualCornerRadiusWriteSurvivesNativeResize(bool customizeGradient)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 0
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var gradient = Assert.Single(button.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				var layer = customizeGradient ? gradient : button.Layer;
+				var wroteRadius = false;
+				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
+				{
+					if (wroteRadius)
+						return;
+
+					wroteRadius = true;
+					layer.CornerRadius = 10;
+				});
+
+				imageButton.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.True(wroteRadius);
+				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 12, 12);
+				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+				Assert.Equal(6, (double)(customizeGradient ? button.Layer : gradient).CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 3)]
+		[InlineData(true, 3)]
+		[InlineData(false, 20)]
+		[InlineData(true, 20)]
+		public async Task ReentrantCornerRadiusWriteSurvivesNestedNativeResize(bool customizeGradient, int nativeRadius)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -1117,7 +1159,7 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					didResize = true;
-					customized.CornerRadius = 3;
+					customized.CornerRadius = nativeRadius;
 					if (customizeGradient)
 						customized.Bounds = new CGRect(0, 0, 30, 30);
 					else
@@ -1126,10 +1168,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				button.Bounds = new CGRect(0, 0, 40, 40);
 				Assert.True(didResize);
-				Assert.Equal(3, (double)customized.CornerRadius, Precision);
+				Assert.Equal(nativeRadius, (double)customized.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 20, 20);
-				Assert.Equal(3, (double)customized.CornerRadius, Precision);
+				Assert.Equal(nativeRadius, (double)customized.CornerRadius, Precision);
 				Assert.Equal(10, (double)other.CornerRadius, Precision);
 				return true;
 			});

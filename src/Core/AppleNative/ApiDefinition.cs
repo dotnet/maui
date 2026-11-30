@@ -42,8 +42,8 @@ namespace Microsoft.Maui.Platform
 		[Export("observeBoundsOfLayer:handler:")]
 		void ObserveBounds(CALayer layer, Action handler);
 
-		[Export("observeCornerRadiusOfLayer:handler:")]
-		void ObserveCornerRadius(CALayer layer, Action handler);
+		[Export("observeCornerRadiusOfLayer:beforeChange:handler:")]
+		void ObserveCornerRadius(CALayer layer, bool beforeChange, Action handler);
 
 		[Export("observeFrameOfView:handler:")]
 		void ObserveFrame(UIView view, Action handler);

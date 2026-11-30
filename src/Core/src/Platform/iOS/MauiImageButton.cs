@@ -11,12 +11,14 @@ internal sealed class MauiImageButton : UIButton
 	int _requestedRadius = -1;
 	bool _ownsRadius = true;
 	bool _writingButtonRadius;
+	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
 	bool _ownsBackgroundRadius;
 	int _backgroundRequestedRadius = -1;
 	(int Request, NFloat Radius)? _initialBackgroundRadius;
 	NFloat? _independentBackgroundRadius;
 	bool _writingBackgroundRadius;
+	bool _expectingBackgroundRadiusNotification;
 	NFloat _backgroundRadiusBeingWritten;
 	int _cornerRadiusMappingDepth;
 	bool _clampAfterMapping;
@@ -33,7 +35,7 @@ internal sealed class MauiImageButton : UIButton
 
 	internal MauiImageButton() : base(UIButtonType.System)
 	{
-		_radiusObservation = KeyValueObservation.ObserveCornerRadius(Layer, OnRadiusChanged);
+		_radiusObservation = KeyValueObservation.ObserveCornerRadius(Layer, OnRadiusChanging, beforeChange: true);
 		// The System button factory returns a native UIKit button, so managed
 		// LayoutSubviews overrides cannot be used to observe its geometry.
 		_boundsObservation = KeyValueObservation.ObserveBounds(Layer, UpdateCornerRadii);
@@ -131,12 +133,13 @@ internal sealed class MauiImageButton : UIButton
 		SetBackgroundRemovalCallback(_backgroundLayer, null);
 		_backgroundLayer = layer;
 		_writingBackgroundRadius = false;
+		_expectingBackgroundRadiusNotification = false;
 		_ownsBackgroundRadius = layer is not null;
 		_backgroundRequestedRadius = requestedRadius;
 		_initialBackgroundRadius = layer is null ? null : (requestedRadius, layer.CornerRadius);
 		// If the app already owns the button radius, keep the gradient's own radius from Background mapping.
 		_independentBackgroundRadius = _ownsRadius ? null : layer?.CornerRadius;
-		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);
+		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanging, beforeChange: true);
 		// The layer auto-sizes separately; observe its final bounds rather than
 		// relying on the order of the button layer's bounds observers.
 		_backgroundBoundsObservation = layer is null ? null : KeyValueObservation.ObserveBounds(layer, UpdateBackgroundCornerRadius);
@@ -186,7 +189,9 @@ internal sealed class MauiImageButton : UIButton
 			return;
 
 		var wasWriting = _writingButtonRadius;
+		var wasExpectingNotification = _expectingButtonRadiusNotification;
 		_writingButtonRadius = true;
+		_expectingButtonRadiusNotification = true;
 		_buttonRadiusBeingWritten = radius;
 		try
 		{
@@ -199,6 +204,7 @@ internal sealed class MauiImageButton : UIButton
 		finally
 		{
 			_writingButtonRadius = wasWriting;
+			_expectingButtonRadiusNotification = wasExpectingNotification;
 		}
 	}
 
@@ -238,7 +244,9 @@ internal sealed class MauiImageButton : UIButton
 			return;
 
 		var wasWriting = _writingBackgroundRadius;
+		var wasExpectingNotification = _expectingBackgroundRadiusNotification;
 		_writingBackgroundRadius = true;
+		_expectingBackgroundRadiusNotification = true;
 		_backgroundRadiusBeingWritten = radius;
 		try
 		{
@@ -250,7 +258,10 @@ internal sealed class MauiImageButton : UIButton
 		finally
 		{
 			if (ReferenceEquals(_backgroundLayer, background))
+			{
 				_writingBackgroundRadius = wasWriting;
+				_expectingBackgroundRadiusNotification = wasExpectingNotification;
+			}
 		}
 	}
 
@@ -263,15 +274,21 @@ internal sealed class MauiImageButton : UIButton
 			: requestedRadius;
 	}
 
-	void OnRadiusChanged()
+	// Consume the framework notification before after-change observers run. A
+	// subsequent assignment is native-owned even if it writes the same value.
+	void OnRadiusChanging()
 	{
-		if (!_writingButtonRadius)
+		if (_expectingButtonRadiusNotification)
+			_expectingButtonRadiusNotification = false;
+		else
 			_ownsRadius = false;
 	}
 
-	void OnBackgroundRadiusChanged()
+	void OnBackgroundRadiusChanging()
 	{
-		if (!_writingBackgroundRadius)
+		if (_expectingBackgroundRadiusNotification)
+			_expectingBackgroundRadiusNotification = false;
+		else
 			_ownsBackgroundRadius = false;
 	}
 
