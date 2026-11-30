@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using AndroidX.CustomView.PoolingContainer;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -18,6 +19,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_itemContentView = itemContentView;
 			_template = template;
+
+			// The adapter keeps the view of a scrolled-out item parented while its holder is pooled;
+			// RecyclerView reports when it releases the holder's view from its pool
+			PoolingContainer.AddPoolingContainerListener(itemContentView, new PoolReleaseListener(this));
 		}
 
 		protected override void OnSelectedChanged()
@@ -42,6 +47,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			itemsView.RemoveLogicalChild(View);
 		}
 
+		void OnReleasedFromPool()
+		{
+			if (View?.Parent is not ItemsView itemsView)
+			{
+				return;
+			}
+
+			// When RecyclerView is detached from the window, it also releases its children and the
+			// holders it caches, and it reuses them later without binding them again. Only pooled or
+			// discarded holders have no binding adapter.
+			if (this.IsAlive() && BindingAdapter is not null)
+			{
+				return;
+			}
+
+			itemsView.RemoveLogicalChild(View);
+		}
+
 		public void Bind(object itemBindingContext, ItemsView itemsView,
 			Action<Size> reportMeasure = null, Size? size = null)
 		{
@@ -51,6 +74,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (templateChanging)
 			{
+				// The view is about to be replaced, so it can't stay behind as a logical child
+				if (View is not null && View.Parent == itemsView)
+				{
+					itemsView.RemoveLogicalChild(View);
+				}
+
 				// Clean up any content we're still holding on to
 				_itemContentView.Recycle();
 
@@ -84,7 +113,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				View.BindingContext = itemBindingContext;
 			}
 
-			itemsView.AddLogicalChild(View);
+			// A view that stayed parented while its holder was pooled only needs the new data
+			if (View.Parent != itemsView)
+			{
+				itemsView.AddLogicalChild(View);
+			}
 		}
 
 		protected override bool UseDefaultSelectionColor
@@ -127,6 +160,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return false;
+		}
+
+		sealed class PoolReleaseListener : Java.Lang.Object, IPoolingContainerListener
+		{
+			readonly TemplatedItemViewHolder _holder;
+
+			public PoolReleaseListener(TemplatedItemViewHolder holder)
+			{
+				_holder = holder;
+			}
+
+			public void OnRelease() => _holder.OnReleasedFromPool();
 		}
 	}
 }
