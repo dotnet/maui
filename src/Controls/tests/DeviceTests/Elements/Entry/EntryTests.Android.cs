@@ -187,13 +187,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task Material3NonSecureNativeTextEditRaisesOneTransformedChange()
+#if MATERIAL3_TEXT_TESTS
+		[Category("Material3Text")]
+		public Task Material3NonSecureNativeTextEditRaisesOneTransformedChange()
+		{
+			Assert.True(RuntimeFeature.IsMaterial3Enabled);
+			return AssertHandler2NativeEdit("D");
+		}
+#else
+		public Task UnmappedEntryHandler2PreservesRawEdit() => AssertHandler2NativeEdit("d");
+#endif
+
+		async Task AssertHandler2NativeEdit(string expected)
 		{
 			var entry = new Entry { TextTransform = TextTransform.Uppercase };
-			var expected = RuntimeFeature.IsMaterial3Enabled ? "D" : "d";
-
+			var source = new Entry();
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
 			await AttachAndRun<EntryHandler2>(entry, handler =>
 			{
+				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, Entry.HasMaterial3TextMapping);
 				var platformEntry = handler.PlatformView.EditText;
 				Assert.NotNull(platformEntry);
 				var changes = new List<string>();
@@ -204,6 +216,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(expected, platformEntry.Text);
 				Assert.Equal(expected, entry.Text);
+				Assert.Equal(expected, source.Text);
 				Assert.Equal(expected, Assert.Single(changes));
 			});
 		}

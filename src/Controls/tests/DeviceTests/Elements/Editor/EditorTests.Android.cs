@@ -139,18 +139,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+#if MATERIAL3_TEXT_TESTS
+		[Category("Material3Text")]
 		[InlineData(false, "d", "D")]
 		[InlineData(true, "aB", "aB")]
-		public async Task Material3EditorNativeEditRaisesOneTextChanged(bool password, string input, string transformed)
+		public Task Material3EditorNativeEditRaisesOneTextChanged(bool password, string input, string expected)
+		{
+			Assert.True(RuntimeFeature.IsMaterial3Enabled);
+			return AssertHandler2NativeEdit(password, input, expected);
+		}
+#else
+		[InlineData(false, "d")]
+		[InlineData(true, "aB")]
+		public Task UnmappedEditorHandler2PreservesRawEdit(bool password, string input) =>
+			AssertHandler2NativeEdit(password, input, input);
+#endif
+
+		async Task AssertHandler2NativeEdit(bool password, string input, string expected)
 		{
 			var editor = new Editor { TextTransform = TextTransform.Uppercase };
 			var source = new Entry();
 			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
-			// Run with UseMaterial3=true to exercise the Controls text remap.
-			var expected = RuntimeFeature.IsMaterial3Enabled ? transformed : input;
-
 			await AttachAndRun<EditorHandler2>(editor, handler =>
 			{
+				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, Editor.HasMaterial3TextMapping);
 				var platformEditor = handler.PlatformView;
 				if (password)
 					platformEditor.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;

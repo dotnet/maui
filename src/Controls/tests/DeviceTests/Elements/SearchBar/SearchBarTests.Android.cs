@@ -46,12 +46,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+#if MATERIAL3_TEXT_TESTS
+		[Category("Material3Text")]
+		[InlineData(true, true, false, "aB", "aB")]
+		[InlineData(true, false, false, "d", "D")]
+		[InlineData(true, false, true, "i", "\u0130")]
+#else
 		[InlineData(false, false, false, "aB", "AB")]
 		[InlineData(false, true, false, "aB", "AB")]
 		[InlineData(true, true, false, "aB", "aB")]
-		[InlineData(true, false, false, "d", "D")]
+		[InlineData(true, false, false, "d", "d")]
 		[InlineData(false, false, true, "i", "I")]
-		[InlineData(true, false, true, "i", "\u0130")]
+		[InlineData(true, false, true, "i", "i")]
+#endif
 		public async Task PlatformEditRespectsSearchBarHandlerAndKeyboard(bool material3, bool passwordKeyboard, bool customTransform, string input, string expectedText)
 		{
 			SearchBar searchBar = customTransform ? new TurkishSearchBar() : new SearchBar();
@@ -59,8 +66,9 @@ namespace Microsoft.Maui.DeviceTests
 			searchBar.TextTransform = TextTransform.Uppercase;
 			var source = new Entry();
 			searchBar.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
-			if (material3 != RuntimeFeature.IsMaterial3Enabled)
-				expectedText = input;
+#if MATERIAL3_TEXT_TESTS
+			Assert.True(RuntimeFeature.IsMaterial3Enabled);
+#endif
 
 			if (material3)
 				await AttachAndRun<SearchBarHandler2>(searchBar, handler => AssertPlatformEdit(handler.QueryEditor));
@@ -69,6 +77,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			void AssertPlatformEdit(EditText queryEditor)
 			{
+				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, SearchBar.HasMaterial3TextMapping);
+				if (!material3)
+					Assert.True(SearchBar.HasLegacyTextMapping);
 				Assert.NotNull(queryEditor);
 				var changes = new List<string>();
 				searchBar.TextChanged += (_, args) => changes.Add(args.NewTextValue);
@@ -92,14 +103,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+#if MATERIAL3_TEXT_TESTS
+		[Category("Material3Text")]
+		[InlineData(true, "aB")]
+#else
 		[InlineData(false, "AB")]
 		[InlineData(true, "aB")]
+#endif
 		public async Task NativeEditUsesInterfaceTextTransformOnlyForMaterial3(bool material3, string expected)
 		{
 			var searchBar = new InterfaceTransformSearchBar { TextTransform = TextTransform.Uppercase };
 			((ITextElement)searchBar).TextTransform = TextTransform.None;
-			if (material3 != RuntimeFeature.IsMaterial3Enabled)
-				expected = "aB";
+#if MATERIAL3_TEXT_TESTS
+			Assert.True(RuntimeFeature.IsMaterial3Enabled);
+#endif
 
 			if (material3)
 				await AttachAndRun<SearchBarHandler2>(searchBar, handler => AssertNativeEdit(handler.QueryEditor));
@@ -108,6 +125,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			void AssertNativeEdit(EditText queryEditor)
 			{
+				Assert.Equal(RuntimeFeature.IsMaterial3Enabled, SearchBar.HasMaterial3TextMapping);
+				if (!material3)
+					Assert.True(SearchBar.HasLegacyTextMapping);
 				Assert.NotNull(queryEditor);
 				var changes = new List<string>();
 				searchBar.TextChanged += (_, args) => changes.Add(args.NewTextValue);

@@ -17,6 +17,11 @@
     <ExcludeMicrosoftNetTestSdk>true</ExcludeMicrosoftNetTestSdk>
   </PropertyGroup>
 
+  <!-- Build and run the opt-in Android profile with -p:UseMaterial3=true -p:MauiTestFilter=Category=Material3Text. -->
+  <PropertyGroup Condition="$(TargetFramework.Contains('-android')) and '$(UseMaterial3)' == 'true'">
+    <DefineConstants>$(DefineConstants);MATERIAL3_TEXT_TESTS</DefineConstants>
+  </PropertyGroup>
+
   <Import Project="$(MauiSrcDirectory)Microsoft.Maui.TestUtils.DeviceTests.Runners.props" />
 
   <PropertyGroup>
