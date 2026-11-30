@@ -410,6 +410,20 @@ Microsoft.Maui.Controls.ImageLoadingState.Loading = 1 -> Microsoft.Maui.Controls
 ~static readonly Microsoft.Maui.Controls.Image.LoadingStateProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.Image.PlaceholderSourceProperty -> Microsoft.Maui.Controls.BindableProperty
 ~override Microsoft.Maui.Controls.UriImageSource.Cancel() -> System.Threading.Tasks.Task<bool>
+Microsoft.Maui.Controls.Xaml.XamlLineInfo
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(Microsoft.Maui.Controls.Xaml.XamlLineInfo other) -> bool
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.HasLineInfo() -> bool
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.LineNumber.get -> int
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.LinePosition.get -> int
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.XamlLineInfo() -> void
+Microsoft.Maui.Controls.Xaml.XamlLineInfo.XamlLineInfo(int linenumber, int lineposition) -> void
+Microsoft.Maui.Controls.Xaml.XamlParseException.XamlInfo.get -> Microsoft.Maui.Controls.Xaml.XamlLineInfo
+override Microsoft.Maui.Controls.Xaml.XamlLineInfo.GetHashCode() -> int
+static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator !=(Microsoft.Maui.Controls.Xaml.XamlLineInfo left, Microsoft.Maui.Controls.Xaml.XamlLineInfo right) -> bool
+static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Controls.Xaml.XamlLineInfo left, Microsoft.Maui.Controls.Xaml.XamlLineInfo right) -> bool
+~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
+~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
+~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
 Microsoft.Maui.Controls.BottomSheet
 Microsoft.Maui.Controls.BottomSheetDetent
 Microsoft.Maui.Controls.BottomSheetDetent.Equals(Microsoft.Maui.Controls.BottomSheetDetent? other) -> bool

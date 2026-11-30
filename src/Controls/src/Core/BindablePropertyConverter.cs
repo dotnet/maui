@@ -4,7 +4,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
-using System.Xml;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -49,7 +48,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 			return null;
 		}
 
-		return ConvertFrom(type, strValue.Substring(dotIndex + 1), null);
+		return ConvertFrom(type, strValue.Substring(dotIndex + 1), default);
 	}
 
 	public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
@@ -63,7 +62,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 	}
 
 #nullable disable
-	BindableProperty ConvertFrom(Type type, string propertyName, IXmlLineInfo lineinfo)
+	BindableProperty ConvertFrom(Type type, string propertyName, XamlLineInfo lineinfo)
 	{
 		var name = propertyName + "Property";
 		FieldInfo bpinfo = GetPropertyField(type, name);
@@ -106,7 +105,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 	static FieldInfo GetPropertyField(Type type, string fieldName)
 		=> type.GetField(fieldName, BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
 
-	Type FindTypeForVisualState(IProvideParentValues parentValueProvider, IXmlLineInfo lineInfo)
+	Type FindTypeForVisualState(IProvideParentValues parentValueProvider, XamlLineInfo lineInfo)
 	{
 		var parents = parentValueProvider.ParentObjects.ToList();
 
@@ -192,11 +191,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 			return null;
 		}
 
-		IXmlLineInfo lineinfo = null;
-		if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider xmlLineInfoProvider)
-		{
-			lineinfo = xmlLineInfoProvider.XmlLineInfo;
-		}
+		var lineinfo = XamlLineInfo.FromServiceProvider(serviceProvider);
 
 		string[] parts = value.Split('.');
 		Type type = null;

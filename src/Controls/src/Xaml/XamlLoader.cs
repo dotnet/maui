@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			var xaml = GetXamlForType(callingType, view, out var useDesignProperties);
 			if (string.IsNullOrEmpty(xaml))
-				throw new XamlParseException(string.Format("No embeddedresource found for {0}", callingType), new XmlLineInfo());
+				throw new XamlParseException(string.Format("No embeddedresource found for {0}", callingType), default(XamlLineInfo));
 
 			// Only the SourceGen fallback has already compiled the inline code.
 			var sourceGenFallback = xaml.IndexOf("Code", StringComparison.Ordinal) >= 0

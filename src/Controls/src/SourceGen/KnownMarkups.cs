@@ -380,7 +380,10 @@ internal class KnownMarkups
 			var resourcePath = $"\"{CSharpExpressionHelpers.EscapeForString(RDSourceConverter.GetResourcePath(source, rootTargetPath))}\"";
 			var assembly = $"typeof({context.RootType.ToFQDisplayString()}).Assembly";
 
-			var lineInfo = $"new global::Microsoft.Maui.Controls.Xaml.XmlLineInfo({((IXmlLineInfo)markupNode).LineNumber}, {((IXmlLineInfo)markupNode).LinePosition})";
+			var xmlLineInfo = (IXmlLineInfo)markupNode;
+			var lineInfo = xmlLineInfo.HasLineInfo()
+				? $"new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo({xmlLineInfo.LineNumber}, {xmlLineInfo.LinePosition})"
+				: "default(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo)";
 			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource({resourcePath}, {assembly}, {lineInfo})";
 			return true;
 		}

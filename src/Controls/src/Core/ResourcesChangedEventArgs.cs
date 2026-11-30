@@ -52,5 +52,10 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <param name="key">The resource key.</param>
 		/// <returns>The resolved value, or null if not found.</returns>
 		public object ResolveValue(string key) => _resolver?.Invoke(key);
+
+		static readonly Func<string, object> s_nullResolver = static _ => null;
+
+		// Equivalent to the ResolveValue method group, without allocating a delegate per listener.
+		internal Func<string, object> Resolver => _resolver ?? s_nullResolver;
 	}
 }
