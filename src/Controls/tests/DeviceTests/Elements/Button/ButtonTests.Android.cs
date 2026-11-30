@@ -32,6 +32,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Assert.Equal(GravityFlags.Bottom, handler.PlatformView.Gravity & GravityFlags.VerticalGravityMask);
 				button.HorizontalTextAlignment = TextAlignment.End;
+				Button.MapHorizontalTextAlignment(handler, button);
 				Assert.Equal(GravityFlags.Bottom, handler.PlatformView.Gravity & GravityFlags.VerticalGravityMask);
 			});
 		}
