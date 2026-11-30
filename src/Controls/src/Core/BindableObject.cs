@@ -893,10 +893,22 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			var propertyCount = _properties.Count;
-			if (propertyCount == 0)
+			// With no bound context, ApplyBinding would be a no-op for every context and could not run
+			// user code, so skipping the snapshot is equivalent.
+			bool hasBinding = false;
+			foreach (var context in _properties.Values)
+			{
+				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
+				{
+					hasBinding = true;
+					break;
+				}
+			}
+
+			if (!hasBinding)
 				return;
 
+			var propertyCount = _properties.Count;
 			if (propertyCount <= SmallStackedPropertyContexts)
 			{
 				SmallPropertyContextBuffer propertyContextBuffer = default;
@@ -924,6 +936,7 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyBindings(Span<BindablePropertyContext> propertyContexts, int propertyCount, bool fromBindingContextChanged)
 		{
+			// Snapshot every context: applying a binding can add contexts or bind an existing one.
 			var index = 0;
 			foreach (var propertyContext in _properties.Values)
 				propertyContexts[index++] = propertyContext;

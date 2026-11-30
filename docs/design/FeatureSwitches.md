@@ -17,7 +17,24 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostic for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
+| MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
 | MauiImageDownsamplingEnabled | Microsoft.Maui.RuntimeFeature.IsImageDownsamplingEnabled | When enabled (the default), on iOS and Mac Catalyst large images shown by an `Image` are decoded at the size they are displayed at, which uses much less memory. Images are decoded again (from the cache) when their view grows. Stream images and images with caching disabled cannot be read again, so they are only decoded smaller when the `Image` has an explicit `WidthRequest` and `HeightRequest`, and keep that resolution if the size later grows. Set to `false` to always decode images at their full size, for example when they are zoomed in. (Android already decodes images at the size of the view.) |
+
+## MauiEnableHotReload
+
+Hot Reload is a development-only feature. `MauiEnableHotReload=false` disables both
+legacy Hot Reload and incremental XAML Hot Reload, including when
+`EnableMauiIncrementalHotReload=true`. With trimming enabled, the corresponding
+runtime paths can be removed. Untrimmed Release builds disable the hooks but still
+contain the library IL. Debug builds retain Hot Reload by default; setting
+`EnableMauiIncrementalHotReload=false` alone still allows legacy Hot Reload.
+
+An untrimmed, non-AOT optimized build can explicitly opt back in with
+`MauiEnableHotReload=true` for a development scenario. Hot Reload still requires
+runtime metadata-update support; it is not supported with NativeAOT.
+
+Defaults are resolved after `Directory.Build.targets` so overrides there (including
+`Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
 
 ## Runtime settings
 
@@ -105,7 +122,9 @@ When this feature is disabled, any value set to [`SearchHandler.DisplayMemberNam
 
 For `partial` classes, the Controls source generator turns `[QueryProperty(...)]` attributes into an explicit implementation of `IQueryAttributable` at build time. The generated code sets the properties and converts the values without reflection.
 
-Classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail when their query properties are applied. The generator also skips classes with a handwritten `IQueryAttributable` implementation: remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. Existing implementations must also implement the new `ApplyQueryProperties` method.
+In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment or validation fallback.
+
+The generator also skips classes with a handwritten `IQueryAttributable` implementation. Remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. This is a .NET 12 breaking change for precompiled libraries and other referenced binaries that relied on runtime reflection: rebuild them as partial with the .NET MAUI 12 source generator enabled, or remove the attributes and handle the values in `IQueryAttributable.ApplyQueryAttributes`. The source generator does not inspect referenced types, and .NET MAUI does not retry or recover query-property generation at runtime.
 
 The `MAUI1201` analyzer warning reports classes that combine `[QueryProperty]` attributes with a handwritten `IQueryAttributable` implementation, including inherited implementations and attributes. The source generator skips these classes; handle their query properties manually or remove the interface implementation to use generated setters. Implementations emitted by the Controls source generator do not trigger this warning.
 
@@ -122,6 +141,8 @@ _Note: Prefer using the `TypeConverterAttribute` as it can help the trimmer achi
 ## _MauiBindingInterceptorsSupport
 
 When enabled, MAUI will enable a source generator which will identify calls to the `SetBinding<TSource, TProperty>(this BindableObject target, BindableProperty property, Func<TSource, TProperty> getter, ...)` methods and generate optimized bindings based on the lambda expression passed as the `getter` parameter.
+
+The BindingSourceGen assembly is still loaded as a dependency of the Controls source generator when this feature is disabled, but it emits no binding interceptor implementations.
 
 This feature is a counterpart of [XAML Compiled bindings](https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings).
 

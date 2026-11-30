@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			}
 
 			if (node is IXmlLineInfo xmlLineInfo)
-				IXmlLineInfoProvider = new XmlLineInfoProvider(xmlLineInfo);
+				Add(typeof(XamlLineInfo), XamlLineInfo.FromXmlLineInfo(xmlLineInfo));
 
 			IValueConverterProvider = defaultValueConverterProvider;
 
@@ -77,7 +77,23 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			set => services[typeof(IValueConverterProvider)] = value;
 		}
 
-		public object GetService(Type serviceType) => services.TryGetValue(serviceType, out var service) ? service : null;
+		public object GetService(Type serviceType)
+		{
+			if (services.TryGetValue(serviceType, out var service))
+				return service;
+
+			if (serviceType == typeof(IXmlLineInfoProvider)
+				&& services.TryGetValue(typeof(XamlLineInfo), out var xamlLineInfoService)
+				&& xamlLineInfoService is XamlLineInfo xamlLineInfo)
+				return new XmlLineInfoProvider(xamlLineInfo.ToXmlLineInfo());
+
+			if (serviceType == typeof(XamlLineInfo)
+				&& services.TryGetValue(typeof(IXmlLineInfoProvider), out var xmlLineInfoProviderService)
+				&& xmlLineInfoProviderService is IXmlLineInfoProvider xmlLineInfoProvider)
+				return XamlLineInfo.FromXmlLineInfo(xmlLineInfoProvider.XmlLineInfo);
+
+			return null;
+		}
 
 		public void Add(Type type, object service) => services.Add(type, service);
 	}
@@ -248,7 +264,9 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			IXmlLineInfo xmlLineInfo = null;
 			if (serviceProvider != null)
 			{
-				if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider lineInfoProvider)
+				if (serviceProvider.GetService(typeof(XamlLineInfo)) is XamlLineInfo xamlLineInfo)
+					xmlLineInfo = xamlLineInfo.ToXmlLineInfo();
+				else if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider lineInfoProvider)
 					xmlLineInfo = lineInfoProvider.XmlLineInfo;
 			}
 
@@ -359,7 +377,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				if (node.TryGetPropertyName(node.Parent, out XmlName name)
 					&& node.Parent is ElementNode parent
 					&& XamlParser.GetElementType(parent.XmlType,
-												 new XmlLineInfo(((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition),
+												 ((IXmlLineInfo)node).Clone(),
 												 context.RootElement.GetType().Assembly, true, out var xpe) is Type parentType
 					&& parentType.GetRuntimeProperties().FirstOrDefault(p => p.Name == name.LocalName) is PropertyInfo propertyInfo
 					&& propertyInfo.CustomAttributes.Any(ca => ca.AttributeType == typeof(DoesNotInheritDataTypeAttribute)))

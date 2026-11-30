@@ -74,7 +74,10 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
      */
     public static void stopUnfinishedLoad(@NonNull ImageView view) {
         onViewChanged(view);
+        stopCurrentLoad(view);
+    }
 
+    private static void stopCurrentLoad(@NonNull ImageView view) {
         MauiCustomViewTarget target = getCurrent(view);
         if (target == null) {
             return;
@@ -166,6 +169,7 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
         if (!deferred) {
             onViewChanged(this.view);
         }
+        stopCurrentLoad(this.view);
         this.view.setTag(CURRENT_TAG, new WeakReference<>(this));
         builder.into(this);
         this.startedRequest = getRequest();
@@ -178,7 +182,8 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
         if (failed)
             return;
 
-		this.view.setImageDrawable(placeholder);
+        // Glide also clears paused requests. Only an explicit stop or replacement completes a pending load.
+        this.view.setImageDrawable(placeholder);
     }
 
     @Override

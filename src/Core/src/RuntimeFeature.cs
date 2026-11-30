@@ -30,6 +30,7 @@ namespace Microsoft.Maui
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
+		const bool IsHotReloadEnabledByDefault = true;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
 		const bool IsImageDownsamplingEnabledByDefault = true;
 
@@ -130,6 +131,12 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsiOSShellHandlerEnabledByDefault;
+
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsHotReloadEnabled)}")]
+		internal static bool IsHotReloadEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsHotReloadEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsHotReloadEnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]

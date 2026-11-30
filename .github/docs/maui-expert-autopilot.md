@@ -38,7 +38,8 @@ head and does the next step:
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
-| Test run could not complete | Stop: comment, remove the label |
+| Test run could not complete (before this `/review autopilot`) | Request the tests again |
+| Test run could not complete (again) | Done: comment, remove the label; the result notes the tests could not run |
 
 Each step starts `maui-expert-autopilot` again when it finishes, while the PR has `s/autopilot-running`:
 

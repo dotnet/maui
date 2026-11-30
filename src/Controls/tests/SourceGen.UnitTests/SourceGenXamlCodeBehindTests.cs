@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
@@ -95,6 +98,77 @@ namespace Test
 		Assert.True(generated.Contains("Microsoft.Maui.Controls.Button MyButton", StringComparison.Ordinal));
 		Assert.True(generated.Contains("public partial class TestPage : global::Microsoft.Maui.Controls.ContentPage", StringComparison.Ordinal));
 
+	}
+
+	[Fact]
+	public void GeneratedLineInfoDoesNotReferenceSystemXmlReaderWriter()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<Label Text="{local:LegacyLineInfo}" />
+	<Label Text="{local:CurrentLineInfo}" />
+</ContentPage>
+""";
+		var code =
+"""
+using System;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+public partial class TestPage : ContentPage
+{
+	public TestPage() => InitializeComponent();
+}
+
+[RequireService([typeof(IXmlLineInfoProvider)])]
+public sealed class LegacyLineInfoExtension : IMarkupExtension<string>
+{
+	public string ProvideValue(IServiceProvider serviceProvider) => "Legacy";
+	object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+}
+
+[RequireService([typeof(XamlLineInfo)])]
+public sealed class CurrentLineInfoExtension : IMarkupExtension<string>
+{
+	public string ProvideValue(IServiceProvider serviceProvider) => "Current";
+	object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+}
+""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		var generated = result.Results.Single().GeneratedSources
+			.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)
+				&& !source.HintName.Contains("uc.xsg", StringComparison.OrdinalIgnoreCase))
+			.SourceText.ToString();
+
+		const string xamlService = ".Add(typeof(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo)";
+		Assert.Equal(2, generated.Split([xamlService], StringSplitOptions.None).Length - 1);
+		Assert.DoesNotContain("IXmlLineInfoProvider", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("XmlLineInfo", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("System.Xml", generated, StringComparison.Ordinal);
+
+		using var peStream = new MemoryStream();
+		var emitResult = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(peStream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+
+		peStream.Position = 0;
+		using var peReader = new PEReader(peStream);
+		var metadataReader = peReader.GetMetadataReader();
+		var assemblyReferences = metadataReader.AssemblyReferences
+			.Select(handle => metadataReader.GetString(metadataReader.GetAssemblyReference(handle).Name))
+			.ToArray();
+		Assert.DoesNotContain("System.Xml.ReaderWriter", assemblyReferences);
 	}
 
 	[Fact]

@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Hosting.Internal
 		HandlerCache GetCache()
 		{
 			var version = (InternalCollection as MauiServiceCollection)?.Version;
-			var generation = HotReload.MauiHotReloadHelper.HandlerCacheGeneration;
+			var generation = RuntimeFeature.IsHotReloadEnabled ? HotReload.MauiHotReloadHelper.HandlerCacheGeneration : 0;
 			var current = Volatile.Read(ref _cache);
 			if (version is not null && current is not null
 				&& current.CollectionVersion == version && current.HotReloadGeneration == generation)
@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			lock (_cacheLock)
 			{
 				version = (InternalCollection as MauiServiceCollection)?.Version;
-				generation = HotReload.MauiHotReloadHelper.HandlerCacheGeneration;
+				generation = RuntimeFeature.IsHotReloadEnabled ? HotReload.MauiHotReloadHelper.HandlerCacheGeneration : 0;
 				if (version is not null && _cache is not null
 					&& _cache.CollectionVersion == version && _cache.HotReloadGeneration == generation)
 					return _cache;
@@ -138,7 +138,8 @@ namespace Microsoft.Maui.Hosting.Internal
 				&& exactDescriptor is not null
 				&& GetService(type, implementationFactoryServiceProvider) is IElementHandler exactHandler)
 			{
-				HotReload.MauiHotReloadHelper.RegisterHandlerType(exactDescriptor, exactHandler.GetType());
+				if (RuntimeFeature.IsHotReloadEnabled)
+					HotReload.MauiHotReloadHelper.RegisterHandlerType(exactDescriptor, exactHandler.GetType());
 				return exactHandler;
 			}
 
@@ -170,7 +171,8 @@ namespace Microsoft.Maui.Hosting.Internal
 				&& assignedDescriptor is not null
 				&& GetService(serviceType, implementationFactoryServiceProvider) is IElementHandler assignedHandler)
 			{
-				HotReload.MauiHotReloadHelper.RegisterHandlerType(assignedDescriptor, assignedHandler.GetType());
+				if (RuntimeFeature.IsHotReloadEnabled)
+					HotReload.MauiHotReloadHelper.RegisterHandlerType(assignedDescriptor, assignedHandler.GetType());
 				return assignedHandler;
 			}
 
@@ -245,7 +247,7 @@ namespace Microsoft.Maui.Hosting.Internal
 		/// activates it from the registration it installed, or returns <see langword="null"/> if there is none.
 		/// </summary>
 		IElementHandler? CreatePendingReplacementHandler(Type viewType, Type handlerType, IServiceProvider implementationFactoryServiceProvider) =>
-			HotReload.MauiHotReloadHelper.TryApplyPendingHandlerReplacement(InternalCollection, viewType, handlerType)
+			RuntimeFeature.IsHotReloadEnabled && HotReload.MauiHotReloadHelper.TryApplyPendingHandlerReplacement(InternalCollection, viewType, handlerType)
 				&& InternalCollection.TryGetService(viewType, out ServiceDescriptor? replacementDescriptor)
 				&& replacementDescriptor is not null
 					? GetService(viewType, implementationFactoryServiceProvider) as IElementHandler
@@ -259,7 +261,7 @@ namespace Microsoft.Maui.Hosting.Internal
 		Type? GetDefaultHandlerType(
 			Type viewType,
 			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type handlerType) =>
-			HotReload.MauiHotReloadHelper.TryApplyPendingHandlerReplacement(InternalCollection, viewType, handlerType)
+			RuntimeFeature.IsHotReloadEnabled && HotReload.MauiHotReloadHelper.TryApplyPendingHandlerReplacement(InternalCollection, viewType, handlerType)
 				? GetHandlerType(viewType)
 				: handlerType;
 
