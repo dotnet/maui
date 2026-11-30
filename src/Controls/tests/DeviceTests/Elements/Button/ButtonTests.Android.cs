@@ -77,6 +77,8 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = handler.PlatformView;
+				platform.Gravity = GravityFlags.End | GravityFlags.Bottom;
+				platform.TextAlignment = global::Android.Views.TextAlignment.ViewEnd;
 				var originalGravity = platform.Gravity;
 				var originalTextAlignment = platform.TextAlignment;
 				button.HorizontalTextAlignment = TextAlignment.Start;
