@@ -219,11 +219,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3, false)]
-		[InlineData(10, true)]
-		public async Task CornerRadiusUpdatePreservesCustomGradientRadius(int gradientRadius, bool useCustomButtonRadius)
+		[InlineData(3, false, false)]
+		[InlineData(10, true, false)]
+		[InlineData(10, false, true)]
+		[InlineData(10, true, true)]
+		public async Task CornerRadiusUpdatePreservesCustomGradientRadius(int gradientRadius, bool useCustomButtonRadius, bool clipsGradient)
 		{
 			var checkMappedGradientRadius = false;
+			var conditionalGradientWrites = 0;
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
 			{
 				[nameof(IImageButton.Background)] = (handler, view) =>
@@ -233,7 +236,20 @@ namespace Microsoft.Maui.DeviceTests
 						layer => layer.Name == "MauiBackgroundLayer");
 					if (checkMappedGradientRadius)
 						Assert.Equal(10, (double)layer.CornerRadius, Precision);
-					layer.CornerRadius = gradientRadius;
+					if (clipsGradient)
+					{
+						layer.MasksToBounds = true;
+						// The arranged remap already has this radius: no native write to observe.
+						if ((double)layer.CornerRadius != gradientRadius)
+						{
+							conditionalGradientWrites++;
+							layer.CornerRadius = gradientRadius;
+						}
+					}
+					else
+					{
+						layer.CornerRadius = gradientRadius;
+					}
 				}
 			};
 
@@ -259,9 +275,12 @@ namespace Microsoft.Maui.DeviceTests
 				LayoutImageButton(handler);
 				// Replace the layer after arrangement to guarantee the stock mapper writes 10 first.
 				checkMappedGradientRadius = true;
+				conditionalGradientWrites = 0;
 				handler.UpdateValue(nameof(IImageButton.Background));
 				var background = Assert.Single(handler.PlatformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(clipsGradient, background.MasksToBounds);
+				Assert.Equal(0, conditionalGradientWrites);
 				Assert.Equal(gradientRadius, (double)background.CornerRadius, Precision);
 				Assert.Equal(useCustomButtonRadius ? 3 : 10, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 
