@@ -336,6 +336,12 @@ namespace Microsoft.Maui.Handlers
 
 				await webView.EnsureCoreWebView2Async(env, options);
 
+				// The control can be closed or disconnected while initialization is in flight.
+				if (webView.CoreWebView2 is null)
+				{
+					return false;
+				}
+
 				webView.CoreWebView2.Settings.AreDevToolsEnabled = Handler?.DeveloperTools.Enabled ?? false;
 				webView.CoreWebView2.Settings.IsWebMessageEnabled = true;
 
@@ -365,10 +371,11 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(WebView2 platformView)
 			{
 				platformView.WebMessageReceived -= OnWebMessageReceived;
-				platformView.CoreWebView2.WebResourceRequested -= OnWebResourceRequested;
 
+				// CoreWebView2 is null until initialization completes and again after the control is closed.
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
 				{
+					webView2.WebResourceRequested -= OnWebResourceRequested;
 					webView2.Stop();
 				}
 
