@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using WinRT;
 
 namespace Microsoft.Maui.ApplicationModel.DataTransfer
 {
@@ -71,29 +69,12 @@ namespace Microsoft.Maui.ApplicationModel.DataTransfer
 
 	static class DataTransferManagerHelper
 	{
-		[ComImport]
-		[Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8")]
-		[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-		public interface IDataTransferManagerInterop
-		{
-			IntPtr GetForWindow([In] IntPtr appWindow, [In] ref Guid riid);
-			void ShowShareUIForWindow(IntPtr appWindow);
-		}
+		// Uses the CsWinRT-generated IDataTransferManagerInterop projection instead of a
+		// [ComImport] interface, which is not supported by NativeAOT.
+		public static DataTransferManager GetDataTransferManager(IntPtr appWindow) =>
+			DataTransferManagerInterop.GetForWindow(appWindow);
 
-		public static DataTransferManager GetDataTransferManager(IntPtr appWindow)
-		{
-			var interop = DataTransferManager.As<IDataTransferManagerInterop>();
-			Guid id = new Guid(0xa5caee9b, 0x8708, 0x49d1, 0x8d, 0x36, 0x67, 0xd2, 0x5a, 0x8d, 0xa0, 0x0c);
-			IntPtr result;
-			result = interop.GetForWindow(appWindow, id);
-			DataTransferManager dataTransferManager = MarshalInterface<DataTransferManager>.FromAbi(result);
-			return (dataTransferManager);
-		}
-
-		public static void ShowShare(IntPtr appWindow)
-		{
-			var interop = DataTransferManager.As<IDataTransferManagerInterop>();
-			interop.ShowShareUIForWindow(appWindow);
-		}
+		public static void ShowShare(IntPtr appWindow) =>
+			DataTransferManagerInterop.ShowShareUIForWindow(appWindow);
 	}
 }
