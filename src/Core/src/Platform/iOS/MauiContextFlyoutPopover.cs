@@ -160,6 +160,8 @@ namespace Microsoft.Maui.Platform
 			button.PerformPrimaryAction();
 		}
 
+		[SupportedOSPlatform("ios17.4")]
+		[SupportedOSPlatform("maccatalyst17.4")]
 		UIMenu CreateNativeMenu(List<List<MenuEntry>> sections, IMauiContext context)
 		{
 			var groups = new UIMenuElement[sections.Count];
@@ -189,12 +191,13 @@ namespace Microsoft.Maui.Platform
 						var actionReference = new WeakReference<UIAction>(mappedAction);
 						// Keep the registered handler's action and customizations behind the presentation guards.
 						var action = UIAction.Create(mappedAction.Title,
-							mappedAction.Image, mappedAction.Identifier, _ =>
+							mappedAction.Image, mappedAction.Identifier, selectedAction =>
 						{
 							if (owner.TryGetTarget(out var presenter) &&
 								entryReference.TryGetTarget(out var currentEntry) &&
 								actionReference.TryGetTarget(out var currentAction))
-								presenter.ActivateNative(currentEntry, currentAction);
+								presenter.ActivateNative(currentEntry, currentAction,
+									(selectedAction.Attributes & UIMenuElementAttributes.KeepsMenuPresented) != 0);
 						});
 						action.Attributes = mappedAction.Attributes |
 							(entry.IsEnabled ? 0 : UIMenuElementAttributes.Disabled);
@@ -209,7 +212,7 @@ namespace Microsoft.Maui.Platform
 			return UIMenu.Create(groups);
 		}
 
-		void ActivateNative(MenuEntry entry, UIAction? action)
+		void ActivateNative(MenuEntry entry, UIAction? action, bool keepsMenuPresented)
 		{
 			if (_closing || _nativeSections is null || _nativeActionInvoked || !entry.IsEnabled || entry.Children is not null || action is null ||
 				entry.Element.Handler?.PlatformView != action ||
@@ -223,7 +226,15 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			_nativeActionInvoked = true;
-			_nativeButton.SendAction(action);
+			try
+			{
+				_nativeButton.SendAction(action);
+			}
+			finally
+			{
+				if (keepsMenuPresented)
+					_nativeActionInvoked = false;
+			}
 		}
 
 		void ObserveUnload(UIView target)

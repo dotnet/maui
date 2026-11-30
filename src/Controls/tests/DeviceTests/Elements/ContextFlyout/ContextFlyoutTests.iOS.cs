@@ -743,6 +743,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ProgrammaticNativeMenuAllowsActionsAfterKeepPresentedSelection()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			SetupBuilder();
+			var keepClicks = 0;
+			var dismissClicks = 0;
+			var keep = new MenuFlyoutItem { Text = "Keep open" };
+			keep.Clicked += (_, _) => keepClicks++;
+			var dismiss = new MenuFlyoutItem { Text = "Dismiss" };
+			dismiss.Clicked += (_, _) => dismissClicks++;
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { keep, dismiss });
+			var originalMapper = MenuFlyoutItemHandler.Mapper;
+			var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+			mapper.AppendToMapping("KeepPresented", (handler, item) =>
+			{
+				if (ReferenceEquals(item, keep))
+					Assert.IsType<UIAction>(handler.PlatformView).Attributes |= UIMenuElementAttributes.KeepsMenuPresented;
+			});
+			MenuFlyoutItemHandler.Mapper = mapper;
+			try
+			{
+				await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+				{
+					try
+					{
+						FlyoutBase.ShowContextFlyout(label);
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						var actions = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children)).Children;
+						var keepAction = Assert.IsType<UIAction>(actions[0]);
+						var dismissAction = Assert.IsType<UIAction>(actions[1]);
+						Assert.True(keepAction.Attributes.HasFlag(UIMenuElementAttributes.KeepsMenuPresented));
+						button.SendAction(keepAction);
+						button.SendAction(keepAction);
+						button.SendAction(dismissAction);
+						button.SendAction(dismissAction);
+						Assert.Equal(2, keepClicks);
+						Assert.Equal(1, dismissClicks);
+					}
+					finally
+					{
+						ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+					}
+				});
+			}
+			finally
+			{
+				MenuFlyoutItemHandler.Mapper = originalMapper;
+			}
+		}
+
+		[Fact]
 		public async Task ProgrammaticNativeMenuPreservesSectionsAndGuardsActions()
 		{
 			SetupBuilder();
