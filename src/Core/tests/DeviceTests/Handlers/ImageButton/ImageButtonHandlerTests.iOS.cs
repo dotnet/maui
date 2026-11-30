@@ -191,9 +191,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task FirstWrappedRadiusAliasPreservesConditionalOverride(bool useIndexer)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task FirstWrappedRadiusAliasPreservesConditionalOverride(bool useIndexer, bool invokeDirectly)
 		{
 			const string alias = "RefreshRadius";
 			var radiusKey = nameof(IButtonStroke.CornerRadius);
@@ -219,7 +221,12 @@ namespace Microsoft.Maui.DeviceTests
 				var button = handler.PlatformView;
 				button.Bounds = new CGRect(0, 0, 20, 20);
 				imageButton.CornerRadius = 30;
-				handler.UpdateValue(alias);
+				if (!invokeDirectly)
+					handler.UpdateValue(alias);
+				else if (useIndexer)
+					mapper[alias](handler, imageButton);
+				else
+					mapper.GetProperty(alias)!(handler, imageButton);
 				Assert.Equal(30, observed, Precision);
 				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
 				button.Bounds = new CGRect(0, 0, 40, 40);

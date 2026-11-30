@@ -626,6 +626,28 @@ namespace Microsoft.Maui
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 
+		private protected static void InvokeRadiusComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
+		{
+			if (handler is not Handlers.IImageButtonHandler || ReferenceEquals(t_radiusComposition.Handler, handler))
+			{
+				mapping?.Invoke(handler, view);
+				return;
+			}
+
+			var previous = t_radiusComposition;
+			t_radiusComposition = (handler, null);
+			try
+			{
+				mapping?.Invoke(handler, view);
+			}
+			finally
+			{
+				var button = t_radiusComposition.Button;
+				t_radiusComposition = previous;
+				button?.EndCornerRadiusMapping();
+			}
+		}
+
 		private protected static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
 		{
 			if (key != nameof(IButtonStroke.CornerRadius) ||
@@ -772,7 +794,7 @@ namespace Microsoft.Maui
 				Action<IElementHandler, IElement> mapping =
 #if IOS || MACCATALYST
 					index > 0 && _key != nameof(IButtonStroke.CornerRadius)
-						? (handler, view) => InvokeComposition(index, handler, view)
+						? (handler, view) => InvokeRadiusComposition(GetMappingAt(index), handler, view)
 						:
 #endif
 					(handler, view) => GetMappingAt(index)?.Invoke(handler, view);
@@ -786,31 +808,6 @@ namespace Microsoft.Maui
 
 				_registeredMappings[index] = _owner._mapper.TryGetValue(_key, out var registered) ? registered : null;
 			}
-
-#if IOS || MACCATALYST
-			void InvokeComposition(int index, IElementHandler handler, IElement view)
-			{
-				var mapping = GetMappingAt(index);
-				if (handler is not Handlers.IImageButtonHandler || ReferenceEquals(t_radiusComposition.Handler, handler))
-				{
-					mapping?.Invoke(handler, view);
-					return;
-				}
-
-				var previous = t_radiusComposition;
-				t_radiusComposition = (handler, null);
-				try
-				{
-					mapping?.Invoke(handler, view);
-				}
-				finally
-				{
-					var button = t_radiusComposition.Button;
-					t_radiusComposition = previous;
-					button?.EndCornerRadiusMapping();
-				}
-			}
-#endif
 
 			/// <summary>
 			/// Gets the mapping as it was after the app customizations recorded up to <paramref name="sequence"/>.
@@ -1183,8 +1180,9 @@ namespace Microsoft.Maui
 			set => Add(key, value);
 		}
 
-		public void Add(string key, Action<TViewHandler, TVirtualView> action) =>
-			SetPropertyCore(key, (h, v) =>
+		public void Add(string key, Action<TViewHandler, TVirtualView> action)
+		{
+			Action<IElementHandler, IElement> mapping = (h, v) =>
 			{
 				if (v is TVirtualView vv)
 				{
@@ -1194,7 +1192,15 @@ namespace Microsoft.Maui
 				{
 					UpdateChainedProperty(key, h, v);
 				}
-			});
+			};
+#if IOS || MACCATALYST
+			// A new alias may be invoked directly, before it has a MappingCustomization.
+			if (typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView)) && key != nameof(IButtonStroke.CornerRadius))
+				SetPropertyCore(key, (h, v) => InvokeRadiusComposition(mapping, h, v));
+			else
+#endif
+				SetPropertyCore(key, mapping);
+		}
 	}
 
 	public class PropertyMapper<TVirtualView> : PropertyMapper<TVirtualView, IElementHandler>
