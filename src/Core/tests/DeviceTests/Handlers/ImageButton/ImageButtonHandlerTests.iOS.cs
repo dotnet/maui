@@ -693,6 +693,37 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task DirectStockCornerRadiusMapperPreservesNativeRadius(bool customizeRadius)
+		{
+			var paddingUpdates = 0;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IImageButton.Padding), (_, _) => paddingUpdates++);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				var previousPaddingUpdates = paddingUpdates;
+				ImageButtonHandler.MapCornerRadius(handler, imageButton);
+				var radiusSeen = (double)button.Layer.CornerRadius;
+				if (customizeRadius && radiusSeen != 10)
+					button.Layer.CornerRadius = 10;
+
+				Assert.Equal(30, radiusSeen, Precision);
+				Assert.Equal(previousPaddingUpdates + 1, paddingUpdates);
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(customizeRadius ? 10 : 30, (double)button.Layer.CornerRadius, Precision);
+
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task NestedBackgroundUpdateClampsBeforeReturningToAlias(bool mapRadiusFirst)
 		{
 			const string alias = "RefreshBackground";

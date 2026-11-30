@@ -41,10 +41,22 @@ internal sealed class MauiImageButton : UIButton
 
 	internal void SetCornerRadius(int radius)
 	{
+		// A bare public mapper call is a native assignment, not a managed mapping.
+		if (_cornerRadiusMappingDepth == 0)
+		{
+			if (radius >= 0)
+			{
+				_ownsRadius = false;
+				Layer.CornerRadius = radius;
+			}
+
+			return;
+		}
+
 		_requestedRadius = radius;
 		_backgroundRequestedRadius = radius;
 		_ownsRadius = true;
-		if (_cornerRadiusMappingDepth != 0 && radius >= 0 && Handle != IntPtr.Zero)
+		if (radius >= 0 && Handle != IntPtr.Zero)
 		{
 			_clampAfterMapping = true;
 			WriteButtonCornerRadius(Layer, radius);

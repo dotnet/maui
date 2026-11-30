@@ -82,6 +82,12 @@ namespace Microsoft.Maui.Handlers
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 
+		/// <summary>Maps the corner radius and updates the ImageButton's padding.</summary>
+		/// <remarks>
+		/// A standalone call sets the native radius without enabling automatic clamping.
+		/// The registered corner radius mapping, invoked through <see cref="IElementHandler.UpdateValue"/>,
+		/// manages clamping as the button resizes.
+		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
 			if (handler.PlatformView is MauiImageButton imageButton)
