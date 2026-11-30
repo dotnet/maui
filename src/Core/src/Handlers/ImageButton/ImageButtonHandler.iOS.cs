@@ -1,5 +1,4 @@
 ﻿using System;
-using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -23,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIButton CreatePlatformView()
 		{
-			var platformView = new UIButton(UIButtonType.System)
+			var platformView = new MauiImageButton
 			{
 				ClipsToBounds = true
 			};
@@ -45,17 +44,6 @@ namespace Microsoft.Maui.Handlers
 			base.DisconnectHandler(platformView);
 
 			SourceLoader.Reset();
-		}
-
-		public override void PlatformArrange(Rect rect)
-		{
-			var previousSize = ContainerView?.Bounds.Size ?? PlatformView.Bounds.Size;
-			base.PlatformArrange(rect);
-			ContainerView?.LayoutIfNeeded();
-			if (previousSize != (ContainerView?.Bounds.Size ?? PlatformView.Bounds.Size))
-			{
-				UpdateValue(nameof(IButtonStroke.CornerRadius));
-			}
 		}
 
 		//TODO : Make it public in NET 11.
@@ -96,11 +84,10 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
-			if (buttonStroke.CornerRadius >= 0 && handler.PlatformView is { } platformView)
-			{
-				platformView.Layer.CornerRadius = platformView.Layer.GetEffectiveCornerRadius(buttonStroke.CornerRadius);
-				platformView.UpdateBackgroundLayerCornerRadius(buttonStroke.CornerRadius);
-			}
+			if (handler.PlatformView is MauiImageButton imageButton)
+				imageButton.SetCornerRadius(buttonStroke.CornerRadius);
+			else
+				handler.PlatformView?.UpdateCornerRadius(buttonStroke);
 
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
