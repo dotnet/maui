@@ -494,7 +494,15 @@ jobs:
             fi
             # The agent authored only the difference from Git's own merge.
             FROM="$(git merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-            git diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${NEW}" > /tmp/regenerated.patch
+            # The reviewed patch leaves out PublicAPI.Unshipped.txt files the base deleted (setup deletes them too).
+            EXCL=()
+            while IFS= read -r F; do
+              [[ "${F}" =~ (^|/)PublicAPI\.Unshipped\.txt$ ]] || continue
+              git cat-file -e "${NEW}:${F}" 2>/dev/null && continue
+              git cat-file -e "${BASE_SHA}:${F}" 2>/dev/null && continue
+              EXCL+=(":(exclude)${F}")
+            done < <(git diff --name-only --no-renames "${FROM}" "${NEW}")
+            git diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${NEW}" -- . "${EXCL[@]}" > /tmp/regenerated.patch
           else
             # Plain commits on the PR head.
             git merge-base --is-ancestor "${PR_HEAD}" "${NEW}" || { echo "::error::${NEW} does not build on ${PR_HEAD}."; exit 1; }
@@ -503,6 +511,8 @@ jobs:
             git format-patch --stdout --no-signature --no-stat --no-renames --full-index "${PR_HEAD}..${NEW}" > /tmp/regenerated.patch
           fi
           # Threat detection reviewed exactly this change.
+          # An empty patch may be left out of the artifact; it can only match an empty regenerated patch.
+          [ -f /tmp/autopilot-agent/aw-autopilot-publish.patch ] || : > /tmp/autopilot-agent/aw-autopilot-publish.patch
           if ! cmp -s /tmp/regenerated.patch /tmp/autopilot-agent/aw-autopilot-publish.patch; then
             echo "::error::The commits don't match the patch threat detection reviewed."; exit 1
           fi
@@ -1060,7 +1070,16 @@ post-steps:
           echo "HEAD is not a merge of ${BASE_SHA} into ${PR_HEAD}; nothing to publish."; exit 0
         fi
         FROM="$(G merge-tree --write-tree --no-messages "${PR_HEAD}" "${BASE_SHA}" | head -1 || true)"
-        G diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${HEAD}" > "${OUT}/publish.patch"
+        # Git's own merge keeps a PublicAPI.Unshipped.txt the base deleted, so the merge deleting it would look like
+        # a deleted API baseline to threat detection. Setup deletes those files; leave them out of the reviewed patch.
+        EXCL=()
+        while IFS= read -r F; do
+          [[ "${F}" =~ (^|/)PublicAPI\.Unshipped\.txt$ ]] || continue
+          G cat-file -e "${HEAD}:${F}" 2>/dev/null && continue
+          G cat-file -e "${BASE_SHA}:${F}" 2>/dev/null && continue
+          EXCL+=(":(exclude)${F}")
+        done < <(G diff --name-only --no-renames "${FROM}" "${HEAD}")
+        G diff --no-ext-diff --no-textconv --no-color --no-renames --full-index "${FROM}" "${HEAD}" -- . "${EXCL[@]}" > "${OUT}/publish.patch"
         G update-ref refs/autopilot/new "${HEAD}"
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}" "^${BASE_SHA}"
       else
