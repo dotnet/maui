@@ -4,10 +4,7 @@ using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
 
-// NOTE: warning disabled for netstandard projects
-#pragma warning disable 0436
 using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute;
-#pragma warning restore 0436
 
 namespace Microsoft.Maui.Controls
 {

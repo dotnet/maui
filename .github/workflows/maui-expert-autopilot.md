@@ -848,6 +848,10 @@ steps:
       if [ "${SOURCE}" = "conflicts" ]; then
         # PublicAPI.Unshipped.txt entries are a set: base entries, plus the PR's added ones, minus its removed ones.
         for FILE in $(git diff --name-only --diff-filter=U | grep -E '(^|/)PublicAPI\.Unshipped\.txt$' || true); do
+          # The base deleted the file (for example a removed target framework): its API list goes with it.
+          if ! git cat-file -e ":${BASE_STAGE}:${FILE}" 2>/dev/null; then git rm -q -f -- "${FILE}"; continue; fi
+          # The PR deleted the file: keep the base's entries.
+          if ! git cat-file -e ":${PR_STAGE}:${FILE}" 2>/dev/null; then git show ":${BASE_STAGE}:${FILE}" > "${FILE}"; git add -- "${FILE}"; continue; fi
           git show ":1:${FILE}" > /tmp/api-base 2>/dev/null || : > /tmp/api-base
           git show ":${BASE_STAGE}:${FILE}" > /tmp/api-ours
           git show ":${PR_STAGE}:${FILE}" > /tmp/api-pr

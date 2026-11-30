@@ -35,20 +35,21 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, "Can't resolve properties with xml namespace prefix.");
 			return null;
 		}
-		string[] parts = strValue.Split('.');
-		if (parts.Length != 2)
+		int dotIndex = strValue.IndexOf('.', StringComparison.Ordinal);
+		if (dotIndex < 0 || strValue.AsSpan(dotIndex + 1).Contains('.'))
 		{
 			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {value}. Accepted syntax is Type.PropertyName.");
 			return null;
 		}
-		Type? type = GetControlType(parts[0]);
+		string typeName = strValue.Substring(0, dotIndex);
+		Type? type = GetControlType(typeName);
 		if (type == null)
 		{
-			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {parts[0]}.");
+			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {typeName}.");
 			return null;
 		}
 
-		return ConvertFrom(type, parts[1], null);
+		return ConvertFrom(type, strValue.Substring(dotIndex + 1), null);
 	}
 
 	public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)

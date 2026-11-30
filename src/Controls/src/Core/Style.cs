@@ -182,12 +182,7 @@ namespace Microsoft.Maui.Controls
 
 			lock (_targets)
 			{
-#if NETSTANDARD2_0
-				_targets.Remove(bindable);
-				_targets.Add(bindable, specificity);
-#else
 				_targets.AddOrUpdate(bindable, specificity);
-#endif
 			}
 
 			if (BaseResourceKey != null)
@@ -380,12 +375,7 @@ namespace Microsoft.Maui.Controls
 				((IStyle)basedOn).Apply(bindable, specificity.AsBaseStyle());
 			}
 
-#if NETSTANDARD2_0
-			specificities.Remove(bindable);
-			specificities.Add(bindable, specificity);
-#else
 			specificities.AddOrUpdate(bindable, specificity);
-#endif
 
 			foreach (Setter setter in Setters)
 				setter.Apply(bindable, specificity);
