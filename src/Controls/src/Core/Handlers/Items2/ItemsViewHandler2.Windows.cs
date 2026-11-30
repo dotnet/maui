@@ -516,15 +516,17 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// CV2 uses ItemContainer + ElementWrapper, not ItemContentControl.
-			// Check both types to handle CV1 and CV2 handlers correctly.
-			foreach (var itemContainer in PlatformView.GetChildren<ItemContainer>())
+			// Search only the outer repeater; the header, footer, and empty view can host nested CollectionViews.
+			if (PlatformView is MauiItemsView { ItemsRepeaterControl: { } repeater })
 			{
-				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+				foreach (var itemContainer in repeater.GetChildren<ItemContainer>())
 				{
-					wrapper.ReleaseContent();
-					mauiView.DisconnectHandlers();
-					VirtualView.RemoveLogicalChild(mauiView);
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+					{
+						wrapper.ReleaseContent();
+						mauiView.DisconnectHandlers();
+						VirtualView.RemoveLogicalChild(mauiView);
+					}
 				}
 			}
 

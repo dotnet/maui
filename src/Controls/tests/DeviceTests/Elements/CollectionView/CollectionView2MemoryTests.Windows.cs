@@ -236,6 +236,64 @@ public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingItemsSourcePreservesHeaderCollectionRows(bool clearSourceFirst)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var header = new CollectionView
+		{
+			HeightRequest = 80,
+			ItemsSource = new[] { "Header item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 240,
+			Header = header,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+		{
+			await AssertEventually(() => header.Handler is CollectionViewHandler2 headerHandler &&
+				GetFirstRow(handler)?.Content is not null &&
+				GetFirstRow(headerHandler)?.Content is not null);
+			var headerHandler = Assert.IsType<CollectionViewHandler2>(header.Handler);
+			var oldRow = Assert.IsType<ElementWrapper>(GetFirstRow(handler));
+			var headerRow = Assert.IsType<ElementWrapper>(GetFirstRow(headerHandler));
+			var headerView = Assert.IsType<Label>(headerRow.VirtualView);
+			var headerContent = headerRow.Content;
+			var headerViewHandler = headerView.Handler;
+
+			if (clearSourceFirst)
+				collectionView.ItemsSource = null;
+			collectionView.ItemsSource = new[] { "Replacement item" };
+
+			Assert.Null(oldRow.VirtualView);
+			Assert.Null(oldRow.Content);
+			Assert.Same(headerView, headerRow.VirtualView);
+			Assert.Same(headerContent, headerRow.Content);
+			Assert.Same(headerViewHandler, headerView.Handler);
+
+			await AssertEventually(() => GetFirstRow(handler) is
+				{ Content: not null, VirtualView: Label { BindingContext: "Replacement item" } });
+			Assert.Same(headerRow, GetFirstRow(headerHandler));
+			Assert.Same(headerContent, headerRow.Content);
+		});
+
+		static ElementWrapper GetFirstRow(CollectionViewHandler2 handler) =>
+			((MauiItemsView)handler.PlatformView).ItemsRepeaterControl?.TryGetElement(0) is
+				Microsoft.UI.Xaml.Controls.ItemContainer { Child: ElementWrapper wrapper } ? wrapper : null;
+	}
+
 	sealed class DisconnectTrackingLayoutHandler : LayoutHandler
 	{
 		public ElementWrapper ItemWrapper { get; set; }
