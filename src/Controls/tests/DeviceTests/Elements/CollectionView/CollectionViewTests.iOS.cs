@@ -565,6 +565,71 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("View")]
+		[InlineData("Template")]
+		[InlineData("String")]
+		public async Task FooterFollowsEmptyViewUntilThereAreItems(string footer)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				EmptyView = new Label { Text = "Empty" },
+			};
+
+			switch (footer)
+			{
+				case "View":
+					collectionView.Footer = new Label { Text = "Footer" };
+					break;
+				case "Template":
+					collectionView.FooterTemplate = new DataTemplate(() => new Label { Text = "Footer" });
+					break;
+				default:
+					collectionView.Footer = "Footer";
+					break;
+			}
+
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				var nativeCollectionView = platformView as UICollectionView
+					?? platformView.Subviews.OfType<UICollectionView>().First();
+
+				UIView FooterView() => nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+				UIView EmptyView() => nativeCollectionView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+
+				// The footer is created in a layout pass and positioned in the next one.
+				void Layout()
+				{
+					nativeCollectionView.SetNeedsLayout();
+					nativeCollectionView.LayoutIfNeeded();
+				}
+
+				await AssertEventually(() =>
+				{
+					Layout();
+					return FooterView() is { } footerView && EmptyView() is { } emptyView
+						&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5;
+				});
+
+				items.Add("Item");
+				await AssertEventually(() =>
+				{
+					Layout();
+					return EmptyView() is null && FooterView() is { } footerView
+						&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5;
+				});
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ItemsSourceGroupedClearDoestCrash(bool clearItems)
