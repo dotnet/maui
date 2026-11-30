@@ -154,6 +154,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		//https://github.com/dotnet/maui/issues/26208
+		public void RemovingResourceFallsBackToAncestorOrUnsetsValue()
+		{
+			var label = new Label();
+			var layout = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "OUTER" } },
+				Content = new ContentView
+				{
+					Resources = new ResourceDictionary { { "foo", "INNER" } },
+					Content = label,
+				},
+			};
+			label.SetDynamicResource(Label.TextProperty, "foo");
+			Assert.Equal("INNER", label.Text);
+
+			((ContentView)layout.Content).Resources.Remove("foo");
+			Assert.Equal("OUTER", label.Text);
+
+			layout.Resources.Remove("foo");
+			Assert.Equal(Label.TextProperty.DefaultValue, label.Text);
+
+			layout.Resources.Add("foo", "AGAIN");
+			Assert.Equal("AGAIN", label.Text);
+		}
+
+		[Fact]
 		public void ReparentResubscribe()
 		{
 			var layout0 = new ContentView { Resources = new ResourceDictionary { { "foo", "FOO" } } };

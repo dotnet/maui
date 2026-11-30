@@ -309,7 +309,11 @@ namespace Microsoft.Maui.Controls
 
 		bool ICollection<KeyValuePair<string, object>>.Remove(KeyValuePair<string, object> item)
 		{
-			return ((ICollection<KeyValuePair<string, object>>)_innerDictionary).Remove(item);
+			if (!((ICollection<KeyValuePair<string, object>>)_innerDictionary).Remove(item))
+				return false;
+
+			OnKeysChanged(new[] { item.Key });
+			return true;
 		}
 
 		/// <summary>Adds a key-value pair to the dictionary.</summary>
@@ -382,7 +386,13 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> if the key existed and was removed; otherwise, <see langword="false"/>.</returns>
 		public bool Remove(string key)
 		{
-			return _innerDictionary.Remove(key) || (_mergedInstance?.Remove(key) ?? false);
+			if (_innerDictionary.Remove(key))
+			{
+				OnKeysChanged(new[] { key });
+				return true;
+			}
+
+			return _mergedInstance?.Remove(key) ?? false;
 		}
 
 		/// <summary>Gets the collection of values stored in the dictionary.</summary>

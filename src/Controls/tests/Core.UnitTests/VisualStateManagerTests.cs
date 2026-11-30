@@ -654,6 +654,77 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		//https://github.com/dotnet/maui/issues/26208
+		public void RemovingImplicitStyleUnappliesItsVisualStateSetters()
+		{
+			static Style CreateStyle(Color normal) => new Style(typeof(Button))
+			{
+				Setters = {
+					new Setter {
+						Property = VisualStateManager.VisualStateGroupsProperty,
+						Value = new VisualStateGroupList {
+							new VisualStateGroup {
+								Name = CommonStatesGroupName,
+								States = {
+									new VisualState {
+										Name = NormalStateName,
+										Setters = { new Setter { Property = VisualElement.BackgroundProperty, Value = new SolidColorBrush(normal) } }
+									},
+									new VisualState { Name = "PointerOver" },
+								}
+							}
+						}
+					},
+				}
+			};
+
+			Application.Current.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = {
+					new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue },
+					new Setter {
+						Property = VisualStateManager.VisualStateGroupsProperty,
+						Value = new VisualStateGroupList {
+							new VisualStateGroup {
+								Name = CommonStatesGroupName,
+								States = {
+									new VisualState { Name = NormalStateName },
+									new VisualState { Name = DisabledStateName },
+								}
+							}
+						}
+					},
+				}
+			});
+
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			Application.Current.MainPage = page;
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+
+			page.Resources.Add(CreateStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			page.Resources.Add(CreateStyle(Colors.Green));
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+			page.Resources.Add(CreateStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(VisualElement.BackgroundColorProperty.DefaultValue, button.BackgroundColor);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Fact]
 		//https://github.com/dotnet/maui/issues/6857
 		public void VSMFromStyleAreUnApplied()
 		{

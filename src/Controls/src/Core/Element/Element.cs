@@ -900,14 +900,20 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void OnResourcesChangedKeys(IEnumerable<string> keys)
 		{
-			OnResourcesChangedKeys(keys, key =>
+			OnResourcesChangedKeys(keys, key => TryResolveResource(key, out var v) ? v : null);
+		}
+
+		bool TryResolveResource(string key, out object value)
+		{
+			// Style class keys need to be merged across the entire parent chain,
+			// not just return the first match from TryGetResource.
+			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
 			{
-				// Style class keys need to be merged across the entire parent chain,
-				// not just return the first match from TryGetResource.
-				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
-					return this.GetMergedStyleClassResource(key);
-				return this.TryGetResource(key, out var v) ? v : null;
-			});
+				value = this.GetMergedStyleClassResource(key);
+				return value is not null;
+			}
+
+			return this.TryGetResource(key, out value);
 		}
 
 		/// <summary>
@@ -954,7 +960,20 @@ namespace Microsoft.Maui.Controls
 				// Only now do we look up the value - on demand
 				object value = resolver(key);
 				if (value == null)
-					continue;
+				{
+					// The key may have been removed from the dictionary that raised the change. Re-resolve it
+					// through this element's chain so it falls back to an ancestor's resource, or unset the
+					// values it provided when no resource matches anymore (#26208)
+					if (!TryResolveResource(key, out value))
+					{
+						foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
+							ClearValue(changedResource.Item1, changedResource.Item2);
+						continue;
+					}
+
+					if (value == null)
+						continue;
+				}
 
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
