@@ -296,6 +296,78 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void HandlersChangedDuringRaiseOnlyAffectLaterRaises()
+		{
+			var wem = new WeakEventManager();
+			var calls = new System.Collections.Generic.List<string>();
+			EventHandler? second = null;
+			EventHandler added = (s, e) => calls.Add("added");
+			EventHandler first = (s, e) =>
+			{
+				calls.Add("first");
+				wem.RemoveEventHandler(second, "Test");
+				wem.AddEventHandler(added, "Test");
+			};
+			second = (s, e) => calls.Add("second");
+			wem.AddEventHandler(first, "Test");
+			wem.AddEventHandler(second, "Test");
+
+			wem.HandleEvent(this, EventArgs.Empty, "Test");
+			Assert.Equal(new[] { "first", "second" }, calls);
+
+			calls.Clear();
+			wem.RemoveEventHandler(first, "Test");
+			wem.HandleEvent(this, EventArgs.Empty, "Test");
+			Assert.Equal(new[] { "added" }, calls);
+		}
+
+		[Fact]
+		public void CollectedSubscribersAreRemovedAndOthersStillRaisedInOrder()
+		{
+			var source = new TestEventSource();
+			var calls = new System.Collections.Generic.List<int>();
+			EventHandler h1 = (s, e) => calls.Add(1);
+			EventHandler h3 = (s, e) => calls.Add(3);
+
+			source.TestEvent += h1;
+			new Action(() => new TestSubscriber().Subscribe(source))();
+			source.TestEvent += h3;
+			source.TestEvent += Handler;
+			new Action(() => new TestSubscriber().Subscribe(source))();
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+
+			int beforeRun = s_count;
+			source.FireTestEvent();
+
+			Assert.Equal(new[] { 1, 3 }, calls);
+			Assert.True(s_count > beforeRun);
+			Assert.Equal(3, source.EventHandlerCount);
+			GC.KeepAlive(h1);
+			GC.KeepAlive(h3);
+		}
+
+		[Fact]
+		public void HandlerExceptionPropagatesAndDoesNotKeepSubscribersAlive()
+		{
+			var source = new TestEventSource();
+			WeakReference? wr = null;
+			new Action(() =>
+			{
+				var ts = new TestSubscriber();
+				wr = new WeakReference(ts);
+				ts.Subscribe(source);
+				Assert.IsType<Exception>(Assert.Throws<TargetInvocationException>(source.FireTestEvent).InnerException);
+			})();
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+
+			Assert.False(wr?.IsAlive);
+		}
+
+		[Fact]
 		public void VerifyPropertyChanged()
 		{
 			//Arrange

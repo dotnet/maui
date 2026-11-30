@@ -659,22 +659,12 @@ namespace Microsoft.Maui.Controls
 			public string Route => baseShellItem.Route;
 		}
 
-#if NETSTANDARD
-		sealed class OperatingSystem
-		{
-			public static bool IsAndroid() => false;
-			public static bool IsIOS() => false;
-			public static bool IsMacCatalyst() => false;
-			public static bool IsWindows() => false;
-		}
-#endif
 	}
 
 	public interface IQueryAttributable
 	{
 		void ApplyQueryAttributes(IDictionary<string, object> query);
 
-#if !NETSTANDARD
 #nullable enable
 		/// <summary>Applies query properties using generated code when available.</summary>
 		/// <param name="query">The current query parameters.</param>
@@ -683,6 +673,5 @@ namespace Microsoft.Maui.Controls
 		void ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) =>
 			QueryPropertyConversion.ApplyLegacyQueryProperties(this, query, previousQuery);
 #nullable disable
-#endif
 	}
 }

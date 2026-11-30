@@ -403,6 +403,14 @@ Select an exact device, not a shared default/booted device. The native host acce
 `MauiTestFilter=Category=Shell` or
 `MauiTestFilter=SkipCategories=CollectionView,Shell,HybridWebView`.
 
+HybridWebView device-test helpers allow 60 seconds for page readiness and 25
+seconds for status polling, including time spent awaiting each JavaScript
+evaluation. Test operations have a separate 60-second limit. On Windows,
+initialization errors are reported by `EvaluateJavaScriptAsync`; inspect the
+inner exception for WebView2's native controller-creation error. Successful
+completion of WinUI's `EnsureCoreWebView2Async` alone does not establish that
+`CoreWebView2` was created.
+
 ```bash
 # Android: substitute the serial of your emulator
 dotnet test --project src/Core/tests/DeviceTests/Core.DeviceTests.csproj --configuration Release --framework net11.0-android --device emulator-5554 --report-trx --results-directory artifacts/TestResults/Core-android -p:RuntimeIdentifier=android-x64

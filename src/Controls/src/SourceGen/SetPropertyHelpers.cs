@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
@@ -1079,23 +1080,7 @@ static class SetPropertyHelpers
 		else
 			writer.WriteLine("null,");
 
-		if (handlers.Count == 0)
-		{
-			writer.WriteLine($"null));");
-		}
-		else
-		{
-			writer.WriteLine($"new global::System.Tuple<global::System.Func<{sourceTypeName}, object>, string>[] {{");
-			writer.Indent++;
-			for (int i = 0; i < handlers.Count; i++)
-			{
-				var handler = handlers[i];
-				var comma = i < handlers.Count - 1 ? "," : "";
-				writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
-			}
-			writer.Indent--;
-			writer.WriteLine($"}}));");
-		}
+		AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context: null, compilation);
 		writer.Indent -= 2;
 
 		if (hasCaptures)
@@ -1186,25 +1171,7 @@ static class SetPropertyHelpers
 				}
 			}
 
-			// Generate handlers array
-			if (handlers.Count == 0)
-			{
-				writer.WriteLine($"null));");
-			}
-			else
-			{
-				writer.WriteLine($"new global::System.Tuple<global::System.Func<{sourceTypeName}, object>, string>[] {{");
-				writer.Indent++;
-				for (int i = 0; i < handlers.Count; i++)
-				{
-					var handler = handlers[i];
-					var comma = i < handlers.Count - 1 ? "," : "";
-					// Lambda parameter is always __source, body is the parent expression
-					writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
-				}
-				writer.Indent--;
-				writer.WriteLine($"}}));");
-			}
+			AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation);
 			writer.Indent -= 2;
 		}
 
@@ -1214,6 +1181,116 @@ static class SetPropertyHelpers
 			writer.WriteLine("}");
 		}
 	}
+
+	/// <summary>
+	/// Writes the arguments of an expression binding that describe the observed properties, and closes the binding.
+	/// The subscriber reads the same objects, in the same order, as the handlers of the legacy constructor did, with
+	/// null-conditional access after reference types, so that a null object or a member that throws in one member chain of
+	/// the expression doesn't stop the binding from observing the other chains. Objects whose type can't notify property
+	/// changes aren't observed.
+	/// </summary>
+	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation)
+	{
+		var statements = GetExpressionListeners(handlers, dataType, context, compilation);
+		writer.WriteLine($"{handlers.Count},");
+		if (statements.Count == 0)
+		{
+			writer.WriteLine("null));");
+			return;
+		}
+
+		writer.WriteLine($"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) =>");
+		writer.WriteLine("{");
+		writer.Indent++;
+		if (!dataType.IsValueType || IsNullableValueType(dataType))
+			writer.WriteLine("if (__source is null) return;");
+		foreach (var statement in statements)
+			writer.WriteLine(statement);
+		writer.Indent--;
+		writer.WriteLine("}));");
+	}
+
+	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)
+	{
+		const string source = "__source";
+		var statements = new List<string>();
+		var parts = 0;
+		foreach (var handler in handlers)
+		{
+			var propertyName = CSharpExpressionHelpers.EscapeForString(handler.PropertyName);
+			if (handler.ParentExpression == source)
+			{
+				if (dataType.MayNotifyPropertyChanged())
+					statements.Add($"__listeners.Listen({source}, \"{propertyName}\");");
+				continue;
+			}
+
+			// An owner whose type can't be resolved, such as a member of a dynamic object, is read as the handler of the
+			// legacy constructor read it, and observed.
+			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType))
+			{
+				expression = handler.ParentExpression;
+				ownerType = null;
+			}
+
+			if (ownerType?.MayNotifyPropertyChanged() ?? true)
+			{
+				// A member that throws doesn't stop the binding from observing the other member chains of the expression.
+				// The local is an object, so that a dynamic member doesn't make the call on the ref struct dynamic.
+				var part = $"__part{++parts}";
+				statements.Add($"object? {part};");
+				statements.Add($"try {{ {part} = {expression}; }} catch (global::System.Exception) {{ {part} = null; }}");
+				statements.Add($"__listeners.Listen({part}, \"{propertyName}\");");
+			}
+			else
+			{
+				statements.Add($"try {{ _ = {expression}; }} catch (global::System.Exception) {{ }}");
+			}
+		}
+
+		return statements;
+	}
+
+	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,
+	// which throws when there's no value.
+	static bool TryGetOwnerExpression(string parentExpression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string expression, out ITypeSymbol? ownerType)
+	{
+		const string source = "__source";
+		expression = source;
+		ownerType = dataType;
+		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))
+			return false;
+
+		var path = string.Empty;
+		var liftNext = false;
+		foreach (var segment in parentExpression.Substring(source.Length + 1).Split('.'))
+		{
+			if (!SyntaxFacts.IsValidIdentifier(segment))
+				return false;
+
+			path = path.Length == 0 ? segment : $"{path}.{segment}";
+			var memberType = ResolveExpressionType(path, dataType, context, compilation);
+			if (memberType is null)
+				return false;
+
+			if (segment == "Value" && IsNullableValueType(ownerType))
+			{
+				liftNext = true;
+			}
+			else
+			{
+				expression += liftNext || (expression != source && ownerType.IsReferenceType) ? $"?.{segment}" : $".{segment}";
+				liftNext = false;
+			}
+
+			ownerType = memberType;
+		}
+
+		return true;
+	}
+
+	static bool IsNullableValueType(ITypeSymbol type)
+		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 
 	/// <summary>
 	/// Resolves the result type of a C# expression by walking the property chain on the dataType.

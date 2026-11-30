@@ -94,6 +94,155 @@ public static class BindingCodeWriter
 		return builder.ToString();
 	}
 
+	/// <summary>
+	/// Writes the <c>listenerCount</c> and <c>subscriber</c> arguments of the typed binding constructor.
+	/// </summary>
+	/// <remarks>
+	/// The subscriber reads the same objects, in the same order, as the handlers of the legacy constructor did: every
+	/// object is read from the source on its own, and a <see langword="null"/> object ends the path. It doesn't observe
+	/// objects whose type can't notify property changes, which also saves boxing value types.
+	/// </remarks>
+	/// <returns>The number of parts at the start of the path whose values the subscriber reads.</returns>
+	public static int AppendSubscriber(IndentedTextWriter writer, BindingInvocationDescription binding)
+	{
+		var positions = GetListenerPositions(binding);
+		var statements = new List<string>();
+		var prefixLength = 0;
+		var locals = 0;
+		foreach (var position in positions)
+		{
+			if (position.PrefixLength == 0)
+			{
+				if (position.Listen)
+				{
+					statements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+				}
+
+				continue;
+			}
+
+			prefixLength = Math.Max(prefixLength, position.PrefixLength);
+			if (position.Listen && position.Kind == ValueKind.Value)
+			{
+				statements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
+			}
+			else if (position.Listen)
+			{
+				var local = $"part{++locals}";
+				statements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
+				statements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
+			}
+			else if (position.Kind == ValueKind.Value)
+			{
+				statements.Add($"_ = {position.Expression};");
+			}
+			else
+			{
+				statements.Add($"if ({NullableExpression(position)} is null) return;");
+			}
+		}
+
+		writer.WriteLine($"listenerCount: {positions.Count},");
+		if (statements.Count == 0)
+		{
+			writer.Write("subscriber: null");
+			return 0;
+		}
+
+		writer.WriteLine($"subscriber: static ({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>");
+		writer.WriteLine("{");
+		writer.Indent++;
+
+		if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
+		{
+			writer.WriteLine("if (source is null) return;");
+		}
+
+		foreach (var statement in statements)
+		{
+			writer.WriteLine(statement);
+		}
+
+		writer.Indent--;
+		writer.Write("}");
+		return prefixLength;
+
+		static string NullableExpression(ListenerPosition position)
+			=> position.Kind == ValueKind.Unknown ? $"(object?)({position.Expression})" : position.Expression;
+	}
+
+	static List<ListenerPosition> GetListenerPositions(BindingInvocationDescription binding)
+	{
+		var positions = new List<ListenerPosition>();
+		var expression = "source";
+		TypeDescription? type = binding.SourceType;
+		var kind = GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false);
+		var lifted = false;
+		var forceConditionalAccess = false;
+
+		for (int i = 0; i < binding.Path.Length; i++)
+		{
+			var part = binding.Path[i];
+			var listen = type?.MayNotifyPropertyChanged ?? true;
+
+			// Make binding react for PropertyChanged events on indexer itself
+			if ((part is ConditionalAccess { Part: var innerPart } ? innerPart : part) is IndexAccess indexAccess)
+			{
+				positions.Add(new ListenerPosition(expression, i, kind, indexAccess.DefaultMemberName, listen));
+			}
+
+			// Some parts don't have a property name, so they aren't observed (for example casts)
+			if (part.PropertyName is string propertyName)
+			{
+				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen));
+			}
+
+			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess ? new ConditionalAccess(part) : part;
+			expression = AccessExpressionBuilder.ExtendExpression(expression, nextPart);
+			forceConditionalAccess = part is Cast;
+			(type, kind, lifted) = GetResult(nextPart, lifted);
+		}
+
+		return positions;
+	}
+
+	// The type of the expression that reads a part, and whether it continues a null-conditional access.
+	static (TypeDescription? Type, ValueKind Kind, bool Lifted) GetResult(IPathPart part, bool lifted) => part switch
+	{
+		Cast { TargetType: var targetType } => (targetType, targetType.IsValueType ? ValueKind.NullableValue : ValueKind.Reference, false),
+		ConditionalAccess { Part: var innerPart } => GetResult(innerPart, lifted: true),
+		MemberAccess { Kind: not null, IsGetterAccessible: false } member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted: false), false),
+		MemberAccess member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted), lifted),
+		IndexAccess index => (index.ResultType, GetValueKind(index.ResultType, index.IsValueType, lifted), lifted),
+		_ => (null, ValueKind.Unknown, lifted),
+	};
+
+	static ValueKind GetValueKind(TypeDescription? type, bool isValueType, bool lifted)
+	{
+		if (!(type?.IsValueType ?? isValueType))
+		{
+			return ValueKind.Reference;
+		}
+
+		if (lifted || type?.IsNullable == true)
+		{
+			return ValueKind.NullableValue;
+		}
+
+		return type is null ? ValueKind.Unknown : ValueKind.Value;
+	}
+
+	enum ValueKind
+	{
+		Reference,
+		NullableValue,
+		Value,
+		// A value type that may or may not be nullable.
+		Unknown,
+	}
+
+	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyName, bool Listen);
+
 	public sealed class BindingInterceptorCodeBuilder : IDisposable
 	{
 		private StringWriter _stringWriter;
@@ -174,9 +323,7 @@ public static class BindingCodeWriter
 					setter,
 				""");
 			Indent();
-			Append("handlers: ");
-
-			AppendHandlersArray(binding);
+			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
 			Append(")");
 			Unindent();
 
@@ -199,7 +346,7 @@ public static class BindingCodeWriter
 				throw new ArgumentOutOfRangeException(nameof(binding.MethodType));
 			}
 
-			AppendUnsafeAccessors(binding);
+			AppendUnsafeAccessors(binding, subscriberPrefixLength);
 
 			Unindent();
 			AppendLine('}');
@@ -333,57 +480,6 @@ public static class BindingCodeWriter
 			AppendLine("};");
 		}
 
-		private void AppendHandlersArray(BindingInvocationDescription binding)
-		{
-			AppendLine($"new global::System.Tuple<global::System.Func<{binding.SourceType}, object?>, string>[]");
-			AppendLine('{');
-
-			Indent();
-
-			string nextExpression = "source";
-			bool forceConditonalAccessToNextPart = false;
-			foreach (var part in binding.Path)
-			{
-				var previousExpression = nextExpression;
-				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
-				forceConditonalAccessToNextPart = part is Cast;
-
-				// Make binding react for PropertyChanged events on indexer itself
-				if (part is IndexAccess indexAccess)
-				{
-					AppendLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
-				}
-				else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
-				{
-					AppendLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
-				}
-
-				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
-				if (part.PropertyName is string propertyName)
-				{
-					AppendLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
-				}
-			}
-			Unindent();
-
-			Append('}');
-
-			static IPathPart MaybeWrapInConditionalAccess(IPathPart part, bool forceConditonalAccess)
-			{
-				if (!forceConditonalAccess)
-				{
-					return part;
-				}
-
-				return part switch
-				{
-					MemberAccess memberAccess => new ConditionalAccess(memberAccess),
-					IndexAccess indexAccess => new ConditionalAccess(indexAccess),
-					_ => part,
-				};
-			}
-		}
-
 		private void AppendBindingPropertySetters(BindingPropertyFlags propertyFlags)
 		{
 			// Skip initializer block entirely if no properties need to be set
@@ -416,14 +512,15 @@ public static class BindingCodeWriter
 			Append('}');
 		}
 
-		private void AppendUnsafeAccessors(BindingInvocationDescription binding)
+		private void AppendUnsafeAccessors(BindingInvocationDescription binding, int subscriberPrefixLength)
 		{
 			// Append unsafe accessors as local methods for members with inaccessible accessors
-			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
-
-			foreach (var member in membersWithInaccessibleAccessors)
+			for (int i = 0; i < binding.Path.Length; i++)
 			{
-				AppendBlankLine();
+				if (binding.Path[i] is not MemberAccess { HasInaccessibleAccessor: true } member)
+				{
+					continue;
+				}
 
 				// Members with inaccessible accessors must have MemberType and ContainingType populated
 				// by PathParser during source analysis
@@ -432,25 +529,33 @@ public static class BindingCodeWriter
 					throw new InvalidOperationException($"Member '{member.MemberName}' with inaccessible accessor must have MemberType and ContainingType populated.");
 				}
 
+				bool isLastPart = i == binding.Path.Length - 1;
+				bool isWritable = binding.SetterOptions.IsWritable;
+
+				// The value of a member is read by the subscriber when it leads to an observed object, by the setter
+				// when it leads to the last part, and by generated getters. Unused local functions cause warnings.
+				bool needsGetter = i < subscriberPrefixLength || (!isLastPart && isWritable) || binding.RequiresAllUnsafeGetters;
+
 				if (member.Kind == AccessorKind.Field)
 				{
-					AppendUnsafeFieldAccessor(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+					if (needsGetter || isWritable)
+					{
+						AppendBlankLine();
+						AppendUnsafeFieldAccessor(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+					}
 				}
 				else if (member.Kind == AccessorKind.Property)
 				{
-					bool isLastPart = member.Equals(binding.Path.Last());
-					bool needsGetterForLastPart = binding.RequiresAllUnsafeGetters;
-
-					if (!member.IsGetterAccessible && (!isLastPart || needsGetterForLastPart))
+					if (!member.IsGetterAccessible && needsGetter)
 					{
-						// we don't need the unsafe getter if the item is the very last part of the path
-						// because we don't need to access its value while constructing the handlers array
+						AppendBlankLine();
 						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 
-					if (!member.IsSetterAccessible && isLastPart && binding.SetterOptions.IsWritable)
+					if (!member.IsSetterAccessible && isLastPart && isWritable)
 					{
 						// We only need the unsafe setter if the item is the very last part of the path
+						AppendBlankLine();
 						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 				}
@@ -459,7 +564,6 @@ public static class BindingCodeWriter
 					throw new ArgumentException(nameof(member.Kind));
 				}
 			}
-
 		}
 
 		private void AppendUnsafeFieldAccessor(string fieldName, string memberType, string containingType)
