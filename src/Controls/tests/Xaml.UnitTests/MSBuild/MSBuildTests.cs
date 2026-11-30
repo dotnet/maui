@@ -10,7 +10,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml.Linq;
 using Xunit;
-using Xunit.Abstractions;
 using static Microsoft.Maui.Controls.MSBuild.UnitTests.MSBuildXmlExtensions;
 using IOPath = System.IO.Path;
 
@@ -46,7 +45,6 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 					x:Class=""Microsoft.Maui.Controls.Xaml.UnitTests.CustomView"">
 					<Label x:Name=""label0""/>
 				</ContentView>";
-
 		}
 
 		class Css
@@ -90,21 +88,9 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			intermediateDirectory = IOPath.Combine(tempDirectory, "obj", "Debug", GetTfm());
 			Directory.CreateDirectory(tempDirectory);
 
-			// Find the Directory.Build files - they handle both local and Helix via MSBuild conditions
-			string props, targets;
-			if (AssemblyInfoTests.IsRunningOnHelix())
-			{
-				// On Helix, the test DLL directory contains the MSBuild folder with our files
-				var msbuildDir = IOPath.Combine(testDirectory, "MSBuild");
-				props = IOPath.Combine(msbuildDir, "_Directory.Build.props");
-				targets = IOPath.Combine(msbuildDir, "_Directory.Build.targets");
-			}
-			else
-			{
-				// Local development - find from repo root
-				props = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine("src", "Controls", "tests", "Xaml.UnitTests", "MSBuild", "_Directory.Build.props"));
-				targets = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine("src", "Controls", "tests", "Xaml.UnitTests", "MSBuild", "_Directory.Build.targets"));
-			}
+			var msbuildDir = AssemblyInfoTests.GetMSBuildTestsPath();
+			var props = IOPath.Combine(msbuildDir, "_Directory.Build.props");
+			var targets = IOPath.Combine(msbuildDir, "_Directory.Build.targets");
 
 			if (!File.Exists(props))
 			{
@@ -380,6 +366,46 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			AssertExists(IOPath.Combine(intermediateDirectory, "test.dll"), nonEmpty: true);
 			// XAML inflation no longer rewrites IL or produces a compiler stamp.
 			AssertDoesNotExist(IOPath.Combine(intermediateDirectory, "XamlC.stamp"));
+		}
+
+		[Theory]
+		[InlineData(null, true)]
+		[InlineData("Microsoft.Maui.Controls.SourceGen.dll", false)]
+		[InlineData("Microsoft.Maui.Controls.BindingSourceGen.dll", false)]
+		[InlineData("Microsoft.Maui.Core.HybridWebViewSourceGen.dll", false)]
+		[InlineData("Microsoft.Maui.Resizetizer.dll", false)]
+		[InlineData("Microsoft.Maui.Controls.Build.Tasks.props", false)]
+		[InlineData("Microsoft.Maui.Controls.Build.Tasks.targets", false)]
+		public void InTreeReadinessRequiresControlsGeneratorAndResizetizer(string missingFile, bool ready)
+		{
+			SetUp();
+			var buildTasksDirectory = IOPath.Combine(tempDirectory, "buildtasks");
+			Directory.CreateDirectory(buildTasksDirectory);
+			string[] files = [
+				"Microsoft.Maui.Core.props",
+				"Microsoft.Maui.Controls.Build.Tasks.props",
+				"Microsoft.Maui.Resizetizer.props",
+				"Microsoft.Maui.Core.targets",
+				"Microsoft.Maui.Controls.Build.Tasks.targets",
+				"Microsoft.Maui.Core.After.targets",
+				"Microsoft.Maui.Resizetizer.targets",
+				"Microsoft.Maui.Controls.SourceGen.dll",
+				"Microsoft.Maui.Controls.BindingSourceGen.dll",
+				"Microsoft.Maui.Core.HybridWebViewSourceGen.dll",
+				"Microsoft.Maui.Resizetizer.dll",
+			];
+			foreach (var file in files.Where(file => file != missingFile))
+				File.WriteAllText(IOPath.Combine(buildTasksDirectory, file), file.EndsWith(".dll", StringComparison.Ordinal) ? "" : "<Project />");
+
+			var project = NewProject();
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+			var buildTasksPath = buildTasksDirectory.Replace('\\', '/') + "/";
+			var log = Build(projectFile, target: "VerifyMauiBuildTasksBuilt",
+				additionalArgs: $"-p:_MauiBuildTasksLocation=\"{buildTasksPath}\"", shouldSucceed: ready, command: "msbuild");
+
+			if (!ready)
+				Assert.Contains("the required MSBuild tasks are not yet built", log, StringComparison.Ordinal);
 		}
 
 		[Theory]

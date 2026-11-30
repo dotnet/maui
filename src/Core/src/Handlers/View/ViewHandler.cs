@@ -1,4 +1,4 @@
-using Microsoft.Maui.Graphics;
+﻿using Microsoft.Maui.Graphics;
 using System.Diagnostics;
 #if __IOS__ || MACCATALYST
 using PlatformView = UIKit.UIView;
@@ -79,21 +79,41 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			};
+			}.WithFrameworkMappingsSealed();
+
+		// MAUI's own transform mappings, captured right after ViewMapper is built and before app code can append to or
+		// replace them (ViewMapper is mutable). The animation engine coalesces one frame's transform updates into one
+		// platform rebuild only for properties still mapped to these; a customized mapping runs as usual.
+		// Declared before BuiltInTransformMappings: static initializers run in textual order.
+		internal static readonly string[] TransformMappingKeys =
+		{
+			nameof(IView.TranslationX), nameof(IView.TranslationY), nameof(IView.Scale), nameof(IView.ScaleX), nameof(IView.ScaleY),
+			nameof(IView.Rotation), nameof(IView.RotationX), nameof(IView.RotationY), nameof(IView.AnchorX), nameof(IView.AnchorY),
+		};
+
+		internal static readonly System.Action<IElementHandler, IElement>?[] BuiltInTransformMappings = CaptureTransformMappings();
+
+		static System.Action<IElementHandler, IElement>?[] CaptureTransformMappings()
+		{
+			var mappings = new System.Action<IElementHandler, IElement>?[TransformMappingKeys.Length];
+			for (var i = 0; i < mappings.Length; i++)
+				mappings[i] = ViewMapper.GetProperty(TransformMappingKeys[i]);
+			return mappings;
+		}
 
 		/// <summary>
 		/// A dictionary that maps the virtual view commands to their platform view counterparts.
 		/// </summary>
 		/// <remarks>The concept or a command mapper is very similar to the property mapper with
 		/// the addition that you can provide extra data in the form of arguments with the command mapper.</remarks>
-		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new()
+		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new CommandMapper<IView, IViewHandler>()
 		{
 			[nameof(IView.InvalidateMeasure)] = MapInvalidateMeasure,
 			[nameof(IView.Frame)] = MapFrame,
 			[nameof(IView.ZIndex)] = MapZIndex,
 			[nameof(IView.Focus)] = MapFocus,
 			[nameof(IView.Unfocus)] = MapUnfocus,
-		};
+		}.WithFrameworkMappingsSealed();
 
 		bool _hasContainer;
 
