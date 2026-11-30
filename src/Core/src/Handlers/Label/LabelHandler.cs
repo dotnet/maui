@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiLabel;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatTextView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBlock;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS)
+#elif !PLATFORM || !IOS
 using PlatformView = System.Object;
 #endif
 
@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(ILabel.Background)] = MapBackground,
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
 		{

@@ -18,9 +18,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (path.OriginalString.StartsWith("..", StringComparison.Ordinal) && shell?.CurrentState != null)
 			{
-				var pathAndQueryString = path.OriginalString.Split(new[] { '?' }, 2);
-				string pathPart = pathAndQueryString[0];
-				string queryString = (pathAndQueryString.Length > 1) ? $"?{pathAndQueryString[1]}" : String.Empty;
+				string originalString = path.OriginalString;
+				int queryIndex = originalString.IndexOf('?', StringComparison.Ordinal);
+				string pathPart = queryIndex < 0 ? originalString : originalString.Substring(0, queryIndex);
+				string queryString = queryIndex < 0 ? String.Empty : originalString.Substring(queryIndex);
 
 				var pages = ShellNavigationManager.BuildFlattenedNavigationStack(shell);
 
@@ -98,7 +99,7 @@ namespace Microsoft.Maui.Controls
 				return 0;
 
 			int count = 0;
-			foreach (var segment in RetrievePaths(path.Split('?')[0]))
+			foreach (var segment in RetrievePaths(StripQuery(path)))
 			{
 				if (segment != "..")
 					break;
@@ -138,7 +139,7 @@ namespace Microsoft.Maui.Controls
 
 			// Strip the query string the same way FormatUri does when it resolves "..",
 			// so "..?x=1" is classified as a relative pop too
-			var dest = request.TargetState?.Location?.OriginalString.Split(new[] { '?' }, 2)[0];
+			var dest = StripQuery(request.TargetState.Location.OriginalString);
 
 			foreach (var path in RetrievePaths(dest))
 			{
@@ -162,17 +163,20 @@ namespace Microsoft.Maui.Controls
 
 		public static Uri ConvertToStandardFormat(string routeScheme, string routeHost, string route, Uri request)
 		{
-			string[] pathAndQuery;
-			if (request.IsAbsoluteUri)
-				pathAndQuery = $"{request.Host}/{request.PathAndQuery}".Split('?');
-			else
-				pathAndQuery = request.OriginalString.Split('?');
+			string pathAndQuery = request.IsAbsoluteUri
+				? $"{request.Host}/{request.PathAndQuery}"
+				: request.OriginalString;
 
 			string query = null;
-			if (pathAndQuery.Length > 1)
-				query = $"?{pathAndQuery[1]}";
+			int queryIndex = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
+			if (queryIndex >= 0)
+			{
+				// Only the text up to a second '?' (if any) is kept as the query
+				int queryLength = pathAndQuery.AsSpan(queryIndex + 1).IndexOf('?');
+				query = queryLength < 0 ? pathAndQuery.Substring(queryIndex) : pathAndQuery.Substring(queryIndex, queryLength + 1);
+			}
 
-			var segments = new List<string>(RetrievePaths(pathAndQuery[0]));
+			var segments = new List<string>(RetrievePaths(queryIndex < 0 ? pathAndQuery : pathAndQuery.Substring(0, queryIndex)));
 
 			if (segments[0] != routeHost)
 				segments.Insert(0, routeHost);
@@ -184,6 +188,12 @@ namespace Microsoft.Maui.Controls
 			string uri = $"{routeScheme}://{path}{query}";
 
 			return new Uri(uri);
+		}
+
+		static string StripQuery(string uri)
+		{
+			int queryIndex = uri.IndexOf('?', StringComparison.Ordinal);
+			return queryIndex < 0 ? uri : uri.Substring(0, queryIndex);
 		}
 
 		static internal string[] RetrievePaths(string uri) => uri.Split(_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
@@ -363,11 +373,7 @@ namespace Microsoft.Maui.Controls
 						var uri = ConvertToStandardFormat(shell, CreateUri(route));
 						if (uri.Equals(request))
 						{
-#if NETSTANDARD2_0
-							var replaced = originalRequest.OriginalString.Replace("//", "");
-#else
 							var replaced = originalRequest.OriginalString.Replace("//", "", StringComparison.Ordinal);
-#endif
 							throw new Exception($"Global routes currently cannot be the only page on the stack, so absolute routing to global routes is not supported. For now, just navigate to: {replaced}");
 						}
 					}

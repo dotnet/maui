@@ -8,6 +8,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.Maui.Primitives;
+using NSubstitute;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
 
@@ -15,6 +16,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class VisualElementTests
 	{
+		[Theory]
+		[InlineData("translateX(10)", 10, 0, 1, 1, 0, 0, 0)]
+		[InlineData("translateY(-2.5)", 0, -2.5, 1, 1, 0, 0, 0)]
+		[InlineData("translate(3)", 3, 0, 1, 1, 0, 0, 0)]
+		[InlineData("translate(3,4)", 3, 4, 1, 1, 0, 0, 0)]
+		[InlineData("translate(3,4,5)", 3, 4, 1, 1, 0, 0, 0)]
+		[InlineData("translate(x,4)", 0, 0, 1, 1, 0, 0, 0)]
+		[InlineData("scale(2)", 0, 0, 2, 2, 0, 0, 0)]
+		[InlineData("scale(2,3)", 0, 0, 2, 3, 0, 0, 0)]
+		[InlineData("scaleX(1,000)", 0, 0, 1000, 1, 0, 0, 0)]
+		[InlineData("scaleY(0.5)", 0, 0, 1, 0.5, 0, 0, 0)]
+		[InlineData("rotate(45) rotateX(10) rotateY(20)", 0, 0, 1, 1, 45, 10, 20)]
+		[InlineData("TRANSLATEX(1) Scale(2)", 1, 0, 2, 2, 0, 0, 0)]
+		public void TransformParsesValues(string transform, double tx, double ty, double sx, double sy, double r, double rx, double ry)
+		{
+			var label = new Label();
+			label.SetValue(VisualElement.TransformProperty, transform);
+
+			Assert.Equal(tx, label.TranslationX);
+			Assert.Equal(ty, label.TranslationY);
+			Assert.Equal(sx, label.ScaleX);
+			Assert.Equal(sy, label.ScaleY);
+			Assert.Equal(r, label.Rotation);
+			Assert.Equal(rx, label.RotationX);
+			Assert.Equal(ry, label.RotationY);
+		}
+
+		[Theory]
+		[InlineData("translate(1, 2)")]
+		[InlineData("translate(1)  scale(2)")]
+		[InlineData("translate")]
+		[InlineData("skew(10)")]
+		[InlineData("rotateX(abc)")]
+		public void TransformThrowsFormatExceptionOnInvalidInput(string transform)
+		{
+			var label = new Label();
+			Assert.Throws<FormatException>(() => label.SetValue(VisualElement.TransformProperty, transform));
+		}
+
+		[Fact]
+		public void TransformThrowsWhenBracketsAreReversed()
+		{
+			var label = new Label();
+			Assert.Throws<ArgumentOutOfRangeException>(() => label.SetValue(VisualElement.TransformProperty, "rotate)45("));
+		}
+
 		[Fact("If WidthRequest has been set and is reset to -1, the Core Width should return to being Unset")]
 		public void SettingWidthRequestToNegativeOneShouldResetWidth()
 		{
@@ -78,6 +125,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			visualElement.Background = brush2;
 			Assert.Equal(bc1, brush2.BindingContext);
 
+		}
+
+		[Fact]
+		public void PlatformContainerViewChangedFiresWhenContainerViewIsMapped()
+		{
+			var visualElement = new VisualElement();
+			var handler = Substitute.For<IViewHandler>();
+			var fired = false;
+
+			((IControlsVisualElement)visualElement).PlatformContainerViewChanged += (_, _) => fired = true;
+
+			visualElement.RemapForControls();
+			ViewHandler.ViewMapper.UpdateProperty(handler, visualElement, nameof(IViewHandler.ContainerView));
+
+			Assert.True(fired);
 		}
 
 		[Fact]

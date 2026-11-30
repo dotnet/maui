@@ -7,7 +7,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 
@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			};
+			}.WithFrameworkMappingsSealed();
 
 		// MAUI's own transform mappings, captured right after ViewMapper is built and before app code can append to or
 		// replace them (ViewMapper is mutable). The animation engine coalesces one frame's transform updates into one
@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Handlers
 		/// </summary>
 		/// <remarks>The concept or a command mapper is very similar to the property mapper with
 		/// the addition that you can provide extra data in the form of arguments with the command mapper.</remarks>
-		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new()
+		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new CommandMapper<IView, IViewHandler>()
 		{
 			[nameof(IView.InvalidateMeasure)] = MapInvalidateMeasure,
 			[nameof(IView.Frame)] = MapFrame,
@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IView.Focus)] = MapFocus,
 			[nameof(IView.Unfocus)] = MapUnfocus,
 			[ShowContextFlyoutCommandKey] = MapShowContextFlyout,
-		};
+		}.WithFrameworkMappingsSealed();
 
 		/// <summary>Maps a context-flyout presentation request to the platform implementation.</summary>
 		/// <param name="handler">The target view's handler.</param>
@@ -395,7 +395,7 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		private protected abstract void OnConnectHandler(PlatformView platformView);
 
 		partial void ConnectingHandler(PlatformView? platformView);

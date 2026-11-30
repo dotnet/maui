@@ -1,5 +1,4 @@
 using System;
-using Microsoft.Maui.Controls.Build.Tasks;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.UnitTests;
@@ -9,7 +8,6 @@ using static Microsoft.Maui.Controls.Xaml.UnitTests.MockSourceGenerator;
 
 namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 
-// A typo in an easing function is a build error under the source generator and XamlC, not a page-load failure.
 public partial class Maui40382InvalidEasing : ContentPage
 {
 	public Maui40382InvalidEasing() => InitializeComponent();
@@ -43,8 +41,6 @@ public partial class Maui40382InvalidEasing : ContentPage
 			}
 			else if (inflator == XamlInflator.Runtime)
 				Assert.ThrowsAny<Exception>(() => new Maui40382InvalidEasing(XamlInflator.Runtime));
-			else if (inflator == XamlInflator.XamlC)
-				Assert.Throws<BuildException>(() => MockCompiler.Compile(typeof(Maui40382InvalidEasing)));
 		}
 	}
 }

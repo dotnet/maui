@@ -14,11 +14,30 @@ namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.PageTransitions)]
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
-	public partial class PageTransitionsTests : ControlsHandlerTestBase
+	public partial class PageTransitionsTests : ControlsHandlerTestBase, IAsyncDisposable
 	{
 		static readonly TimeSpan TransitionDuration = TimeSpan.FromMilliseconds(400);
 
 		readonly List<NavigationTransitionRequest> _requests = new();
+		readonly bool? _reducedMotionOverride = PageTransitionResolver.ReducedMotionOverride;
+
+		public PageTransitionsTests()
+		{
+			// These tests exercise providers and presets, which reduced motion deliberately bypasses.
+			PageTransitionResolver.ReducedMotionOverride = false;
+		}
+
+		public new async ValueTask DisposeAsync()
+		{
+			try
+			{
+				await base.DisposeAsync();
+			}
+			finally
+			{
+				PageTransitionResolver.ReducedMotionOverride = _reducedMotionOverride;
+			}
+		}
 
 		void SetupBuilder(Func<NavigationTransitionRequest, PlatformNavigationTransition> provider = null, Action<IMauiHandlersCollection> configureHandlers = null)
 		{
@@ -30,7 +49,7 @@ namespace Microsoft.Maui.DeviceTests
 					configureHandlers?.Invoke(handlers);
 					handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
 					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
-					handlers.AddHandler<Window, WindowHandlerStub>();
+					handlers.TryAddHandler(typeof(Window), typeof(WindowHandlerStub));
 					handlers.AddHandler<Page, PageHandler>();
 					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
@@ -168,6 +187,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Reduced motion bypasses providers while push and pop still navigate")]
+		public async Task ReducedMotionBypassesProviders()
+		{
+			SetupBuilder(_ => throw new InvalidOperationException("Reduced motion must not consult providers."));
+			var root = CreatePage("Root");
+			var detail = CreatePage("Detail");
+			PageTransitions.SetTransition(detail, new FadeTransition());
+			var navPage = new NavigationPage(root);
+			PageTransitionResolver.ReducedMotionOverride = true;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (_) =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail);
+				await OnNavigatedToAsync(detail);
+				Assert.Same(detail, navPage.CurrentPage);
+
+				await navPage.PopAsync();
+				Assert.Same(root, navPage.CurrentPage);
+				Assert.Single(navPage.Navigation.NavigationStack);
+			});
+
+			Assert.Empty(_requests);
+		}
+
 		[Fact(DisplayName = "Per-navigation overloads run their transition and pop reverses it")]
 		public async Task PerNavigationOverloadIsReversedOnPop()
 		{
@@ -271,10 +315,11 @@ namespace Microsoft.Maui.DeviceTests
 				var push = navPage.PushAsync(detail);
 
 				// Wait for the flight to hide the destination, then change its Opacity (as a binding would).
+				await OnLoadedAsync(target);
 				var watch = Stopwatch.StartNew();
 				while (NativeShown(target) && watch.Elapsed < TimeSpan.FromMilliseconds(1000))
 				{
-					await Task.Yield();
+					await Task.Delay(10);
 				}
 
 				Assert.False(NativeShown(target), "The destination was never hidden: no flight ran.");
@@ -285,7 +330,7 @@ namespace Microsoft.Maui.DeviceTests
 				while (!push.IsCompleted && !revealed)
 				{
 					revealed = NativeShown(target);
-					await Task.Yield();
+					await Task.Delay(10);
 				}
 
 				await push.WaitAsync(TimeSpan.FromSeconds(10));
