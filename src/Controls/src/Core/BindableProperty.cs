@@ -151,10 +151,8 @@ namespace Microsoft.Maui.Controls
 			{ typeof(Easing), new Maui.Converters.EasingTypeConverter() },
 			{ typeof(Maui.Graphics.Color), new ColorTypeConverter() },
 			{ typeof(ImageSource), new ImageSourceConverter() },
-#if NET6_0_OR_GREATER
 			{ typeof(DateTime), new DateTimeTypeConverter() },
 			{ typeof(TimeSpan), new TimeSpanTypeConverter() }
-#endif
 		};
 
 		internal static readonly Dictionary<Type, IValueConverter> KnownIValueConverters = new Dictionary<Type, IValueConverter>

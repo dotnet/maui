@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Graphics.Text.Renderer
 			{
 				try
 				{
-					var index = entry.IndexOf(':');
+					var index = entry.IndexOf(':', StringComparison.Ordinal);
 					if (index > 0)
 					{
 						var key = entry.Substring(0, index).Trim();

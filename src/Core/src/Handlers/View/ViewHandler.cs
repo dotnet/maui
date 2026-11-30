@@ -6,7 +6,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 
@@ -366,7 +366,7 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		private protected abstract void OnConnectHandler(PlatformView platformView);
 
 		partial void ConnectingHandler(PlatformView? platformView);

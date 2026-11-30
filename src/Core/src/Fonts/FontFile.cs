@@ -66,11 +66,7 @@ namespace Microsoft.Maui
 			var hashIndex = input.IndexOfChar('#');
 			//UWP names require Spaces. Sometimes people may use those, "CuteFont-Regular#Cute Font" should be "CuteFont-Regular#CuteFont"
 			var postScriptName = hashIndex > 0 ? input.Substring(hashIndex + 1)
-#if NETSTANDARD2_0
-				.Replace(" ", "")
-#else
 				.Replace(" ", "", StringComparison.Ordinal)
-#endif
 				: input;
 			//Get the fontFamily name;
 			var fontFamilyName = hashIndex > 0 ? input.Substring(0, hashIndex) : input;

@@ -5,12 +5,12 @@ using CurrentPlatform = Microsoft.Maui.Controls.PlatformConfiguration.iOS;
 using CurrentPlatform = Microsoft.Maui.Controls.PlatformConfiguration.Android;
 #elif WINDOWS
 using CurrentPlatform = Microsoft.Maui.Controls.PlatformConfiguration.Windows;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 namespace Microsoft.Maui.Controls.Platform
 {
 	public static class PlatformConfigurationExtensions
