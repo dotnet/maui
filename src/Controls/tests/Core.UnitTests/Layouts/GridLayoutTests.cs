@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using NSubstitute;
 using Xunit;
@@ -379,17 +380,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			// Long-lived row, like from a Style in App.Resources
 			var row = new RowDefinition();
-			WeakReference reference;
-
-			{
-				var grid = new Grid();
-				grid.RowDefinitions.Add(row);
-				reference = new(grid);
-			}
+			var reference = CreateGridWithRow(row);
 
 			await TestHelpers.Collect();
 
 			Assert.False(await reference.WaitForCollect(), "Grid should not be alive!");
+			GC.KeepAlive(row);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateGridWithRow(RowDefinition row)
+		{
+			var grid = new Grid();
+			grid.RowDefinitions.Add(row);
+			return new(grid);
 		}
 	}
 }
