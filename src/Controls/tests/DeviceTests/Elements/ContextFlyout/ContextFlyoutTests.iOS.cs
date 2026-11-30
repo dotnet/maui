@@ -904,6 +904,43 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Fact]
+		public async Task NativeContextSubmenuUsesCurrentChildrenAfterProgrammaticOpening()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var oldItem = new MenuFlyoutItem { Text = "Old action" };
+			var submenu = new MenuFlyoutSubItem { Text = "Group" };
+			submenu.Add(oldItem);
+			var label = CreateContextFlyoutTarget();
+			var flyout = new MenuFlyout { submenu };
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.NotNull(submenu.Handler);
+					Assert.Null(flyout.Handler);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+
+				Assert.True(submenu.Remove(oldItem));
+				submenu.Add(new MenuFlyoutItem { Text = "Replacement action" });
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				var branch = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				Assert.Equal("Replacement action", Assert.IsType<UIAction>(Assert.Single(branch.Children)).Title);
+			});
+		}
+
+		[Fact]
 		public async Task NativeContextSubmenuMetadataUpdatesKeepHandlerConnected()
 		{
 			SetupBuilder();

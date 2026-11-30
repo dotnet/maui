@@ -36,7 +36,14 @@ namespace Microsoft.Maui.Platform
 			if (contextFlyout == null || mauiContext == null)
 				return null;
 
-			contextFlyout.Handler?.DisconnectHandler();
+			if (contextFlyout.Handler is { } handler)
+				handler.DisconnectHandler();
+			else if (contextFlyout is IMenuFlyout menuFlyout)
+			{
+				// Programmatic presentation may have built descendants without a root handler.
+				foreach (var item in menuFlyout)
+					item?.Handler?.DisconnectHandler();
+			}
 			var contextFlyoutHandler = contextFlyout.ToHandler(mauiContext);
 			var contextFlyoutPlatformView = contextFlyoutHandler.PlatformView;
 
