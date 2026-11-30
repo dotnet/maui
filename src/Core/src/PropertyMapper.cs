@@ -1182,9 +1182,9 @@ namespace Microsoft.Maui
 		where TViewHandler : IElementHandler
 	{
 #if IOS || MACCATALYST
+		// Subclasses of nonsealed base types can implement IImageButton even if the base type does not.
 		static readonly bool s_mayMapImageButton =
-			typeof(TVirtualView).IsAssignableFrom(typeof(IImageButton)) ||
-			typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView));
+			!typeof(TVirtualView).IsSealed || typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView));
 
 		private protected override bool MayMapImageButton => s_mayMapImageButton;
 #endif
