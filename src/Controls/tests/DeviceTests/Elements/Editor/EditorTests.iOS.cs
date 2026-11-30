@@ -56,6 +56,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(TextTransform.Uppercase, "AB")]
+		[InlineData(TextTransform.Lowercase, "ab")]
+		public async Task DirectTextInputAssignmentPreservesNullWithTextTransform(TextTransform transform, string initialText)
+		{
+			var source = new Entry { Text = initialText };
+			var editor = new Editor { TextTransform = transform };
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), mode: BindingMode.TwoWay, source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				Assert.Equal(initialText, editor.Text);
+				Assert.Equal(initialText, handler.PlatformView.Text);
+				var changes = new List<TextChangedEventArgs>();
+				editor.TextChanged += (_, args) => changes.Add(args);
+
+				((ITextInput)editor).Text = null;
+
+				Assert.Null(editor.Text);
+				Assert.Null(source.Text);
+				Assert.True(string.IsNullOrEmpty(handler.PlatformView.Text));
+				var change = Assert.Single(changes);
+				Assert.Equal(initialText, change.OldTextValue);
+				Assert.Null(change.NewTextValue);
+			});
+		}
+
 		[Fact]
 		public async Task EditorHandlerWithReplacementListenersPreservesRawInput()
 		{
