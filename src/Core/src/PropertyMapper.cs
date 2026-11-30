@@ -406,7 +406,8 @@ namespace Microsoft.Maui
 		{
 			var mapping = GetPropertyCore(key);
 #if IOS || MACCATALYST
-			if (t_directResolution == 0 && key == nameof(IButtonStroke.CornerRadius) && mapping is not null)
+			if (t_directResolution == 0 && mapping is not null &&
+				(key == nameof(IButtonStroke.CornerRadius) || (key == nameof(IView.Background) && MayMapImageButton)))
 				return WrapPlatformMapping(key, mapping);
 #endif
 			return mapping;
@@ -624,6 +625,7 @@ namespace Microsoft.Maui
 		static (IElementHandler? Handler, Platform.MauiImageButton? Button) t_radiusComposition;
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
 
 		private protected static void InvokeRadiusComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
 		{
@@ -647,13 +649,55 @@ namespace Microsoft.Maui
 			}
 		}
 
-		private protected static Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
+		private protected virtual bool MayMapImageButton => true;
+
+		private protected Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
 		{
+			if (key == nameof(IView.Background) && MayMapImageButton)
+			{
+				if (mapping.Target is BackgroundMapping background && ReferenceEquals(mapping, background.Mapping))
+					return mapping;
+
+				return s_backgroundMappings.GetValue(mapping, static action => new BackgroundMapping(action).Mapping);
+			}
+
 			if (key != nameof(IButtonStroke.CornerRadius) ||
 				(mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)))
 				return mapping;
 
 			return s_cornerRadiusMappings.GetValue(mapping, static action => new CornerRadiusMapping(action).Mapping);
+		}
+
+		sealed class BackgroundMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public BackgroundMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
+			void Invoke(IElementHandler handler, IElement view)
+			{
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button })
+				{
+					_mapping(handler, view);
+					return;
+				}
+
+				button.BeginBackgroundMapping();
+				try
+				{
+					_mapping(handler, view);
+				}
+				finally
+				{
+					button.EndBackgroundMapping();
+				}
+			}
 		}
 
 		sealed class CornerRadiusMapping
@@ -1141,6 +1185,8 @@ namespace Microsoft.Maui
 		static readonly bool s_mayMapImageButton =
 			typeof(TVirtualView).IsAssignableFrom(typeof(IImageButton)) ||
 			typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView));
+
+		private protected override bool MayMapImageButton => s_mayMapImageButton;
 #endif
 
 		public PropertyMapper()
@@ -1174,7 +1220,7 @@ namespace Microsoft.Maui
 				// later, as they would have when the remaps ran at startup.
 				var sequence = MappingCustomizationSequence.Current;
 #if IOS || MACCATALYST
-				if (key == nameof(IButtonStroke.CornerRadius))
+				if (key == nameof(IButtonStroke.CornerRadius) || (key == nameof(IView.Background) && MayMapImageButton))
 				{
 					var scoped = WrapPlatformMapping(key, (h, v) => GetPropertyAsOf(key, sequence)?.Invoke(h, v));
 					return (h, v) => scoped(h, v);
