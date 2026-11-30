@@ -394,7 +394,7 @@ static class SetPropertyHelpers
 		if (HasDoubleImplicitConversion(localVar.Type, property.Type, context, out _))
 			return true;
 
-		if (HasExplicitConversion(localVar.Type, property.Type, context, node))
+		if (HasExplicitConversion(localVar.Type, property.Type, context, localVar))
 			return true;
 
 		//TODO could we replace this by a runimt check (generating a if/else) ?            
@@ -548,7 +548,7 @@ static class SetPropertyHelpers
 			if (HasDoubleImplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, out _))
 				return true;
 
-			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, en))
+			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, localVar))
 				return true;
 
 			if (localVar.Type.InheritsFrom(bpTypeAndConverter?.type!, context))
@@ -678,7 +678,7 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, INode? valueNode = null)
+	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, ILocalValue? value = null)
 	{
 		if (fromType == null || toType == null)
 			return false;
@@ -714,13 +714,15 @@ static class SetPropertyHelpers
 			// Both must be collections, or both must be non-collections
 			if (fromIsCollection == toIsCollection)
 			{
-				// Same inheritance chain or one is an interface. An element constructed in XAML, without a factory
-				// method or markup extension, has exactly its declared type, so when it is a collection class that
-				// doesn't implement the target collection interface (e.g. a Layout for an IList<View>) it is an item
-				// to add, not a value to cast.
+				// A directly constructed collection that does not implement the target interface
+				// (e.g. Layout for IList<View>) is an item to add, not a value to cast.
+				var isCollectionItem = fromIsCollection && toType.TypeKind == TypeKind.Interface &&
+					value is LocalVariable { IsDirectlyConstructed: true } &&
+					!fromType.Implements(toType) &&
+					!fromType.IsValueProvider(context, out _, out _, out _, out _);
 				if (fromType.InheritsFrom(toType, context) ||
 					toType.InheritsFrom(fromType, context) ||
-					(toType.TypeKind == TypeKind.Interface && !(fromIsCollection && IsElementOfType(valueNode, fromType, context) && !fromType.Implements(toType))) ||
+					(toType.TypeKind == TypeKind.Interface && !isCollectionItem) ||
 					fromType.TypeKind == TypeKind.Interface)
 				{
 					return true;
@@ -730,13 +732,6 @@ static class SetPropertyHelpers
 
 		return false;
 	}
-
-	static bool IsElementOfType(INode? node, ITypeSymbol type, SourceGenContext context)
-		=> node is ElementNode elementNode
-			&& !elementNode.Properties.ContainsKey(XmlName.xFactoryMethod)
-			&& elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
-			&& SymbolEqualityComparer.Default.Equals(elementType, type)
-			&& !elementType.IsValueProvider(context, out _, out _, out _, out _);
 
 	static void Set(IndentedTextWriter writer, ILocalValue parentVar, string localName, INode node, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
@@ -1837,7 +1832,7 @@ static class SetPropertyHelpers
 			|| propertyType.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default)
 			|| context.Compilation.HasImplicitConversion(localVar.Type, propertyType)
 			|| HasDoubleImplicitConversion(localVar.Type, propertyType, context, out _)
-			|| HasExplicitConversion(localVar.Type, propertyType, context, node)
+			|| HasExplicitConversion(localVar.Type, propertyType, context, localVar)
 			//a value typed as object is cast at runtime, exactly like an ordinary property assignment
 			|| localVar.Type.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default);
 	}

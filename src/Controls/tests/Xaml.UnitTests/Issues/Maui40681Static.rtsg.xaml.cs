@@ -9,6 +9,8 @@ public class Maui40681BaseItems : IEnumerable
 {
 	public static Maui40681BaseItems Create() => new Maui40681ListItems();
 
+	public static implicit operator Maui40681BaseItems(string value) => new Maui40681ListItems { [0] = value };
+
 	public virtual IEnumerator GetEnumerator() => System.Linq.Enumerable.Empty<object>().GetEnumerator();
 }
 
