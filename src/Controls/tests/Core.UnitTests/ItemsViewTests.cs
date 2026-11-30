@@ -164,6 +164,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(newCellHandler, newCell.Handler);
 		}
 
+		[Fact]
+		public void DisconnectSupersededTemplatedItemViewRetiresTrackingBeforeOwnerTeardown()
+		{
+			var itemsView = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var child = new Button { Handler = new HandlerStub() };
+			var root = new ContentView { Content = child, Handler = new TestContentViewHandler() };
+			itemsView.AddLogicalChild(root);
+			itemsView.TrackTemplatedItemView(root);
+			itemsView.RemoveLogicalChild(root);
+
+			itemsView.DisconnectSupersededTemplatedItemView(root);
+
+			Assert.Null(root.Handler);
+			Assert.Null(child.Handler);
+
+			var reconnected = new HandlerStub();
+			child.Handler = reconnected;
+			itemsView.Handler.DisconnectHandler();
+			Assert.Same(reconnected, child.Handler);
+		}
+
+		class TestContentViewHandler() : ViewHandler<ContentView, object>(new PropertyMapper<IView>())
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
 		class TrackingItemsViewHandler() : ViewHandler<ItemsView, object>(new PropertyMapper<IView>())
 		{
 			public Action NativeConnect { get; set; }

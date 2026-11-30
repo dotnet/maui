@@ -23,6 +23,58 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task ReplacingSupplementaryViewDisconnectsOnlyRetiredTemplateDescendants(bool templated, bool reparentOnContextChange)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var newParent = new Grid();
+				if (templated)
+				{
+					cell.Bind(new DataTemplate(() =>
+					{
+						var root = new Grid { child };
+						if (reparentOnContextChange)
+						{
+							root.BindingContextChanged += (sender, _) =>
+							{
+								if (sender is Grid { BindingContext: null } detachedRoot)
+									newParent.AddLogicalChild(detachedRoot);
+							};
+						}
+
+						return root;
+					}), new object(), collectionView);
+				}
+				else
+					cell.Bind(new Grid { child }, collectionView);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				if (templated && !reparentOnContextChange)
+					Assert.Null(child.Handler);
+				else
+					Assert.Same(childHandler, child.Handler);
+				if (reparentOnContextChange)
+					Assert.Same(newParent, child.Parent.Parent);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{

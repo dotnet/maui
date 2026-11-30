@@ -336,6 +336,26 @@ namespace Microsoft.Maui.Controls
 			_templatedItemViews.Add(new(view));
 		}
 
+		internal void DisconnectSupersededTemplatedItemView(View view)
+		{
+			if (_templatedItemViews is not { } references)
+				return;
+
+			var wasTracked = false;
+			for (var i = references.Count - 1; i >= 0; i--)
+			{
+				if (references[i].TryGetTarget(out var target) && ReferenceEquals(target, view))
+				{
+					references.RemoveAt(i);
+					wasTracked = true;
+				}
+			}
+
+			// A retired weak root may die before teardown even while a descendant survives.
+			if (wasTracked && view.Parent is null)
+				view.DisconnectHandlers();
+		}
+
 		internal void DisconnectTemplatedItemViews(Maui.ViewExtensions.HandlerDisconnectTraversal traversal = null)
 		{
 			if (_templatedItemViews is null)
