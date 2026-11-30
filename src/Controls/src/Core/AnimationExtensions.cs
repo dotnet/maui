@@ -382,9 +382,9 @@ namespace Microsoft.Maui.Controls
 
 				owner?.BatchCommit();
 
-				if (repeat)
+				if (repeat && s_animations.TryGetValue(tweener.Handle, out var current) && ReferenceEquals(info, current))
 				{
-					tweener.Start();
+					tweener.StartNextIteration();
 				}
 			}
 		}

@@ -82,16 +82,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(ticker.IsRunning);
 		}
 
-		[Fact]
-		public void AbortZeroLengthRepeatImmediatelyStopsTicker()
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public void ZeroLengthRepeatWaitsForNextTick(bool abort, bool reportRunningDuringStart)
 		{
 			var ticker = Substitute.For<ITicker>();
 			ticker.SystemEnabled.Returns(true);
 			ticker.When(t => t.Stop()).Do(_ => ticker.IsRunning.Returns(false));
 			ticker.When(t => t.Start()).Do(_ =>
 			{
-				ticker.IsRunning.Returns(true);
+				ticker.IsRunning.Returns(reportRunningDuringStart);
 				ticker.Fire.Invoke();
+				if (!reportRunningDuringStart)
+					ticker.IsRunning.Returns(true);
 			});
 			using var manager = new AnimationManager(ticker) { SpeedModifier = 0 };
 			var view = new BoxView { Handler = new AnimationReadyHandler<Ticker>(manager) };
@@ -104,10 +109,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(new[] { false }, completions);
 			Assert.True(ticker.IsRunning);
+			ticker.Received(1).Start();
 
-			Assert.True(view.AbortAnimation(name));
-			Assert.Equal(new[] { false, true }, completions);
+			if (abort)
+				Assert.True(view.AbortAnimation(name));
+			else
+				ticker.Fire.Invoke();
+
+			Assert.Equal(new[] { false, abort }, completions);
 			Assert.False(ticker.IsRunning);
+			Assert.False(view.AnimationIsRunning(name));
 		}
 
 		[Theory]
