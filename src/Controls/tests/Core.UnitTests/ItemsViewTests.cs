@@ -88,6 +88,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(cell.Handler);
 		}
 
+		[Fact]
+		public void DisconnectTemplatedItemViewsDisconnectsNestedHandlersOfOrphanedCell()
+		{
+			var itemsView = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var child = new Button { Handler = new HandlerStub() };
+			var root = new ContentView { Content = child, Handler = new TestContentViewHandler() };
+			itemsView.AddLogicalChild(root);
+			itemsView.TrackTemplatedItemView(root);
+			itemsView.RemoveLogicalChild(root);
+
+			itemsView.DisconnectHandlers();
+
+			Assert.Null(root.Handler);
+			Assert.Null(child.Handler);
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

@@ -23,6 +23,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using Xunit.Abstractions;
+using ContentView = Microsoft.Maui.Controls.ContentView;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -42,6 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler<Window, WindowHandlerStub>();
 			handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
 			handlers.AddHandler<Grid, LayoutHandler>();
+			handlers.AddHandler<ContentView, ContentViewHandler>();
 			handlers.AddHandler<Label, LabelHandler>();
 			handlers.AddHandler<Button, ButtonHandler>();
 			handlers.AddHandler<SwipeView, SwipeViewHandler>();
@@ -129,7 +131,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
-			var createdViews = new List<Label>();
+			var createdViews = new List<(ContentView Root, Label Child)>();
 			var collectionView = new CollectionView
 			{
 				HeightRequest = 300,
@@ -137,15 +139,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var label = new Label { HeightRequest = 50 };
 					label.SetBinding(Label.TextProperty, ".");
-					createdViews.Add(label);
-					return label;
+					var root = new ContentView { Content = label };
+					createdViews.Add((root, label));
+					return root;
 				}),
 				ItemsSource = Enumerable.Range(0, 40).Select(i => $"Item {i}").ToList()
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
 			{
-				await AssertEventually(() => createdViews.Count > 0 && createdViews[0].Handler is not null);
+				await AssertEventually(() => createdViews.Any(view => view.Root.Handler is not null && view.Child.Handler is not null));
 
 				collectionView.ScrollTo(39, position: ScrollToPosition.End, animate: false);
 				await Task.Delay(500);
@@ -153,11 +156,16 @@ namespace Microsoft.Maui.DeviceTests
 				await Task.Delay(500);
 				collectionView.ItemsSource = new List<string> { "New 0" };
 
-				await AssertEventually(() => createdViews.Any(view => view.Parent is null && view.Handler is not null));
+				await AssertEventually(() => createdViews.Any(view =>
+					view.Root.Parent is null && view.Root.Handler is not null && view.Child.Handler is not null));
 
 				collectionView.DisconnectHandlers();
 
-				Assert.All(createdViews, view => Assert.Null(view.Handler));
+				Assert.All(createdViews, view =>
+				{
+					Assert.Null(view.Root.Handler);
+					Assert.Null(view.Child.Handler);
+				});
 			});
 		}
 #endif
