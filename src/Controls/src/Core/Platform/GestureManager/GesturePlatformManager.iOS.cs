@@ -889,8 +889,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if (e.Is(TapGestureRecognizer.ButtonsProperty))
+			if ((e.Is(TapGestureRecognizer.ButtonsProperty) || e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty))
+				&& Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler))
+			{
+				GestureRecognizersOnCollectionChanged(null, new(NotifyCollectionChangedAction.Reset));
+			}
+			else if (e.Is(TapGestureRecognizer.ButtonsProperty))
+			{
 				LoadRecognizers();
+			}
 		}
 
 		void OnSwipeGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -975,6 +982,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_addedFlags = UIAccessibilityTrait.None;
 			_defaultAccessibilityRespondsToUserInteraction = null;
+			Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
 			LoadRecognizers();
 		}
 
