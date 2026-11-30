@@ -139,11 +139,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var header = ItemsView.Header ?? ItemsView.HeaderTemplate;
+			var headerTemplate = ItemsView.HeaderTemplate;
+			var header = ItemsView.Header ?? headerTemplate;
 
 			// Header and HeaderTemplate both map here, so the same view comes through again. Taking it out
 			// of the logical tree and back would set its inherited BindingContext to null in between.
-			if (_currentHeader != null && !ReferenceEquals(_currentHeader, header))
+			if (_currentHeader != null && (headerTemplate != null || !ReferenceEquals(_currentHeader, header)))
 			{
 				Element.RemoveLogicalChild(_currentHeader);
 				_currentHeader.Cleanup();
@@ -156,12 +157,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ListViewBase.Header = null;
 					break;
 
-				case string text:
+				case string text when headerTemplate == null:
 					ListViewBase.HeaderTemplate = null;
 					ListViewBase.Header = new TextBlock { Text = text };
 					break;
 
-				case View view:
+				case View view when headerTemplate == null:
 					ListViewBase.HeaderTemplate = ViewTemplate;
 					if (_currentHeader is null)
 					{
@@ -172,7 +173,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var headerTemplate = ItemsView.HeaderTemplate;
 					if (headerTemplate != null)
 					{
 						ListViewBase.HeaderTemplate = ItemsViewTemplate;
@@ -194,10 +194,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var footer = ItemsView.Footer ?? ItemsView.FooterTemplate;
+			var footerTemplate = ItemsView.FooterTemplate;
+			var footer = ItemsView.Footer ?? footerTemplate;
 
 			// the same as for the header: keep a view that comes through again in the logical tree
-			if (_currentFooter != null && !ReferenceEquals(_currentFooter, footer))
+			if (_currentFooter != null && (footerTemplate != null || !ReferenceEquals(_currentFooter, footer)))
 			{
 				Element.RemoveLogicalChild(_currentFooter);
 				_currentFooter.Cleanup();
@@ -210,12 +211,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ListViewBase.Footer = null;
 					break;
 
-				case string text:
+				case string text when footerTemplate == null:
 					ListViewBase.FooterTemplate = null;
 					ListViewBase.Footer = new TextBlock { Text = text };
 					break;
 
-				case View view:
+				case View view when footerTemplate == null:
 					ListViewBase.FooterTemplate = ViewTemplate;
 					if (_currentFooter is null)
 					{
@@ -226,7 +227,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var footerTemplate = ItemsView.FooterTemplate;
 					if (footerTemplate != null)
 					{
 						ListViewBase.FooterTemplate = ItemsViewTemplate;
