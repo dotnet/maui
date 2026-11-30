@@ -141,6 +141,9 @@ namespace Microsoft.Maui.Platform
 					backgroundLayer.UpdateLayerBorder(stroke);
 
 					platformView.InsertBackgroundLayer(backgroundLayer, 0);
+					// Only track layers created by MAUI, not application replacements inserted by name.
+					if (platformView is MauiImageButton imageButton)
+						imageButton.SetBackgroundLayer(backgroundLayer);
 				}
 			}
 		}
@@ -467,6 +470,8 @@ namespace Microsoft.Maui.Platform
 
 				platformView.BackgroundColor = UIColor.Clear;
 				platformView.InsertBackgroundLayer(imageLayer, 0);
+				if (platformView is MauiImageButton imageButton)
+					imageButton.SetBackgroundLayer(imageLayer);
 
 				// Dispose the CGImage if we created it via CreateCGImage.
 				if (shouldDisposeCGImage)

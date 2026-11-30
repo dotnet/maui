@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -273,6 +274,80 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(useCustomButtonRadius ? 3 : 15, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				Assert.Equal(gradientRadius, (double)background.CornerRadius, Precision);
 				return true;
+			});
+		}
+
+		[Theory]
+		[InlineData(3)]
+		[InlineData(10)] // A matching radius at insertion does not transfer ownership to MAUI.
+		public async Task PreconfiguredReplacementGradientKeepsItsCornerRadius(int requestedRadius)
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				Width = 50,
+				Height = 50,
+				CornerRadius = requestedRadius,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var platformView = handler.PlatformView;
+				var stock = Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(requestedRadius, (double)stock.CornerRadius, Precision);
+				using var replacement = new CAGradientLayer
+				{
+					Name = "MauiBackgroundLayer",
+					Frame = platformView.Bounds,
+					MasksToBounds = true,
+					CornerRadius = 10
+				};
+				platformView.InsertBackgroundLayer(replacement, 0);
+				Assert.Null(stock.SuperLayer);
+				Assert.Equal(10, (double)replacement.CornerRadius, Precision);
+
+				imageButton.CornerRadius = 100;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+				Assert.Same(replacement, Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer"));
+				Assert.Equal(20, (double)platformView.Layer.CornerRadius, Precision);
+				Assert.Equal(10, (double)replacement.CornerRadius, Precision);
+				replacement.RemoveFromSuperLayer();
+				return true;
+			});
+		}
+
+		[Fact]
+		public Task StockImageBackgroundCornerRadiusUpdatesWhenResized()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = 100,
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(imageButton);
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				var platformView = handler.PlatformView;
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				await platformView.UpdateBackgroundImageSourceAsync(new FileImageSourceStub("red.png"), provider);
+				var background = Assert.Single(platformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 30, 30));
+				LayoutImageButton(handler);
+				Assert.Equal(15, (double)background.CornerRadius, Precision);
 			});
 		}
 

@@ -26,9 +26,6 @@ namespace Microsoft.Maui.Platform
 					layer.AddSublayer(backgroundLayer);
 
 				(backgroundLayer as IAutoSizableCALayer)?.AutoSizeToSuperLayer();
-
-				if (control is MauiImageButton imageButton && backgroundLayer.Name == ViewExtensions.BackgroundLayerName)
-					imageButton.SetBackgroundLayer(backgroundLayer);
 			}
 		}
 
