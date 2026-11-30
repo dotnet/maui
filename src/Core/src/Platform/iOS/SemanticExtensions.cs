@@ -1,10 +1,21 @@
-﻿using System.Text;
+﻿using System.Runtime.CompilerServices;
+using System.Text;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
 {
+	internal interface IContentViewAccessibility
+	{
+		bool HasAccessibleTap { get; }
+		bool? IsInAccessibleTree { get; }
+	}
+
 	public static partial class SemanticExtensions
 	{
+		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
+		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
+		const int MaxAccessibleSubviewDepth = 32;
+
 		internal static void UpdateSemantics(this UIBarItem platformView, Semantics? semantics)
 		{
 			if (semantics == null)
@@ -81,11 +92,17 @@ namespace Microsoft.Maui.Platform
 		{
 			var semantics = view?.Semantics;
 
+			if (view is IContentView contentView && UsesContentSemantics(platformView, view))
+			{
+				UpdateContentSemantics(platformView, contentView, semantics);
+				return;
+			}
+
 			// Null semantics (e.g. ClearValue): reverse any previous promotion so the layout
 			// stops announcing stale content and its children become navigable again.
 			if (semantics is null)
 			{
-				if ((view is ILayout || view is IContentView) && platformView is not UIControl && platformView.IsAccessibilityElement)
+				if (view is ILayout && platformView is not UIControl && platformView.IsAccessibilityElement)
 				{
 					platformView.IsAccessibilityElement = false;
 					platformView.AccessibilityLabel = null;
@@ -94,13 +111,6 @@ namespace Microsoft.Maui.Platform
 					{
 						clearedMauiView.SynthesizeAccessibilityLabelFromChildren = false;
 					}
-				}
-
-				if (view is IContentView && view is not ILayout)
-				{
-					platformView.ShouldGroupAccessibilityChildren = false;
-					platformView.AccessibilityLabel = null;
-					platformView.AccessibilityHint = null;
 				}
 
 				return;
@@ -181,28 +191,117 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			// Non-layout content containers (ContentView, Border, Frame, etc.) with presented content
-			// should remain containers so their independently accessible children stay reachable.
-			if (view is IContentView contentView
-				&& view is not ILayout
-				&& contentView.PresentedContent is not null
-				&& platformView.GestureRecognizers is not { Length: > 0 })
+			UpdateSemantics(platformView, semantics);
+		}
+
+		static void UpdateContentSemantics(UIView platformView, IContentView view, Semantics? semantics)
+		{
+			var settings = view as IContentViewAccessibility;
+			bool? explicitRole = settings?.IsInAccessibleTree;
+			if (semantics is null || !HasContentSemantics(semantics))
 			{
-				platformView.AccessibilityLabel = semantics.Description;
-				platformView.AccessibilityHint = semantics.Hint;
-				platformView.IsAccessibilityElement = false;
-				platformView.ShouldGroupAccessibilityChildren = true;
-				UpdateSemanticsHeading(platformView, semantics);
+				if (s_contentSemanticsDefaults.TryGetValue(platformView, out var saved))
+				{
+					saved.Restore(platformView, explicitRole);
+					s_contentSemanticsDefaults.Remove(platformView);
+				}
+
 				return;
 			}
 
-			if (view is IContentView && view is not ILayout
-				&& platformView.ShouldGroupAccessibilityChildren)
+			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
+			bool groupChildren = explicitRole != true && !semantics.IsHeading
+				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleTap != true
+				&& view.PresentedContent is not null && HasAccessibleSubview(platformView, 0);
+
+			platformView.AccessibilityLabel = semantics.Description;
+			platformView.AccessibilityHint = semantics.Hint;
+			platformView.IsAccessibilityElement = explicitRole ?? !groupChildren;
+			platformView.ShouldGroupAccessibilityChildren = groupChildren;
+			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
+		}
+
+		static bool UsesContentSemantics(UIView platformView, IView view) =>
+			view is IContentView and not ILayout && platformView is not (UIControl or SemanticSwitchContentView);
+
+		static bool HasContentSemantics(Semantics semantics) =>
+			semantics.IsHeading || !string.IsNullOrWhiteSpace(semantics.Description) || !string.IsNullOrWhiteSpace(semantics.Hint);
+
+		internal static bool RefreshContentSemantics(IViewHandler handler)
+		{
+			if (handler.VirtualView is not { } view || handler.PlatformView is not UIView platformView
+				|| !UsesContentSemantics(platformView, view)
+				|| !(view.Semantics is { } semantics && HasContentSemantics(semantics)))
+				return false;
+
+			handler.UpdateValue(nameof(IView.Semantics));
+			return true;
+		}
+
+		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)
+		{
+			if (handler.VirtualView is not { } view || handler.PlatformView is not UIView platformView
+				|| !UsesContentSemantics(platformView, view))
+				return false;
+
+			if (role.HasValue && !s_contentRoleDefaults.TryGetValue(platformView, out _))
 			{
-				platformView.ShouldGroupAccessibilityChildren = false;
+				bool originalRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var saved)
+					? saved.IsAccessibilityElement : platformView.IsAccessibilityElement;
+				s_contentRoleDefaults.Add(platformView, new(originalRole));
 			}
 
-			UpdateSemantics(platformView, semantics);
+			if (!RefreshContentSemantics(handler))
+			{
+				if (role.HasValue)
+					platformView.IsAccessibilityElement = role.Value;
+				else if (s_contentRoleDefaults.TryGetValue(platformView, out var saved))
+					platformView.IsAccessibilityElement = saved.Value;
+			}
+
+			if (!role.HasValue)
+				s_contentRoleDefaults.Remove(platformView);
+
+			return true;
+		}
+
+		static bool HasAccessibleSubview(UIView platformView, int depth)
+		{
+			if (depth >= MaxAccessibleSubviewDepth || platformView.AccessibilityElementsHidden)
+				return false;
+
+			foreach (var child in platformView.Subviews)
+			{
+				if (!child.Hidden && child.Alpha > 0 && !child.AccessibilityElementsHidden
+					&& (child.IsAccessibilityElement || HasAccessibleSubview(child, depth + 1)))
+					return true;
+			}
+
+			return false;
+		}
+
+		sealed class ContentRoleDefault(bool value)
+		{
+			public bool Value { get; } = value;
+		}
+
+		sealed class ContentSemanticsDefaults(UIView platformView)
+		{
+			readonly string? _label = platformView.AccessibilityLabel;
+			readonly string? _hint = platformView.AccessibilityHint;
+			readonly bool _groupsChildren = platformView.ShouldGroupAccessibilityChildren;
+			public bool IsAccessibilityElement { get; } = s_contentRoleDefaults.TryGetValue(platformView, out var role)
+				? role.Value : platformView.IsAccessibilityElement;
+			public bool IsHeading { get; } = (platformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0;
+
+			public void Restore(UIView platformView, bool? explicitRole)
+			{
+				platformView.AccessibilityLabel = _label;
+				platformView.AccessibilityHint = _hint;
+				platformView.ShouldGroupAccessibilityChildren = _groupsChildren;
+				platformView.IsAccessibilityElement = explicitRole ?? IsAccessibilityElement;
+				UpdateSemanticsHeading(platformView, IsHeading);
+			}
 		}
 
 		internal static void UpdateSemantics(this UIView platformView, Semantics? semantics)
@@ -237,12 +336,15 @@ namespace Microsoft.Maui.Platform
 			UpdateSemanticsHeading(platformView, semantics);
 		}
 
-		static void UpdateSemanticsHeading(UIView platformView, Semantics semantics)
+		static void UpdateSemanticsHeading(UIView platformView, Semantics semantics) =>
+			UpdateSemanticsHeading(platformView, semantics.IsHeading);
+
+		static void UpdateSemanticsHeading(UIView platformView, bool isHeading)
 		{
 			var accessibilityTraits = platformView.AccessibilityTraits;
 			var hasHeader = (accessibilityTraits & UIAccessibilityTrait.Header) == UIAccessibilityTrait.Header;
 
-			if (semantics.IsHeading)
+			if (isHeading)
 			{
 				if (!hasHeader)
 				{
