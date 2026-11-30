@@ -34,5 +34,3 @@ static Microsoft.Maui.Platform.LabelExtensions.UpdateIsTextSelectable(this Micro
 ~override Microsoft.Maui.Platform.MauiLabel.Text.set -> void
 ~override Microsoft.Maui.Platform.MauiLabel.AttributedText.get -> Foundation.NSAttributedString
 ~override Microsoft.Maui.Platform.MauiLabel.AttributedText.set -> void
-override Microsoft.Maui.Handlers.ImageButtonHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect rect) -> void
-override Microsoft.Maui.Handlers.ButtonHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect rect) -> void

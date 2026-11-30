@@ -96,7 +96,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
-			handler.PlatformView?.UpdateCornerRadius(buttonStroke);
+			if (buttonStroke.CornerRadius >= 0 && handler.PlatformView is { } platformView)
+			{
+				platformView.Layer.CornerRadius = platformView.Layer.GetEffectiveCornerRadius(buttonStroke.CornerRadius);
+				platformView.UpdateBackgroundLayerCornerRadius(buttonStroke.CornerRadius);
+			}
+
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 
