@@ -18,6 +18,7 @@ internal sealed class MauiImageButton : UIButton
 	NFloat _backgroundRadiusBeingWritten;
 	int _cornerRadiusMappingDepth;
 	bool _clampAfterMapping;
+	bool _suspendedClamp;
 	readonly KeyValueObservation _radiusObservation;
 	readonly KeyValueObservation _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
@@ -55,8 +56,33 @@ internal sealed class MauiImageButton : UIButton
 		if (--_cornerRadiusMappingDepth == 0 && _clampAfterMapping)
 		{
 			_clampAfterMapping = false;
-			UpdateCornerRadii();
+			var suspended = _suspendedClamp;
+			_suspendedClamp = false;
+			try
+			{
+				UpdateCornerRadii();
+			}
+			finally
+			{
+				_suspendedClamp = suspended;
+			}
 		}
+	}
+
+	internal (int Depth, bool PendingClamp, bool SuspendedClamp) SuspendCornerRadiusMapping()
+	{
+		var state = (_cornerRadiusMappingDepth, _clampAfterMapping, _suspendedClamp);
+		_suspendedClamp |= _clampAfterMapping;
+		_cornerRadiusMappingDepth = 0;
+		_clampAfterMapping = false;
+		return state;
+	}
+
+	internal void RestoreCornerRadiusMapping((int Depth, bool PendingClamp, bool SuspendedClamp) state)
+	{
+		_cornerRadiusMappingDepth = state.Depth;
+		_clampAfterMapping = state.PendingClamp;
+		_suspendedClamp = state.SuspendedClamp;
 	}
 
 	internal void SetBackgroundLayer(CALayer? layer)
@@ -97,7 +123,7 @@ internal sealed class MauiImageButton : UIButton
 		if (Handle == IntPtr.Zero)
 			return;
 
-		if (!_clampAfterMapping && _requestedRadius >= 0 && _ownsRadius)
+		if (!_clampAfterMapping && !_suspendedClamp && _requestedRadius >= 0 && _ownsRadius)
 		{
 			var layer = Layer;
 			// A radius observer can replace the value and resize before our setter returns.
@@ -143,7 +169,7 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
-		if (_requestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping)
+		if (_requestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping || _suspendedClamp)
 			return;
 
 		if (_writingBackgroundRadius && background.CornerRadius != _backgroundRadiusBeingWritten)

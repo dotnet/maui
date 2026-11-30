@@ -228,16 +228,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NestedCornerRadiusUpdateClampsBeforeReturningToUnrelatedMapping()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NestedCornerRadiusUpdateClampsBeforeReturningToAlias(bool invokeCapturedMapping)
 		{
 			const string refresh = "Refresh";
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			if (invokeCapturedMapping)
+				mapper[refresh] = mapper[radiusKey];
 			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
 			var radiusAfterUpdate = -1d;
+			var radiusBeforeUpdate = -1d;
 			mapper.AppendToMapping(refresh, (handler, view) =>
 			{
-				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				radiusBeforeUpdate = (double)handler.PlatformView.Layer.CornerRadius;
+				handler.UpdateValue(radiusKey);
 				radiusAfterUpdate = (double)handler.PlatformView.Layer.CornerRadius;
 			});
 
@@ -246,6 +253,8 @@ namespace Microsoft.Maui.DeviceTests
 				handler.PlatformView.Bounds = new CGRect(0, 0, 20, 20);
 				imageButton.CornerRadius = 30;
 				handler.UpdateValue(refresh);
+				if (invokeCapturedMapping)
+					Assert.Equal(30, radiusBeforeUpdate, Precision);
 				Assert.Equal(10, radiusAfterUpdate, Precision);
 				return true;
 			});

@@ -585,12 +585,16 @@ namespace Microsoft.Maui
 #if IOS || MACCATALYST
 			// A dispatched alias can invoke a captured radius mapping even on its first registration,
 			// before it has a MappingCustomization of its own.
-			var isAlias = handler is Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton }
-				&& !(mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping));
+			var button = (handler as Handlers.IImageButtonHandler)?.PlatformView as Platform.MauiImageButton;
+			var isRadiusMapping = button is not null && mapping.Target is CornerRadiusMapping scoped
+				&& ReferenceEquals(mapping, scoped.Mapping);
+			var isAlias = button is not null && !isRadiusMapping;
 			// A nested property update is independent of delegates invoked inline by a customization.
-			if (isAlias || t_radiusComposition.Handler is not null)
+			if (button is not null || t_radiusComposition.Handler is not null)
 			{
 				var previous = t_radiusComposition;
+				var radiusButton = isRadiusMapping ? button : null;
+				var outer = radiusButton?.SuspendCornerRadiusMapping() ?? default;
 				t_radiusComposition = (isAlias ? handler : null, null);
 				try
 				{
@@ -606,6 +610,7 @@ namespace Microsoft.Maui
 					}
 					finally
 					{
+						radiusButton?.RestoreCornerRadiusMapping(outer);
 						t_radiusComposition = previous;
 					}
 				}
