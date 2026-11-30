@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Resizetizer
 			{
 				Logger.Log($"Skipping `{Info.Filename}` => `{appIconSetContentsFile}` file is up to date.");
 				return new List<ResizedImageInfo> {
-					new ResizedImageInfo { Dpi = new DpiPath("", 1), Filename = appIconSetContentsFile }
+					new ResizedImageInfo { Dpi = new DpiPath("", 1), Filename = appIconSetContentsFile, WasUpToDate = true }
 				};
 			}
 
