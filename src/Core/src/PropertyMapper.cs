@@ -584,34 +584,34 @@ namespace Microsoft.Maui
 		static void InvokeMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
 		{
 #if IOS || MACCATALYST
-			// A dispatched alias can invoke a captured radius mapping even on its first registration,
+			// A dispatched alias can invoke a captured mapping even on its first registration,
 			// before it has a MappingCustomization of its own.
 			var button = (handler as Handlers.IImageButtonHandler)?.PlatformView as Platform.MauiImageButton;
 			var isRadiusMapping = button is not null && mapping.Target is CornerRadiusMapping scoped
 				&& ReferenceEquals(mapping, scoped.Mapping);
-			var isAlias = button is not null && !isRadiusMapping;
+			var isBackgroundMapping = button is not null && mapping.Target is BackgroundMapping background
+				&& ReferenceEquals(mapping, background.Mapping);
 			// A nested property update is independent of delegates invoked inline by a customization.
-			if (button is not null || t_radiusComposition.Handler is not null)
+			if (button is not null || t_mappingComposition.RadiusHandler is not null || t_mappingComposition.BackgroundHandler is not null)
 			{
-				var previous = t_radiusComposition;
+				var previous = t_mappingComposition;
 				var outer = button?.SuspendCornerRadiusMapping() ?? default;
-				t_radiusComposition = (isAlias ? handler : null, null);
+				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
+					button is not null && !isBackgroundMapping ? handler : null, null, null);
 				try
 				{
 					mapping(handler, view);
 				}
 				finally
 				{
-					var enlisted = t_radiusComposition.Button;
-					t_radiusComposition = default;
 					try
 					{
-						enlisted?.EndCornerRadiusMapping();
+						EndMappingComposition(default);
 					}
 					finally
 					{
 						button?.RestoreCornerRadiusMapping(outer);
-						t_radiusComposition = previous;
+						t_mappingComposition = previous;
 					}
 				}
 				return;
@@ -622,30 +622,46 @@ namespace Microsoft.Maui
 
 #if IOS || MACCATALYST
 		[ThreadStatic]
-		static (IElementHandler? Handler, Platform.MauiImageButton? Button) t_radiusComposition;
+		static (IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) t_mappingComposition;
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
 
-		private protected static void InvokeRadiusComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
+		private protected static void InvokeMappingComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
 		{
-			if (handler is not Handlers.IImageButtonHandler || ReferenceEquals(t_radiusComposition.Handler, handler))
+			if (handler is not Handlers.IImageButtonHandler ||
+				ReferenceEquals(t_mappingComposition.RadiusHandler, handler) ||
+				ReferenceEquals(t_mappingComposition.BackgroundHandler, handler))
 			{
 				mapping?.Invoke(handler, view);
 				return;
 			}
 
-			var previous = t_radiusComposition;
-			t_radiusComposition = (handler, null);
+			var previous = t_mappingComposition;
+			t_mappingComposition = (handler, handler, null, null);
 			try
 			{
 				mapping?.Invoke(handler, view);
 			}
 			finally
 			{
-				var button = t_radiusComposition.Button;
-				t_radiusComposition = previous;
-				button?.EndCornerRadiusMapping();
+				EndMappingComposition(previous);
+			}
+		}
+
+		static void EndMappingComposition((IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) previous)
+		{
+			var composition = t_mappingComposition;
+			t_mappingComposition = previous;
+			try
+			{
+				composition.RadiusButton?.EndCornerRadiusMapping();
+			}
+			finally
+			{
+				composition.BackgroundButton?.EndBackgroundMapping();
 			}
 		}
 
@@ -688,6 +704,13 @@ namespace Microsoft.Maui
 					return;
 				}
 
+				// Keep the gradient's stock radius visible to the callback that invoked this mapping.
+				if (ReferenceEquals(t_mappingComposition.BackgroundHandler, handler) && t_mappingComposition.BackgroundButton is null)
+				{
+					button.BeginBackgroundMapping();
+					t_mappingComposition.BackgroundButton = button;
+				}
+
 				button.BeginBackgroundMapping();
 				try
 				{
@@ -722,10 +745,10 @@ namespace Microsoft.Maui
 				}
 
 				// Enlist a composition only when it actually invokes a captured radius mapping.
-				if (ReferenceEquals(t_radiusComposition.Handler, handler) && t_radiusComposition.Button is null)
+				if (ReferenceEquals(t_mappingComposition.RadiusHandler, handler) && t_mappingComposition.RadiusButton is null)
 				{
 					button.BeginCornerRadiusMapping();
-					t_radiusComposition.Button = button;
+					t_mappingComposition.RadiusButton = button;
 				}
 
 				button.BeginCornerRadiusMapping();
@@ -837,7 +860,7 @@ namespace Microsoft.Maui
 				Action<IElementHandler, IElement> mapping =
 #if IOS || MACCATALYST
 					index > 0 && _key != nameof(IButtonStroke.CornerRadius)
-						? (handler, view) => InvokeRadiusComposition(GetMappingAt(index), handler, view)
+						? (handler, view) => InvokeMappingComposition(GetMappingAt(index), handler, view)
 						:
 #endif
 					(handler, view) => GetMappingAt(index)?.Invoke(handler, view);
@@ -1247,7 +1270,7 @@ namespace Microsoft.Maui
 #if IOS || MACCATALYST
 			// Base-typed mappers can also register aliases for ImageButton.
 			if (key != nameof(IButtonStroke.CornerRadius) && s_mayMapImageButton)
-				SetPropertyCore(key, (h, v) => InvokeRadiusComposition(mapping, h, v));
+				SetPropertyCore(key, (h, v) => InvokeMappingComposition(mapping, h, v));
 			else
 #endif
 				SetPropertyCore(key, mapping);

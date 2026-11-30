@@ -591,6 +591,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task CapturedBackgroundAliasPreservesConditionalOverride(bool invokeDirectly, bool customizeGradient)
+		{
+			const string alias = "RefreshBackground";
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var captured = mapper.GetProperty(nameof(IView.Background))!;
+			var radiusSeen = -1d;
+			mapper[alias] = (handler, view) =>
+			{
+				captured(handler, view);
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				radiusSeen = (double)gradient.CornerRadius;
+				if (customizeGradient && radiusSeen != 25)
+					gradient.CornerRadius = 25;
+			};
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				if (invokeDirectly)
+					mapper.GetProperty(alias)!(handler, imageButton);
+				else
+					handler.UpdateValue(alias);
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(100, radiusSeen, Precision);
+				Assert.False(gradient.MasksToBounds);
+				Assert.Equal(25, (double)gradient.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(customizeGradient ? 25 : 40, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
 		{
