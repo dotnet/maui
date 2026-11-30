@@ -34,3 +34,5 @@ static Microsoft.Maui.Platform.LabelExtensions.UpdateIsTextSelectable(this Micro
 ~override Microsoft.Maui.Platform.MauiLabel.Text.set -> void
 ~override Microsoft.Maui.Platform.MauiLabel.AttributedText.get -> Foundation.NSAttributedString
 ~override Microsoft.Maui.Platform.MauiLabel.AttributedText.set -> void
+override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
+override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
