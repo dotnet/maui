@@ -165,9 +165,7 @@ namespace Microsoft.Maui.HotReload
 				&& ApplyPendingHandlerReplacement(viewType, handlerType, reinstall: true);
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-#endif
 		static bool ApplyPendingHandlerReplacement(Type viewType, Type handlerType, bool reinstall = false)
 		{
 			if (pendingHandlerReplacements.IsEmpty || HandlerService is null || handlerType.FullName is not string handlerTypeName)
