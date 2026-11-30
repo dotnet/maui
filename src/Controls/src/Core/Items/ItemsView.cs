@@ -336,7 +336,7 @@ namespace Microsoft.Maui.Controls
 			_templatedItemViews.Add(new(view));
 		}
 
-		internal void DisconnectTemplatedItemViews()
+		internal void DisconnectTemplatedItemViews(Maui.ViewExtensions.HandlerDisconnectTraversal traversal = null)
 		{
 			if (_templatedItemViews is null)
 				return;
@@ -346,7 +346,10 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var reference in references)
 			{
-				if (reference.TryGetTarget(out var view) && (view.Parent is null || view.Parent == this))
+				// Leave cells in the original tree snapshot to its ordered traversal,
+				// even if native teardown has already removed them from our logical children.
+				if (reference.TryGetTarget(out var view) && (view.Parent is null || view.Parent == this) &&
+					traversal?.Contains(view) != true)
 					view.DisconnectHandlers();
 			}
 		}

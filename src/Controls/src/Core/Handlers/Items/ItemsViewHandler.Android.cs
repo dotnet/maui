@@ -30,9 +30,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(platformView as IMauiRecyclerView<TItemsView>)?.TearDownOldElement(VirtualView);
 		}
 
-		private protected override void OnDisconnected(IElement oldVirtualView)
+		private protected override void OnDisconnected(IElement oldVirtualView, Maui.ViewExtensions.HandlerDisconnectTraversal traversal)
 		{
-			((TItemsView)oldVirtualView).DisconnectTemplatedItemViews();
+			((TItemsView)oldVirtualView).DisconnectTemplatedItemViews(traversal);
 		}
 
 		protected override RecyclerView CreatePlatformView() =>

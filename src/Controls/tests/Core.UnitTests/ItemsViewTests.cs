@@ -88,6 +88,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(cell.Handler);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void DisconnectingItemsViewPreservesRecycledCellOrder(bool disconnectThroughTree)
+		{
+			var ownerHandler = new TrackingItemsViewHandler();
+			var itemsView = new CollectionView { Handler = ownerHandler };
+			var page = new ContentPage { Content = itemsView };
+			var first = new Button { Handler = new HandlerStub() };
+			var second = new Button { Handler = new HandlerStub() };
+			var orphan = new Button { Handler = new HandlerStub() };
+			foreach (var cell in new[] { first, second, orphan })
+			{
+				itemsView.AddLogicalChild(cell);
+				itemsView.TrackTemplatedItemView(cell);
+			}
+
+			itemsView.RemoveLogicalChild(orphan);
+			itemsView.RemoveLogicalChild(first);
+			itemsView.AddLogicalChild(first);
+			ownerHandler.NativeTeardown = () =>
+			{
+				itemsView.RemoveLogicalChild(second);
+				itemsView.RemoveLogicalChild(first);
+			};
+
+			var notifications = new List<string>();
+			itemsView.HandlerChanged += (_, _) => notifications.Add("owner");
+			second.HandlerChanged += (_, _) =>
+			{
+				Assert.Equal(disconnectThroughTree, first.Handler is not null);
+				notifications.Add("second");
+			};
+			first.HandlerChanged += (_, _) => notifications.Add("first");
+			orphan.HandlerChanged += (_, _) => Assert.Null(itemsView.Handler);
+
+			if (disconnectThroughTree)
+				page.DisconnectHandlers();
+			else
+				itemsView.Handler.DisconnectHandler();
+
+			var expected = disconnectThroughTree
+				? new[] { "owner", "second", "first" }
+				: new[] { "owner", "first", "second" };
+			Assert.Equal(expected, notifications);
+			Assert.Null(first.Handler);
+			Assert.Null(second.Handler);
+			Assert.Null(orphan.Handler);
+		}
+
 		[Fact]
 		public void ReplacingItemsViewHandlerCleansUpOldCellsBeforeConnectingReplacement()
 		{
@@ -125,8 +175,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			protected override void DisconnectHandler(object platformView) => NativeTeardown?.Invoke();
 
-			private protected override void OnDisconnected(IElement oldVirtualView) =>
-				((ItemsView)oldVirtualView).DisconnectTemplatedItemViews();
+			private protected override void OnDisconnected(IElement oldVirtualView, Maui.ViewExtensions.HandlerDisconnectTraversal traversal) =>
+				((ItemsView)oldVirtualView).DisconnectTemplatedItemViews(traversal);
 		}
 	}
 }

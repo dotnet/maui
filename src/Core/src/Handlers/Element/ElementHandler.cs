@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Handlers
 
 		private protected abstract void OnDisconnectHandler(object platformView);
 
-		void DisconnectHandler(object platformView)
+		void DisconnectHandler(object platformView, ViewExtensions.HandlerDisconnectTraversal? traversal)
 		{
 			OnDisconnectHandler(platformView);
 
@@ -170,13 +170,14 @@ namespace Microsoft.Maui.Handlers
 			VirtualView = null;
 
 			if (oldVirtualView is not null)
-				OnDisconnected(oldVirtualView);
+				OnDisconnected(oldVirtualView, traversal);
 		}
 
 		void IElementHandler.DisconnectHandler()
 		{
 			if (PlatformView != null && VirtualView != null)
 			{
+				var traversal = ViewExtensions.GetDisconnectTraversal(this, VirtualView);
 				// Give derived handlers a chance to tear down state that needs the platform view
 				// while it is still reachable through the PlatformView property.
 				OnDisconnecting();
@@ -186,7 +187,7 @@ namespace Microsoft.Maui.Handlers
 				// DisconnectHandler
 				var oldPlatformView = PlatformView;
 				PlatformView = null;
-				DisconnectHandler(oldPlatformView);
+				DisconnectHandler(oldPlatformView, traversal);
 			}
 
 			_handlerState = ElementHandlerState.Disconnected;
@@ -198,7 +199,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		// Runs after the virtual view has released this handler.
-		private protected virtual void OnDisconnected(IElement oldVirtualView)
+		private protected virtual void OnDisconnected(IElement oldVirtualView, ViewExtensions.HandlerDisconnectTraversal? traversal)
 		{
 		}
 	}
