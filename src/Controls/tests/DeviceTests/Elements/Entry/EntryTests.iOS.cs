@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.TestCases;
@@ -30,6 +31,46 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void SetPlatformText(EntryHandler entryHandler, string text) =>
 			GetPlatformControl(entryHandler).Text = text;
+
+		[Theory]
+		[InlineData("AB", false, "aB", "AB")]
+		[InlineData("", false, "AB", "AB")]
+		[InlineData("", true, "aB", "aB")]
+		public async Task RejectedOverlongPasteRaisesOneTextChanged(string initial, bool secure, string expectedText, string expectedDisplay)
+		{
+			var source = new Entry { Text = initial };
+			var entry = new Entry { TextTransform = TextTransform.Uppercase, MaxLength = 2 };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<EntryHandler>(entry, handler =>
+			{
+				var textField = handler.PlatformView;
+				textField.SecureTextEntry = secure;
+				Assert.Equal(initial, textField.Text ?? string.Empty);
+				var changes = new List<TextChangedEventArgs>();
+				entry.TextChanged += (_, args) => changes.Add(args);
+
+				var range = new NSRange(0, initial.Length);
+				if (OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26))
+				{
+					using var firstRange = NSValue.FromRange(initial.Length == 0 ? range : new NSRange(0, 1));
+					using var secondRange = initial.Length == 0 ? null : NSValue.FromRange(new NSRange(1, 1));
+					var ranges = secondRange is null ? new[] { firstRange } : new[] { firstRange, secondRange };
+					Assert.False(textField.ShouldChangeCharactersInRanges(textField, ranges, "aBc"));
+				}
+				else
+				{
+					Assert.False(textField.ShouldChangeCharacters(textField, range, "aBc"));
+				}
+
+				Assert.Equal(expectedText, entry.Text);
+				Assert.Equal(expectedText, source.Text);
+				Assert.Equal(expectedDisplay, textField.Text);
+				var change = Assert.Single(changes);
+				Assert.Equal(initial, change.OldTextValue);
+				Assert.Equal(expectedText, change.NewTextValue);
+			});
+		}
 
 		[Fact]
 		public Task InterfaceEntryHandlerTransformsDisplayWithoutChangingRawInput() =>

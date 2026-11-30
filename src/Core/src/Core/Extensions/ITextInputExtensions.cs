@@ -9,7 +9,7 @@ namespace Microsoft.Maui
 {
 	internal interface ITextInputWithNativeEcho
 	{
-		void SetTextFromEchoingHandler(IElementHandler handler, string text);
+		void SetTextFromEchoingHandler(IElementHandler handler, string text, bool rejectedNativeEdit);
 	}
 
 	public static class ITextInputExtensions
@@ -36,10 +36,10 @@ namespace Microsoft.Maui
 				textInput.SetTextFromHandler(platformText, echoingHandler);
 		}
 
-		internal static void SetTextFromHandler(this ITextInput textInput, string text, IElementHandler? echoingHandler)
+		internal static void SetTextFromHandler(this ITextInput textInput, string text, IElementHandler? echoingHandler, bool rejectedNativeEdit = false)
 		{
 			if (echoingHandler is not null && textInput is ITextInputWithNativeEcho input)
-				input.SetTextFromEchoingHandler(echoingHandler, text);
+				input.SetTextFromEchoingHandler(echoingHandler, text, rejectedNativeEdit);
 			else
 				textInput.Text = text;
 		}
@@ -68,7 +68,7 @@ namespace Microsoft.Maui
 
 			// cut text when user is pasting a text longer that maxlength
 			if(!shouldChange && !string.IsNullOrWhiteSpace(replacementString) && replacementString!.Length >= textInput.MaxLength)
-				textInput.SetTextFromHandler(replacementString!.Substring(0, textInput.MaxLength), echoingHandler);
+				textInput.SetTextFromHandler(replacementString!.Substring(0, textInput.MaxLength), echoingHandler, rejectedNativeEdit: true);
 
 			return shouldChange;
 		}

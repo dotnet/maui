@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
@@ -28,6 +29,35 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void SetPlatformText(EditorHandler editorHandler, string text) =>
 			GetPlatformControl(editorHandler).Text = text;
+
+		[Theory]
+		[InlineData("AB", false, "aB", "AB")]
+		[InlineData("", false, "AB", "AB")]
+		[InlineData("", true, "aB", "aB")]
+		public async Task RejectedOverlongPasteRaisesOneTextChanged(string initial, bool secure, string expectedText, string expectedDisplay)
+		{
+			var source = new Entry { Text = initial };
+			var editor = new Editor { TextTransform = TextTransform.Uppercase, MaxLength = 2 };
+			editor.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				var textView = handler.PlatformView;
+				textView.SecureTextEntry = secure;
+				Assert.Equal(initial, textView.Text);
+				var changes = new List<TextChangedEventArgs>();
+				editor.TextChanged += (_, args) => changes.Add(args);
+
+				Assert.False(textView.ShouldChangeText(textView, new NSRange(0, initial.Length), "aBc"));
+
+				Assert.Equal(expectedText, editor.Text);
+				Assert.Equal(expectedText, source.Text);
+				Assert.Equal(expectedDisplay, textView.Text);
+				var change = Assert.Single(changes);
+				Assert.Equal(initial, change.OldTextValue);
+				Assert.Equal(expectedText, change.NewTextValue);
+			});
+		}
 
 		[Theory]
 		[InlineData(TextTransform.Uppercase, "AB", "aB")]

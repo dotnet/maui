@@ -316,35 +316,35 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(CursorPositionProperty, value, SetterSpecificity.FromHandler);
 		}
 
-		IElementHandler _pendingNativeTextHandler;
+		(IElementHandler Handler, bool RejectedNativeEdit) _pendingNativeText;
 
 		string ITextInput.Text
 		{
 			get => Text;
 			set
 			{
-				var handler = _pendingNativeTextHandler;
-				_pendingNativeTextHandler = null;
-				SetHandlerText(value, normalize: handler is not null && ReferenceEquals(Handler, handler));
+				var (handler, rejectedNativeEdit) = _pendingNativeText;
+				_pendingNativeText = default;
+				SetHandlerText(value, normalize: handler is not null && ReferenceEquals(Handler, handler), rejectedNativeEdit: rejectedNativeEdit);
 			}
 		}
 
-		void ITextInputWithNativeEcho.SetTextFromEchoingHandler(IElementHandler handler, string text)
+		void ITextInputWithNativeEcho.SetTextFromEchoingHandler(IElementHandler handler, string text, bool rejectedNativeEdit)
 		{
 			// Keep interface dispatch for derived controls, but consume provenance before notifying bindings and events.
-			var previousHandler = _pendingNativeTextHandler;
-			_pendingNativeTextHandler = handler;
+			var previous = _pendingNativeText;
+			_pendingNativeText = (handler, rejectedNativeEdit);
 			try
 			{
 				((ITextInput)this).Text = text;
 			}
 			finally
 			{
-				_pendingNativeTextHandler = previousHandler;
+				_pendingNativeText = previous;
 			}
 		}
 
-		void SetHandlerText(string value, bool normalize)
+		void SetHandlerText(string value, bool normalize, bool rejectedNativeEdit)
 		{
 			// Normalize only when the stock listener and mapper can echo the native edit.
 			var transformedText = value;
@@ -357,6 +357,17 @@ namespace Microsoft.Maui.Controls
 						? textElement.UpdateFormsText(value, transform)
 						: TextTransformUtilities.GetTransformedText(value, transform);
 			}
+
+#if IOS || MACCATALYST
+			// UIKit has not applied a rejected edit. If the mapper will leave the display alone,
+			// keep the raw truncated paste as the only managed update.
+			if (rejectedNativeEdit && value != transformedText && Handler?.PlatformView is IUITextInput textInput)
+			{
+				var range = textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument);
+				if ((textInput.TextInRange(range) ?? string.Empty) == transformedText)
+					transformedText = value;
+			}
+#endif
 
 			if (value != transformedText && Text == transformedText)
 			{

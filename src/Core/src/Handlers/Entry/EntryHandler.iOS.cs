@@ -303,7 +303,7 @@ namespace Microsoft.Maui.Handlers
 				if (VirtualView is IEntry virtualView && !shouldChange && !string.IsNullOrWhiteSpace(replacementString) &&
 					replacementString.Length >= maxLength)
 				{
-					virtualView.SetTextFromHandler(replacementString.AsSpan(0, maxLength).ToString(), Handler);
+					virtualView.SetTextFromHandler(replacementString.AsSpan(0, maxLength).ToString(), Handler, rejectedNativeEdit: true);
 				}
 
 				return shouldChange;
