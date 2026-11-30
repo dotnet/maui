@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -213,6 +214,67 @@ namespace Microsoft.Maui.DeviceTests
 				LayoutImageButton(handler);
 				Assert.Equal(15, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				Assert.Equal(3, (double)background.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
+		public async Task LayoutDoesNotClampDetachedGradient()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				Width = 50,
+				Height = 50,
+				CornerRadius = 100,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var background = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+				background.RemoveFromSuperLayer();
+				background.Bounds = new CGRect(0, 0, 40, 40);
+
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Null(background.SuperLayer);
+				Assert.Equal(25, (double)background.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
+		public async Task LayoutDoesNotClampUnrelatedApplicationLayer()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Width = 50,
+				Height = 50,
+				CornerRadius = 100,
+				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50)
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				using var applicationLayer = new CALayer
+				{
+					Name = "ApplicationLayer",
+					Bounds = new CGRect(0, 0, 40, 40),
+					CornerRadius = 3
+				};
+				handler.PlatformView.InsertBackgroundLayer(applicationLayer);
+				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 40, 40));
+				LayoutImageButton(handler);
+				Assert.Equal(handler.PlatformView.Layer, applicationLayer.SuperLayer);
+				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(3, (double)applicationLayer.CornerRadius, Precision);
+				applicationLayer.RemoveFromSuperLayer();
 				return true;
 			});
 		}
