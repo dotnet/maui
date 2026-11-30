@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			if (TryTakePooledState(out var pooledState))
 			{
-				pooledState.CopyFrom(_defaultState);
+				pooledState.CopyFrom(_defaultState, _defaultFontPaint);
 				return pooledState;
 			}
 
@@ -46,7 +46,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			if (TryTakePooledState(out var pooledState))
 			{
-				pooledState.CopyFrom(prototype);
+				EnsureDefaults();
+				pooledState.CopyFrom(prototype, _defaultFontPaint);
 				return pooledState;
 			}
 

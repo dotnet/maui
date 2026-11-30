@@ -16,6 +16,10 @@ namespace Microsoft.Maui.Graphics.Platform
 		private readonly Matrix _shaderMatrix = new Matrix();
 		private readonly PlatformCanvasStateService _stateService;
 
+		// Subclasses can override how paths are drawn, and can reach the states and their Java paints through
+		// CurrentState, so only PlatformCanvas itself reuses states and lets ScalingCanvas pass it unscaled paths.
+		private readonly bool _isSubclass;
+
 		// The Android path that every drawn, filled or clipped path is converted to. It's converted again
 		// only when a different path, a changed path or a different scale is used.
 		private Path _platformPath;
@@ -30,6 +34,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			: base(CreateStateService(out var stateService), new PlatformStringSizeService())
 		{
 			_stateService = stateService;
+			_isSubclass = GetType() != typeof(PlatformCanvas);
 			DisplayScale = (context ?? global::Android.App.Application.Context)?.Resources?.DisplayMetrics?.Density ?? 1;
 		}
 
@@ -47,8 +52,10 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private protected override void ReleaseState(PlatformCanvasState state)
 		{
-			if (state is not null)
+			if (state is not null && !_isSubclass)
 				_stateService.ReleaseState(state);
+			else
+				base.ReleaseState(state);
 		}
 
 		public Canvas Canvas
@@ -599,8 +606,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_canvas.DrawPath(GetPlatformPath(path, windingMode, 1, 1), CurrentState.FillPaintWithAlpha);
 		}
 
-		// Subclasses can override FillPath, ClipPath and PlatformDrawPath, which ScalingCanvas would bypass.
-		bool IScaledPathCanvas.CanScalePaths => GetType() == typeof(PlatformCanvas);
+		bool IScaledPathCanvas.CanScalePaths => !_isSubclass;
 
 		void IScaledPathCanvas.DrawPath(PathF path, float scaleX, float scaleY)
 		{

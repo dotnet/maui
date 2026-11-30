@@ -35,27 +35,29 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public PlatformCanvasState(PlatformCanvasState prototype) : base(prototype)
 		{
-			CopyPlatformStateFrom(prototype);
+			CopyPlatformStateFrom(prototype, null);
 		}
 
 		/// <summary>
 		/// Makes this state a copy of <paramref name="prototype"/>, as the copy constructor does,
 		/// but copies the prototype's paints into this state's existing paints instead of creating new ones.
 		/// </summary>
-		internal void CopyFrom(PlatformCanvasState prototype)
+		/// <param name="prototype">The state to copy.</param>
+		/// <param name="defaultFontPaint">A font paint whose fields that <see cref="TextPaint"/> adds to <see cref="global::Android.Graphics.Paint"/> have their default values.</param>
+		internal void CopyFrom(PlatformCanvasState prototype, TextPaint defaultFontPaint)
 		{
 			CopyCanvasStateFrom(prototype);
-			CopyPlatformStateFrom(prototype);
+			CopyPlatformStateFrom(prototype, defaultFontPaint);
 		}
 
-		void CopyPlatformStateFrom(PlatformCanvasState prototype)
+		void CopyPlatformStateFrom(PlatformCanvasState prototype, TextPaint defaultFontPaint)
 		{
 			Alpha = prototype.Alpha;
 			_strokeColor = prototype._strokeColor;
 			_fillColor = prototype._fillColor;
 			_fontColor = prototype._fontColor;
 
-			_fontPaint = CopyPaint(_fontPaint, prototype.FontPaint);
+			_fontPaint = CopyFontPaint(_fontPaint, prototype.FontPaint, defaultFontPaint);
 			_fillPaint = CopyPaint(_fillPaint, prototype.FillPaint);
 			_strokePaint = CopyPaint(_strokePaint, prototype.StrokePaint);
 			_fillPaintHasShader = prototype._fillPaintHasShader;
@@ -87,12 +89,18 @@ namespace Microsoft.Maui.Graphics.Platform
 			return paint;
 		}
 
-		static TextPaint CopyPaint(TextPaint paint, TextPaint source)
+		// Matches new TextPaint(Paint), which copies the Paint properties and leaves the fields that TextPaint adds
+		// at their defaults, whereas TextPaint.Set(TextPaint) would copy those fields too.
+		static TextPaint CopyFontPaint(TextPaint paint, TextPaint source, TextPaint defaultFontPaint)
 		{
 			if (paint is null)
 				return new TextPaint(source);
 
-			paint.Set(source);
+			paint.Set(defaultFontPaint);
+
+			if (!ReferenceEquals(source, defaultFontPaint))
+				((global::Android.Graphics.Paint)paint).Set(source);
+
 			return paint;
 		}
 
