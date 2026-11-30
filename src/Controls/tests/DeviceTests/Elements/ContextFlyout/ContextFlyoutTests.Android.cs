@@ -65,6 +65,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ProgrammaticPopupClosesWhenContextFlyoutChanges(bool replace)
+		{
+			SetupBuilder();
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var target = handler.PlatformView;
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					var popup = GetProgrammaticPopup(target);
+					await AssertEventually(() => IsPopupShowing(popup));
+
+					FlyoutBase.SetContextFlyout(label, replace ? new MenuFlyout { new MenuFlyoutItem { Text = "Replacement" } } : null);
+
+					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+				}
+				finally
+				{
+					MauiContextMenu.Remove(target);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ProgrammaticPopupClosesWhenHandlerDisconnects()
+		{
+			SetupBuilder();
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var target = handler.PlatformView;
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					var popup = GetProgrammaticPopup(target);
+					await AssertEventually(() => IsPopupShowing(popup));
+					Assert.True(target.IsAttachedToWindow);
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.True(target.IsAttachedToWindow);
+					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+				}
+				finally
+				{
+					MauiContextMenu.Remove(target);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
