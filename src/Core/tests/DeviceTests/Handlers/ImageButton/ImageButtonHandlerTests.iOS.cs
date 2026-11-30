@@ -217,9 +217,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CornerRadiusUpdatePreservesCustomGradientRadius()
+		[Theory]
+		[InlineData(3, false)]
+		[InlineData(10, true)]
+		public async Task CornerRadiusUpdatePreservesCustomGradientRadius(int gradientRadius, bool useCustomButtonRadius)
 		{
+			var checkMappedGradientRadius = false;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+			{
+				[nameof(IImageButton.Background)] = (handler, view) =>
+				{
+					ImageButtonHandler.MapBackground(handler, view);
+					var layer = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+						layer => layer.Name == "MauiBackgroundLayer");
+					if (checkMappedGradientRadius)
+						Assert.Equal(10, (double)layer.CornerRadius, Precision);
+					layer.CornerRadius = gradientRadius;
+				}
+			};
+
+			if (useCustomButtonRadius)
+			{
+				mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+					(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			}
+
 			var imageButton = new ImageButtonStub
 			{
 				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
@@ -227,33 +249,29 @@ namespace Microsoft.Maui.DeviceTests
 				Height = 50,
 				CornerRadius = 10,
 				DesiredSize = new Microsoft.Maui.Graphics.Size(50, 50),
-				PropertyMapperOverrides = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
-				{
-					[nameof(IImageButton.Background)] = (handler, view) =>
-					{
-						ImageButtonHandler.MapBackground(handler, view);
-						Assert.Single(handler.PlatformView.Layer.Sublayers!,
-							layer => layer.Name == "MauiBackgroundLayer").CornerRadius = 3;
-					}
-				}
+				PropertyMapperOverrides = mapper
 			};
 
 			await GetValueAsync(imageButton, handler =>
 			{
 				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 50, 50));
 				LayoutImageButton(handler);
+				// Replace the layer after arrangement to guarantee the stock mapper writes 10 first.
+				checkMappedGradientRadius = true;
+				handler.UpdateValue(nameof(IImageButton.Background));
 				var background = Assert.Single(handler.PlatformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
-				Assert.Equal(3, (double)background.CornerRadius, Precision);
+				Assert.Equal(gradientRadius, (double)background.CornerRadius, Precision);
+				Assert.Equal(useCustomButtonRadius ? 3 : 10, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 
 				imageButton.CornerRadius = 20;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
-				Assert.Equal(3, (double)background.CornerRadius, Precision);
+				Assert.Equal(useCustomButtonRadius ? 3 : 20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(gradientRadius, (double)background.CornerRadius, Precision);
 				handler.PlatformArrange(new Microsoft.Maui.Graphics.Rect(0, 0, 30, 30));
 				LayoutImageButton(handler);
-				Assert.Equal(15, (double)handler.PlatformView.Layer.CornerRadius, Precision);
-				Assert.Equal(3, (double)background.CornerRadius, Precision);
+				Assert.Equal(useCustomButtonRadius ? 3 : 15, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(gradientRadius, (double)background.CornerRadius, Precision);
 				return true;
 			});
 		}

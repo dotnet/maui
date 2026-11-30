@@ -9,10 +9,12 @@ namespace Microsoft.Maui.Platform;
 internal sealed class MauiImageButton : UIButton
 {
 	int _requestedRadius = -1;
-	NFloat _lastBackgroundRadius = -1;
 	bool _ownsRadius = true;
 	bool _writingButtonRadius;
+	bool _ownsBackgroundRadius;
+	bool _writingBackgroundRadius;
 	readonly KeyValueObservation _radiusObservation;
+	KeyValueObservation? _backgroundRadiusObservation;
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
 	CALayer? _backgroundLayer;
 
@@ -30,9 +32,10 @@ internal sealed class MauiImageButton : UIButton
 
 	internal void SetBackgroundLayer(CALayer? layer)
 	{
+		_backgroundRadiusObservation?.Dispose();
 		_backgroundLayer = layer;
-		// Background can map before CornerRadius. Track its initial value before custom mappers run.
-		_lastBackgroundRadius = layer?.CornerRadius ?? -1;
+		_ownsBackgroundRadius = layer is not null;
+		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanged);
 		UpdateBackgroundCornerRadius();
 	}
 
@@ -90,18 +93,26 @@ internal sealed class MauiImageButton : UIButton
 
 		if (background.SuperLayer != Layer)
 		{
-			_backgroundLayer = null;
+			SetBackgroundLayer(null);
 			return;
 		}
 
-		if (_requestedRadius < 0)
+		if (_requestedRadius < 0 || !_ownsBackgroundRadius)
 			return;
 
 		var radius = GetClampedRadius(background);
-		if (radius != _lastBackgroundRadius && (_lastBackgroundRadius < 0 || background.CornerRadius == _lastBackgroundRadius))
+		if (background.CornerRadius == radius)
+			return;
+
+		var wasWriting = _writingBackgroundRadius;
+		_writingBackgroundRadius = true;
+		try
 		{
 			background.CornerRadius = radius;
-			_lastBackgroundRadius = radius;
+		}
+		finally
+		{
+			_writingBackgroundRadius = wasWriting;
 		}
 	}
 
@@ -120,10 +131,19 @@ internal sealed class MauiImageButton : UIButton
 			_ownsRadius = false;
 	}
 
+	void OnBackgroundRadiusChanged()
+	{
+		if (!_writingBackgroundRadius)
+			_ownsBackgroundRadius = false;
+	}
+
 	protected override void Dispose(bool disposing)
 	{
 		if (disposing)
+		{
 			_radiusObservation.Dispose();
+			_backgroundRadiusObservation?.Dispose();
+		}
 
 		base.Dispose(disposing);
 	}
