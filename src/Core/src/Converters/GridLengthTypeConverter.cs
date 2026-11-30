@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 
 namespace Microsoft.Maui.Converters;
 
@@ -66,5 +67,18 @@ public sealed class GridLengthTypeConverter : TypeConverter
 		if (length.IsStar)
 			return $"{length.Value.ToString(CultureInfo.InvariantCulture)}*";
 		return length.Value.ToString(CultureInfo.InvariantCulture);
+	}
+
+	internal static void AppendTo(StringBuilder builder, GridLength length)
+	{
+		if (length.IsAuto)
+		{
+			builder.Append("auto");
+			return;
+		}
+
+		builder.Append(CultureInfo.InvariantCulture, $"{length.Value}");
+		if (length.IsStar)
+			builder.Append('*');
 	}
 }

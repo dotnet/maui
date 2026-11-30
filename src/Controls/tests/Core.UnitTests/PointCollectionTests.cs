@@ -1,3 +1,5 @@
+using System.Globalization;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Shapes.UnitTests
@@ -19,6 +21,28 @@ namespace Microsoft.Maui.Controls.Shapes.UnitTests
 
 			Assert.NotNull(result);
 			Assert.Equal(10, result.Count);
+		}
+
+		[Fact]
+		public void ConvertEmptyPointCollectionToString()
+		{
+			Assert.Equal("", _pointCollectionConverter.ConvertToInvariantString(new PointCollection()));
+		}
+
+		[Fact]
+		public void ConvertPointCollectionToStringUsesInvariantCulture()
+		{
+			var original = CultureInfo.CurrentCulture;
+			try
+			{
+				CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
+				Assert.Equal("1.5, -2", _pointCollectionConverter.ConvertToInvariantString(new PointCollection { new Point(1.5, -2) }));
+				Assert.Equal("0, 48, 0.25, 144, 96.5, 150", _pointCollectionConverter.ConvertToInvariantString(new PointCollection { new Point(0, 48), new Point(0.25, 144), new Point(96.5, 150) }));
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = original;
+			}
 		}
 	}
 }

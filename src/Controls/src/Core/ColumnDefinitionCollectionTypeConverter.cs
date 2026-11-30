@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -53,17 +52,14 @@ namespace Microsoft.Maui.Controls
 			if (count == 1)
 				return Converters.GridLengthTypeConverter.ConvertToString(definitions[0].Width);
 
-			// for multiple items
-			var pool = ArrayPool<string>.Shared;
-			var rentedArray = pool.Rent(definitions.Count);
-			for (var i = 0; i < definitions.Count; i++)
+			var builder = new StringBuilder();
+			for (var i = 0; i < count; i++)
 			{
-				var definition = definitions[i];
-				rentedArray[i] = Converters.GridLengthTypeConverter.ConvertToString(definition.Width);
+				if (i > 0)
+					builder.Append(", ");
+				Converters.GridLengthTypeConverter.AppendTo(builder, definitions[i].Width);
 			}
-			var result = string.Join(", ", rentedArray, 0, definitions.Count);
-			pool.Return(rentedArray);
-			return result;
+			return builder.ToString();
 		}
 	}
 }
