@@ -54,7 +54,7 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		WaitAndTap("ItemTemplateButton");
 		App.WaitForNoElement("Template 1 - Apple");
 	}
-#endif 
+#endif
 
 
 	[Test]
