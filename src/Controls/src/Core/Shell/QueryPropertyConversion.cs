@@ -45,5 +45,6 @@ namespace Microsoft.Maui.Controls
 			query is ShellRouteParameters parameters && parameters.IsShellContentParameter(queryId)
 				? CultureInfo.InvariantCulture
 				: CultureInfo.CurrentCulture;
+
 	}
 }

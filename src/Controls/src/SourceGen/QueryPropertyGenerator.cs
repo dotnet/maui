@@ -447,11 +447,11 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 
 	sealed record TypeModel(string TypeName, string DisplayName, string HintName, string? Source, string? UnsupportedReason, bool IsMissingPartial, LocationModel? Location);
 
-	sealed record LocationModel(string FilePath, TextSpan TextSpan, LinePositionSpan LineSpan)
+	sealed record LocationModel(SyntaxTree SourceTree, TextSpan TextSpan)
 	{
 		public static LocationModel? From(Location location) =>
-			location.SourceTree is null ? null : new LocationModel(location.SourceTree.FilePath, location.SourceSpan, location.GetLineSpan().Span);
+			location.SourceTree is { } tree ? new LocationModel(tree, location.SourceSpan) : null;
 
-		public Location ToLocation() => Location.Create(FilePath, TextSpan, LineSpan);
+		public Location ToLocation() => Location.Create(SourceTree, TextSpan);
 	}
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
@@ -9,6 +10,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Editing;
 
 namespace Microsoft.Maui.Controls.SourceGen.CodeFixes;
@@ -23,6 +25,7 @@ public sealed class MakeQueryPropertyTypePartialCodeFixProvider : CodeFixProvide
 	internal const string DiagnosticId = "MAUI1200";
 	internal const string MissingPartialProperty = "MissingPartial";
 	const string Title = "Make type partial";
+	const string GeneratorTypeName = "Microsoft.Maui.Controls.SourceGen.QueryPropertyGenerator";
 
 	public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(DiagnosticId);
 
@@ -100,15 +103,41 @@ public sealed class MakeQueryPropertyTypePartialCodeFixProvider : CodeFixProvide
 						FixAllScope.Document when context.Document is not null => [context.Document],
 						FixAllScope.Project => context.Project.Documents,
 						FixAllScope.Solution => context.Solution.Projects.SelectMany(static project => project.Documents),
-						_ => [],
+						_ => throw new InvalidOperationException($"Unsupported Fix All scope '{context.Scope}'."),
 					};
 
-					// Generator diagnostics are reported per document, so collect them document by document.
+					// The IDE's Fix All diagnostic provider does not include source-generator diagnostics.
 					var diagnostics = new List<(Document, Diagnostic)>();
-					foreach (var document in documents)
+					foreach (var projectDocuments in documents.GroupBy(static document => document.Project.Id))
 					{
-						foreach (var diagnostic in await context.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false))
-							diagnostics.Add((document, diagnostic));
+						var project = projectDocuments.First().Project;
+						if (project.Language != LanguageNames.CSharp)
+							continue;
+
+						var generator = project.AnalyzerReferences
+							.SelectMany(reference => reference.GetGenerators(LanguageNames.CSharp))
+							.FirstOrDefault(candidate => candidate.GetGeneratorType().FullName == GeneratorTypeName);
+						if (generator is null)
+						{
+							if (project.Id == context.Project.Id)
+								throw new InvalidOperationException($"Could not find the QueryProperty generator for project '{project.Name}'.");
+							continue;
+						}
+
+						var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false)
+							?? throw new InvalidOperationException($"Could not get the compilation for project '{project.Name}'.");
+						GeneratorDriver driver = CSharpGeneratorDriver.Create([generator], parseOptions: project.ParseOptions as CSharpParseOptions);
+						var result = driver.RunGenerators(compilation, cancellationToken).GetRunResult();
+						if (result.Results.Single().Exception is { } exception)
+							throw new InvalidOperationException($"Could not collect QueryProperty diagnostics for project '{project.Name}'.", exception);
+
+						var documentIds = new HashSet<DocumentId>(projectDocuments.Select(static document => document.Id));
+						foreach (var diagnostic in CompilationWithAnalyzers.GetEffectiveDiagnostics(result.Diagnostics, compilation).Where(static diagnostic => !diagnostic.IsSuppressed && IsFixable(diagnostic)))
+						{
+							var document = diagnostic.Location.SourceTree is { } tree ? project.GetDocument(tree) : null;
+							if (document is not null && documentIds.Contains(document.Id))
+								diagnostics.Add((document, diagnostic));
+						}
 					}
 
 					return await MakePartialAsync(context.Solution, diagnostics, cancellationToken).ConfigureAwait(false);

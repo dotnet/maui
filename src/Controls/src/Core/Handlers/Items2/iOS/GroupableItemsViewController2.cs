@@ -230,6 +230,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void HandleScrollAnimationEnded()
 		{
+			// Ending an earlier scroll can synchronously start a newer animation from Scrolled.
+			// UIKit reports the earlier end after that request returns; it must not finish the newer scroll.
+			if (HasSupersededNativeScrollRequest)
+			{
+				return;
+			}
+
 			ScrollAnimationEnded();
 
 			// Clear it first: what it does can raise Scrolled, from which the app can start a newer scroll that leaves what to

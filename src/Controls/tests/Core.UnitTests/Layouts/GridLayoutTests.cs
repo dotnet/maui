@@ -77,6 +77,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData("Spacing")]
+		[InlineData("Definition")]
+		[InlineData("VirtualChildRow")]
+		public void GridInvalidationNotifiesHandlerOnceAndPreservesEvents(string trigger)
+		{
+			var row = new RowDefinition(GridLength.Auto);
+			var virtualChild = Substitute.For<IView>();
+			var grid = new Grid { RowDefinitions = { row, new RowDefinition() } };
+			grid.Add(virtualChild);
+			var parent = new Grid { grid };
+
+			var gridHandler = ListenForInvalidation(grid);
+			var parentHandler = ListenForInvalidation(parent);
+			int gridEvents = 0, parentEvents = 0;
+			grid.MeasureInvalidated += (_, _) => gridEvents++;
+			parent.MeasureInvalidated += (_, _) => parentEvents++;
+
+			void Mutate()
+			{
+				switch (trigger)
+				{
+					case "Spacing": grid.RowSpacing = 10; break;
+					case "Definition": row.Height = new GridLength(60); break;
+					case "VirtualChildRow": grid.SetRow(virtualChild, 1); break;
+				}
+			}
+
+			Mutate();
+
+			gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			parentHandler.DidNotReceive().Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			Assert.Equal(1, gridEvents);
+			Assert.Equal(1, parentEvents);
+
+			if (trigger != "VirtualChildRow")
+			{
+				Mutate();
+
+				gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+				Assert.Equal(1, gridEvents);
+				Assert.Equal(1, parentEvents);
+			}
+		}
+
+		[Theory]
 		[InlineData("Array")]
 		[InlineData("CopiedList")]
 		[InlineData("OwnedList")]

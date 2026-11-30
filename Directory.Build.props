@@ -1,4 +1,8 @@
 <Project>
+  <PropertyGroup>
+    <ExcludeMicrosoftNetTestSdk>true</ExcludeMicrosoftNetTestSdk>
+    <UsingToolXUnit>false</UsingToolXUnit>
+  </PropertyGroup>
   <Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" />
   <Import Condition="'$(EnvironmentBuildPropsImported)' != 'True'" Project="$(MSBuildThisFileDirectory)eng\Environment.Build.props" />
 
@@ -24,8 +28,9 @@
     <MauiRootDirectory>$(MSBuildThisFileDirectory)</MauiRootDirectory>
     <MauiSrcDirectory>$(MSBuildThisFileDirectory)src/</MauiSrcDirectory>
     <IncludePreviousTfms>false</IncludePreviousTfms>
-    <IncludePreviousTfmsEssentials>false</IncludePreviousTfmsEssentials>
-    <IncludePreviousTfmsGraphics>false</IncludePreviousTfmsGraphics>
+    <!-- Essentials and Graphics no longer have netstandard assets, so previous-TFM Core/Controls builds need their previous TFMs. -->
+    <IncludePreviousTfmsEssentials>$(IncludePreviousTfms)</IncludePreviousTfmsEssentials>
+    <IncludePreviousTfmsGraphics>$(IncludePreviousTfms)</IncludePreviousTfmsGraphics>
   </PropertyGroup>
 
   <PropertyGroup>

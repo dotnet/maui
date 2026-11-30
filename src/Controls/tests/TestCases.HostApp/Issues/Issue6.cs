@@ -73,6 +73,8 @@ public class Issue6DetailPage : ContentPage
 			Content = new Label { Text = "Detail", TextColor = Colors.White, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center },
 		};
 		SharedTransition.SetName(hero, "tile");
+		// WinUI Border peers are structural by default; give this meaningful element an accessible name.
+		SemanticProperties.SetDescription(hero, "Detail tile " + id);
 
 		_status = new Label { AutomationId = "DetailStatus", Text = "Arriving" };
 		var back = new Button { AutomationId = "BackButton", Text = "Back" };
