@@ -354,6 +354,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AlignmentDoesNotRestoreABindingRemovedWhileUnset()
+		{
+			var button = new Controls.Button { Text = "Bound title" };
+			var handler = await CreateHandlerAsync<BoundAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				var property = Control.HorizontalContentAlignmentProperty;
+				Assert.NotNull(platform.GetBindingExpression(property));
+				platform.ClearValue(property);
+				platform.HorizontalContentAlignment = HorizontalAlignment.Right;
+
+				button.HorizontalTextAlignment = MauiTextAlignment.Center;
+				Assert.Equal(HorizontalAlignment.Center, platform.HorizontalContentAlignment);
+				button.ClearValue(Controls.Button.HorizontalTextAlignmentProperty);
+				Assert.Equal(HorizontalAlignment.Right, platform.HorizontalContentAlignment);
+				Assert.Null(platform.GetBindingExpression(property));
+			});
+		}
+
+		[Fact]
 		public async Task ClearingAlignmentRestoresNativeBindings()
 		{
 			var button = new Controls.Button

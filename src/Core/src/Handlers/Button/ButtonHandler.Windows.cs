@@ -29,9 +29,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(Button platformView)
 		{
-			_defaultHorizontalContentAlignment = CaptureAlignmentValue(platformView, Control.HorizontalContentAlignmentProperty);
-			_defaultVerticalContentAlignment = CaptureAlignmentValue(platformView, Control.VerticalContentAlignmentProperty);
-			CaptureAlignmentContent(platformView);
+			FindAlignmentContent(platformView);
 			_contentChangedToken = platformView.RegisterPropertyChangedCallback(ContentControl.ContentProperty, OnAlignmentContentChanged);
 			_flowDirectionChangedToken = platformView.RegisterPropertyChangedCallback(FrameworkElement.FlowDirectionProperty, OnAlignmentFlowDirectionChanged);
 
@@ -81,6 +79,13 @@ namespace Microsoft.Maui.Handlers
 
 			if (horizontal is { } horizontalAlignment)
 			{
+				if (!_horizontalTextAlignmentSet)
+				{
+					_defaultHorizontalContentAlignment = CaptureAlignmentValue(platformView, Control.HorizontalContentAlignmentProperty);
+					_defaultPanelHorizontalAlignment = CaptureAlignmentValue(content, FrameworkElement.HorizontalAlignmentProperty);
+					_defaultTextAlignment = CaptureAlignmentValue(textBlock, TextBlock.TextAlignmentProperty);
+				}
+
 				// WinUI mirrors the content panel in RTL; text itself requires physical line alignment.
 				platformView.HorizontalContentAlignment = content.HorizontalAlignment = horizontalAlignment.ToPlatformHorizontalAlignment();
 				textBlock.TextAlignment = horizontalAlignment.ToPlatform(platformView.FlowDirection == Microsoft.UI.Xaml.FlowDirection.LeftToRight);
@@ -119,6 +124,12 @@ namespace Microsoft.Maui.Handlers
 
 			if (vertical is { } verticalAlignment)
 			{
+				if (!_verticalTextAlignmentSet)
+				{
+					_defaultVerticalContentAlignment = CaptureAlignmentValue(platformView, Control.VerticalContentAlignmentProperty);
+					_defaultPanelVerticalAlignment = CaptureAlignmentValue(content, FrameworkElement.VerticalAlignmentProperty);
+				}
+
 				platformView.VerticalContentAlignment = content.VerticalAlignment = verticalAlignment.ToPlatformVerticalAlignment();
 				_verticalTextAlignmentSet = true;
 			}
@@ -128,18 +139,10 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void CaptureAlignmentContent(Button platformView)
+		void FindAlignmentContent(Button platformView)
 		{
 			_alignmentContent = platformView.Content as DefaultMauiButtonContent;
 			_alignmentTextBlock = _alignmentContent is null ? null : platformView.GetContent<TextBlock>();
-			_defaultPanelHorizontalAlignment = _defaultPanelVerticalAlignment = _defaultTextAlignment = null;
-			_defaultTextHorizontalAlignment = null;
-			if (_alignmentContent is { } content && _alignmentTextBlock is { } textBlock)
-			{
-				_defaultPanelHorizontalAlignment = CaptureAlignmentValue(content, FrameworkElement.HorizontalAlignmentProperty);
-				_defaultPanelVerticalAlignment = CaptureAlignmentValue(content, FrameworkElement.VerticalAlignmentProperty);
-				_defaultTextAlignment = CaptureAlignmentValue(textBlock, TextBlock.TextAlignmentProperty);
-			}
 		}
 
 		void RestoreHorizontalTextAlignment(Button platformView)
@@ -161,6 +164,7 @@ namespace Microsoft.Maui.Handlers
 				RestoreTextHorizontalAlignment();
 			}
 
+			_defaultHorizontalContentAlignment = _defaultPanelHorizontalAlignment = _defaultTextAlignment = null;
 			_horizontalTextAlignmentSet = false;
 		}
 
@@ -189,6 +193,7 @@ namespace Microsoft.Maui.Handlers
 				RestoreAlignmentValue(content, FrameworkElement.VerticalAlignmentProperty, _defaultPanelVerticalAlignment);
 			}
 
+			_defaultVerticalContentAlignment = _defaultPanelVerticalAlignment = null;
 			_verticalTextAlignmentSet = false;
 		}
 
@@ -220,7 +225,7 @@ namespace Microsoft.Maui.Handlers
 
 			RestoreHorizontalTextAlignment(platformView);
 			RestoreVerticalTextAlignment(platformView);
-			CaptureAlignmentContent(platformView);
+			FindAlignmentContent(platformView);
 			UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 			UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
 		}
