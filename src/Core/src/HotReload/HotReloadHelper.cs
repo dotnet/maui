@@ -329,7 +329,7 @@ namespace Microsoft.Maui.HotReload
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
 		public static void UpdateApplication(Type[] types)
 		{
-			if (!IsSupported)
+			if (!RuntimeFeature.IsHotReloadEnabled)
 				return;
 
 			Interlocked.Increment(ref handlerCacheGeneration);
