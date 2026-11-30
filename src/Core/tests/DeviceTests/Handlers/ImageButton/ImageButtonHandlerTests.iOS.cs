@@ -388,9 +388,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3)]
-		[InlineData(10)] // A matching radius at insertion does not transfer ownership to MAUI.
-		public async Task PreconfiguredReplacementGradientKeepsItsCornerRadius(int requestedRadius)
+		[InlineData(3, true)]
+		[InlineData(10, true)] // A matching radius at insertion does not transfer ownership to MAUI.
+		[InlineData(10, false)] // Application ownership is independent of the clipping opt-out.
+		public async Task PreconfiguredReplacementGradientKeepsItsCornerRadius(int requestedRadius, bool clipsGradient)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -413,11 +414,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Name = "MauiBackgroundLayer",
 					Frame = platformView.Bounds,
-					MasksToBounds = true,
+					MasksToBounds = clipsGradient,
 					CornerRadius = 10
 				};
 				platformView.InsertBackgroundLayer(replacement, 0);
 				Assert.Null(stock.SuperLayer);
+				Assert.Equal(clipsGradient, replacement.MasksToBounds);
 				Assert.Equal(10, (double)replacement.CornerRadius, Precision);
 
 				imageButton.CornerRadius = 100;
