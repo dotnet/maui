@@ -412,10 +412,9 @@ internal class KnownMarkups
 			//    type. The symbol is already registered in context.Types by
 			//    ProvideValueForRelativeSourceExtension, enabling trim-safe TypedBinding generation.
 			//
-			// 2. RelativeSource without AncestorType (Self, TemplatedParent, or FindAncestor without
-			//    a type): the binding source is resolved at runtime. Using x:DataType as the source
-			//    type here would produce a compiled binding with an incorrect source type, leading to
-			//    runtime failures. Fall through to the string-based Binding path instead.
+			// 2. RelativeSource without AncestorType: do not infer the source type from inherited
+			//    x:DataType because the source is resolved at runtime. A binding-local x:DataType can
+			//    still provide the source type for Self and TemplatedParent.
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
@@ -431,6 +430,12 @@ internal class KnownMarkups
 			{
 				TryGetRelativeSourceAncestorType(relativeSourceNode, context, out ancestorTypeSymbol, out isAncestorTypeSource);
 				dataTypeSymbol = ancestorTypeSymbol;
+				if (dataTypeSymbol is null
+					&& !isAncestorTypeSource
+					&& markupNode.Properties.ContainsKey(XmlName.xDataType))
+				{
+					TryGetXDataType(markupNode, context, out dataTypeSymbol);
+				}
 			}
 			else
 			{
