@@ -381,3 +381,4 @@ Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen(object? part, str
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
 virtual Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>.Invoke(TSource source, ref Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) -> void
+static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Controls.VisualElement! target) -> void
