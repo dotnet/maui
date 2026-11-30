@@ -241,8 +241,36 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
+		sealed class OrderedKeysBuffer
+		{
+			long[] _keys = Array.Empty<long>();
+			int _count;
+
+			public int Count => _count;
+
+			public int GetItemIndex(int index)
+			{
+				if ((uint)index >= (uint)_count)
+					throw new ArgumentOutOfRangeException(nameof(index));
+
+				return (int)(uint)_keys[index];
+			}
+
+			public void SetKeys(Item item)
+			{
+				_count = item.Count;
+				if (_keys.Length < _count)
+					Array.Resize(ref _keys, _count);
+
+				for (int i = 0; i < _count; i++)
+					_keys[i] = ((long)item[i].Order << 32) | (uint)i;
+
+				Array.Sort(_keys, 0, _count);
+			}
+		}
+
 		// Reused across layout passes to avoid allocating when children must be reordered.
-		long[]? orderedKeysBuffer;
+		OrderedKeysBuffer? orderedKeysBuffer;
 
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
@@ -954,7 +982,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public uint frame_pos2_i;           // cross axis position
 			public uint frame_size_i;           // main axis size
 			public uint frame_size2_i;          // cross axis size
-			long[]? ordered_keys;
+			OrderedKeysBuffer? ordered_keys;
 
 			// Set for each line layout.
 			public float line_dim;              // the cross axis size
@@ -1060,7 +1088,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			// Returns null when the children are already in order. Otherwise each key packs
 			// (Order, original index), so sorting the unique keys is equivalent to a stable sort
 			// by Order that preserves insertion order for equal values.
-			static long[]? GetOrderedKeys(Item item)
+			static OrderedKeysBuffer? GetOrderedKeys(Item item)
 			{
 				int count = item.Count;
 				bool sorted = true;
@@ -1079,18 +1107,13 @@ namespace Microsoft.Maui.Layouts.Flex
 				// Lease the buffer for this pass so a reentrant layout of the same item cannot overwrite it.
 				var keys = item.orderedKeysBuffer;
 				item.orderedKeysBuffer = null;
-				if (keys is null || keys.Length < count)
-					keys = new long[count];
-
-				for (int i = 0; i < count; i++)
-					keys[i] = ((long)item[i].Order << 32) | (uint)i;
-
-				Array.Sort(keys, 0, count);
+				keys ??= new OrderedKeysBuffer();
+				keys.SetKeys(item);
 				return keys;
 			}
 
 			public Item child_at(Item item, int i) =>
-				item[ordered_keys is null ? i : (int)(uint)ordered_keys[i]];
+				item[ordered_keys is null ? i : ordered_keys.GetItemIndex(i)];
 
 			public void cleanup(Item item)
 			{
