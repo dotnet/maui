@@ -196,6 +196,93 @@ namespace Microsoft.Maui.DeviceTests
 				=> (true, 0, 4, 9);
 		}
 
+		[Theory(DisplayName = "Scrolled finds the visible items only when something uses them")]
+		[InlineData("nothing")]
+		[InlineData("a Scrolled handler")]
+		[InlineData("an OnScrolled override")]
+		[InlineData("RemainingItemsThreshold")]
+		public async Task ScrolledFindsTheVisibleItemsOnlyWhenSomethingUsesThem(string user)
+		{
+			SetupBuilder();
+
+			var collectionView = user == "an OnScrolled override" ? new CollectionViewOverridingOnScrolled() : new CollectionView();
+			collectionView.HeightRequest = 200;
+			collectionView.WidthRequest = 300;
+			collectionView.ItemsSource = Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
+			collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
+			if (user == "a Scrolled handler")
+				collectionView.Scrolled += (_, _) => { };
+			if (user == "RemainingItemsThreshold")
+				collectionView.RemainingItemsThreshold = 5;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				using var delegator = new VisibleItemsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
+
+				delegator.Scrolled(nativeView);
+
+				Assert.Equal(user == "nothing" ? 0 : 1, delegator.VisibleItemsLookups);
+			});
+		}
+
+		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
+		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
+		// offsets of 0 while none is.
+		[Theory(DisplayName = "Scrolled measures deltas from scrolls nothing listened to")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrolledMeasuresDeltasFromScrollsNothingListenedTo(bool onlyHeaderVisible)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+				Header = onlyHeaderVisible ? new BoxView { HeightRequest = 2000 } : null,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
+
+				nativeView.SetContentOffset(new CGPoint(0, 500), false);
+
+				ItemsViewScrolledEventArgs scrolled = null;
+				collectionView.Scrolled += (_, e) => scrolled = e;
+				nativeView.SetContentOffset(new CGPoint(0, 600), false);
+
+				Assert.NotNull(scrolled);
+				Assert.Equal(onlyHeaderVisible ? 0 : 600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
+				Assert.Equal(onlyHeaderVisible ? 0 : 100, scrolled.VerticalDelta, 3);
+			});
+		}
+
+		class VisibleItemsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
+		{
+			public VisibleItemsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
+				: base(layout, controller)
+			{
+			}
+
+			public int VisibleItemsLookups { get; private set; }
+
+			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
+			{
+				VisibleItemsLookups++;
+				return base.GetVisibleItemsIndex();
+			}
+		}
+
+		class CollectionViewOverridingOnScrolled : CollectionView
+		{
+			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
+		}
+
 		[Theory]
 		[InlineData(false, true, 0, 0)]
 		[InlineData(true, true, 0, 0)]
