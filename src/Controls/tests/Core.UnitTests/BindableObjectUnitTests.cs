@@ -408,6 +408,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TargetNotificationExceptionDoesNotPreventLaterOneWayBindingUpdate()
+		{
+			var mock = new MockBindable();
+			var vm = new MockViewModel("initial");
+			mock.SetBinding(MockBindable.TextProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWay));
+			mock.BindingContext = vm;
+			Assert.Equal("initial", mock.Text);
+
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (notifications.Count == 1)
+					throw new InvalidOperationException("The target PropertyChanged handler failed.");
+			};
+
+			Assert.Throws<InvalidOperationException>(() => vm.Text = "throws");
+			vm.Text = "after";
+
+			Assert.Equal("after", mock.Text);
+			Assert.Equal(new[] { "throws", "after" }, notifications);
+		}
+
+		[Fact]
 		public void TwoWaySourceSetterExceptionDoesNotPreventWritebackForAnotherProperty()
 		{
 			var mock = new MockBindable();
