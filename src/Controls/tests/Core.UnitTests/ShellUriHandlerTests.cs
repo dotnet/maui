@@ -464,5 +464,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			}
 		}
+
+		[Theory]
+		[InlineData("//a/b", "app://host/route/a/b")]
+		[InlineData("a/b?x=1", "app://host/route/a/b?x=1")]
+		[InlineData("a//b\\c?x=1&y=2", "app://host/route/a/b/c?x=1&y=2")]
+		[InlineData("a?x=1?y=2", "app://host/route/a?x=1")]
+		[InlineData("a?", "app://host/route/a?")]
+		[InlineData("host/route/a", "app://host/route/a")]
+		public void ConvertToStandardFormatSplitsPathAndQuery(string input, string expected)
+		{
+			var result = ShellUriHandler.ConvertToStandardFormat("app", "host", "route", new Uri(input, UriKind.Relative));
+			Assert.Equal(new Uri(expected), result);
+		}
+
+		[Theory]
+		[InlineData("//../../page", 2)]
+		[InlineData("//..\\..?x=..", 2)]
+		[InlineData("//page/..", 0)]
+		[InlineData("../page", 0)]
+		[InlineData("//?..", 0)]
+		public void CountLeadingDotDotSegmentsIgnoresQuery(string input, int expected)
+		{
+			Assert.Equal(expected, ShellUriHandler.CountLeadingDotDotSegments(new Uri(input, UriKind.Relative)));
+		}
 	}
 }
