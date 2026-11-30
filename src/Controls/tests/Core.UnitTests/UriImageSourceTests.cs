@@ -122,8 +122,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await source.Cancel());
 		}
 
-		[Fact]
-		public async Task CancelReturnsTrueOnlyForLoadsWhoseResultIsNotUsed()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CancelReturnsTrueOnlyForLoadsWhoseResultIsNotUsed(bool fails)
 		{
 			for (var i = 0; i < 500; i++)
 			{
@@ -131,12 +133,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 				var load = ((ILoaderUriImageSource)source).RunLoadAsync(token => release.Task.WaitAsync(token), CancellationToken.None);
 
-				// The load finishes while it is cancelled.
-				release.SetResult(1);
+				// The load finishes (or fails) while it is cancelled.
+				if (fails)
+					release.SetException(new InvalidOperationException());
+				else
+					release.SetResult(1);
 				var cancelled = await source.Cancel();
 
 				if (cancelled)
 					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+				else if (fails)
+					await Assert.ThrowsAsync<InvalidOperationException>(() => load);
 				else
 					Assert.Equal(1, await load);
 			}

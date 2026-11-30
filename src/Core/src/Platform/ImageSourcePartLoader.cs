@@ -191,7 +191,7 @@ namespace Microsoft.Maui.Platform
 				if (!loadTask.IsCompleted && !keepPrevious && fallbacks?.PlaceholderSource is { } placeholderSource)
 				{
 					placeholderCancellation = CancellationTokenSource.CreateLinkedTokenSource(fallbackToken);
-					ShowFallbackAsync(placeholderSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => !loadTask.IsCompleted, placeholderCancellation.Token)
+					ShowFallbackAsync(placeholderSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => !loadTask.IsCompleted && !cancelledBySource, placeholderCancellation.Token)
 						.FireAndForget();
 				}
 

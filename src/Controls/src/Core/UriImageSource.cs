@@ -134,13 +134,18 @@ namespace Microsoft.Maui.Controls
 				pending.Count++;
 			}
 
-			T result;
+			T result = default;
+			System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
 			var cancelled = false;
 			try
 			{
 				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
 				// Resumes on the caller's context, like awaiting the load directly.
 				result = await load(linked.Token);
+			}
+			catch (Exception ex)
+			{
+				failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
 			}
 			finally
 			{
@@ -159,8 +164,11 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			// A load that Cancel() stopped is cancelled, even if it finished or failed meanwhile.
 			if (cancelled)
 				throw new OperationCanceledException();
+			failure?.Throw();
+			cancellationToken.ThrowIfCancellationRequested();
 			return result;
 		}
 
