@@ -220,44 +220,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(input, Assert.Single(changes));
 		}
 
-		[Fact]
-		public void UnrealizableNativeCorrectionDoesNotRecurse()
+		[Theory]
+		[InlineData(false, "AB")]
+		[InlineData(true, "aB")]
+		public void NativeEditPreservesRawInputOnlyWhenMapperInterceptsText(bool interceptsText, string expected)
 		{
-			var entry = new Entry { Text = "A", TextTransform = TextTransform.Uppercase };
-			var mapper = new RejectingCorrectionMapper();
+			var entry = new Entry { TextTransform = TextTransform.Uppercase };
+			var source = new Entry { Text = string.Empty };
+			entry.SetBinding(InputView.TextProperty, new Binding(nameof(Entry.Text), source: source));
+			PropertyMapper<IEntry, IEntryHandler> mapper = interceptsText
+				? new SuppressTextMapper()
+				: new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
 			var handler = new BuiltInTextEntryHandler(mapper);
 			entry.Handler = handler;
-			var changes = 0;
-			entry.TextChanged += (_, _) => changes++;
+			var changes = new List<string>();
+			entry.TextChanged += (_, args) => changes.Add(args.NewTextValue);
 
-			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
-			Assert.Equal(1, mapper.TextUpdates);
+			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "aB");
 
-			// A later edit can still request a fresh correction.
-			((ITextInput)entry).UpdateTextFromEchoingHandler(handler, "a");
-			Assert.Equal(2, mapper.TextUpdates);
-			Assert.Equal("A", entry.Text);
-			Assert.Equal(0, changes);
+			Assert.Equal(expected, entry.Text);
+			Assert.Equal(expected, source.Text);
+			Assert.Equal(expected, Assert.Single(changes));
 		}
 
-		class RejectingCorrectionMapper : PropertyMapper<IEntry, IEntryHandler>, IPropertyMapper
+		class SuppressTextMapper : PropertyMapper<IEntry, IEntryHandler>, IPropertyMapper
 		{
-			public int TextUpdates { get; private set; }
-
-			public RejectingCorrectionMapper() : base(EntryHandler.Mapper)
+			public SuppressTextMapper() : base(EntryHandler.Mapper)
 			{
 			}
 
 			void IPropertyMapper.UpdateProperty(IElementHandler handler, IElement view, string property)
 			{
-				UpdateProperty(handler, view, property);
 				if (property != nameof(IEntry.Text))
-					return;
-
-				// Simulate a native view that keeps the raw edit and echoes it back.
-				TextUpdates++;
-				if (TextUpdates < 10)
-					((IEntry)view).UpdateTextFromEchoingHandler(handler, "a");
+					UpdateProperty(handler, view, property);
 			}
 		}
 

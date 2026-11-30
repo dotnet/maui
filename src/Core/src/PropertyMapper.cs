@@ -26,7 +26,12 @@ namespace Microsoft.Maui
 		Dictionary<string, InheritedCapture>? _inheritedCaptures;
 		bool _frameworkMappingsSealed;
 		bool _preserveMappingCustomizations;
+		bool? _usesDefaultUpdateProperty;
 		IPropertyMapper[]? _chained;
+
+		// A derived mapper can reimplement the interface even though UpdateProperty is not virtual.
+		internal bool UsesDefaultUpdateProperty =>
+			_usesDefaultUpdateProperty ??= (Action<IElementHandler, IElement, string>)UpdateProperty == ((IPropertyMapper)this).UpdateProperty;
 
 		// Every change stamps the changed mapper with the next value of this counter, which is shared by all
 		// property mappers.
