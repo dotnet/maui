@@ -48,19 +48,11 @@ namespace Microsoft.Maui.Controls
 				? CultureInfo.InvariantCulture
 				: CultureInfo.CurrentCulture;
 
-		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "This compatibility diagnostic only checks for the QueryProperty attribute; it does not enumerate setters or apply values.")]
-		internal static void ThrowIfQueryPropertySourceGenerationIsMissing(object target)
-		{
-			var type = target.GetType();
-			if (type.IsDefined(typeof(QueryPropertyAttribute), inherit: true))
-				ThrowQueryPropertySourceGenerationFailure(type);
-		}
-
 		/// <summary>Validates that the target's runtime type has a generated query-property implementation.</summary>
 		/// <param name="target">The instance receiving query properties.</param>
-		/// <param name="implementationType">The type declaring the generated implementation.</param>
-		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "This compatibility guard reflects over derived runtime types to preserve runtime QueryProperty lookup; generated implementations avoid reflection.")]
-		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Only derived runtime types without their own generated handler reach this compatibility guard.")]
+		/// <param name="implementationType">The type declaring the generated implementation, or <see cref="IQueryAttributable"/> for default interface dispatch.</param>
+		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "This compatibility validation only inspects QueryProperty metadata and property identity; generated property application is reflection-free.")]
+		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "This compatibility validation only inspects QueryProperty metadata and property identity; generated property application is reflection-free.")]
 		public static void ValidateGeneratedQueryProperties(object target, Type implementationType)
 		{
 			if (target is null)
@@ -69,6 +61,14 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(implementationType));
 
 			var type = target.GetType();
+			if (implementationType == typeof(IQueryAttributable))
+			{
+				if (type.IsDefined(typeof(QueryPropertyAttribute), inherit: true))
+					ThrowQueryPropertySourceGenerationFailure(type);
+
+				return;
+			}
+
 			if (type != implementationType)
 			{
 				if (type.GetCustomAttributes(typeof(QueryPropertyAttribute), inherit: false).Length > 0)

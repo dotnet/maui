@@ -671,7 +671,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="previousQuery">The previously applied query parameters.</param>
 		[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 		void ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) =>
-			QueryPropertyConversion.ThrowIfQueryPropertySourceGenerationIsMissing(this);
+			QueryPropertyConversion.ValidateGeneratedQueryProperties(this, typeof(IQueryAttributable));
 #nullable disable
 	}
 }
