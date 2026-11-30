@@ -20,13 +20,17 @@
             </FlyoutBase.ContextFlyout>
         </Label>
 
-        <Entry AutomationId="FlyoutEntry" Text="Long press any word of this text to select it and show the text menu">
+        <Entry x:Name="FlyoutEntry" AutomationId="FlyoutEntry" Text="Long press any word of this text to select it and show the text menu">
             <FlyoutBase.ContextFlyout>
                 <MenuFlyout>
                     <MenuFlyoutItem Text="Entry item" Command="{Binding RecordCommand}" CommandParameter="entry-item" />
                 </MenuFlyout>
             </FlyoutBase.ContextFlyout>
         </Entry>
+        <HorizontalStackLayout Spacing="12">
+            <Label AutomationId="CursorLabel" Text="{Binding CursorPosition, Source={x:Reference FlyoutEntry}, x:DataType=Entry}" />
+            <Label AutomationId="SelectionLabel" Text="{Binding SelectionLength, Source={x:Reference FlyoutEntry}, x:DataType=Entry}" />
+        </HorizontalStackLayout>
 
         <Border AutomationId="TapBorder" Padding="12" Stroke="Gray">
             <Border.GestureRecognizers>

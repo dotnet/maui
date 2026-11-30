@@ -255,6 +255,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "A reorderable CollectionView keeps long presses on its items, but not on its group headers")]
+		public async Task ReorderingKeepsGroupHeaderContextFlyout()
+		{
+			SetupBuilder();
+			var headers = new System.Collections.Generic.List<Label>();
+			var items = new System.Collections.Generic.List<Label>();
+			var collectionView = new CollectionView
+			{
+				CanReorderItems = true,
+				IsGrouped = true,
+				HeightRequest = 400,
+				WidthRequest = 300,
+				ItemsSource = new[] { new System.Collections.Generic.List<string> { "One", "Two" }, new System.Collections.Generic.List<string> { "Three" } },
+				GroupHeaderTemplate = new DataTemplate(() =>
+				{
+					var header = new Label { Text = "Group", HeightRequest = 60 };
+					FlyoutBase.SetContextFlyout(header, new MenuFlyout { new MenuFlyoutItem { Text = "Header item" } });
+					headers.Add(header);
+					return header;
+				}),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Label { HeightRequest = 60 };
+					item.SetBinding(Label.TextProperty, ".");
+					FlyoutBase.SetContextFlyout(item, new MenuFlyout { new MenuFlyoutItem { Text = "Item" } });
+					items.Add(item);
+					return item;
+				}),
+			};
+
+			await AttachAndRun(collectionView, async handler =>
+			{
+				await AssertHelpers.AssertEventually(() =>
+					headers.Any(h => (h.Handler?.PlatformView as UIView)?.Window is not null) &&
+					items.Any(i => (i.Handler?.PlatformView as UIView)?.Window is not null));
+
+				var header = headers.First(h => (h.Handler?.PlatformView as UIView)?.Window is not null);
+				var item = items.First(i => (i.Handler?.PlatformView as UIView)?.Window is not null);
+
+				Assert.NotNull(GetConfigurationAtCenter(header));
+
+				// Mac Catalyst opens context menus with a secondary click, which doesn't compete with reordering
+				var onItem = GetConfigurationAtCenter(item);
+				if (OperatingSystem.IsMacCatalyst())
+					Assert.NotNull(onItem);
+				else
+					Assert.Null(onItem);
+			});
+
+			static UIContextMenuConfiguration? GetConfigurationAtCenter(View view)
+			{
+				var interaction = GetInteraction((UIView)view.Handler!.PlatformView!)!;
+				var bounds = interaction.View!.Bounds;
+				return interaction.GetConfigurationForMenu(new CoreGraphics.CGPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+			}
+		}
+
 		// The text input itself, or a text input inside a layout with the flyout
 		public static TheoryData<string, bool> TextInputs => new()
 		{

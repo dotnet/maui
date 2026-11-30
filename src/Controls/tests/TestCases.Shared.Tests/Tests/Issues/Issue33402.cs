@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -90,12 +93,23 @@ public class Issue33402 : _IssuesUITest
 		driver.SetSetting("enableMultiWindows", true);
 		try
 		{
-#endif
-			// A long press selects a word on Android; on iOS it moves the cursor and a double tap selects a word
-#if ANDROID
+			// A long press selects the word, like it does without a context flyout
 			App.LongPress("FlyoutEntry");
+			WaitForPositive("SelectionLabel");
+
+			// The selection toolbar keeps its own actions
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@text='Copy' or @content-desc='Copy']"));
 #else
+			// A long press places the cursor where the text was pressed instead of opening a context menu
+			var initialCursor = App.WaitForElement("CursorLabel").GetText();
+			App.LongPress("FlyoutEntry");
+			var cursor = WaitForPositive("CursorLabel");
+			Assert.That(cursor.ToString(), Is.Not.EqualTo(initialCursor));
+
+			// Selecting a word shows the system's edit menu, with its own actions
 			App.DoubleTap("FlyoutEntry");
+			WaitForPositive("SelectionLabel");
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@name='Copy' or @label='Copy' or @name='Cut' or @label='Cut']"));
 #endif
 
 			// The system's text menu can put extra items on another page or in an overflow menu
@@ -121,11 +135,30 @@ public class Issue33402 : _IssuesUITest
 	}
 #endif
 
+	int WaitForPositive(string automationId)
+	{
+		var value = 0;
+		var deadline = DateTime.UtcNow.AddSeconds(5);
+		while (!int.TryParse(App.WaitForElement(automationId).GetText(), out value) || value <= 0)
+		{
+			Assert.That(DateTime.UtcNow, Is.LessThan(deadline), $"{automationId} stayed at {value}");
+			Thread.Sleep(200);
+		}
+
+		return value;
+	}
+
 	void OpenContextFlyout(string automationId)
 	{
 		App.WaitForElement(automationId);
 #if MACCATALYST || WINDOWS
-		App.RightClick(automationId);
+		// A real secondary click: App.RightClick sends a click command, which the mouse actions run as a primary click
+		var element = App.WaitForElement(automationId);
+		element.Command.Execute("tap", new Dictionary<string, object>
+		{
+			{ "element", element },
+			{ "button", "right" },
+		});
 #else
 		App.LongPress(automationId);
 #endif

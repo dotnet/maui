@@ -36,6 +36,11 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<DatePicker, DatePickerHandler>();
 					handlers.AddHandler<Button, ButtonHandler>();
 					handlers.AddHandler<Page, PageHandler>();
+#if IOS || MACCATALYST
+					handlers.AddHandler<CollectionView, Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2>();
+#else
+					handlers.AddHandler<CollectionView, Microsoft.Maui.Controls.Handlers.Items.CollectionViewHandler>();
+#endif
 
 					handlers.AddHandler<MenuFlyout, MenuFlyoutHandler>();
 					handlers.AddHandler<MenuFlyoutItem, MenuFlyoutItemHandler>();

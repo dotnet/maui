@@ -91,7 +91,8 @@ namespace Microsoft.Maui.Platform
 			if (ContextFlyoutManager.HasAny)
 				ContextFlyoutTextMenus.Prepare(focused);
 
-			if (focused is null || ContextFlyoutManager.FindForFocusedView(focused) is null)
+			// Whether a menu opens is decided when the key is pressed, so flyouts that get items later work too
+			if (!ContextFlyoutManager.HasFlyoutFor(focused))
 				return;
 
 			focused.KeyPress += OnKeyPress;
@@ -148,7 +149,9 @@ namespace Microsoft.Maui.Platform
 			// Don't dispose the runnable here: it is the one currently running
 			s_pendingLongPress = null;
 
-			if (s_pendingView is null || !s_pendingView.TryGetTarget(out var focused) || !focused.IsAlive() || !focused.HasFocus)
+			// The window may have lost the keyboard to another one (like a dialog) while the key was held
+			if (s_pendingView is null || !s_pendingView.TryGetTarget(out var focused) || !focused.IsAlive() || !focused.HasFocus ||
+				!focused.HasWindowFocus)
 				return;
 
 			// Look up the menu again: it may have been removed while the key was held

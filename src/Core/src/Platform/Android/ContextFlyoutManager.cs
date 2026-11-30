@@ -20,7 +20,8 @@ namespace Microsoft.Maui.Platform
 	/// observed before the window dispatches them (see <see cref="ContextFlyoutTouchTracker"/>), so taps,
 	/// selection, scrolling and accessibility focus behave exactly as they do without a context flyout.
 	/// Only when the view isn't hosted by a <see cref="MauiAppCompatActivity"/> (for example when embedding)
-	/// is a native long-click listener used instead.
+	/// is a native long-click listener used instead, and only on views that already take taps (like buttons): it
+	/// makes the view long-clickable, which would otherwise keep its taps from reaching its parents.
 	/// The menu is the window's native context menu, like <see cref="AView.ShowContextMenu()"/> opens: it's built by
 	/// the view and its ancestors, and the flyout items are added by a listener on the window's root view that is
 	/// only there while the menu is built (see <see cref="ShowNativeContextMenu"/>).
@@ -36,8 +37,8 @@ namespace Microsoft.Maui.Platform
 		// How MAUI's gesture recognizers handle touches on a view
 		static readonly ConditionalWeakTable<AView, GestureState> s_gestureStates = new();
 
-		// Views that take long presses over from their children, like a reorderable CollectionView
-		static readonly ConditionalWeakTable<AView, object> s_longPressInterceptors = new();
+		// Views that take long presses over from some of their children, like a reorderable CollectionView its items
+		static readonly ConditionalWeakTable<AView, Func<AView, bool>> s_longPressInterceptors = new();
 
 		// A window reuses its context menu, so it belongs to whichever flyout showed it last
 		static readonly ConditionalWeakTable<IContextMenu, WeakReference<ContextFlyoutManager>> s_menuOwners = new();
@@ -51,6 +52,7 @@ namespace Microsoft.Maui.Platform
 
 		IContextMenu? _menu;
 		List<ISubMenu>? _subMenus;
+		NativeMenuScope? _pendingNativeMenu;
 		(float X, float Y)? _menuPosition;
 
 		ContextFlyoutManager(IViewHandler handler, AView view)
@@ -74,8 +76,10 @@ namespace Microsoft.Maui.Platform
 				_usesLongClickFallback = true;
 				_wasLongClickable = view.LongClickable;
 
-				// A view that already handles long press (e.g. text selection) keeps doing so
-				if (!_wasLongClickable)
+				// A view that already handles long press (e.g. text selection) keeps doing so. A view that doesn't take
+				// taps lets them through to its parents (like a tap gesture on a parent), which being long-clickable
+				// would stop, so it only gets the menu through accessibility.
+				if (!_wasLongClickable && view.Clickable)
 				{
 					_longClickListener = new LongClickListener(this);
 					view.SetOnLongClickListener(_longClickListener);
@@ -203,13 +207,31 @@ namespace Microsoft.Maui.Platform
 			if (HasLongPressHandler(focused, Get(focused)))
 				return null;
 
+			// A flyout that can't open (no items, a disabled view) doesn't hide the one of an ancestor
 			for (var current = focused; current is not null; current = current.Parent as AView)
 			{
-				if (Get(current) is { } manager)
-					return manager.CanShow() ? manager : null;
+				if (Get(current) is { } manager && manager.CanShow())
+					return manager;
 			}
 
 			return null;
+		}
+
+		/// <summary>
+		/// Whether the view or one of its ancestors has a context flyout, whether or not it can open right now.
+		/// </summary>
+		internal static bool HasFlyoutFor([NotNullWhen(true)] AView? view)
+		{
+			if (!HasAny)
+				return false;
+
+			for (var current = view; current is not null; current = current.Parent as AView)
+			{
+				if (Get(current) is not null)
+					return true;
+			}
+
+			return false;
 		}
 
 		/// <summary>
@@ -240,10 +262,13 @@ namespace Microsoft.Maui.Platform
 		/// <summary>
 		/// Marks a view that takes long presses over from its children, like a reorderable CollectionView.
 		/// </summary>
-		internal static void SetInterceptsLongPress(AView view, bool interceptsLongPress)
+		/// <param name="view">The view that handles the long press.</param>
+		/// <param name="interceptsAt">Whether a long press on the given descendant (the view the press goes to) is
+		/// taken over, like a reorderable item but not a header; <see langword="null"/> to stop intercepting.</param>
+		internal static void SetInterceptsLongPress(AView view, Func<AView, bool>? interceptsAt)
 		{
-			if (interceptsLongPress)
-				s_longPressInterceptors.AddOrUpdate(view, s_longPressInterceptors);
+			if (interceptsAt is not null)
+				s_longPressInterceptors.AddOrUpdate(view, interceptsAt);
 			else
 				s_longPressInterceptors.Remove(view);
 		}
@@ -268,7 +293,7 @@ namespace Microsoft.Maui.Platform
 			// Reordering a collection the press is in, whether the menu is on an item, the collection or around it
 			for (var current = target; current is not null; current = current.Parent as AView)
 			{
-				if (s_longPressInterceptors.TryGetValue(current, out _))
+				if (s_longPressInterceptors.TryGetValue(current, out var interceptsAt) && interceptsAt(target))
 					return true;
 			}
 
@@ -307,14 +332,28 @@ namespace Microsoft.Maui.Platform
 				!TryGetFlyout(handler, out _) || NativeMenuScope.Create(view, CollectFlyouts(view)) is not NativeMenuScope scope)
 				return;
 
+			_pendingNativeMenu?.Dispose();
+			_pendingNativeMenu = scope;
+
 			var posted = view.Post(() =>
 			{
+				// Dismissed, detached or replaced in the meantime: that already closed the menu
+				if (_pendingNativeMenu != scope)
+				{
+					scope.Dispose();
+					return;
+				}
+
+				_pendingNativeMenu = null;
 				SetMenu(scope.Menu, scope.SubMenus, null);
 				scope.Dispose();
 			});
 
 			if (!posted)
+			{
+				_pendingNativeMenu = null;
 				scope.Dispose();
+			}
 		}
 
 		// The innermost view under the point that receives touches, like ViewGroup dispatches them
@@ -338,32 +377,46 @@ namespace Microsoft.Maui.Platform
 		// Like ViewGroup.buildOrderedChildList: higher Z first, then the ones added later
 		static List<AView> GetChildrenInTouchOrder(ViewGroup group)
 		{
-			var children = new List<AView>(group.ChildCount);
-			var hasZ = false;
-			for (int i = group.ChildCount - 1; i >= 0; i--)
-			{
-				if (group.GetChildAt(i) is AView child)
-				{
-					children.Add(child);
-					hasZ |= ViewCompat.GetZ(child) != 0;
-				}
-			}
+			var count = group.ChildCount;
+			var children = new List<AView>(count);
+			List<float>? zs = null;
 
-			if (hasZ)
+			for (int i = count - 1; i >= 0; i--)
 			{
-				// Stable, so children with the same Z keep the later ones first
-				var ordered = new List<AView>(children.Count);
-				foreach (var child in children)
+				if (group.GetChildAt(i) is not AView child)
+					continue;
+
+				var z = ViewCompat.GetZ(child);
+				if (z != 0 && zs is null)
 				{
-					var z = ViewCompat.GetZ(child);
-					var index = ordered.FindIndex(c => ViewCompat.GetZ(c) < z);
-					ordered.Insert(index < 0 ? ordered.Count : index, child);
+					zs = new List<float>(count);
+					for (int j = 0; j < children.Count; j++)
+						zs.Add(0);
 				}
 
-				return ordered;
+				children.Add(child);
+				zs?.Add(z);
 			}
 
-			return children;
+			if (zs is null)
+				return children;
+
+			// Stable: children with the same Z keep the later ones first
+			var order = new int[children.Count];
+			for (int i = 0; i < order.Length; i++)
+				order[i] = i;
+
+			Array.Sort(order, (a, b) =>
+			{
+				var byZ = zs[b].CompareTo(zs[a]);
+				return byZ != 0 ? byZ : a.CompareTo(b);
+			});
+
+			var ordered = new List<AView>(order.Length);
+			foreach (var index in order)
+				ordered.Add(children[index]);
+
+			return ordered;
 		}
 
 		// A context flyout doesn't make its view take touches: one that can't show (disabled, no items) lets them through
@@ -571,6 +624,10 @@ namespace Microsoft.Maui.Platform
 				if (menu is null)
 					return;
 
+				// The window reuses its context menu: whoever showed it before doesn't own this one. Show() sets the
+				// new owner; text menus have none, so dismissing another flyout doesn't close them.
+				s_menuOwners.Remove(menu);
+
 				var writer = new MenuWriter((menuItem, element) => menuItem.SetOnMenuItemClickListener(new ItemClickListener(element)), SubMenus)
 				{
 					FirstGroupId = FirstMenuId,
@@ -736,6 +793,18 @@ namespace Microsoft.Maui.Platform
 
 		internal void Dismiss()
 		{
+			// A native long click builds the menu right away, but it's only adopted once Android is done with it
+			if (_pendingNativeMenu is { } pending)
+			{
+				_pendingNativeMenu = null;
+				var pendingMenu = pending.Menu;
+				var pendingSubMenus = pending.SubMenus;
+				pending.Dispose();
+
+				if (pendingMenu is not null)
+					Close(pendingMenu, pendingSubMenus);
+			}
+
 			var menu = _menu;
 			var subMenus = _subMenus;
 			var wasShowing = IsShowing(this, menu);
@@ -747,7 +816,11 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			s_menuOwners.Remove(menu!);
+			Close(menu!, subMenus);
+		}
 
+		static void Close(IContextMenu menu, List<ISubMenu>? subMenus)
+		{
 			// On phones an open sub menu replaced the menu with a popup of its own, so it's closed separately
 			if (subMenus is not null)
 			{
@@ -758,7 +831,8 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			menu!.Close();
+			if (menu.IsAlive())
+				menu.Close();
 		}
 
 		static bool HasItems(IMenuFlyout flyout)

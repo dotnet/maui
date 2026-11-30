@@ -28,7 +28,9 @@ namespace Microsoft.Maui.Controls.Platform
 		bool _isEnabled;
 		bool _consumesTouches;
 		bool _handlesLongPress;
+		bool _hasTouchSubscription;
 		Action<MotionEvent>? _cancelLongPress;
+		List<DragGestureRecognizer>? _observedDragRecognizers;
 		bool? _focusableDefaultValue;
 		GestureItemTouchListener? _recyclerViewTouchListener;
 		protected virtual VisualElement? Element => _handler?.VirtualView as VisualElement;
@@ -205,7 +207,9 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				var recognizer = view.GestureRecognizers[i];
 				consumesTouches |= recognizer is not DropGestureRecognizer;
-				handlesLongPress |= recognizer is LongPressGestureRecognizer or DragGestureRecognizer;
+
+				// A drag recognizer that can't drag does nothing on a long press
+				handlesLongPress |= recognizer is LongPressGestureRecognizer or DragGestureRecognizer { CanDrag: true };
 			}
 
 			return (consumesTouches, handlesLongPress);
@@ -257,7 +261,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			// Context flyouts follow how Android routes long presses, so they need to know which views
 			// receive touches through gesture recognizers and which ones handle long presses themselves
+			_hasTouchSubscription = shouldAddTouchEvent;
 			(_consumesTouches, _handlesLongPress) = shouldAddTouchEvent ? GetTouchBehavior(View) : (false, false);
+			ObserveDragRecognizers(shouldAddTouchEvent ? View : null);
 			UpdateContextFlyoutGestureState();
 
 			if (shouldAddTouchEvent)
@@ -352,13 +358,14 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				platformView.Focusable = _focusableDefaultValue ?? platformView.Focusable;
 				_focusableDefaultValue = null;
-				_consumesTouches = _handlesLongPress = false;
+				_consumesTouches = _handlesLongPress = _hasTouchSubscription = false;
 				ContextFlyoutManager.SetGestureState(platformView, false, false, null);
 				ClearRecyclerViewTouchListener(platformView);
 				platformView.Touch -= OnPlatformViewTouched;
 				platformView.KeyPress -= OnKeyPress;
 			}
 
+			ObserveDragRecognizers(null);
 			_handler = null;
 			if (oldElement != null)
 			{
@@ -388,6 +395,39 @@ namespace Microsoft.Maui.Controls.Platform
 			UpdateDragAndDrop();
 			UpdatePointer();
 			SetupGestures();
+		}
+
+		// Whether a drag recognizer can drag decides whether it takes long presses over from context flyouts
+		void ObserveDragRecognizers(View? view)
+		{
+			if (_observedDragRecognizers is not null)
+			{
+				foreach (var recognizer in _observedDragRecognizers)
+					recognizer.PropertyChanged -= OnDragRecognizerPropertyChanged;
+
+				_observedDragRecognizers = null;
+			}
+
+			if (view is null)
+				return;
+
+			for (var i = 0; i < view.GestureRecognizers.Count; i++)
+			{
+				if (view.GestureRecognizers[i] is DragGestureRecognizer drag)
+				{
+					drag.PropertyChanged += OnDragRecognizerPropertyChanged;
+					(_observedDragRecognizers ??= new List<DragGestureRecognizer>()).Add(drag);
+				}
+			}
+		}
+
+		void OnDragRecognizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != DragGestureRecognizer.CanDragProperty.PropertyName || View is null || !_hasTouchSubscription)
+				return;
+
+			(_consumesTouches, _handlesLongPress) = GetTouchBehavior(View);
+			UpdateContextFlyoutGestureState();
 		}
 
 		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

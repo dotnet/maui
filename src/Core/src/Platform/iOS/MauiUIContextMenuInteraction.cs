@@ -57,7 +57,8 @@ namespace Microsoft.Maui.Platform
 		/// <remarks>
 		/// UIKit decides between the context menu and other long presses, like it does in native apps: the
 		/// context menu wins over long-press gesture recognizers and text selection. Only CollectionView
-		/// reordering keeps working on items that have a context menu, and in a collection inside a view with one.
+		/// reordering keeps working on items that have a context menu, and in a collection inside a view with one;
+		/// headers and footers can't be reordered, so their context menus open.
 		/// </remarks>
 		internal bool DefersLongPress(CGPoint location)
 		{
@@ -70,7 +71,7 @@ namespace Microsoft.Maui.Platform
 				{
 					foreach (var recognizer in recognizers)
 					{
-						if (recognizer.Enabled && s_longPressRecognizers.TryGetValue(recognizer, out _))
+						if (recognizer.Enabled && s_longPressRecognizers.TryGetValue(recognizer, out _) && StartsAt(recognizer, view!, location))
 							return true;
 					}
 				}
@@ -81,6 +82,11 @@ namespace Microsoft.Maui.Platform
 
 			return false;
 		}
+
+		// Reordering a collection only starts on its items, not on its headers and footers
+		static bool StartsAt(UIGestureRecognizer recognizer, UIView view, CGPoint location) =>
+			recognizer.View is not UICollectionView collectionView ||
+			collectionView.IndexPathForItemAtPoint(view.ConvertPointToView(location, collectionView)) is not null;
 
 		internal UIContextMenuConfiguration? GetConfigurationForMenu(CGPoint location)
 		{

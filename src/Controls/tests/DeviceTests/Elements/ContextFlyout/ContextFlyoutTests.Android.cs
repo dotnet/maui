@@ -332,6 +332,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			{ "LongPressGesture", false },
 			{ "DragGesture", false },
+			// A drag recognizer that can't drag does nothing on a long press, also when that changes later
+			{ "DragGestureCannotDrag", true },
+			{ "DragGestureTurnedOff", true },
 			{ "ChildLongPressGesture", false },
 			{ "ParentLongPressGesture", true },
 			{ "Entry", false },
@@ -391,7 +394,11 @@ namespace Microsoft.Maui.DeviceTests
 					pressed.GestureRecognizers.Add(longPress);
 					break;
 				case "DragGesture":
+				case "DragGestureTurnedOff":
 					pressed.GestureRecognizers.Add(new DragGestureRecognizer());
+					break;
+				case "DragGestureCannotDrag":
+					pressed.GestureRecognizers.Add(new DragGestureRecognizer { CanDrag = false });
 					break;
 				case "ToolTip":
 					ToolTipProperties.SetText(pressed, "Tooltip");
@@ -427,10 +434,13 @@ namespace Microsoft.Maui.DeviceTests
 				// Like a reorderable CollectionView, which reorders its items on long press
 				var rootView = (AView)root.Handler!.PlatformView!;
 				if (behavior is "ReorderingParent" or "ReorderingWithMenu")
-					ContextFlyoutManager.SetInterceptsLongPress(rootView, true);
+					ContextFlyoutManager.SetInterceptsLongPress(rootView, _ => true);
 
 				if (behavior == "ElevatedLongPressGesture")
 					view.Elevation = 10;
+
+				if (behavior == "DragGestureTurnedOff")
+					((DragGestureRecognizer)pressed.GestureRecognizers[0]).CanDrag = false;
 
 				var downTime = SystemClock.UptimeMillis();
 				Assert.False(Dispatch(window, downTime, MotionEventActions.Down, x, y));
@@ -451,7 +461,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(menuOpensOnLongPress ? 0 : 1, longPresses);
 				}
 
-				ContextFlyoutManager.SetInterceptsLongPress(rootView, false);
+				ContextFlyoutManager.SetInterceptsLongPress(rootView, null);
 				Dispatch(window, downTime, MotionEventActions.Up, x, y);
 				manager.Dismiss();
 
@@ -757,6 +767,7 @@ namespace Microsoft.Maui.DeviceTests
 				manager.Dismiss();
 
 				// When the release goes to the open menu instead, later presses (e.g. on a tap gesture elsewhere) still count
+				await AssertHelpers.AssertEventually(() => view.HasWindowFocus, message: "The window has the keyboard again");
 				downTime = SendKey(view, KeyEventActions.Down);
 				await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
 				Assert.NotNull(manager.Menu);
@@ -769,14 +780,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				view.FocusableInTouchMode = false;
 			}));
-
-			static long SendKey(AView view, KeyEventActions action, long? downTime = null, MetaKeyStates meta = 0)
-			{
-				var now = SystemClock.UptimeMillis();
-				using var e = new KeyEvent(downTime ?? now, now, action, Keycode.Enter, 0, meta);
-				view.DispatchKeyEvent(e);
-				return downTime ?? now;
-			}
 		}
 
 		[Fact(DisplayName = "Items have no icons, like native context menus")]
@@ -872,7 +875,7 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(windowY - location[1], position.Y, 1f);
 		}
 
-		[Fact(DisplayName = "Outside a MauiAppCompatActivity a long-click listener is used and removed again")]
+		[Fact(DisplayName = "Outside a MauiAppCompatActivity a long-click listener is used on views that take taps, and removed again")]
 		public async Task LongClickFallbackIsRestored()
 		{
 			SetupBuilder();
@@ -884,17 +887,27 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					var label = new Label { Text = "Target" };
-					var handler = CreateHandler<LabelHandler>(label);
-					var view = handler.PlatformView;
+					var button = new Button { Text = "Target" };
+					var view = CreateHandler<ButtonHandler>(button).PlatformView;
 					var wasLongClickable = view.LongClickable;
 
-					FlyoutBase.SetContextFlyout(label, CreateFlyout(out _));
+					FlyoutBase.SetContextFlyout(button, CreateFlyout(out _));
 					Assert.True(ContextFlyoutManager.Get(view)!.UsesLongClickFallback);
 					Assert.True(view.LongClickable);
 
-					FlyoutBase.SetContextFlyout(label, null);
+					FlyoutBase.SetContextFlyout(button, null);
 					Assert.Equal(wasLongClickable, view.LongClickable);
+
+					// A view that doesn't take taps keeps letting them through to its parents (like a tap gesture on
+					// a parent), which being long-clickable would stop: it gets the menu through accessibility only
+					var label = new Label { Text = "Target" };
+					var labelView = CreateHandler<LabelHandler>(label).PlatformView;
+					FlyoutBase.SetContextFlyout(label, CreateFlyout(out _));
+					Assert.True(ContextFlyoutManager.Get(labelView)!.UsesLongClickFallback);
+					Assert.False(labelView.LongClickable);
+					Assert.False(labelView.Clickable);
+					using var node = labelView.CreateAccessibilityNodeInfo()!;
+					Assert.Contains(node.ActionList!, a => a.Id == AccessibilityNodeInfoCompat.ActionLongClick);
 				}
 				finally
 				{
@@ -907,7 +920,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task LongClickFallbackOpensNativeContextMenu()
 		{
 			SetupBuilder();
-			var label = new Label { Text = "Target" };
+			var label = new Button { Text = "Target" };
 			var copyClicks = 0;
 			var flyout = CreateFlyout(out _);
 			((MenuFlyoutItem)flyout[0]).Clicked += (_, _) => copyClicks++;
@@ -944,6 +957,182 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ContextFlyoutManager.UseTouchTrackerOverride = previous;
 			}
+		}
+
+		[Fact(DisplayName = "Removing the flyout right after a native long click closes the menu it opened")]
+		public async Task LongClickFallbackMenuClosesWhenFlyoutIsRemoved()
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Target" };
+			FlyoutBase.SetContextFlyout(button, CreateFlyout(out _));
+
+			var previous = ContextFlyoutManager.UseTouchTrackerOverride;
+			ContextFlyoutManager.UseTouchTrackerOverride = false;
+
+			try
+			{
+				await AttachAndRun(button, async handler =>
+				{
+					var view = (AView)handler.PlatformView!;
+					var manager = ContextFlyoutManager.Get(view)!;
+					var decor = view.RootView!;
+					await AssertHelpers.AssertEventually(() => decor.HasWindowFocus, message: "The window has focus before the menu opens");
+
+					// Android builds the menu during the long click, and the flyout only adopts it once Android is done:
+					// removing the flyout in between must still close the menu, and the later adoption must not happen
+					Assert.True(view.PerformLongClick());
+					FlyoutBase.SetContextFlyout(button, null);
+
+					// Lets the posted adoption and the window's focus changes run
+					await Task.Delay(500);
+					await AssertHelpers.AssertEventually(() => decor.HasWindowFocus, message: "The menu of the removed flyout was closed");
+					Assert.Null(manager.Menu);
+				});
+			}
+			finally
+			{
+				ContextFlyoutManager.UseTouchTrackerOverride = previous;
+			}
+		}
+
+		[Fact(DisplayName = "A flyout that gets items while its view has focus opens with a held confirm key, and an empty one doesn't hide its parent's")]
+		public async Task HoldingConfirmKeyFollowsFlyoutChanges()
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+			var parent = new Grid { Children = { button } };
+			var empty = new MenuFlyout();
+			FlyoutBase.SetContextFlyout(button, empty);
+
+			await WithTouchTrackerAsync(() => AttachAndRun(parent, async handler =>
+			{
+				var view = (AView)button.Handler!.PlatformView!;
+				var manager = ContextFlyoutManager.Get(view)!;
+				view.FocusableInTouchMode = true;
+				ContextFlyoutKeyTracker.Observe(view.RootView);
+				Assert.True(view.RequestFocus());
+				var decor = view.RootView!;
+
+				// Items added while the button already has focus
+				await AssertHelpers.AssertEventually(() => decor.HasWindowFocus, message: "The window has the keyboard");
+				empty.Add(new MenuFlyoutItem { Text = "Added" });
+				var downTime = SendKey(view, KeyEventActions.Down);
+				await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+				Assert.Equal(new[] { "Added" }, GetTitles(manager.Menu!));
+				SendKey(view, KeyEventActions.Up, downTime);
+				manager.Dismiss();
+
+				// An empty flyout on the button doesn't hide the one of its parent
+				empty.Clear();
+				FlyoutBase.SetContextFlyout(parent, new MenuFlyout { new MenuFlyoutItem { Text = "Parent" } });
+				var parentManager = ContextFlyoutManager.Get((AView)parent.Handler!.PlatformView!)!;
+				await AssertHelpers.AssertEventually(() => decor.HasWindowFocus, message: "The window has the keyboard again");
+				downTime = SendKey(view, KeyEventActions.Down);
+				await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+				Assert.Equal(new[] { "Parent" }, GetTitles(parentManager.Menu!));
+				SendKey(view, KeyEventActions.Up, downTime);
+				parentManager.Dismiss();
+
+				// The window losing the keyboard to a dialog while the key is held doesn't open a menu behind it
+				await AssertHelpers.AssertEventually(() => decor.HasWindowFocus, message: "The window has the keyboard again");
+				downTime = SendKey(view, KeyEventActions.Down);
+				var dialog = new global::Android.App.AlertDialog.Builder(view.Context!.GetActivity()!).SetMessage("Dialog")!.Show()!;
+				try
+				{
+					await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+					Assert.Null(parentManager.Menu);
+				}
+				finally
+				{
+					dialog.Dismiss();
+				}
+
+				SendKey(view, KeyEventActions.Up, downTime);
+				view.FocusableInTouchMode = false;
+			}));
+		}
+
+		[Fact(DisplayName = "A text menu that reuses another flyout's menu isn't closed when that flyout is removed")]
+		public async Task TextMenuIsNotOwnedByPreviousFlyout()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+			var entry = new Entry { Text = "Text", WidthRequest = 200, HeightRequest = 100 };
+			FlyoutBase.SetContextFlyout(label, CreateFlyout(out _));
+			FlyoutBase.SetContextFlyout(entry, new MenuFlyout { new MenuFlyoutItem { Text = "Entry item" } });
+			var root = new VerticalStackLayout { label, entry };
+
+			await WithTouchTrackerAsync(() => AttachAndRun(root, handler =>
+			{
+				var labelManager = ContextFlyoutManager.Get((AView)label.Handler!.PlatformView!)!;
+				var editText = (AView)entry.Handler!.PlatformView!;
+				var window = editText.Context!.GetActivity()!.Window!;
+
+				Assert.True(labelManager.Show());
+				var labelMenu = (Java.Lang.Object)labelManager.Menu!;
+
+				IContextMenu? textMenu = null;
+				editText.ContextMenuCreated += (_, e) => textMenu = e.Menu;
+
+				var (x, y) = GetCenterInWindow(editText);
+				var downTime = SystemClock.UptimeMillis();
+				Assert.True(Dispatch(window, downTime, MotionEventActions.Down, x, y, InputSourceType.Mouse, MotionEventButtonState.Secondary));
+				Dispatch(window, downTime, MotionEventActions.Up, x, y, InputSourceType.Mouse);
+
+				// The window reuses the open context menu for the text's
+				Assert.NotNull(textMenu);
+				Assert.True(labelMenu.Equals((Java.Lang.Object)textMenu!));
+
+				// So the label no longer owns it: removing the label's flyout doesn't close the text's menu
+				Assert.Null(labelManager.Menu);
+				editText.Context!.GetActivity()!.CloseContextMenu();
+			}));
+		}
+
+		[Fact(DisplayName = "A reorderable CollectionView keeps long presses on its items, but not on its header")]
+		public async Task ReorderingKeepsHeaderContextFlyout()
+		{
+			SetupBuilder();
+			var header = new Label { Text = "Header", HeightRequest = 80 };
+			FlyoutBase.SetContextFlyout(header, new MenuFlyout { new MenuFlyoutItem { Text = "Header item" } });
+			var collectionView = new CollectionView
+			{
+				CanReorderItems = true,
+				HeightRequest = 400,
+				Header = header,
+				ItemsSource = new List<string> { "One", "Two", "Three" },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Label { HeightRequest = 60 };
+					item.SetBinding(Label.TextProperty, ".");
+					FlyoutBase.SetContextFlyout(item, new MenuFlyout { new MenuFlyoutItem { Text = "Item" } });
+					return item;
+				}),
+			};
+
+			await WithTouchTrackerAsync(() => AttachAndRun(collectionView, async handler =>
+			{
+				var recyclerView = (AView)handler.PlatformView!;
+				await AssertHelpers.AssertEventually(() => header.Handler is not null && collectionView.LogicalChildrenInternal.OfType<Label>().Any(l => l != header && l.Handler is not null));
+				var headerView = (AView)header.Handler!.PlatformView!;
+				var item = collectionView.LogicalChildrenInternal.OfType<Label>().First(l => l != header && l.Handler is not null);
+				var itemView = (AView)item.Handler!.PlatformView!;
+				var root = recyclerView.RootView!;
+
+				var (hx, hy) = GetCenterInWindow(headerView);
+				Assert.False(ContextFlyoutManager.Get(headerView)!.DefersLongPress(root, hx, hy));
+
+				var (ix, iy) = GetCenterInWindow(itemView);
+				Assert.True(ContextFlyoutManager.Get(itemView)!.DefersLongPress(root, ix, iy));
+			}));
+		}
+
+		static long SendKey(AView view, KeyEventActions action, long? downTime = null, MetaKeyStates meta = 0)
+		{
+			var now = SystemClock.UptimeMillis();
+			using var e = new KeyEvent(downTime ?? now, now, action, Keycode.Enter, 0, meta);
+			view.DispatchKeyEvent(e);
+			return downTime ?? now;
 		}
 
 		static void WithTouchTracker(Action action)
