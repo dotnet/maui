@@ -17,7 +17,24 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostic for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
+| MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
 | MauiImageDownsamplingEnabled | Microsoft.Maui.RuntimeFeature.IsImageDownsamplingEnabled | When enabled (the default), on iOS and Mac Catalyst large images shown by an `Image` are decoded at the size they are displayed at, which uses much less memory. Images are decoded again (from the cache) when their view grows. Stream images and images with caching disabled cannot be read again, so they are only decoded smaller when the `Image` has an explicit `WidthRequest` and `HeightRequest`, and keep that resolution if the size later grows. Set to `false` to always decode images at their full size, for example when they are zoomed in. (Android already decodes images at the size of the view.) |
+
+## MauiEnableHotReload
+
+Hot Reload is a development-only feature. `MauiEnableHotReload=false` disables both
+legacy Hot Reload and incremental XAML Hot Reload, including when
+`EnableMauiIncrementalHotReload=true`. With trimming enabled, the corresponding
+runtime paths can be removed. Untrimmed Release builds disable the hooks but still
+contain the library IL. Debug builds retain Hot Reload by default; setting
+`EnableMauiIncrementalHotReload=false` alone still allows legacy Hot Reload.
+
+An untrimmed, non-AOT optimized build can explicitly opt back in with
+`MauiEnableHotReload=true` for a development scenario. Hot Reload still requires
+runtime metadata-update support; it is not supported with NativeAOT.
+
+Defaults are resolved after `Directory.Build.targets` so overrides there (including
+`Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
 
 ## Runtime settings
 
