@@ -851,7 +851,7 @@ steps:
       elif [ "${SOURCE}" = "conflicts" ]; then
         # Rebase the PR's net change onto the base tip as one commit. Pushing a merge with the base would bring
         # in its workflow and build changes, which neither GITHUB_TOKEN nor the allowed-files list permits.
-        CONFLICT_AUTHOR="$(git log --reverse --format='%an <%ae>' "refs/remotes/origin/${BASE_REF}..refs/remotes/origin/pr-${PR_NUMBER}" | head -1)"
+        CONFLICT_AUTHOR="$(git log --reverse --format='%an <%ae>' "refs/remotes/origin/${BASE_REF}..refs/remotes/origin/pr-${PR_NUMBER}" | sed -n 1,1p)"
         git checkout -B "${WORK_BRANCH}" "refs/remotes/origin/${BASE_REF}"
         # git merge needs an identity even for --squash.
         git config user.name "github-actions[bot]"
@@ -921,7 +921,7 @@ steps:
       # later commit reverted), squash them into one commit with the same net change, keeping the author.
       if [ "${IS_FORK}" = "true" ] && git log --format= --name-only "${MERGE_BASE}..HEAD" | sort -u |
            grep -v '^$' | grep -qvE '^src/|(^|/)PublicAPI\.Unshipped\.txt$'; then
-        AUTHOR="$(git log --reverse --format='%an <%ae>' "${MERGE_BASE}..HEAD" | head -1)"
+        AUTHOR="$(git log --reverse --format='%an <%ae>' "${MERGE_BASE}..HEAD" | sed -n 1,1p)"
         git reset -q --soft "${MERGE_BASE}"
         git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER}" \
           -m "Squashed because some of its commits touch files outside src/; the net change is the same."
@@ -946,7 +946,7 @@ steps:
                comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}]' \
         > /tmp/gh-aw/autopilot/threads.json
       jq 'length' /tmp/gh-aw/autopilot/threads.json
-      git status --short | head -20
+      git status --short | sed -n 1,20p
 
   - name: Install the repository's .NET SDK
     # Fix rounds build and run unit tests, and the runner's SDK is older than global.json. The agent
@@ -985,9 +985,9 @@ steps:
         printf '\n## Build %s: %s\n\nhttps://dev.azure.com/dnceng-public/public/_build/results?buildId=%s\n' "${BUILD}" "${RESULT}" "${BUILD}" >> "${OUT}"
         jq -r '.records[] | select(.result == "failed" and (.type == "Job" or .type == "Task")) |
           "- \(.type) **\(.name)**: \([.issues[]?.message] | join(" / ") | .[0:400])"' <<< "${TIMELINE}" >> "${OUT}"
-        for LOG in $(jq -r '.records[] | select(.result == "failed" and .type == "Task" and .log.id != null) | .log.id' <<< "${TIMELINE}" | head -8); do
+        for LOG in $(jq -r '.records[] | select(.result == "failed" and .type == "Task" and .log.id != null) | .log.id' <<< "${TIMELINE}" | sed -n 1,8p); do
           printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
-          curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.' | sed -E 's/^[0-9T:.Z-]+ //' | sort -u | head -40 >> "${OUT}"
+          curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.' | sed -E 's/^[0-9T:.Z-]+ //' | sort -u | sed -n 1,40p >> "${OUT}"
           printf '```\n' >> "${OUT}"
         done
       done
@@ -997,14 +997,14 @@ steps:
       mkdir -p "${SHOTS}"
       ROWS=""
       for BUILD in $(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u); do
-        for ART in $(curl -fsSL "${API}/${BUILD}/artifacts?api-version=7.1" | jq -r '.value[]?.name | select(startswith("uitest-snapshot-results-"))' | head -20); do
+        for ART in $(curl -fsSL "${API}/${BUILD}/artifacts?api-version=7.1" | jq -r '.value[]?.name | select(startswith("uitest-snapshot-results-"))' | sed -n 1,20p); do
           URL="$(curl -fsSL "${API}/${BUILD}/artifacts?artifactName=${ART}&api-version=7.1" | jq -r '.resource.downloadUrl // empty')"
           [ -n "${URL}" ] || continue
           curl -fsSL "${URL}" -o "/tmp/${ART}.zip" && unzip -oq "/tmp/${ART}.zip" -d "${SHOTS}" || continue
           while IFS= read -r PNG; do
             NAME="$(basename "${PNG}")"; ENV="$(basename "$(dirname "${PNG}")")"
             case "${NAME}" in *-diff.png) continue ;; esac
-            TARGET="$(ls -d src/Controls/tests/*/snapshots/"${ENV}" 2>/dev/null | head -1)"
+            TARGET="$(ls -d src/Controls/tests/*/snapshots/"${ENV}" 2>/dev/null | sed -n 1,1p)"
             if [ -n "${TARGET}" ]; then
               STATE="missing"; [ -f "${TARGET}/${NAME}" ] && STATE="changed"
               ROWS="${ROWS}| \`${NAME%.png}\` | \`${ENV}\` | ${STATE} | \`${PNG}\` | \`${TARGET}/${NAME}\` |"$'\n'
