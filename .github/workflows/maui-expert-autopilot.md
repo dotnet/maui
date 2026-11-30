@@ -516,8 +516,12 @@ jobs:
           if [ -n "${BAD}" ]; then echo "::error::The round changes files it may not change:${BAD}"; exit 1; fi
           git diff --stat "${FROM}" "${NEW}"
           # The fetch above skipped file contents; get the ones the push may have to send (git push never fetches them).
-          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' |
-            git fetch -q --no-tags --no-write-fetch-head --stdin origin
+          # --no-filter: the clone's blob:none filter would otherwise apply to these requests too, so the server sends
+          # nothing. Skip an empty list: with no object IDs, git fetch falls back to every branch.
+          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' > /tmp/missing-objects
+          if [ -s /tmp/missing-objects ]; then
+            git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head --no-filter --stdin origin < /tmp/missing-objects
+          fi
           # Only if the branch is still exactly at the head this round worked on.
           AUTH="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)"
           echo "::add-mask::${AUTH}"
@@ -844,6 +848,10 @@ steps:
       if [ "${SOURCE}" = "conflicts" ]; then
         # PublicAPI.Unshipped.txt entries are a set: base entries, plus the PR's added ones, minus its removed ones.
         for FILE in $(git diff --name-only --diff-filter=U | grep -E '(^|/)PublicAPI\.Unshipped\.txt$' || true); do
+          # The base deleted the file (for example a removed target framework): its API list goes with it.
+          if ! git cat-file -e ":${BASE_STAGE}:${FILE}" 2>/dev/null; then git rm -q -f -- "${FILE}"; continue; fi
+          # The PR deleted the file: keep the base's entries.
+          if ! git cat-file -e ":${PR_STAGE}:${FILE}" 2>/dev/null; then git show ":${BASE_STAGE}:${FILE}" > "${FILE}"; git add -- "${FILE}"; continue; fi
           git show ":1:${FILE}" > /tmp/api-base 2>/dev/null || : > /tmp/api-base
           git show ":${BASE_STAGE}:${FILE}" > /tmp/api-ours
           git show ":${PR_STAGE}:${FILE}" > /tmp/api-pr

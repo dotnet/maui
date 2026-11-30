@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Resizetizer
 			var destination = GetRasterFileDestination(dpi);
 
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
-				return new ResizedImageInfo { Filename = destination, Dpi = dpi };
+				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
 
 			if (Info.IsVector)
 				Rasterize(dpi, destination);
@@ -122,7 +122,7 @@ namespace Microsoft.Maui.Resizetizer
 				destination = Path.ChangeExtension(destination, RasterFileExtension);
 
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
-				return new ResizedImageInfo { Filename = destination, Dpi = dpi };
+				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
 
 			Rasterize(dpi, destination);
 

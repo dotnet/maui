@@ -397,13 +397,13 @@ namespace Microsoft.Maui.Controls
 			if (binding != null)
 			{
 				binding.Context = value;
-				bindable._inheritedContext = null;
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
 			}
 			else
 			{
-				bindable._inheritedContext = new WeakReference(value);
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
@@ -916,7 +916,7 @@ namespace Microsoft.Maui.Controls
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			bindable._inheritedContext = null;
+			WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 			bindable.ApplyBindings(fromBindingContextChanged: true);
 			bindable.OnBindingContextChanged();
 		}
