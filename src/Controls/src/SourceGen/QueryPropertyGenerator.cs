@@ -140,6 +140,7 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 	{
 		unsupportedReason = null;
 		isMissingPartial = false;
+		string? missingPartialReason = null;
 
 		for (var current = type; current is not null; current = current.ContainingType)
 		{
@@ -149,15 +150,33 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 				return null;
 			}
 
-			if (!IsPartial(current))
+			if (missingPartialReason is null && !IsPartial(current))
 			{
-				unsupportedReason = SymbolEqualityComparer.Default.Equals(current, type)
+				missingPartialReason = SymbolEqualityComparer.Default.Equals(current, type)
 					? "the type is not partial"
 					: $"the containing type '{current.ToString()}' is not partial";
-				isMissingPartial = true;
-				return null;
 			}
 		}
+
+		// Report other blockers first so that the missing-partial diagnostic is only marked
+		// fixable when adding the modifier is enough to make the type supported.
+		var body = TryGenerateBody(compilation, type, attributes, attributeType, out unsupportedReason);
+		if (body is null)
+			return null;
+
+		if (missingPartialReason is not null)
+		{
+			unsupportedReason = missingPartialReason;
+			isMissingPartial = true;
+			return null;
+		}
+
+		return GenerateSource(type, body, customQueryPropertiesHandler);
+	}
+
+	static string? TryGenerateBody(Compilation compilation, INamedTypeSymbol type, List<AttributeData> attributes, INamedTypeSymbol attributeType, out string? unsupportedReason)
+	{
+		unsupportedReason = null;
 
 		if (IsObsoleteError(type))
 		{
@@ -208,7 +227,7 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 			AppendPropertyAssignment(body, type, property, propertyType, name, queryId);
 		}
 
-		return GenerateSource(type, body.ToString(), customQueryPropertiesHandler);
+		return body.ToString();
 	}
 
 	static void AppendPropertyAssignment(StringBuilder builder, INamedTypeSymbol type, IPropertySymbol? property, ITypeSymbol propertyTypeSymbol, string propertyName, string queryId)
