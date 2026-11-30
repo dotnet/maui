@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Maui.Controls.CollectionViewScrollBenchmark"
+             x:Class="Maui.Controls.CollectionViewScrollBenchmark.BenchmarkPage"
+             x:DataType="local:FeedViewModel">
+    <ContentPage.Resources>
+        <local:StatusToTextConverter x:Key="StatusToText" />
+        <local:StatusToColorConverter x:Key="StatusToColor" />
+    </ContentPage.Resources>
+    <!-- Every binding in the row is compiled (x:DataType). They cover reference and value types, a nested path,
+         StringFormat, converters and a two-way binding (CheckBox.IsChecked). -->
+    <CollectionView x:Name="Feed" ItemsSource="{Binding Items}">
+        <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="local:FeedItem">
+                <local:BenchmarkRow Padding="12,8" ColumnSpacing="8" RowSpacing="2"
+                                    ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
+                                    Opacity="{Binding Opacity}">
+                    <BoxView Grid.RowSpan="3" WidthRequest="6" Color="{Binding AccentColor}" />
+                    <Label Grid.Column="1" Text="{Binding Title}" FontAttributes="{Binding Emphasis}" />
+                    <Label Grid.Column="2" Text="{Binding Price, StringFormat='{0:F2}'}" />
+                    <Label Grid.Column="1" Grid.Row="1" Text="{Binding Owner.Name}" />
+                    <Label Grid.Column="2" Grid.Row="1" Text="{Binding Count, StringFormat='{0} items'}" />
+                    <ProgressBar Grid.Column="1" Grid.Row="2" Progress="{Binding Progress}" />
+                    <HorizontalStackLayout Grid.Column="2" Grid.Row="2" Spacing="4">
+                        <Label Text="{Binding Created, StringFormat='{0:yyyy-MM-dd}'}" />
+                        <Label Text="{Binding Status, Converter={StaticResource StatusToText}}"
+                               TextColor="{Binding Status, Converter={StaticResource StatusToColor}}" />
+                        <Label Text="*" IsVisible="{Binding IsFavorite}" />
+                        <CheckBox IsChecked="{Binding IsAvailable}" />
+                    </HorizontalStackLayout>
+                </local:BenchmarkRow>
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+    </CollectionView>
+</ContentPage>
