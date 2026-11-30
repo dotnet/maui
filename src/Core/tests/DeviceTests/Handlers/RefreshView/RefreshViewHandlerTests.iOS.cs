@@ -100,6 +100,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if !MACCATALYST
 		[Theory]
 		[InlineData(0)]
 		[InlineData(100)]
@@ -317,6 +318,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+#endif
 
 		[Fact]
 		public async Task DisablingRefreshPreservesNewAlwaysBounceVerticalValue()

@@ -49,8 +49,8 @@ namespace Microsoft.Maui.Platform
 					if (_isRefreshing)
 					{
 						// UIKit drops a refresh that begins before the view is in a window,
-						// so in that case it starts once, right after the first layout pass inside one
-						if (Window is not null)
+						// so on iOS it starts once, right after the first layout pass inside one
+						if (Window is not null || OperatingSystem.IsMacCatalyst())
 							StartRefreshing(positionIsFinal: true);
 						else
 							_startRefreshingOnLayout = true;
