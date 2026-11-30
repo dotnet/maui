@@ -126,6 +126,14 @@ internal sealed class MauiImageButton : UIButton
 			UpdateBackgroundCornerRadius(finishingBackgroundMapping: true);
 	}
 
+	internal void TrackMappedBackgroundLayer(CALayer layer, int requestedRadius)
+	{
+		// A standalone helper call has no mapper scope in which to finalize the radius
+		// after the caller applies its native customizations.
+		if (_backgroundMappingDepth != 0)
+			SetBackgroundLayer(layer, requestedRadius);
+	}
+
 	internal void SetBackgroundLayer(CALayer? layer, int requestedRadius = -1)
 	{
 		_backgroundRadiusObservation?.Dispose();

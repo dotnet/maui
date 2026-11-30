@@ -654,6 +654,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task StandaloneBackgroundUpdatePreservesNativeGradientRadius(bool useViewHandler, bool customizeGradient)
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
+				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				if (useViewHandler)
+					ViewHandler.MapBackground(handler, imageButton);
+				else
+					Microsoft.Maui.Platform.ViewExtensions.UpdateBackground(button, imageButton);
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				var radiusSeen = (double)gradient.CornerRadius;
+				if (customizeGradient && radiusSeen != 25)
+					gradient.CornerRadius = 25;
+
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(100, radiusSeen, Precision);
+				Assert.False(gradient.MasksToBounds);
+				Assert.Equal(customizeGradient ? 25 : 100, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
+
+				handler.UpdateValue(nameof(IView.Background));
+				var mappedGradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.NotSame(gradient, mappedGradient);
+				Assert.Equal(40, (double)mappedGradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task StockCornerRadiusMapperAliasPreservesConditionalOverride(bool invokeDirectly)

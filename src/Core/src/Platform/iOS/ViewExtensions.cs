@@ -100,11 +100,21 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		/// <summary>Updates the native view's background from a MAUI view.</summary>
+		/// <remarks>
+		/// A standalone call for an ImageButton leaves the gradient radius under native control.
+		/// Use the registered background mapping to enable automatic gradient radius clamping.
+		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, IView view)
 		{
 			platformView.UpdateBackground(view.Background, view as IButtonStroke);
 		}
 
+		/// <summary>Updates the native view's background from a paint and optional stroke.</summary>
+		/// <remarks>
+		/// A standalone call for an ImageButton leaves the gradient radius under native control.
+		/// Use the registered background mapping to enable automatic gradient radius clamping.
+		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, Paint? paint, IButtonStroke? stroke = null)
 		{
 			// Remove previous background gradient layer if any
@@ -145,7 +155,7 @@ namespace Microsoft.Maui.Platform
 					if (platformView is MauiImageButton imageButton)
 					{
 						PropertyMapper.EnlistBackgroundMapping(imageButton);
-						imageButton.SetBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
+						imageButton.TrackMappedBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
 					}
 				}
 			}
