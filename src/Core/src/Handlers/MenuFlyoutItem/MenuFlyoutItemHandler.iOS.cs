@@ -84,7 +84,8 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapContextText(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
 		{
-			if (handler.PlatformView is UIAction action)
+			// Creation and connection already initialized this action, possibly with an app's title.
+			if (handler.PlatformView is UIAction action && !handler.IsConnectingHandler())
 				action.Title = view.Text;
 		}
 

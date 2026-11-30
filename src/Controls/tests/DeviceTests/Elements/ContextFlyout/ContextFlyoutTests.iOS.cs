@@ -864,6 +864,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		sealed class LegacyContextTitleHandler : MenuFlyoutItemHandler
+		{
+			protected override UIMenuElement CreatePlatformElement()
+			{
+				var action = Assert.IsType<UIAction>(base.CreatePlatformElement());
+				action.Title = "Created title";
+				return action;
+			}
+
+			protected override void ConnectHandler(UIMenuElement platformView)
+			{
+				base.ConnectHandler(platformView);
+				if (VirtualView.Text == "Connect")
+					Assert.IsType<UIAction>(platformView).Title = "Connected title";
+			}
+		}
+
+		[Fact]
+		public async Task NativeContextMenuKeepsTitlesFromCustomHandlerInitialization()
+		{
+			SetupBuilder(handlers => handlers.AddHandler<MenuFlyoutItem, LegacyContextTitleHandler>());
+			var label = CreateContextFlyoutTarget();
+			var flyout = new MenuFlyout { new MenuFlyoutItem { Text = "Create" }, new MenuFlyoutItem { Text = "Connect" } };
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				Assert.Equal(new[] { "Created title", "Connected title" }, root.Children.Cast<UIAction>().Select(action => action.Title));
+			});
+		}
+
 		[Fact]
 		public async Task ProgrammaticMenuHostDoesNotExpandWithWideTarget()
 		{
