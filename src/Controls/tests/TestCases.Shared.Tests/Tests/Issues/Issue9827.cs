@@ -24,6 +24,7 @@ public class Issue9827 : _IssuesUITest
 	const string ScrollPageButtonId = "Issue9827ScrollPage";
 	const string UseRefreshViewButtonId = "Issue9827UseRefreshView";
 	const string UseInnerScrollViewButtonId = "Issue9827UseInnerScrollView";
+	const string DisableIsolationButtonId = "Issue9827DisableIsolation";
 	const string ScrollableListId = "Issue9827ScrollableList";
 	const string FittingListId = "Issue9827FittingList";
 
@@ -116,6 +117,19 @@ public class Issue9827 : _IssuesUITest
 
 		AssertStays(PageScrollYLabelId, 0);
 		Assert.That(GetNumber(InnerScrollYLabelId), Is.EqualTo(0), "The inner ScrollView around the list should not scroll either.");
+	}
+
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+	public void DraggingScrollableListPastItsEndScrollsPageWhenIsolationSwitchIsOff()
+	{
+		App.WaitForElement(DisableIsolationButtonId);
+		App.Tap(DisableIsolationButtonId);
+		ScrollListToEnd();
+
+		SlowDragWithin(ScrollableListId, fromYRatio: 0.85, toYRatio: 0.15);
+
+		App.RetryAssert(() => Assert.That(GetNumber(PageScrollYLabelId), Is.GreaterThan(20), "With the AppContext switch off, the page should scroll as before."));
 	}
 
 	void ScrollListToEnd()

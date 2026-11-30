@@ -6,6 +6,7 @@ namespace Maui.Controls.Sample.Issues;
 public class Issue9827 : ContentPage
 {
 	const int ScrollableItemCount = 30;
+	const string NestedScrollIsolationSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled";
 
 	readonly ScrollView _pageScrollView;
 	readonly ContentView _scrollableListHost;
@@ -19,6 +20,9 @@ public class Issue9827 : ContentPage
 
 	public Issue9827()
 	{
+		// The switch is process-wide; start each visit with the default.
+		AppContext.SetSwitch(NestedScrollIsolationSwitch, true);
+
 		_pageScrollYLabel = CreateValueLabel("Issue9827PageScrollY", "0");
 		_firstVisibleItemLabel = CreateValueLabel("Issue9827FirstVisibleItem", "0");
 		_lastVisibleItemLabel = CreateValueLabel("Issue9827LastVisibleItem", "-1");
@@ -70,7 +74,8 @@ public class Issue9827 : ContentPage
 				CreateButton("Issue9827ScrollListNearEnd", "List near end", () => _scrollableList.ScrollTo(ScrollableItemCount - 12, position: ScrollToPosition.Start, animate: true)),
 				CreateButton("Issue9827ScrollPage", "Page to 100", async () => await _pageScrollView.ScrollToAsync(0, 100, false)),
 				CreateButton("Issue9827UseRefreshView", "In RefreshView", UseRefreshView),
-				CreateButton("Issue9827UseInnerScrollView", "In ScrollView", UseInnerScrollView)
+				CreateButton("Issue9827UseInnerScrollView", "In ScrollView", UseInnerScrollView),
+				CreateButton("Issue9827DisableIsolation", "Switch off", () => AppContext.SetSwitch(NestedScrollIsolationSwitch, false))
 			}
 		};
 

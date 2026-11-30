@@ -32,6 +32,7 @@ namespace Microsoft.Maui
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
+		const bool IsAndroidScrollableListNestedScrollIsolationEnabledByDefault = true;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
 #if NET9_0_OR_GREATER
@@ -193,5 +194,14 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsCssEnabledByDefault;
+
+		// On Android, a CollectionView or CarouselView with its own scroll range keeps a drag or fling to itself
+		// instead of scrolling an enclosing ScrollView once it reaches its edge (dotnet/maui#9827).
+		// Set "Microsoft.Maui.RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled" to false
+		// (a RuntimeHostConfigurationOption, or AppContext.SetSwitch at startup) to restore the previous chaining.
+		internal static bool IsAndroidScrollableListNestedScrollIsolationEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAndroidScrollableListNestedScrollIsolationEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsAndroidScrollableListNestedScrollIsolationEnabledByDefault;
 	}
 }
