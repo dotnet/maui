@@ -113,6 +113,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void HandwrittenQueryAttributableWithQueryPropertyFailsFast()
+		{
+			ApplicationExtensions.CreateAndSetMockApplication();
+			var content = CreateQueryStringContent("value=legacy", () => new LegacyQueryAttributablePage());
+			CreateShell(content);
+
+			var exception = Assert.Throws<InvalidOperationException>(() => GetPage<LegacyQueryAttributablePage>(content));
+
+			Assert.Contains("source generator did not generate", exception.Message, StringComparison.Ordinal);
+			Assert.Contains("remove its [QueryProperty] attributes", exception.Message, StringComparison.Ordinal);
+			Assert.Contains(exception.Message, MockApplication.MockLogger.Messages);
+		}
+
+		[Fact]
 		public void InheritedExplicitQueryAttributableDoesNotGetGeneratedPropertySetters()
 		{
 			var content = CreateQueryStringContent("value=manual", () => new InheritedExplicitQueryAttributablePage());
@@ -1129,6 +1143,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) =>
 				ApplyQueryPropertiesCalled = true;
+		}
+#pragma warning restore MAUI1201
+
+#pragma warning disable MAUI1201
+		[QueryProperty(nameof(Value), "value")]
+		sealed class LegacyQueryAttributablePage : ContentPage, IQueryAttributable
+		{
+			public string Value { get; set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query) { }
 		}
 #pragma warning restore MAUI1201
 
