@@ -122,13 +122,10 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		// Only the setter is overridden: UIKit reads isEnabled several times in every layout pass and measure, and an
+		// overridden getter would make each of those reads call into managed code.
 		public override bool Enabled
 		{
-			get
-			{
-				return base.Enabled;
-			}
-
 			set
 			{
 				bool changed = base.Enabled != value;
