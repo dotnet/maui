@@ -10,6 +10,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class AnimationTests : BaseTestFixture
 	{
+		[Fact]
+		public void InsertRemovesTweenerWhenItFinishesDuringCommit()
+		{
+			using var manager = new AnimationManager(new BlockingTicker());
+			var stepped = false;
+			var id = manager.Insert(_ =>
+			{
+				stepped = true;
+				return false;
+			});
+
+			try
+			{
+				Assert.True(stepped);
+				Assert.False(AnimationExtensions.HasTweener(id));
+			}
+			finally
+			{
+				manager.Remove(id);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -98,7 +98,6 @@ namespace Microsoft.Maui.Controls
 			};
 			s_tweeners[id] = animation;
 			animation.AnimationManagerDisposed = () => s_tweeners.TryRemove(id, out _);
-			animation.Commit(animationManager);
 
 			animation.Finished += () =>
 			{
@@ -107,6 +106,8 @@ namespace Microsoft.Maui.Controls
 				animation.AnimationManagerDisposed = null;
 			};
 
+			// Commit can start the ticker and finish the animation synchronously.
+			animation.Commit(animationManager);
 			return id;
 		}
 
