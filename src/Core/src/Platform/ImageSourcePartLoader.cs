@@ -84,23 +84,52 @@ namespace Microsoft.Maui.Platform
 				CanKeepPreviousImage(handler, imageSource.Source);
 
 			// Starting a load releases the result of the image that is shown; keep it until it is no longer shown.
-			if (keepPrevious && SourceManager.DetachResult() is { } shownResult && handler.PlatformView is PlatformView shownView)
-				OwnShownResult(shownResult, shownView);
+			if (keepPrevious && SourceManager.DetachResult() is { } shownResult)
+				OwnShownResult(shownResult, platformView);
 #endif
 
 			var token = SourceManager.BeginLoad();
+			try
+			{
+				// Releasing or cancelling the previous load may have started another load.
+				if (SourceManager.Token != token)
+					return;
+
 #if IOS || ANDROID || WINDOWS
+				await UpdatePlatformImageSourceAsync(handler, platformView, imageSource, keepPrevious, token);
+#else
+				if (imageSource?.Source is not { IsEmpty: false })
+				{
+					Setter.SetImageSource(null);
+					if (SourceManager.Token == token)
+					{
+						SourceManager.CompleteLoad(null, token);
+						imageSource?.UpdateIsLoading(false);
+					}
+				}
+				await Task.CompletedTask;
+#endif
+			}
+			finally
+			{
+				SourceManager.CompleteLoad(null, token);
+			}
+		}
+
+#if IOS || ANDROID || WINDOWS
+		async Task UpdatePlatformImageSourceAsync(IElementHandler handler, PlatformView platformView, IImageSourcePart? imageSource, bool keepPrevious, CancellationToken token)
+		{
 			// Unless it is kept, the image that is shown is released (or, on Android, removed) as the new load starts.
 			_isLoadedImageShown &= keepPrevious;
 
 			var fallbackGeneration = ++_fallbackGeneration;
 			CancelFallbacks();
+			if (SourceManager.Token != token)
+				return;
 			var fallbackToken = (_fallbackCancellation = new CancellationTokenSource()).Token;
-#endif
 
 			if (imageSource?.Source is { IsEmpty: false })
 			{
-#if IOS || ANDROID || WINDOWS
 				_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();
 
 				var fallbacks = imageSource as IImageSourcePartFallbacks;
@@ -122,6 +151,9 @@ namespace Microsoft.Maui.Platform
 					ReleaseOwnedResult();
 				}
 
+				if (SourceManager.Token != token)
+					return;
+
 				// A kept image's replacement is set on the view by the loader itself, so the loader owns it from then on.
 				// It takes it over before the image is reported as loaded, which may start another load.
 				var adopted = false;
@@ -136,19 +168,16 @@ namespace Microsoft.Maui.Platform
 #endif
 				// The image is registered as shown before it is reported as loaded, which may start another load
 				// (that keeps it, or releases it).
-#if !ANDROID
 				var registered = false;
-#endif
 				Action<IImageSourceServiceResult> onImageShown = shownResult =>
 				{
-					_isLoadedImageShown = true;
 #if ANDROID
 					if (adopted)
 						return;
-#else
-					registered = true;
 #endif
-					SourceManager.SetResult(shownResult);
+					registered = SourceManager.TrySetResult(shownResult, token);
+					if (registered)
+						_isLoadedImageShown = true;
 				};
 				Action<Exception> onFailed = errorSource is null
 					? _ => ShowNothing(fallbackGeneration)
@@ -170,7 +199,6 @@ namespace Microsoft.Maui.Platform
 						Setter.SetImageSource(null);
 					}
 				};
-#endif
 
 #if IOS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
@@ -184,7 +212,6 @@ namespace Microsoft.Maui.Platform
 				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, onFailed, onKeptImageReplaced, onImageShown, onCancelled);
 #endif
 
-#if IOS || ANDROID || WINDOWS
 				// Only show the placeholder when the image is not available right away (for example from a memory cache),
 				// and the current image is not kept while the new one loads.
 				CancellationTokenSource? placeholderCancellation = null;
@@ -201,21 +228,22 @@ namespace Microsoft.Maui.Platform
 				placeholderCancellation?.Cancel();
 
 				// A newer load has started (or the loader was reset); it owns the view and the fallbacks now.
-				if (token.IsCancellationRequested)
+				if (SourceManager.Token != token)
 				{
-#if !ANDROID
 					// The newer load released (or kept) the image if it was shown; otherwise it was never shown.
-					// (On Android, Glide manages the lifetime of images it set on the view.)
+#if ANDROID
+					if (!adopted && !registered)
+#else
 					if (!registered)
-						result?.Dispose();
 #endif
+						result?.Dispose();
 					return;
 				}
 
 				if (cancelledBySource)
 				{
 					// The image was already removed (see onCancelled).
-					SourceManager.CompleteLoad(null);
+					SourceManager.CompleteLoad(null, token);
 					return;
 				}
 
@@ -228,57 +256,49 @@ namespace Microsoft.Maui.Platform
 				if (adopted)
 				{
 					// The loader owns this image already (see above).
-					SourceManager.CompleteLoad(null);
+					SourceManager.CompleteLoad(null, token);
 				}
 				else
 #endif
 				{
-					SourceManager.CompleteLoad(result);
+					SourceManager.CompleteLoad(registered ? null : result, token);
 
 					// Release the placeholder (or kept image) once the image replaced it. After a failure the
 					// placeholder stays until the error image (if any) replaces it.
 					if (result is not null || errorSource is null)
 						ReleaseOwnedResult();
 				}
-#else
-				await Task.CompletedTask;
-#endif
 
 #if ANDROID
-				CheckForImageLoadedOnAttached = true;
+				if (fallbackGeneration == _fallbackGeneration)
+					CheckForImageLoadedOnAttached = true;
 #endif
 			}
 			else
 			{
 #if ANDROID
-				// Also stop a Glide load into the view that is still in progress, so it cannot show its image later.
+				// Also cancel a pending Glide load so it cannot show its image later or leave its awaiter waiting.
 				if (platformView is global::Android.Widget.ImageView imageView)
-				{
-					// Reports an unfinished load as cancelled, so that it does not wait forever.
-					PlatformInterop.StopUnfinishedImageViewLoad(imageView);
 					PlatformInterop.ClearImageView(imageView);
-				}
 #endif
-#if IOS || ANDROID || WINDOWS
+				if (SourceManager.Token != token)
+					return;
+
 				ShowNothing(fallbackGeneration);
-#else
-				Setter.SetImageSource(null);
-#endif
 
 				// Unless clearing the image started a new load, this "load" is complete. A load that was
 				// cancelled by clearing the source does not report that it stopped loading.
 				if (SourceManager.Token == token)
 				{
-					SourceManager.CompleteLoad(null);
+					SourceManager.CompleteLoad(null, token);
+#if ANDROID
+					CheckForImageLoadedOnAttached = false;
+#endif
 					imageSource?.UpdateIsLoading(false);
 				}
-#if ANDROID
-				CheckForImageLoadedOnAttached = false;
-#endif
 			}
 		}
 
-#if IOS || ANDROID || WINDOWS
 		// The result of the image that the loader set on the view itself (a placeholder, an error image, or on Android
 		// a kept image's replacement); released once another image replaces it.
 		IDisposable? _ownedResult;

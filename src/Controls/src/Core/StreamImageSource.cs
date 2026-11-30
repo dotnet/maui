@@ -35,18 +35,22 @@ namespace Microsoft.Maui.Controls
 			if (IsEmpty)
 				return null;
 
-			await OnLoadingStarted();
-			userToken.Register(CancellationTokenSource.Cancel);
+			var load = await OnLoadingStarted();
+			using var registration = userToken.Register(load.Cancel);
 			Stream stream = null;
+			bool cancelled = false;
 			try
 			{
-				stream = await Stream(CancellationTokenSource.Token);
-				await OnLoadingCompleted(false);
+				stream = await Stream(load.Token);
 			}
 			catch (OperationCanceledException)
 			{
-				await OnLoadingCompleted(true);
+				cancelled = true;
 				throw;
+			}
+			finally
+			{
+				await OnLoadingCompleted(load, cancelled);
 			}
 			return stream;
 		}
