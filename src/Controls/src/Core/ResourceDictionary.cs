@@ -162,11 +162,14 @@ namespace Microsoft.Maui.Controls
 
 		internal void SetSource(Uri source, ResourceDictionary sourceInstance)
 		{
+			var oldKeys = _mergedInstance?.MergedResourcesKeys.ToArray();
 			_source = source;
 			_mergedInstance = sourceInstance;
 			_mergedInstanceChangedProxy ??= new WeakValuesChangedProxy();
 			_mergedInstanceChanged ??= Item_ValuesChanged;
 			_mergedInstanceChangedProxy.Subscribe(sourceInstance, _mergedInstanceChanged);
+			if (oldKeys?.Length > 0)
+				OnKeysChanged(oldKeys.Concat(_mergedInstance.MergedResourcesKeys).Distinct(StringComparer.Ordinal).ToArray(), isRemoval: true);
 			OnKeysChanged(_mergedInstance.MergedResourcesKeys);
 		}
 
@@ -183,16 +186,23 @@ namespace Microsoft.Maui.Controls
 			public override void Subscribe(ResourceDictionary source, EventHandler<ResourcesChangedEventArgs> handler)
 			{
 				if (TryGetSource(out var previousSource))
+				{
 					previousSource.ValuesChanged -= OnValuesChanged;
+					previousSource.ValuesRemoved -= OnValuesChanged;
+				}
 
 				source.ValuesChanged += OnValuesChanged;
+				source.ValuesRemoved += OnValuesChanged;
 				base.Subscribe(source, handler);
 			}
 
 			public override void Unsubscribe()
 			{
 				if (TryGetSource(out var source))
+				{
 					source.ValuesChanged -= OnValuesChanged;
+					source.ValuesRemoved -= OnValuesChanged;
+				}
 
 				base.Unsubscribe();
 			}
@@ -240,7 +250,10 @@ namespace Microsoft.Maui.Controls
 				var removedKeys = _collectionTrack.SelectMany(dictionary => dictionary.MergedResourcesKeys)
 					.Distinct(StringComparer.Ordinal).ToArray();
 				foreach (var dictionary in _collectionTrack)
+				{
 					dictionary.ValuesChanged -= Item_ValuesChanged;
+					dictionary.ValuesRemoved -= Item_ValuesChanged;
+				}
 
 				_collectionTrack.Clear();
 				if (removedKeys.Length > 0)
@@ -256,6 +269,7 @@ namespace Microsoft.Maui.Controls
 					var rd = (ResourceDictionary)item;
 					_collectionTrack.Add(rd);
 					rd.ValuesChanged += Item_ValuesChanged;
+					rd.ValuesRemoved += Item_ValuesChanged;
 					OnKeysChanged(rd.MergedResourcesKeys);
 				}
 			}
@@ -269,6 +283,7 @@ namespace Microsoft.Maui.Controls
 					var rd = (ResourceDictionary)item;
 					removedKeys.UnionWith(rd.MergedResourcesKeys);
 					rd.ValuesChanged -= Item_ValuesChanged;
+					rd.ValuesRemoved -= Item_ValuesChanged;
 					_collectionTrack.Remove(rd);
 				}
 
@@ -591,7 +606,12 @@ namespace Microsoft.Maui.Controls
 		{
 			if (keys == null)
 				return;
-			RaiseValuesChanged(new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval));
+			var args = new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval);
+			// Removal is only propagated internally for implicit styles.
+			if (isRemoval)
+				_weakEventManager.HandleEvent(this, args, nameof(ValuesRemoved));
+			else
+				RaiseValuesChanged(args);
 		}
 
 		object ResolveKey(string key) => TryGetValue(key, out var value) ? value : null;
@@ -606,6 +626,12 @@ namespace Microsoft.Maui.Controls
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
 
 		event EventHandler<ResourcesChangedEventArgs> ValuesChanged
+		{
+			add => _weakEventManager.AddEventHandler(value);
+			remove => _weakEventManager.RemoveEventHandler(value);
+		}
+
+		internal event EventHandler<ResourcesChangedEventArgs> ValuesRemoved
 		{
 			add => _weakEventManager.AddEventHandler(value);
 			remove => _weakEventManager.RemoveEventHandler(value);

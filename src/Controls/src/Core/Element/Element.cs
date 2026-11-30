@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls
 
 		IList<BindableObject> _bindableResources;
 
-		List<Action<object, ResourcesChangedEventArgs>> _changeHandlers;
+		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
@@ -372,10 +372,10 @@ namespace Microsoft.Maui.Controls
 		Dictionary<BindableProperty, SetterSpecificityList<string>> DynamicResources => _dynamicResources ?? (_dynamicResources = new Dictionary<BindableProperty, SetterSpecificityList<string>>());
 
 		/// <inheritdoc/>
-		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
+		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals)
 		{
-			_changeHandlers ??= new List<Action<object, ResourcesChangedEventArgs>>(2);
-			_changeHandlers.Add(onchanged);
+			_changeHandlers ??= new List<(Action<object, ResourcesChangedEventArgs>, bool)>(2);
+			_changeHandlers.Add((onchanged, includeRemovals));
 		}
 
 		/// <summary>Gets or sets the parent <see cref="Element"/> of this element.</summary>
@@ -417,7 +417,7 @@ namespace Microsoft.Maui.Controls
 			if (RealParent != null)
 			{
 				OnParentResourcesChangedKeys(RealParent.GetMergedResourceKeys());
-				((IElementDefinition)RealParent).AddResourcesChangedListener(OnParentResourcesChanged);
+				((IElementDefinition)RealParent).AddResourcesChangedListener(OnParentResourcesChanged, includeRemovals: true);
 			}
 
 			object context = value?.BindingContext;
@@ -472,7 +472,13 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
-			_changeHandlers.Remove(onchanged);
+			for (var i = 0; i < _changeHandlers.Count; i++)
+			{
+				if (_changeHandlers[i].Handler != onchanged)
+					continue;
+				_changeHandlers.RemoveAt(i);
+				break;
+			}
 		}
 
 		/// <summary>For internal use by .NET MAUI.</summary>
@@ -873,7 +879,7 @@ namespace Microsoft.Maui.Controls
 #pragma warning disable CS0618 // Legacy code path for backward compatibility
 				var e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
-				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
+				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
 			if (_dynamicResources == null)
@@ -914,6 +920,23 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal void OnResourcesReplaced(ResourceDictionary oldResources, ResourceDictionary newResources)
+		{
+			object ResolveValue(string key) =>
+				newResources is not null && newResources.TryGetValue(key, out var resource) ? resource : null;
+
+			var oldKeys = oldResources?.MergedResourcesKeys.ToArray();
+			if (oldKeys?.Length > 0)
+			{
+				var changedKeys = newResources is null
+					? oldKeys
+					: oldKeys.Concat(newResources.MergedResourcesKeys).Distinct(StringComparer.Ordinal).ToArray();
+				OnResourcesChangedKeys(changedKeys, ResolveValue, isRemoval: true);
+			}
+
+			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
+		}
+
 		/// <summary>
 		/// Called when resources change, using keys only to avoid resolving lazy resources.
 		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
@@ -943,8 +966,9 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers != null)
 			{
 				var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
-				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
-					handler(this, e);
+				foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
+					if (!isRemoval || includeRemovals)
+						handler(this, e);
 			}
 
 			if (_dynamicResources == null)

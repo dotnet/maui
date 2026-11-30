@@ -181,6 +181,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("AGAIN", label.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingOrReplacingResourcesPreservesListenerBehavior(bool replaceDictionary)
+		{
+			var label = new Label();
+			var state = new VisualState { Name = "Normal" };
+			state.Setters.Add(new Setter { Property = Label.TextProperty, Value = new DynamicResource("foo") });
+			var group = new VisualStateGroup { Name = "CommonStates", States = { state } };
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+
+			var inner = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "INNER" } },
+				Content = label,
+			};
+			_ = new ContentView
+			{
+				Resources = new ResourceDictionary { { "foo", "OUTER" } },
+				Content = inner,
+			};
+			// Shell flyout listeners force the current state when resources change.
+			var notifications = 0;
+			((IElementDefinition)label).AddResourcesChangedListener((sender, e) =>
+			{
+				notifications++;
+				VisualStateManager.GoToState(label, "Normal", force: true);
+			});
+
+			Assert.Equal("INNER", label.Text);
+			if (replaceDictionary)
+				inner.Resources = new ResourceDictionary();
+			else
+				inner.Resources.Remove("foo");
+			Assert.Equal(replaceDictionary ? 1 : 0, notifications);
+			Assert.Equal(replaceDictionary ? "OUTER" : "INNER", label.Text);
+		}
+
 		[Fact]
 		public void RemovingImplicitStyleRetainsDynamicResourceUsingSameKey()
 		{

@@ -732,6 +732,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Blue, button.TextColor);
 		}
 
+		[Fact]
+		public void RemovingApplicationImplicitStyleUpdatesWindowContent()
+		{
+			var button = new Button();
+			Application.Current.AddWindow(new Window(new ContentPage { Content = button }));
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
 		[Theory]
 		[InlineData("Clear")]
 		[InlineData("KeyValuePair")]
@@ -862,6 +875,86 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			page.Resources.Remove(typeof(Button).FullName);
 			Assert.Equal(Brush.Default, button.Background);
 			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Theory]
+		[InlineData("Page", false)]
+		[InlineData("Page", true)]
+		[InlineData("Source", false)]
+		[InlineData("Source", true)]
+		[InlineData("Application", false)]
+		[InlineData("Application", true)]
+		public void ReplacingResourceDictionaryUpdatesRemovedImplicitStyle(string owner, bool nullStyle)
+		{
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			Application.Current.MainPage = page;
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+
+			var initial = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			if (owner == "Page")
+				page.Resources = initial;
+			else if (owner == "Source")
+				page.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), initial);
+			else
+				Application.Current.Resources = initial;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var replacement = new ResourceDictionary();
+			if (nullStyle)
+				replacement.Add(typeof(Button).FullName, null);
+			if (owner == "Page")
+				page.Resources = replacement;
+			else if (owner == "Source")
+				page.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), replacement);
+			else
+				Application.Current.Resources = replacement;
+
+			if (owner == "Application" || nullStyle)
+			{
+				Assert.Equal(Brush.Default, button.Background);
+				Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+			}
+			else
+				Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingResourceDictionaryDoesNotTemporarilyRestoreOldBaseStyle(bool sourceDictionary)
+		{
+			var oldBase = CreateVisualStateBackgroundStyle(Colors.Blue);
+			oldBase.ApplyToDerivedTypes = true;
+			Application.Current.Resources.Add(oldBase);
+
+			var initial = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red, typeof(DerivedButton)) };
+			var button = new DerivedButton();
+			var page = new ContentPage { Content = button };
+			if (sourceDictionary)
+				page.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), initial);
+			else
+				page.Resources = initial;
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var observed = new List<Color>();
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Background) && button.Background is SolidColorBrush background)
+					observed.Add(background.Color);
+			};
+
+			var newBase = CreateVisualStateBackgroundStyle(Colors.Green);
+			newBase.ApplyToDerivedTypes = true;
+			var replacement = new ResourceDictionary { newBase };
+			if (sourceDictionary)
+				page.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), replacement);
+			else
+				page.Resources = replacement;
+
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+			Assert.DoesNotContain(Colors.Blue, observed);
 		}
 
 		[Theory]
