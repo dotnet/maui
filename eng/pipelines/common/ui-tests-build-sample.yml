@@ -1,7 +1,8 @@
 parameters:
   platform: '' # [ android, ios, windows, catalyst ]
+  platforms: [] # Optional shared-build platforms; Windows has its own build/artifact.
   path: '' # path to csproj
-  device: '' # the xharness device to use
+  device: '' # the native device or simulator selector
   cakeArgs: '' # additional cake args
   app: '' #path to app to test
   version: '' #the iOS version'
@@ -10,8 +11,9 @@ parameters:
   configuration: "Release"
   testFilter: ''
   headless: true
-  runtimeVariant: 'Mono' #Mono, CoreCLR, NativeAOT
+  runtimeVariant: 'CoreCLR' #Mono, CoreCLR, NativeAOT
   useMaterial3: false # NEW PARAMETER - Enable Material3 build
+  useWindowsCV1: false # NEW PARAMETER - Enable WindowsCollectionView1Handler testing (default false)
 
 steps:
 - ${{ if eq(parameters.platform, 'ios')}}:
@@ -25,7 +27,7 @@ steps:
 - template: provision.yml
   parameters:
     skipAndroidSdks: false
-    skipXcode: ${{ or(eq(parameters.platform, 'android'), eq(parameters.platform, 'windows')) }}
+    skipXcode: ${{ or(eq(parameters.platform, 'android'), eq(parameters.platform, 'windows'), and(gt(length(parameters.platforms), 0), not(containsValue(parameters.platforms, 'ios')), not(containsValue(parameters.platforms, 'catalyst')))) }}
     provisionatorChannel: ${{ parameters.provisionatorChannel }}
     ${{ if parameters.skipProvisioning }}:
       skipProvisionator: true
@@ -45,7 +47,7 @@ steps:
 
 - pwsh: ./build.ps1 --target=dotnet --configuration="${{ parameters.configuration }}" --verbosity=diagnostic
   displayName: 'Install .NET'
-  retryCountOnTaskFailure: 2
+  retryCountOnTaskFailure: 4
   env:
     DOTNET_TOKEN: $(dotnetbuilds-internal-container-read-token)
     PRIVATE_BUILD: $(PrivateBuild)
@@ -65,7 +67,20 @@ steps:
   
 - pwsh: |
     Get-Content $PSCommandPath
-    $buildCommand = "./build.ps1 --target=uitests-apphost --configuration=${{ parameters.configuration }} --${{ parameters.platform }} --verbosity=diagnostic --usenuget=false --runtimevariant=${{ parameters.runtimeVariant }}"
+    $platformArguments = "--${{ parameters.platform }}"
+    # Selected runs build only the selected mobile platforms. The flags below are
+    # template-evaluated booleans, so no parameter text reaches this script.
+    if ($env:UITEST_SHARED_PLATFORMS -eq 'True') {
+        $platformArguments = @(
+            if ($env:UITEST_BUILD_ANDROID -eq 'True') { '--android' }
+            if ($env:UITEST_BUILD_IOS -eq 'True') { '--ios' }
+            if ($env:UITEST_BUILD_CATALYST -eq 'True') { '--catalyst' }
+        ) -join ' '
+        if (-not $platformArguments) {
+            throw "A shared sample build requires at least one non-Windows platform."
+        }
+    }
+    $buildCommand = "./build.ps1 --target=uitests-apphost --configuration=${{ parameters.configuration }} $platformArguments --verbosity=diagnostic --usenuget=false --runtimevariant=${{ parameters.runtimeVariant }}"
     
     # Add Material3 build argument if enabled
     if (("${{ parameters.useMaterial3 }}" -eq "true") -and ("${{ parameters.platform }}" -eq "android")) {
@@ -75,8 +90,19 @@ steps:
         Write-Host "Material3 is only supported for Android platform, ignoring useMaterial3 parameter"
     }
     
+    # Add UseWindowsCV1 build argument if enabled
+    if (("${{ parameters.useWindowsCV1 }}" -eq "true") -and ("${{ parameters.platform }}" -eq "windows")) {
+        $buildCommand += " --usewindowscv1=true"
+        Write-Host "Building with UseWindowsCollectionView2Handler=false (CV1)"
+    }
+    
     Invoke-Expression $buildCommand
   displayName: 'Build the samples'
+  env:
+    UITEST_SHARED_PLATFORMS: ${{ and(gt(length(parameters.platforms), 0), lt(length(parameters.platforms), 4)) }}
+    UITEST_BUILD_ANDROID: ${{ containsValue(parameters.platforms, 'android') }}
+    UITEST_BUILD_IOS: ${{ containsValue(parameters.platforms, 'ios') }}
+    UITEST_BUILD_CATALYST: ${{ containsValue(parameters.platforms, 'catalyst') }}
 
 - bash: |
     if [ -f "$HOME/Library/Logs/CoreSimulator/*" ]; then rm -r $HOME/Library/Logs/CoreSimulator/*; fi
@@ -107,8 +133,12 @@ steps:
   artifact: ui-tests-samples-material3-coreclr
 
 - publish: $(System.DefaultWorkingDirectory)/artifacts/bin
-  condition: and(eq('${{ parameters.platform }}' , 'windows'), succeeded())
+  condition: and(eq('${{ parameters.platform }}' , 'windows'), eq('${{ parameters.useWindowsCV1 }}', 'false'), succeeded())
   artifact: ui-tests-samples-windows
+
+- publish: $(System.DefaultWorkingDirectory)/artifacts/bin
+  condition: and(eq('${{ parameters.platform }}' , 'windows'), eq('${{ parameters.useWindowsCV1 }}', 'true'), succeeded())
+  artifact: ui-tests-samples-windows-cv1
 
 - publish: $(System.DefaultWorkingDirectory)/artifacts/bin
   condition: and(ne('${{ parameters.platform }}' , 'windows'), ne('${{ parameters.runtimeVariant }}' , 'NativeAOT'), ne('${{ parameters.runtimeVariant }}' , 'CoreCLR'), eq('${{ parameters.useMaterial3 }}', 'false'), failed())
@@ -128,8 +158,12 @@ steps:
   artifact: ui-tests-samples-material3_failed_$(System.JobAttempt)
 
 - publish: $(System.DefaultWorkingDirectory)/artifacts/bin
-  condition: and(ne('${{ parameters.platform }}' , 'windows'), eq('${{ parameters.runtimeVariant }}' , 'CoreCLR'), eq('${{ parameters.useMaterial3 }}', 'true'), failed())
-  artifact: ui-tests-samples-material3-coreclr_failed_$(System.JobAttempt)
+  condition: and(eq('${{ parameters.platform }}' , 'windows'), eq('${{ parameters.useWindowsCV1 }}', 'false'), failed())
+  artifact: ui-tests-samples-windows_failed_$(System.JobAttempt)
+
+- publish: $(System.DefaultWorkingDirectory)/artifacts/bin
+  condition: and(eq('${{ parameters.platform }}' , 'windows'), eq('${{ parameters.useWindowsCV1 }}', 'true'), failed())
+  artifact: ui-tests-samples-windows-cv1_failed_$(System.JobAttempt)
 
 - publish: $(System.DefaultWorkingDirectory)/artifacts/bin
   condition: and(eq('${{ parameters.platform }}' , 'windows'), failed())

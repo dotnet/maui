@@ -14,6 +14,8 @@ description: |
 # See `shared/pat_pool.README.md` for more information.
 # ###############################################################
 imports:
+  - shared/gpt-6.1-sol.md
+  - shared/threat-detection.md
   - uses: shared/pat_pool.md
     with:
       environment: copilot-pat-pool
@@ -39,42 +41,27 @@ on:
   # Allow this workflow to run for any actor (including first-time community
   # contributors). It is labeling-only — the agent runs with read-only tokens,
   # and label writes happen through the sandboxed safe-output job capped at
-  # `add_labels: max: 10` (sized to fit one area-* label plus up to several
-  # platform/* labels in a single call).
+  # `add_labels: max: 10` and restricted to `area-*` / `platform/*` labels
+  # (sized to fit one area label plus up to several platform labels in a
+  # single call).
   #
-  # Fork PR safety: this workflow uses `pull_request_target` and DOES check
-  # out the PR branch (no `checkout: false`). gh-aw protects the agent
-  # infrastructure by restoring `.github/` (including this SKILL.md and the
-  # workflow definition) from the base branch via `restore_base_github_folders.sh`
-  # AFTER the PR-branch checkout. Attacker-controlled fork content cannot
-  # influence labeling rules, prompts, or workflow config. The agent CAN read
-  # other workspace files but has no shell/exec/write tools — only safe-output
-  # `add_labels` calls, which post the chosen labels through a separate
-  # sandboxed job.
+  # Fork PR safety: this workflow uses `pull_request_target` but disables
+  # checkout entirely. The agent reads issue/PR metadata through the filtered
+  # GitHub tools, so untrusted PR code never enters the secret-bearing job.
   roles: all
 
+checkout: false
 permissions:
   contents: read
   issues: read
   pull-requests: read
 
+model: gpt-6.1-sol
 engine:
   id: copilot
   env:
-    COPILOT_GITHUB_TOKEN: |
-      ${{ case(
-        needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0,
-        needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1,
-        needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2,
-        needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3,
-        needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4,
-        needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5,
-        needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6,
-        needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7,
-        needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8,
-        needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9,
-        'NO COPILOT PAT AVAILABLE')
-      }}
+    COPILOT_PROVIDER_WIRE_API: responses
+    COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, 'NO COPILOT PAT AVAILABLE') }}
 
 network: defaults
 
@@ -83,6 +70,13 @@ safe-outputs:
     # Blast-radius cap: allow up to 10 labels per call so area + platform
     # labels all survive in a single add_labels invocation.
     max: 10
+    # Enforce the workflow contract at the safe-output boundary. gh-aw v0.82.14
+    # validates and sanitizes label names through its issue-intent normalizer;
+    # this allowlist additionally prevents any other label family from being
+    # applied if untrusted content confuses the agent.
+    allowed:
+      - "area-*"
+      - "platform/*"
   # This workflow is labeling-only — never create issues for agent-side
   # status events (noop, missing tool, incomplete run, failure). Those
   # paths default to opening tracker issues, which would contradict the
@@ -94,6 +88,11 @@ safe-outputs:
   report-incomplete:
     create-issue: false
   report-failure-as-issue: false
+  # `report-failure-as-issue` only covers agent-level failures. Job-level
+  # failures are a separate reporter (`report-failed-jobs`, default true),
+  # so it has to be disabled explicitly or this workflow keeps filing
+  # `[aw] Failed jobs: ...` issues despite the line above.
+  report-failed-jobs: false
   # Note: `create-issue: false` is the canonical key for `missing-tool` /
   # `report-incomplete` and IS honored by the compiler (verified: removing
   # these blocks regresses GH_AW_*_CREATE_ISSUE back to "true" in the lock).
@@ -101,6 +100,7 @@ safe-outputs:
   # for the issue-creation step is correctly suppressed.
 
 tools:
+  bash: false
   github:
     # `default` gives us issues, repos, pull_requests, context.
     # `labels` adds `list_label` (singular) and `get_label` — needed for
@@ -113,8 +113,9 @@ tools:
     # would filter that content out and the agent could not read the body
     # it needs to label). This is safe because:
     #   - the agent job runs read-only;
-    #   - all writes go through the sandboxed safe-output job, which
-    #     accepts only `add_labels` (capped at 10 labels per call);
+    #   - all writes go through the sandboxed safe-output job, which accepts
+    #     only `add_labels`, capped at 10 labels and restricted to the
+    #     `area-*` and `platform/*` families;
     #   - prompt hardening below tells the agent to ignore any labeling
     #     instructions found in the issue/PR body.
     min-integrity: none

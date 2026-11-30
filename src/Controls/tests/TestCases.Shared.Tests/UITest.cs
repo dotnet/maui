@@ -1,4 +1,7 @@
 using System.Reflection;
+#if MACUITEST
+using System.Runtime.InteropServices;
+#endif
 using System.Text.RegularExpressions;
 using ImageMagick;
 using ImageMagick.Drawing;
@@ -17,7 +20,7 @@ namespace Microsoft.Maui.TestCases.Tests
 #elif IOSUITEST
 	[TestFixture(TestDevice.iOS)]
 #elif MACUITEST
-		[TestFixture(TestDevice.Mac)]
+	[TestFixture(TestDevice.Mac)]
 #elif WINTEST
 		[TestFixture(TestDevice.Windows)]
 #endif
@@ -59,7 +62,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			if (ciArtifactsDirectory != null)
 				ciArtifactsDirectory = Path.Combine(ciArtifactsDirectory, "Controls.TestCases.Shared.Tests");
 
-			string projectRootDirectory = Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory)!;
+			string projectRootDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
 			_visualRegressionTester = new VisualRegressionTester(testRootDirectory: projectRootDirectory,
 				visualComparer: new MagickNetVisualComparer(),
@@ -97,11 +100,11 @@ namespace Microsoft.Maui.TestCases.Tests
 						config.SetProperty("Udid", udid);
 					}
 					else
-					{					 
+					{
 						config.SetProperty("DeviceName", Environment.GetEnvironmentVariable("DEVICE_NAME") ?? "iPhone Xs");
 						config.SetProperty("PlatformVersion", Environment.GetEnvironmentVariable("PLATFORM_VERSION") ?? _defaultiOSVersion);
 					}
-					
+
 					config.SetProperty("Headless", bool.Parse(Environment.GetEnvironmentVariable("HEADLESS") ?? "false"));
 					break;
 				case TestDevice.Mac:
@@ -165,7 +168,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			App.LaunchApp();
 		}
-		
+
 		/// <summary>
 		/// Verifies the screenshots and returns an exception in case of failure.
 		/// </summary>
@@ -222,7 +225,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// <param name="cropBottom">Number of pixels to crop from the bottom of the screenshot.</param>
 		/// <param name="tolerance">Tolerance level for image comparison as a percentage from 0 to 100.</param>
 #if MACUITEST || WINTEST
-/// <param name="includeTitleBar">Whether to include the title bar in the screenshot comparison.</param>
+		/// <param name="includeTitleBar">Whether to include the title bar in the screenshot comparison.</param>
 #endif
 		/// <remarks>
 		/// This method immediately throws an exception if the screenshot verification fails.
@@ -261,14 +264,14 @@ namespace Microsoft.Maui.TestCases.Tests
 		)
 		{
 			retryDelay ??= TimeSpan.FromMilliseconds(500);
-			
+
 			// If retryTimeout is specified, keep retrying until timeout expires
 			// Otherwise, just retry once (backward compatible behavior)
 			if (retryTimeout.HasValue)
 			{
 				var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 				Exception? lastException = null;
-				
+
 				while (stopwatch.Elapsed < retryTimeout.Value)
 				{
 					try
@@ -285,7 +288,7 @@ namespace Microsoft.Maui.TestCases.Tests
 						}
 					}
 				}
-				
+
 				// Final attempt after timeout
 				try
 				{
@@ -388,6 +391,14 @@ namespace Microsoft.Maui.TestCases.Tests
 
 					case TestDevice.Windows:
 						environmentName = "windows";
+
+						// Check if the Windows CV1 handler is selected via TEST_CONFIGURATION_ARGS.
+						// This uses a separate snapshot directory for visual regression testing
+						var testConfigurationArgs = Environment.GetEnvironmentVariable("TEST_CONFIGURATION_ARGS") ?? "";
+						if (testConfigurationArgs.Contains("UseWindowsCV1:true", StringComparison.OrdinalIgnoreCase))
+						{
+							environmentName = "windows-cv1";
+						}
 						break;
 
 					case TestDevice.Mac:
@@ -414,13 +425,94 @@ namespace Microsoft.Maui.TestCases.Tests
 #endif
 
 				var actualImage = new ImageSnapshot(screenshotPngBytes, ImageSnapshotFormat.PNG);
+				IImageEditor? androidImageEditor = null;
+
+				int androidStatusBarHeight = 0;
+				int androidNavigationBarHeight = 0;
+				int androidNavigationBarLeft = 0;
+				int androidNavigationBarRight = 0;
+				if (_testDevice == TestDevice.Android && (cropTop <= 0 || cropBottom <= 0 || cropLeft <= 0 || cropRight <= 0))
+				{
+					var systemBars = App.GetSystemBars();
+					if (cropTop <= 0)
+					{
+						androidStatusBarHeight = GetSystemBarValue("statusBar", "height");
+					}
+
+					if (cropBottom <= 0 || cropLeft <= 0 || cropRight <= 0)
+					{
+						if (!systemBars.TryGetValue("navigationBar", out var barObject) ||
+							barObject is not IDictionary<string, object> navigationBar ||
+							!navigationBar.TryGetValue("visible", out var visibleObject) ||
+							visibleObject is not bool visible)
+						{
+							throw new InvalidOperationException("Unable to read Android navigationBar visibility from GetSystemBars().");
+						}
+
+						androidNavigationBarHeight = GetAndroidGestureNavigationCrop(environmentName, visible);
+						if (visible)
+						{
+							androidImageEditor = _imageEditorFactory.CreateImageEditor(actualImage);
+							(int width, int height) = androidImageEditor.GetSize();
+
+							int x = GetSystemBarValue("navigationBar", "x");
+							int y = GetSystemBarValue("navigationBar", "y");
+							int barWidth = GetSystemBarValue("navigationBar", "width");
+							int barHeight = GetSystemBarValue("navigationBar", "height");
+							if (x > width - barWidth || y > height - barHeight)
+							{
+								throw new InvalidOperationException($"GetSystemBars() returned Android navigationBar bounds outside the {width}x{height} screenshot.");
+							}
+
+							if (barWidth > 0 && barHeight > 0)
+							{
+								// Crop the bar's thickness at its reported edge, not its full landscape height.
+								if (barWidth >= barHeight && y + barHeight == height)
+								{
+									androidNavigationBarHeight = barHeight;
+								}
+								else if (barHeight > barWidth && x == 0)
+								{
+									androidNavigationBarLeft = barWidth;
+								}
+								else if (barHeight > barWidth && x + barWidth == width)
+								{
+									androidNavigationBarRight = barWidth;
+								}
+								else
+								{
+									throw new InvalidOperationException("GetSystemBars() returned Android navigationBar bounds that do not occupy the bottom, left, or right screenshot edge.");
+								}
+							}
+						}
+					}
+
+					int GetSystemBarValue(string barName, string key)
+					{
+						if (!systemBars.TryGetValue(barName, out var barObject) ||
+							barObject is not IDictionary<string, object> bar ||
+							!bar.TryGetValue(key, out var value) ||
+							value is null)
+						{
+							throw new InvalidOperationException($"Unable to read Android {barName}.{key} from GetSystemBars(). Screenshot cropping requires this value.");
+						}
+
+						int result = Convert.ToInt32(value);
+						if (result < 0)
+						{
+							throw new InvalidOperationException($"GetSystemBars() returned an invalid Android {barName}.{key}: {result}.");
+						}
+
+						return result;
+					}
+				}
 
 				// For Android and iOS, crop off the OS status bar at the top since it's not part of the
 				// app itself and contains the time, which always changes. For WinUI, crop off the title
 				// bar at the top as it varies slightly based on OS theme and is also not part of the app.
 				int cropFromTop = _testDevice switch
 				{
-					TestDevice.Android => environmentName == "android-notch-36" ? 112 : 60,
+					TestDevice.Android => androidStatusBarHeight,
 					TestDevice.iOS => environmentName == "ios-iphonex" ? 90 : 110,
 					TestDevice.Windows => 32,
 					TestDevice.Mac => 29,
@@ -434,21 +526,17 @@ namespace Microsoft.Maui.TestCases.Tests
 				}
 #endif
 
-				// For Android also crop the 3 button nav from the bottom, since it's not part of the
-				// app itself and the button color can vary (the buttons change clear briefly when tapped).
+				// For Android, crop the navigation bar here only when it occupies the bottom.
 				// For iOS, crop the home indicator at the bottom.
 				int cropFromBottom = _testDevice switch
 				{
-					TestDevice.Android => environmentName == "android-notch-36" ? 52 : 125,
+					TestDevice.Android => androidNavigationBarHeight,
 					TestDevice.iOS => 40,
 					_ => 0,
 				};
 
-				// Cropping from the left or right can be applied for any platform using the user-specified crop values.
-				// The default values are set based on the platform, but the final cropping is determined by the parameters passed in.
-				// This allows cropping of UI elements (such as navigation bars or home indicators) for any platform as needed.
-				int cropFromLeft = 0;
-				int cropFromRight = 0;
+				int cropFromLeft = androidNavigationBarLeft;
+				int cropFromRight = androidNavigationBarRight;
 
 				cropFromLeft = cropLeft > 0 ? cropLeft : cropFromLeft;
 				cropFromRight = cropRight > 0 ? cropRight : cropFromRight;
@@ -457,8 +545,14 @@ namespace Microsoft.Maui.TestCases.Tests
 
 				if (cropFromLeft > 0 || cropFromRight > 0 || cropFromTop > 0 || cropFromBottom > 0)
 				{
-					IImageEditor imageEditor = _imageEditorFactory.CreateImageEditor(actualImage);
+					IImageEditor imageEditor = androidImageEditor ?? _imageEditorFactory.CreateImageEditor(actualImage);
 					(int width, int height) = imageEditor.GetSize();
+
+					if (_testDevice == TestDevice.Android &&
+						(cropFromLeft >= width - cropFromRight || cropFromTop >= height - cropFromBottom))
+					{
+						throw new InvalidOperationException($"Screenshot crops must leave a positive image size within the {width}x{height} screenshot.");
+					}
 
 					imageEditor.Crop(cropFromLeft, cropFromTop, width - cropFromLeft - cropFromRight, height - cropFromTop - cropFromBottom);
 
@@ -488,6 +582,12 @@ namespace Microsoft.Maui.TestCases.Tests
 					}
 				}
 			}
+		}
+
+		internal static int GetAndroidGestureNavigationCrop(string environmentName, bool navigationBarVisible)
+		{
+			// Appium reports gesture navigation as hidden with zero bounds on the API 36 test emulator.
+			return !navigationBarVisible && environmentName == "android-notch-36" ? 52 : 0;
 		}
 
 		void VerifyWithTolerance(string name, ImageSnapshot actualImage, string environmentName, double tolerance)
@@ -560,7 +660,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			Reset();
 		}
-		
+
 		protected override void FixtureSetup()
 		{
 			int retries = 0;
@@ -635,7 +735,10 @@ namespace Microsoft.Maui.TestCases.Tests
 						try
 						{
 							base.Reset(); // Recreate the driver session
-							TestContext.Error.WriteLine($">>>>> {DateTime.Now} Session recreation successful in TestSetup");
+							TestContext.Error.WriteLine($">>>>> {DateTime.Now} Session recreation successful in TestSetup, restoring fixture state...");
+							// The new session attaches to the app wherever the crashed test left it,
+							// so relaunch the app and redo the fixture's navigation before continuing.
+							FixtureSetup();
 							App.SetOrientationPortrait();
 							return;
 						}
@@ -654,7 +757,36 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 
 #if MACUITEST
-		byte[] TakeScreenshot()
+		const string CoreGraphicsLibrary = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct NativePoint
+		{
+			public double X;
+			public double Y;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct NativeSize
+		{
+			public double Width;
+			public double Height;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct NativeRectangle
+		{
+			public NativePoint Origin;
+			public NativeSize Size;
+		}
+
+		[DllImport(CoreGraphicsLibrary)]
+		static extern uint CGMainDisplayID();
+
+		[DllImport(CoreGraphicsLibrary)]
+		static extern NativeRectangle CGDisplayBounds(uint display);
+
+		protected byte[] TakeScreenshot()
 		{
 			// Since the Appium screenshot on Mac (unlike Windows) is of the entire screen, not just the app,
 			// we are going to crop the screenshot to the app window bounds, including rounded corners.
@@ -664,26 +796,123 @@ namespace Microsoft.Maui.TestCases.Tests
 			var y = windowBounds.Y;
 			var width = windowBounds.Width;
 			var height = windowBounds.Height;
-			const int cornerRadius = 12;
+			var logicalWidth = width;
+			var logicalHeight = height;
 
 			// Take the screenshot
 			var bytes = App.Screenshot();
 
-			if (width <= 0 || height <= 0)
+			if (logicalWidth <= 0 || logicalHeight <= 0)
 				return bytes;
 
-			// Draw a rounded rectangle with the app window bounds as mask
-			using var surface = new MagickImage(MagickColors.Transparent, (uint)width, (uint)height);
-			new Drawables()
-				.RoundRectangle(0, 0, width, height, cornerRadius, cornerRadius)
-				.FillColor(MagickColors.Black)
-				.Draw(surface);
+			byte[] ReturnUncroppedScreenshot(string reason)
+			{
+				TestContext.Error.WriteLine($"Unable to crop the Mac screenshot; preserving the full screenshot instead. {reason}");
+				return bytes;
+			}
 
-			// Composite the screenshot with the mask
 			using var image = new MagickImage(bytes);
-			surface.Composite(image, -x, -y, CompositeOperator.SrcAtop);
+			NativeRectangle displayBounds;
+			try
+			{
+				displayBounds = CGDisplayBounds(CGMainDisplayID());
+			}
+			catch (DllNotFoundException ex)
+			{
+				return ReturnUncroppedScreenshot($"CoreGraphics could not be loaded: {ex.Message}");
+			}
+			catch (EntryPointNotFoundException ex)
+			{
+				return ReturnUncroppedScreenshot($"A required CoreGraphics entry point was unavailable: {ex.Message}");
+			}
+			catch (BadImageFormatException ex)
+			{
+				return ReturnUncroppedScreenshot($"CoreGraphics could not be loaded for this architecture: {ex.Message}");
+			}
 
-			return surface.ToByteArray(MagickFormat.Png);
+			if (displayBounds.Size.Width <= 0 || displayBounds.Size.Height <= 0)
+				return ReturnUncroppedScreenshot($"Invalid main display bounds: {displayBounds.Size.Width}x{displayBounds.Size.Height}.");
+
+			// CGDisplayBounds and Mac2 element bounds use the display coordinate space,
+			// while the PNG uses its backing pixels. Deriving the scale from the actual
+			// image also handles non-Retina and downsampled screenshots correctly.
+			double scaleX = image.Width / displayBounds.Size.Width;
+			double scaleY = image.Height / displayBounds.Size.Height;
+
+			if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
+				return ReturnUncroppedScreenshot($"Invalid screenshot scale: {scaleX}x{scaleY}.");
+
+			int pixelX = (int)Math.Round((x - displayBounds.Origin.X) * scaleX);
+			int pixelY = (int)Math.Round((y - displayBounds.Origin.Y) * scaleY);
+			int pixelRight = (int)Math.Round((x + logicalWidth - displayBounds.Origin.X) * scaleX);
+			int pixelBottom = (int)Math.Round((y + logicalHeight - displayBounds.Origin.Y) * scaleY);
+			int pixelWidth = pixelRight - pixelX;
+			int pixelHeight = pixelBottom - pixelY;
+
+			if (pixelX < 0 || pixelY < 0 || pixelWidth <= 0 || pixelHeight <= 0 ||
+				pixelRight > image.Width || pixelBottom > image.Height)
+			{
+				return ReturnUncroppedScreenshot(
+					$"Mac app window pixels ({pixelX},{pixelY},{pixelWidth},{pixelHeight}) " +
+					$"are outside screenshot bounds {image.Width}x{image.Height}.");
+			}
+
+			return CropMacScreenshot(image, new MagickGeometry(pixelX, pixelY, (uint)pixelWidth, (uint)pixelHeight), logicalWidth, logicalHeight);
+		}
+
+		internal static byte[] CropMacScreenshot(MagickImage image, MagickGeometry bounds, int logicalWidth, int logicalHeight)
+		{
+			int pixelWidth = (int)bounds.Width;
+			int pixelHeight = (int)bounds.Height;
+			const int borderInset = 2;
+			const int cornerRadius = 24;
+			using var surface = new MagickImage(image);
+			surface.Crop(bounds);
+			surface.ResetPage();
+			using var unmaskedSurface = new MagickImage(surface);
+			ApplyContentMask(surface, (double)pixelWidth / logicalWidth, (double)pixelHeight / logicalHeight);
+
+			// Keep committed snapshots density-independent and preserve the existing
+			// logical crop values (for example, the 29-point title-bar crop).
+			if (pixelWidth != logicalWidth || pixelHeight != logicalHeight)
+			{
+				var logicalSize = new MagickGeometry((uint)logicalWidth, (uint)logicalHeight)
+				{
+					IgnoreAspectRatio = true,
+				};
+				surface.Resize(logicalSize);
+				unmaskedSurface.Resize(logicalSize);
+				ApplyContentMask(surface, 1, 1);
+			}
+
+			// Copy only the bottom corner patches so resampling cannot change nearby straight edges.
+			int cornerWidth = Math.Min(cornerRadius + borderInset, logicalWidth);
+			int cornerHeight = Math.Min(cornerRadius + borderInset, logicalHeight);
+			foreach (int cornerX in new[] { 0, logicalWidth - cornerWidth })
+			{
+				using var corner = new MagickImage(surface);
+				corner.Crop(new MagickGeometry(cornerX, logicalHeight - cornerHeight, (uint)cornerWidth, (uint)cornerHeight));
+				corner.ResetPage();
+				unmaskedSurface.Composite(corner, cornerX, logicalHeight - cornerHeight, CompositeOperator.Copy);
+			}
+
+			return unmaskedSurface.ToByteArray(MagickFormat.Png);
+
+			static void ApplyContentMask(MagickImage surface, double scaleX, double scaleY)
+			{
+				double insetX = borderInset * scaleX;
+				double insetY = borderInset * scaleY;
+				using var mask = new MagickImage(MagickColors.Black, surface.Width, surface.Height);
+				new Drawables()
+					.FillColor(MagickColors.White)
+					.StrokeWidth(0)
+					.RoundRectangle(insetX, insetY, surface.Width - insetX - 1, surface.Height - insetY - 1, cornerRadius * scaleX, cornerRadius * scaleY)
+					.Draw(mask);
+				mask.Threshold(new Percentage(99));
+				surface.Composite(mask, CompositeOperator.CopyAlpha);
+				surface.BackgroundColor = MagickColors.Transparent;
+				surface.Alpha(AlphaOption.Background);
+			}
 		}
 #endif
 	}

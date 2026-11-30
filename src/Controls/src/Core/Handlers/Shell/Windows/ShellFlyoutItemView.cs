@@ -1,5 +1,6 @@
 #nullable disable
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,7 +19,8 @@ namespace Microsoft.Maui.Controls.Platform
 		View _content;
 		object _previousDataContext;
 		Shell _shell;
-		ShellView ShellView => _shell.Handler?.PlatformView as ShellView;
+		bool _updatingVisualState;
+		ShellView ShellView => _shell?.Handler?.PlatformView as ShellView;
 
 		public ShellFlyoutItemView()
 		{
@@ -37,21 +39,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 			_previousDataContext = args.NewValue;
-			if (_content != null)
-			{
-				if (_content.BindingContext is INotifyPropertyChanged inpc)
-					inpc.PropertyChanged -= ShellElementPropertyChanged;
-
-				if (_content.Parent is BaseShellItem bsi)
-					bsi.RemoveLogicalChild(_content);
-				else
-					_shell?.RemoveLogicalChild(_content);
-
-				_content.Cleanup();
-				_content.BindingContext = null;
-				_content.Parent = null;
-				_content = null;
-			}
+			ReleaseContent();
 
 			BindableObject bo = null;
 
@@ -62,7 +50,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var element = bo as Element;
 			_shell = element?.FindParentOfType<Shell>();
-			DataTemplate dataTemplate = (_shell as IShellController)?.GetFlyoutItemDataTemplate(bo);
+
+			// Resolve the application supplied template through the same public contract external backends use.
+			// A null result means the application did not supply one, so fall back to the default flyout item cell.
+			DataTemplate dataTemplate = null;
+
+			if (bo != null && _shell != null)
+				dataTemplate = Shell.ResolveFlyoutItemTemplate(_shell, bo) ?? BaseShellItem.CreateDefaultFlyoutItemCell(bo);
 
 			if (bo != null)
 				bo.PropertyChanged += ShellElementPropertyChanged;
@@ -79,12 +73,46 @@ namespace Microsoft.Maui.Controls.Platform
 				else
 					_shell.AddLogicalChild(_content);
 
-
+				// Listen for resource changes to re-apply visual state when DynamicResources change at runtime
+				if (_content is IElementDefinition contentDef)
+					contentDef.AddResourcesChangedListener(OnResourcesChanged);
 				var platformView = _content.ToPlatform(_shell.Handler.MauiContext);
 
 				Content = platformView;
 				UpdateVisualState();
 			}
+		}
+
+		// Called when the shell's handler disconnects. The DataContext does not change then, and WinUI keeps
+		// this view alive past that, so without it the view would keep the shell and its pages alive too.
+		internal void Disconnect()
+		{
+			ReleaseContent();
+			Content = null;
+			_shell = null;
+			_previousDataContext = null;
+		}
+
+		void ReleaseContent()
+		{
+			if (_content == null)
+				return;
+
+			if (_content.BindingContext is INotifyPropertyChanged inpc)
+				inpc.PropertyChanged -= ShellElementPropertyChanged;
+
+			if (_content.Parent is BaseShellItem bsi)
+				bsi.RemoveLogicalChild(_content);
+			else
+				_shell?.RemoveLogicalChild(_content);
+
+			// Remove resource listener from previous content
+			if (_content is IElementDefinition contentDef)
+				contentDef.RemoveResourcesChangedListener(OnResourcesChanged);
+			_content.Cleanup();
+			_content.BindingContext = null;
+			_content.Parent = null;
+			_content = null;
 		}
 
 		void ShellElementPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -142,10 +170,25 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateVisualState()
 		{
-			if (_content?.BindingContext is BaseShellItem baseShellItem && baseShellItem != null)
+			if (_updatingVisualState || _content?.BindingContext is not BaseShellItem baseShellItem)
 			{
-				_content.IsItemSelected = baseShellItem.IsChecked;
+				return;
 			}
+
+			try
+			{
+				_updatingVisualState = true;
+				VisualStateManager.GoToState(_content, baseShellItem.IsChecked ? "Selected" : "Normal", force: true);
+			}
+			finally
+			{
+				_updatingVisualState = false;
+			}
+		}
+
+		void OnResourcesChanged(object sender, ResourcesChangedEventArgs e)
+		{
+			UpdateVisualState();
 		}
 
 		static void IsSelectedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

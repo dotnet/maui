@@ -20,6 +20,10 @@ namespace Microsoft.Maui.Platform
 		static readonly int[] s_EnabledState = [AAttribute.StateEnabled];
 		public static void UpdateText(this SearchView searchView, ISearchBar searchBar)
 		{
+			// Setting the same query again would move the cursor to the end and drop the selection
+			if ((searchView.Query ?? string.Empty) == (searchBar.Text ?? string.Empty))
+				return;
+
 			searchView.SetQuery(searchBar.Text, false);
 		}
 
@@ -115,11 +119,8 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateIsReadOnly(this EditText editText, ISearchBar searchBar)
 		{
-			bool isReadOnly = !searchBar.IsReadOnly;
-
-			editText.FocusableInTouchMode = isReadOnly;
-			editText.Focusable = isReadOnly;
-			editText.SetCursorVisible(isReadOnly);
+			editText.SetInputType(searchBar);
+			editText.SetCursorVisible(!searchBar.IsReadOnly);
 		}
 
 		internal static void UpdateCancelButtonState(this SearchView searchView, ISearchBar searchBar)
@@ -199,7 +200,8 @@ namespace Microsoft.Maui.Platform
 		{
 			editText ??= searchView.GetFirstChildOfType<EditText>();
 
-			if (editText == null)
+			// Read-only text has no InputType (see EditTextExtensions.SetInputType)
+			if (editText == null || searchBar.IsReadOnly)
 				return;
 
 			if (searchBar.IsTextPredictionEnabled)
@@ -212,7 +214,8 @@ namespace Microsoft.Maui.Platform
 		{
 			editText ??= searchView.GetFirstChildOfType<EditText>();
 
-			if (editText == null)
+			// Read-only text has no InputType (see EditTextExtensions.SetInputType)
+			if (editText == null || searchBar.IsReadOnly)
 				return;
 
 			if (!searchBar.IsSpellCheckEnabled)
@@ -306,8 +309,7 @@ namespace Microsoft.Maui.Platform
 		}
 
 		// material3 searchbar extension methods
-		// TODO: material3 - make it public in .net 11
-		internal static void UpdateText(this EditText editText, ISearchBar searchBar)
+		public static void UpdateText(this EditText editText, ISearchBar searchBar)
 		{
 			// Check if text is already the same to prevent unnecessary updates and TextWatcher loops
 			var currentText = editText.Text ?? string.Empty;
@@ -321,7 +323,7 @@ namespace Microsoft.Maui.Platform
 			editText.Text = newText;
 		}
 
-		internal static void UpdateBackground(this TextInputLayout textInputLayout, ISearchBar searchBar)
+		public static void UpdateBackground(this TextInputLayout textInputLayout, ISearchBar searchBar)
 		{
 			var background = searchBar.Background;
 
@@ -365,7 +367,7 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void UpdateCancelButtonColor(this TextInputLayout textInputLayout, ISearchBar searchBar)
+		public static void UpdateCancelButtonColor(this TextInputLayout textInputLayout, ISearchBar searchBar)
 		{
 			// For TextInputLayout, the cancel/clear button is the end icon
 			if (searchBar.CancelButtonColor is not null)
@@ -406,7 +408,7 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		internal static void UpdateReturnType(this EditText editText, ISearchBar searchBar)
+		public static void UpdateReturnType(this EditText editText, ISearchBar searchBar)
 		{
 			editText.ImeOptions = searchBar.ReturnType.ToPlatform();
 			editText.EnsureNoFullscreenFlag();

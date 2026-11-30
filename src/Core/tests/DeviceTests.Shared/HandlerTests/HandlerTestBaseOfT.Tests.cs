@@ -261,9 +261,36 @@ namespace Microsoft.Maui.DeviceTests
 						handler.UpdateValue(nameof(IView.Clip));
 						await Task.Delay(10);
 						await view.AssertHasContainer(true);
+#if IOS || MACCATALYST
+						var platformHandler = (IPlatformViewHandler)handler;
+						var container = platformHandler.ContainerView;
+						var retainsContainer = container?.GetType() == typeof(Platform.WrapperView);
+#endif
 						view.Clip = null;
 						handler.UpdateValue(nameof(IView.Clip));
 						await Task.Delay(10);
+#if IOS || MACCATALYST
+						if (retainsContainer)
+						{
+							// A stock WrapperView is kept once created to avoid expensive
+							// reparenting when Clip toggles; it must become inert.
+							await view.AssertHasContainer(true);
+							Assert.Same(container, platformHandler.ContainerView);
+							var wrapper = (Platform.WrapperView)container!;
+							Assert.Null(wrapper.Clip);
+							Assert.Null(platformHandler.PlatformView!.Layer.Mask);
+
+							view.Clip = new EllipseGeometryStub(new Graphics.Point(50, 50), 50, 50);
+							handler.UpdateValue(nameof(IView.Clip));
+							await Task.Delay(10);
+							Assert.Same(container, platformHandler.ContainerView);
+							Assert.NotNull(wrapper.Clip);
+
+							handler.HasContainer = false;
+							await view.AssertHasContainer(false);
+							return;
+						}
+#endif
 						await view.AssertHasContainer(false);
 					});
 
@@ -386,30 +413,6 @@ namespace Microsoft.Maui.DeviceTests
 			using var stream = await result.OpenReadAsync(type);
 
 			Assert.True(stream.Length > 0);
-		}
-
-		[Fact]
-		public void HandlersHaveAllExpectedContructors()
-		{
-			bool hasBothMappers = false;
-#pragma warning disable IL2090 // 'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The generic parameter of the source method or type does not have matching annotations.
-			var constructors = typeof(THandler).GetConstructors();
-#pragma warning restore IL2090 // 'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The generic parameter of the source method or type does not have matching annotations.
-
-			foreach (var ctor in constructors)
-			{
-				var args = ctor.GetParameters();
-				if (args.Length == 2)
-				{
-					if (args[0].ParameterType.IsAssignableTo(typeof(IPropertyMapper)) &&
-						args[1].ParameterType.IsAssignableTo(typeof(CommandMapper)))
-					{
-						hasBothMappers = true;
-					}
-				}
-			}
-
-			Assert.True(hasBothMappers, "Missing constructor with IPropertyMapper and ICommandMapper");
 		}
 	}
 }

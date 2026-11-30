@@ -2,6 +2,13 @@
 
   <Import Project="Sdk.targets" Sdk="Microsoft.DotNet.Arcade.Sdk" />
 
+  <PropertyGroup>
+    <!-- Don't ship .NET Standard packages by default, EXCEPT when a project explicitly opts in via
+         <IsPackable>true</IsPackable> (e.g. the workload manifest and SDK packs, which are netstandard-only
+         but must ship). The '$(IsPackable)' == '' guard preserves that explicit opt-in. -->
+    <IsPackable Condition="$(TargetFramework.Contains('netstandard')) and '$(IsPackable)' == ''">false</IsPackable>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Upgrade xunit's transitive NETStandard.Library dependency to avoid .NET Standard 1.x dependencies. -->
     <!-- <PackageReference Include="NETStandard.Library"
@@ -18,6 +25,21 @@
   <Import Project="eng\AndroidX.targets" />
   <Import Project="eng\NuGetVersions.targets" />
 
+  <PropertyGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true'">
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true'">
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="$(MicrosoftTestingPlatformVersion)"
+                      Condition="'@(PackageReference->WithMetadataValue('Identity', 'Microsoft.Testing.Extensions.TrxReport'))' == ''" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableNUnitRunner)' == 'true'">
+    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$(MicrosoftTestingPlatformVersion)"
+                      Condition="'@(PackageReference->WithMetadataValue('Identity', 'Microsoft.Testing.Platform.MSBuild'))' == ''" />
+    <PackageReference Include="Microsoft.Testing.Extensions.VSTestBridge" Version="$(MicrosoftTestingPlatformVersion)"
+                      Condition="'@(PackageReference->WithMetadataValue('Identity', 'Microsoft.Testing.Extensions.VSTestBridge'))' == ''" />
+  </ItemGroup>
+
   <PropertyGroup>
     <!-- Allows for MAUI Xaml Hot Reload Samples to run without checks  -->
     <IgnoreMauiXamlHotReloadCompatibilityCheck>True</IgnoreMauiXamlHotReloadCompatibilityCheck>
@@ -26,36 +48,32 @@
   <PropertyGroup>
     <!-- Microsoft.Build.Msix.props" cannot be imported again -->
     <!-- Found version-specific or distribution-specific runtime identifier(s)-->
-    <NoWarn>$(NoWarn);NETSDK1206;NU1702</NoWarn>
+    <!-- Ignoring trimming error AD0001 https://github.com/dotnet/runtime/issues/123503-->
+    <NoWarn>$(NoWarn);NETSDK1206;NU1702;AD0001</NoWarn>
     <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB4011;MSB3277;NETSDK1206;NU1702</MSBuildWarningsAsMessages>
   </PropertyGroup>
 
   <!-- platform version number information -->
   <PropertyGroup Condition="'$(_MauiTargetPlatformIsiOS)' == 'True'">
-    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>13.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>15.0</TargetPlatformMinVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_MauiTargetPlatformIstvOS)' == 'True'">
     <SupportedOSPlatformVersion>10.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion>10.0</TargetPlatformMinVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_MauiTargetPlatformIsMacCatalyst)' == 'True'">
-    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>15.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>17.0</TargetPlatformMinVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_MauiTargetPlatformIsmacOS)' == 'True'">
     <SupportedOSPlatformVersion>12.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion>12.0</TargetPlatformMinVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_MauiTargetPlatformIsAndroid)' == 'True'">
-    <SupportedOSPlatformVersion>21.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>21.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>24.0</TargetPlatformMinVersion>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(_MauiTargetPlatformIsTizen)' == 'True'">
-    <SupportedOSPlatformVersion>6.5</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>6.5</TargetPlatformMinVersion>
-  </PropertyGroup>
-
   <!--
     NOTE: The Contains('-windows10') is a bit of a hack
     because we don't want to set these properties for WPF projects...

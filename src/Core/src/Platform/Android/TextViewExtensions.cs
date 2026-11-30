@@ -56,10 +56,15 @@ namespace Microsoft.Maui.Platform
 			SetTextHtml();
 		}
 
-		public static void UpdateTextColor(this TextView textView, ITextStyle textStyle)
-		{
-			var textColor = textStyle.TextColor;
+		public static void UpdateTextColor(this TextView textView, ITextStyle textStyle) =>
+			textView.UpdateTextColor(textStyle.TextColor);
 
+		// Applies an already-resolved text color, restoring the cached themed default when the color
+		// is null. Callers that resolve the color themselves (for example the SwipeItem handler, which
+		// also applies a background-contrast fallback) route through here so a later null still resets
+		// the TextView instead of leaving a stale color.
+		internal static void UpdateTextColor(this TextView textView, Microsoft.Maui.Graphics.Color? textColor)
+		{
 			// Cache the original themed TextColors the first time this control is updated.
 			if (textView.TextColors is ColorStateList currentColors)
 			{
@@ -167,9 +172,23 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateLineHeight(this TextView textView, ILabel label)
 		{
-			if (label.LineHeight >= 0)
+			// Like iOS and Windows, 0 keeps the natural line height: as a multiplier it would stack every line on the first
+			if (label.LineHeight <= 0)
+				return;
+
+			// The line spacing multiplier also scales the font padding that TextView adds to the first line,
+			// making the gap below it larger, so plain text gets the same fixed extra on every line instead.
+			// Spanned text (HTML) keeps the multiplier, which spaces lines of different sizes by their own height.
+			if (!textView.IsTextSpanned() && textView.Paint?.GetFontMetricsInt() is { } fontMetrics)
+				textView.SetLineSpacing((fontMetrics.Descent - fontMetrics.Ascent) * ((float)label.LineHeight - 1), 1);
+			else
 				textView.SetLineSpacing(0, (float)label.LineHeight);
 		}
+
+		// Plain text is a java.lang.String. "is ISpanned" doesn't work here: in a trimmed app,
+		// formatted text (a SpannedString) can come back as a plain ICharSequence wrapper.
+		internal static bool IsTextSpanned(this TextView textView) =>
+			textView.TextFormatted is not Java.Lang.String;
 
 		internal static void Focus(this TextView textView, FocusRequest request)
 		{
@@ -178,7 +197,7 @@ namespace Microsoft.Maui.Platform
 
 			textView.Focus(request, () =>
 			{
-				if (textView.ShowSoftInputOnFocus)
+				if (textView.ShowSoftInputOnFocus && textView.OnCheckIsTextEditor())
 					ViewExtensions.PostShowSoftInput(textView);
 			});
 		}

@@ -42,6 +42,20 @@ namespace Microsoft.Maui.Platform
 			IsTabStop = false;
 			PassthroughTitlebarElements = new List<FrameworkElement>();
 			_viewSettings = new ViewManagement.UISettings();
+			Loaded += OnLoaded;
+			Unloaded += OnUnloaded;
+		}
+
+		void OnLoaded(object sender, RoutedEventArgs e)
+		{
+			_viewSettings.ColorValuesChanged -= ViewSettingsColorValuesChanged;
+			_viewSettings.ColorValuesChanged += ViewSettingsColorValuesChanged;
+			ApplyTitlebarColorPrevalence();
+		}
+
+		void OnUnloaded(object sender, RoutedEventArgs e)
+		{
+			_viewSettings.ColorValuesChanged -= ViewSettingsColorValuesChanged;
 		}
 
 		internal double AppTitleBarActualHeight => AppTitleBarContentControl?.ActualHeight ?? 0;
@@ -141,8 +155,6 @@ namespace Microsoft.Maui.Platform
 		protected override void OnApplyTemplate()
 		{
 			base.OnApplyTemplate();
-
-			_viewSettings.ColorValuesChanged += ViewSettingsColorValuesChanged;
 
 			AppTitleBarContainer = (FrameworkElement)GetTemplateChild("AppTitleBarContainer");
 			AppTitleBarContentControl = (ContentControl?)GetTemplateChild("AppTitleBarContentControl") ??
@@ -466,6 +478,18 @@ namespace Microsoft.Maui.Platform
 					UpdateAppTitleBarTemplate();
 				}
 				return;
+			}
+
+			if (_titleBar is IView titleBarView && titleBarView.Handler?.MauiContext is { } currentContext && currentContext != mauiContext)
+			{
+				if (currentContext.GetNavigationRootManager()?.RootView is WindowRootView currentRootView &&
+					!ReferenceEquals(currentRootView, this) &&
+					ReferenceEquals(currentRootView.TitleBar, titlebar))
+				{
+					currentRootView.SetTitleBar(null, null);
+				}
+
+				titleBarView.DisconnectHandlers();
 			}
 
 			var handler = _titleBar?.ToHandler(mauiContext);

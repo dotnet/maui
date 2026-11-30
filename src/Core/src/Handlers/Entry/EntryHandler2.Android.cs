@@ -9,8 +9,7 @@ using static Android.Widget.TextView;
 
 namespace Microsoft.Maui.Handlers;
 
-// TODO: Material3: Make it public in .NET 11
-internal class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
+public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 {
 	ClearButtonClickListener? _clearButtonClickListener;
 	ColorStateList? _defaultHintTextColors;
@@ -201,6 +200,7 @@ internal class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		handler.UpdateValue(nameof(IEntry.Text));
 
 		handler.PlatformView.EditText?.UpdateIsReadOnly(entry);
+		handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
 	}
 
 	public static void MapKeyboard(EntryHandler2 handler, IEntry entry)
@@ -237,6 +237,7 @@ internal class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		}
 
 		bool shouldShowClearButton = entry.ClearButtonVisibility == ClearButtonVisibility.WhileEditing &&
+			!entry.IsReadOnly &&
 			!string.IsNullOrEmpty(entry.Text) &&
 			handler.PlatformView.HasFocus;
 
@@ -287,6 +288,7 @@ internal class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 		VirtualView.IsFocused = e.HasFocus;
 		MapClearButtonVisibility(this, VirtualView);
+		PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
 	}
 
 	void OnEditorAction(object? sender, EditorActionEventArgs e)

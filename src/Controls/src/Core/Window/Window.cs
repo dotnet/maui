@@ -81,6 +81,10 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty IsMaximizableProperty = BindableProperty.Create(nameof(IsMaximizable),
 			typeof(bool), typeof(Window), defaultValue: true);
 
+		/// <summary>Bindable property for <see cref="StatusBarTheme"/>.</summary>
+		public static readonly BindableProperty StatusBarThemeProperty = BindableProperty.Create(
+			nameof(StatusBarTheme), typeof(StatusBarTheme), typeof(Window), StatusBarTheme.Default);
+
 		HashSet<IWindowOverlay> _overlays = new HashSet<IWindowOverlay>();
 		List<IVisualTreeElement> _visualChildren;
 		Toolbar? _toolbar;
@@ -131,7 +135,7 @@ namespace Microsoft.Maui.Controls
 			private set => SetValue(IsActivatedPropertyKey, value);
 		}
 
-		string? ITitledElement.Title => Title ?? (Page as Shell)?.Title;
+		string? ITitledElement.Title => Title ?? (Page as Shell)?.GetUserSetTitle();
 
 		public Page? Page
 		{
@@ -191,6 +195,17 @@ namespace Microsoft.Maui.Controls
 		{
 			get => (ITitleBar?)GetValue(TitleBarProperty);
 			set => SetValue(TitleBarProperty, value);
+		}
+
+		/// <summary>
+		/// Gets or sets the theme for the status bar area on mobile platforms.
+		/// Controls whether OS-drawn icons (clock, battery, signal) are light or dark.
+		/// Default automatically follows the current app theme. No-op on desktop platforms.
+		/// </summary>
+		public StatusBarTheme StatusBarTheme
+		{
+			get => (StatusBarTheme)GetValue(StatusBarThemeProperty);
+			set => SetValue(StatusBarThemeProperty, value);
 		}
 
 		double IWindow.X => GetPositionCoordinate(XProperty);
@@ -570,6 +585,10 @@ namespace Microsoft.Maui.Controls
 			Application?.RemoveWindow(this);
 
 			var mauiContext = Handler?.MauiContext as MauiContext;
+#if WINDOWS
+			// Native navigation can deliver Loaded after closure; detach it before disposing its services.
+			Page?.DisconnectHandlers();
+#endif
 			Handler?.DisconnectHandler();
 
 			// On Android, preserve window scope to enable reuse when Activity is recreated
@@ -673,6 +692,18 @@ namespace Microsoft.Maui.Controls
 		// the FlyoutPage) and the nested case (e.g. NavigationPage wrapping a FlyoutPage).
 		static void ReleaseFlyoutDrawerCallbacks(Page page)
 		{
+			if (page.Handler is Handlers.Compatibility.ShellRenderer compatibilityShellRenderer)
+			{
+				compatibilityShellRenderer.ReleaseDrawerCallbackBeforePageChange();
+				return;
+			}
+
+			if (page.Handler is Handlers.ShellHandler shellHandler)
+			{
+				shellHandler.ReleaseDrawerCallbackBeforePageChange();
+				return;
+			}
+
 			if (page.Handler is FlyoutViewHandler flyoutHandler)
 			{
 				flyoutHandler.ReleaseDrawerCallbackBeforePageChange();
@@ -739,7 +770,13 @@ namespace Microsoft.Maui.Controls
 
 			if (oldPage?.IsLoaded == true)
 			{
-				this.OnUnloaded(() => oldPage.DisconnectHandlers());
+				var disconnectHandled = false;
+				HandleLoadedPageDisconnect(oldPage, ref disconnectHandled);
+
+				if (!disconnectHandled)
+				{
+					this.OnUnloaded(oldPage.DisconnectHandlers);
+				}
 			}
 			else
 			{
@@ -748,6 +785,8 @@ namespace Microsoft.Maui.Controls
 
 			Handler?.UpdateValue(nameof(IWindow.FlowDirection));
 		}
+
+		partial void HandleLoadedPageDisconnect(Page page, ref bool disconnectHandled);
 
 		void OnPageHandlerChanged(object? sender, EventArgs e)
 		{
@@ -826,6 +865,12 @@ namespace Microsoft.Maui.Controls
 			if (page is null)
 				return false;
 
+			// Framework containers are handled below based on their current navigation state.
+			// App and third-party overrides must always receive the back press because only
+			// invoking the override can determine whether it consumes the navigation.
+			if (page.HasBackButtonPressedOverride)
+				return true;
+
 			switch (page)
 			{
 				case Shell shell:
@@ -862,8 +907,8 @@ namespace Microsoft.Maui.Controls
 
 				default:
 					// Conservative default: return false for unknown page types.
-					// We cannot know whether a custom container's OnBackButtonPressed() returns true,
-					// so we avoid suppressing the back-to-home animation speculatively.
+					// Custom overrides were handled above, so the system can safely provide
+					// the back-to-home animation for pages with framework behavior.
 					return false;
 			}
 		}

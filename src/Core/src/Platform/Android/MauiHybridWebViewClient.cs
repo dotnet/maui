@@ -2,11 +2,11 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
 using System.Web;
+using Android.Content.Res;
 using Android.Graphics;
 using Android.Webkit;
 using Java.Net;
@@ -16,10 +16,6 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.Maui.Platform
 {
-	[RequiresUnreferencedCode(HybridWebViewHandler.DynamicFeatures)]
-#if !NETSTANDARD
-	[RequiresDynamicCode(HybridWebViewHandler.DynamicFeatures)]
-#endif
 	public class MauiHybridWebViewClient : WebViewClient
 	{
 		private readonly WeakReference<HybridWebViewHandler?> _handler;
@@ -49,7 +45,9 @@ namespace Microsoft.Maui.Platform
 
 			// Only inject the scroll-capture observer when the WebView is hosted inside
 			// a RefreshView – avoids unnecessary JS overhead for standalone HybridWebViews.
-			if (RefreshViewWebViewScrollCapture.IsAttached(view))
+			if (view is not null &&
+				RefreshViewWebViewScrollCapture.IsAttached(view) &&
+				RefreshViewWebViewScrollCapture.IsInsideMauiSwipeRefreshLayout(view))
 			{
 				RefreshViewWebViewScrollCapture.InjectObserver(view);
 			}
@@ -67,14 +65,36 @@ namespace Microsoft.Maui.Platform
 
 			if (view is not null && request is not null && !string.IsNullOrEmpty(url))
 			{
-				// 1. Check if the app wants to modify or override the request
+				// 1. Framework-internal bridge requests must be handled by the framework and
+				//    never exposed to app-level WebResourceRequested interception. See
+				//    IsFrameworkInternalRequest: each reserved endpoint is bound to BOTH its
+				//    well-known path and (for the message/invoke channels) the protocol marker
+				//    header, so the header alone is never a trust boundary. Before JS -> .NET
+				//    messages were routed over HTTP they were invisible to app interception, and
+				//    this preserves that invariant.
+				if (IsFrameworkInternalRequest(url, request))
+				{
+					// A framework-internal request must be handled by the framework. If it
+					// cannot be resolved, fail fast with a 400 rather than forwarding it to the
+					// app handler.
+					return GetResponse(url, request, logger)
+						?? new WebResourceResponse(null, "UTF-8", 400, "Bad Request", null, new MemoryStream());
+				}
+
+				// 2. Check if the app wants to modify or override the request. This path is
+				//    intentionally left unwrapped: if a user WebResourceRequested handler throws
+				//    for a legitimate app-origin request, the exception propagates exactly as it
+				//    did before bridge traffic was routed over HTTP. Only the framework's own
+				//    .NET dispatch (Handler.MessageReceived in GetResponse) is exception-isolated,
+				//    because it runs under a JNI stack where an unhandled throw crashes the
+				//    native WebView thread.
 				var response = WebRequestInterceptingWebView.TryInterceptResponseStream(Handler, view, request, url, logger);
 				if (response is not null)
 				{
 					return response;
 				}
 
-				// 2. Check if the request is for a local resource
+				// 3. Check if the request is for a local resource
 				response = GetResponse(url, request, logger);
 				if (response is not null)
 				{
@@ -88,26 +108,74 @@ namespace Microsoft.Maui.Platform
 			return base.ShouldInterceptRequest(view, request);
 		}
 
-		private WebResourceResponse? GetResponse(string fullUrl, IWebResourceRequest request, ILogger? logger)
+		// Resolves the app-origin-relative path for a request URL. Returns false when the URL is
+		// not under the HybridWebView app origin; returns true otherwise, with relativePath set to
+		// the resolved path (which may itself be null if the path could not be resolved). Shared by
+		// IsFrameworkInternalRequest and GetResponse to keep the URI parsing in one place.
+		static bool TryGetAppRelativePath(string fullUrl, out string? relativePath)
 		{
-			if (Handler is null || Handler is IViewHandler ivh && ivh.VirtualView is null)
-			{
-				return null;
-			}
+			relativePath = null;
 
 			var requestUri = WebUtils.RemovePossibleQueryString(fullUrl);
 			if (new Uri(requestUri) is not Uri uri || !HybridWebViewHandler.AppOriginUri.IsBaseOf(uri))
 			{
+				return false;
+			}
+
+			relativePath = WebUtils.ResolveRelativePath(HybridWebViewHandler.AppOriginUri, uri);
+			return true;
+		}
+
+		// Returns true when the request targets a reserved HybridWebView bridge endpoint and must
+		// therefore be handled by the framework instead of being exposed to app-level
+		// WebResourceRequested interception. Each endpoint is bound to its well-known path:
+		//  - the bridge bootstrap script is a plain <script> load with no header, matched by path;
+		//  - the message/invoke channels must ALSO carry the protocol marker header, because the
+		//    header name/value are public and a same-origin script could otherwise set it on an
+		//    arbitrary URL to bypass interception.
+		static bool IsFrameworkInternalRequest(string fullUrl, IWebResourceRequest request)
+		{
+			if (!TryGetAppRelativePath(fullUrl, out var relativePath) || relativePath is null)
+			{
+				return false;
+			}
+
+			if (relativePath == HybridWebViewHandler.HybridWebViewDotJsPath)
+			{
+				return true;
+			}
+
+			if (relativePath == HybridWebViewHandler.InvokeDotNetPath ||
+				relativePath == HybridWebViewHandler.SendMessagePath)
+			{
+				return HybridWebViewHandler.HasExpectedHeaders(request.RequestHeaders);
+			}
+
+			return false;
+		}
+
+		private WebResourceResponse? GetResponse(string fullUrl, IWebResourceRequest request, ILogger? logger)
+		{
+			var handler = Handler;
+			if (handler is null || ((IViewHandler)handler).VirtualView is not IHybridWebView virtualView)
+			{
 				return null;
 			}
 
+			if (!TryGetAppRelativePath(fullUrl, out var relativePath))
+			{
+				// Not an app-origin request; let it proceed unmodified.
+				return null;
+			}
+
+			// A native request can finish after the UI thread disconnects its handler.
+			var assets = handler.Context.Assets;
 			logger?.LogDebug("Request for {Url} will be handled by .NET MAUI.", fullUrl);
 
-			var relativePath = WebUtils.ResolveRelativePath(HybridWebViewHandler.AppOriginUri, uri);
 			if (relativePath is null)
 			{
 				logger?.LogDebug("Request for {Url} resolved to an invalid path.", fullUrl);
-				return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", GetHeaders("text/plain"), new MemoryStream());
+				return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new MemoryStream());
 			}
 
 			// 1.a. Try the special "_framework/hybridwebview.js" path
@@ -117,7 +185,7 @@ namespace Microsoft.Maui.Platform
 				var jsStream = HybridWebViewHandler.GetEmbeddedStream(HybridWebViewHandler.HybridWebViewDotJsPath);
 				if (jsStream is not null)
 				{
-					return new WebResourceResponse("application/json", "UTF-8", 200, "OK", GetHeaders("application/json"), jsStream);
+					return new WebResourceResponse("application/json", "UTF-8", 200, "OK", null, jsStream);
 				}
 			}
 
@@ -126,39 +194,41 @@ namespace Microsoft.Maui.Platform
 			{
 				logger?.LogDebug("Request for {Url} will be handled by the .NET method invoker.", fullUrl);
 
-				// Only accept requests that have the expected headers
-				if (!HybridWebViewHandler.HasExpectedHeaders(request.RequestHeaders))
+				if (!TryValidateBridgeRequest(request, "InvokeDotNet", logger, out var requestBody, out var error))
 				{
-					logger?.LogError("InvokeDotNet endpoint missing or invalid request header");
-					return new WebResourceResponse(null, "UTF-8", 400, "Bad Request", null, null);
+					return error;
 				}
 
-				// Only accept POST requests
-				if (!string.Equals(request.Method, "POST", StringComparison.OrdinalIgnoreCase))
-				{
-					logger?.LogError("InvokeDotNet endpoint only accepts POST requests. Received: {Method}", request.Method);
-					return new WebResourceResponse(null, "UTF-8", 405, "Method Not Allowed", null, null);
-				}
-
-				// On Android, POST body is not available in ShouldInterceptRequest, so we use a custom header
-				string? requestBody = null;
-				request.RequestHeaders?.TryGetValue(HybridWebViewHandler.InvokeDotNetBodyHeaderName, out requestBody);
-				if (string.IsNullOrEmpty(requestBody))
-				{
-					logger?.LogError("InvokeDotNet request missing X-Maui-Request-Body header");
-					return new WebResourceResponse(null, "UTF-8", 400, "Bad Request", null, null);
-				}
-
-				var contentBytesTask = Handler.InvokeDotNetAsync(stringBody: requestBody);
+				var contentBytesTask = handler.InvokeDotNetAsync(stringBody: requestBody);
 				var responseStream = new AsyncStream(contentBytesTask, logger);
-				return new WebResourceResponse("application/json", "UTF-8", 200, "OK", GetHeaders("application/json"), responseStream);
+				return new WebResourceResponse("application/json", "UTF-8", 200, "OK", null, responseStream);
+			}
+
+			// 1.c. Try the special SendMessage path (JS -> .NET messages).
+			if (relativePath == HybridWebViewHandler.SendMessagePath)
+			{
+				logger?.LogDebug("Request for {Url} will be handled by the .NET message receiver.", fullUrl);
+
+				if (!TryValidateBridgeRequest(request, "SendMessage", logger, out var messageBody, out var error))
+				{
+					return error;
+				}
+
+				// Do not wrap this in a try/catch. MessageReceived raises the app-facing message
+				// handlers (e.g. RawMessageReceived); an exception thrown by app code must be allowed
+				// to propagate rather than be swallowed, matching how MAUI treats event handlers such
+				// as Button.Click. Developers who want to handle these exceptions can catch them in
+				// their own handler.
+				handler.MessageReceived(messageBody);
+
+				return new WebResourceResponse(null, "UTF-8", 204, "No Content", null, new MemoryStream());
 			}
 
 			// 2. If nothing found yet, try to get static content from the asset path
 			string? contentType;
 			if (string.IsNullOrEmpty(relativePath))
 			{
-				relativePath = Handler.VirtualView.DefaultFile;
+				relativePath = virtualView.DefaultFile;
 				contentType = "text/html";
 			}
 			else
@@ -170,8 +240,8 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			var assetPath = FileSystemUtils.Combine(Handler.VirtualView.HybridRoot!, relativePath!);
-			var contentStream = assetPath is not null ? PlatformOpenAppPackageFile(assetPath) : null;
+			var assetPath = FileSystemUtils.Combine(virtualView.HybridRoot!, relativePath!);
+			var contentStream = assetPath is not null ? PlatformOpenAppPackageFile(assetPath, assets) : null;
 
 			if (contentStream is not null)
 			{
@@ -180,7 +250,9 @@ namespace Microsoft.Maui.Platform
 
 				// TODO: We don't know the content length because Android doesn't tell us. Seems to work without it!
 
-				return new WebResourceResponse(contentType, "UTF-8", 200, "OK", GetHeaders(contentType ?? "text/plain"), contentStream);
+				// No responseHeaders: Android WebView already writes the mimeType argument as the Content-Type header,
+				// and a Content-Type entry in responseHeaders would be appended as a second one ("text/html, text/html").
+				return new WebResourceResponse(contentType, "UTF-8", 200, "OK", null, contentStream);
 			}
 
 			// 3.b. Otherwise, return a 404
@@ -188,29 +260,53 @@ namespace Microsoft.Maui.Platform
 			return new WebResourceResponse(null, "UTF-8", 404, "Not Found", null, null);
 		}
 
-		private Stream? PlatformOpenAppPackageFile(string filename)
+		// Validates a POST-only bridge request that carries its body in the
+		// X-Maui-Request-Body header (Android does not expose the POST body to
+		// ShouldInterceptRequest). On success returns true with the body in `body`;
+		// on failure returns false with the appropriate error response in `errorResponse`.
+		private static bool TryValidateBridgeRequest(IWebResourceRequest request, string endpointName, ILogger? logger, [NotNullWhen(true)] out string? body, [NotNullWhen(false)] out WebResourceResponse? errorResponse)
 		{
-			if (Handler is null)
+			body = null;
+
+			if (!HybridWebViewHandler.HasExpectedHeaders(request.RequestHeaders))
 			{
-				return null;
+				logger?.LogError("{Endpoint} endpoint missing or invalid request header", endpointName);
+				errorResponse = new WebResourceResponse(null, "UTF-8", 400, "Bad Request", null, null);
+				return false;
 			}
 
+			if (!string.Equals(request.Method, "POST", StringComparison.OrdinalIgnoreCase))
+			{
+				logger?.LogError("{Endpoint} endpoint only accepts POST requests. Received: {Method}", endpointName, request.Method);
+				errorResponse = new WebResourceResponse(null, "UTF-8", 405, "Method Not Allowed", null, null);
+				return false;
+			}
+
+			request.RequestHeaders?.TryGetValue(HybridWebViewHandler.InvokeDotNetBodyHeaderName, out body);
+			if (string.IsNullOrEmpty(body))
+			{
+				logger?.LogError("{Endpoint} request missing X-Maui-Request-Body header", endpointName);
+				errorResponse = new WebResourceResponse(null, "UTF-8", 400, "Bad Request", null, null);
+				return false;
+			}
+
+			errorResponse = null;
+			return true;
+		}
+
+		private static Stream? PlatformOpenAppPackageFile(string filename, AssetManager? assets)
+		{
 			filename = FileSystemUtils.NormalizePath(filename);
 
 			try
 			{
-				return Handler.Context.Assets?.Open(filename);
+				return assets?.Open(filename);
 			}
 			catch (Java.IO.FileNotFoundException)
 			{
 				return null;
 			}
 		}
-
-		private protected static IDictionary<string, string> GetHeaders(string contentType) =>
-			new Dictionary<string, string> {
-				{ "Content-Type", contentType },
-			};
 
 		protected override void Dispose(bool disposing)
 		{

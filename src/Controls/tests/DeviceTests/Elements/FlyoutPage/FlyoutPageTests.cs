@@ -16,17 +16,20 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
-#if IOS || MACCATALYST
-using FlyoutViewHandler = Microsoft.Maui.Controls.Handlers.Compatibility.PhoneFlyoutPageRenderer;
-#endif
-
 
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.FlyoutPage)]
+#if IOS || MACCATALYST
+	[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationRenderer)] // See RendererHandlerVariant.cs
+	// This base class exercises PhoneFlyoutPageRenderer on iOS/MacCatalyst; the
+	// FlyoutPageHandlerTests subclass overrides registration to exercise FlyoutViewHandler
+	// instead, so every test below runs against both variants.
+	[Trait(RendererHandlerVariant.FlyoutViewVariantTraitName, RendererHandlerVariant.PhoneFlyoutPageRenderer)] // See RendererHandlerVariant.cs
+#endif
 	public partial class FlyoutPageTests : ControlsHandlerTestBase
 	{
-		void SetupBuilder()
+		protected virtual void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -34,17 +37,36 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler(typeof(Controls.Label), typeof(LabelHandler));
 					handlers.AddHandler(typeof(Controls.Toolbar), typeof(ToolbarHandler));
-					handlers.AddHandler(typeof(FlyoutPage), typeof(FlyoutViewHandler));
-#if IOS || MACCATALYST
-					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationRenderer));
-#else
-					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
-#endif
+					RegisterFlyoutPageHandler(handlers);
+					RegisterNavigationPageHandler(handlers);
 					handlers.AddHandler<Page, PageHandler>();
 					handlers.AddHandler<Border, BorderHandler>();
 					handlers.AddHandler<Controls.Window, WindowHandlerStub>();
 				});
 			});
+		}
+
+		// Extracted so an iOS/MacCatalyst-only subclass can swap in NavigationRenderer, letting
+		// every FlyoutPageTests test run against both the NavigationPage renderer and handler.
+		// See FlyoutPageNavigationHandlerTests.iOS.cs and RendererHandlerVariant.cs.
+		protected virtual void RegisterNavigationPageHandler(IMauiHandlersCollection handlers)
+		{
+#if IOS || MACCATALYST
+			handlers.AddHandler(typeof(NavigationPage), typeof(NavigationRenderer));
+#else
+			handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+#endif
+		}
+
+		// The base class exercises PhoneFlyoutPageRenderer on iOS/MacCatalyst;
+		// FlyoutPageHandlerTests overrides this to exercise FlyoutViewHandler instead.
+		protected virtual void RegisterFlyoutPageHandler(IMauiHandlersCollection handlers)
+		{
+#if IOS || MACCATALYST
+			handlers.AddHandler(typeof(FlyoutPage), typeof(Microsoft.Maui.Controls.Handlers.Compatibility.PhoneFlyoutPageRenderer));
+#else
+			handlers.AddHandler(typeof(FlyoutPage), typeof(FlyoutViewHandler));
+#endif
 		}
 
 		[Theory]
@@ -67,7 +89,7 @@ namespace Microsoft.Maui.DeviceTests
 					// Set with new page
 					var navPage = new NavigationPage(new ContentPage()) { Title = "App Page" };
 					flyoutPage.Detail = navPage;
-          
+
 					// For NavigationPages, check the CurrentPage instead
 					var pageToCheck = navPage is NavigationPage np ? np.CurrentPage : navPage;
 					if (!pageToCheck.HasNavigatedTo)
@@ -77,7 +99,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					// Set back to previous page
 					flyoutPage.Detail = currentDetailPage;
-          
+
 					// Check the current page again
 					var previousPageToCheck = currentDetailPage is NavigationPage cp ? cp.CurrentPage : currentDetailPage;
 					if (!previousPageToCheck.HasNavigatedTo)
@@ -101,7 +123,7 @@ namespace Microsoft.Maui.DeviceTests
 					new NavigationPage(new ContentPage() { Title = "Detail" }),
 					new ContentPage() { Title = "Flyout" });
 
-			await CreateHandlerAndAddToWindow<FlyoutViewHandler>(flyoutPage, (handler) =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyoutPage, (handler) =>
 			{
 				// validate that nothing crashes
 
@@ -121,7 +143,7 @@ namespace Microsoft.Maui.DeviceTests
 					new NavigationPage(new ContentPage() { Title = "Detail" }),
 					new ContentPage() { Title = "Flyout" });
 
-			await CreateHandlerAndAddToWindow<FlyoutViewHandler>(flyoutPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyoutPage, async (handler) =>
 			{
 				var details2 = new NavigationPage(new ContentPage() { Title = "Detail" });
 
@@ -147,7 +169,7 @@ namespace Microsoft.Maui.DeviceTests
 					new ContentPage() { Title = "Detail" },
 					new ContentPage() { Title = "Flyout" });
 
-			await CreateHandlerAndAddToWindow<FlyoutViewHandler>(flyoutPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyoutPage, async (handler) =>
 			{
 				var details2 = new ContentPage() { Title = "Detail" };
 				var flyoutView = flyoutPage.ToPlatform();
@@ -200,12 +222,19 @@ namespace Microsoft.Maui.DeviceTests
 				FlowDirection = (isRtl) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
 			});
 
-			await CreateHandlerAndAddToWindow<FlyoutViewHandler>(flyoutPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyoutPage, async (handler) =>
 			{
 				if (!CanDeviceDoSplitMode(flyoutPage))
 					return;
 
-				await AssertEventually(() => flyoutPage.Flyout.GetBoundingBox().Width > 0);
+				await AssertEventually(() =>
+				{
+					var flyout = flyoutPage.Flyout.GetBoundingBox();
+					var detail = flyoutPage.Detail.GetBoundingBox();
+					var window = flyoutPage.GetBoundingBox();
+					return flyout.Width > 0 && detail.Width > 0 &&
+						flyout.Width + detail.Width <= window.Width;
+				}, message: "Split Flyout and Detail did not finish their initial layout");
 
 				var detailBounds = flyoutPage.Detail.GetBoundingBox();
 				var flyoutBounds = flyoutPage.Flyout.GetBoundingBox();
@@ -248,7 +277,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			flyoutPage.Detail = first;
 
-			await CreateHandlerAndAddToWindow<FlyoutViewHandler>(flyoutPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyoutPage, async (handler) =>
 			{
 				Assert.False(IsBackButtonVisible(handler));
 
@@ -293,9 +322,26 @@ namespace Microsoft.Maui.DeviceTests
 				references.Add(new WeakReference(flyoutPage.Detail));
 
 				await launcherPage.Navigation.PopModalAsync();
+#if WINDOWS
+				Assert.Null(flyoutPage.Handler);
+				Assert.Null(flyoutPage.Flyout.Handler);
+				Assert.Null(flyoutPage.Detail.Handler);
+#endif
 			});
 
+#if WINDOWS
+			try
+			{
+				await AssertionExtensions.WaitForGC(references.ToArray());
+			}
+			catch (Xunit.Sdk.XunitException)
+			{
+				Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner.HeadlessTestRunner.CaptureWindowsTestFailureDump(nameof(DoesNotLeakAsModal));
+				throw;
+			}
+#else
 			await AssertionExtensions.WaitForGC(references.ToArray());
+#endif
 		}
 
 		bool CanDeviceDoSplitMode(FlyoutPage page)

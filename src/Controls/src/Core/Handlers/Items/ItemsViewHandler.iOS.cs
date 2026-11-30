@@ -10,6 +10,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
+	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use Microsoft.Maui.Controls.Handlers.Items2.ItemsViewHandler2<TItemsView> instead.")]
 	public abstract partial class ItemsViewHandler<TItemsView> : ViewHandler<TItemsView, UIView> where TItemsView : ItemsView
 	{
 		ItemsViewLayout _layout;
@@ -100,6 +101,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal static void MapIsEnabled(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
 			(handler.Controller as SelectableItemsViewController<ReorderableItemsView>)?.UpdateSelectionMode();
+
+			// Funnel through the base handler's IsEnabled mapping so UserInteractionEnabled
+			// stays correctly derived from both IsEnabled and InputTransparent.
+			ViewHandler.MapIsEnabled(handler, itemsView);
 		}
 
 		protected virtual void ScrollToRequested(object sender, ScrollToRequestEventArgs args)

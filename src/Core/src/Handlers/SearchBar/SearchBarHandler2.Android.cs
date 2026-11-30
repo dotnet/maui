@@ -9,8 +9,7 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers;
 
-// TODO: material3 - make it public in .net 11
-internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
+public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
 {
     public static PropertyMapper<ISearchBar, SearchBarHandler2> Mapper =
     new(ViewMapper)
@@ -120,6 +119,8 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        handler.UpdateValue(nameof(ISearchBar.Text));
+
         handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
     }
 
@@ -316,5 +317,8 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
         VirtualView?.IsFocused = e.HasFocus;
+
+        if (VirtualView is not null)
+            PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
     }
 }

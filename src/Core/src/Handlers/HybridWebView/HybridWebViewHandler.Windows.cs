@@ -1,5 +1,4 @@
-﻿using System;
-using System.Diagnostics.CodeAnalysis;
+using System;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
@@ -98,7 +97,17 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnWebMessageReceived(WebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
 		{
-			MessageReceived(args.TryGetWebMessageAsString());
+			if (!Uri.TryCreate(args.Source, UriKind.Absolute, out var sourceUri) ||
+				!AppOriginUri.IsBaseOf(sourceUri))
+			{
+				MauiContext?.CreateLogger<HybridWebViewHandler>()?.LogDebug("Ignoring web message from an unrecognized source.");
+				return;
+			}
+
+			// The JS transport URL-encodes messages so embedded NUL characters survive WebView2's
+			// null-terminated string marshalling (TryGetWebMessageAsString returns an LPWSTR). Decode
+			// the payload before dispatching it.
+			MessageReceived(Uri.UnescapeDataString(args.TryGetWebMessageAsString()));
 		}
 
 		internal static void MapFlowDirection(IHybridWebViewHandler handler, IHybridWebView hybridWebView)
@@ -281,10 +290,6 @@ namespace Microsoft.Maui.Handlers
 			return ras;
 		}
 
-		[RequiresUnreferencedCode(DynamicFeatures)]
-#if !NETSTANDARD
-		[RequiresDynamicCode(DynamicFeatures)]
-#endif
 		private sealed class HybridWebView2Proxy
 		{
 			private WeakReference<Window>? _window;
@@ -307,10 +312,22 @@ namespace Microsoft.Maui.Handlers
 				var initializingArgs = new WebViewInitializationStartedEventArgs();
 				VirtualView?.WebViewInitializationStarted(initializingArgs);
 
+				var environmentOptions = initializingArgs.EnvironmentOptions ?? new CoreWebView2EnvironmentOptions();
+				if (string.IsNullOrEmpty(environmentOptions.Language))
+				{
+					// Match WinUI's default environment so WebViews sharing a user data folder
+					// can share a browser process, including when controller options are customized.
+					var languages = Windows.Globalization.ApplicationLanguages.Languages;
+					if (languages.Count > 0)
+					{
+						environmentOptions.Language = languages[0];
+					}
+				}
+
 				var env = await CoreWebView2Environment.CreateWithOptionsAsync(
 					browserExecutableFolder: initializingArgs.BrowserExecutableFolder,
 					userDataFolder: initializingArgs.UserDataFolder,
-					options: initializingArgs.EnvironmentOptions);
+					options: environmentOptions);
 
 				var options = env.CreateCoreWebView2ControllerOptions();
 				options.ScriptLocale = initializingArgs.ScriptLocale;
@@ -318,6 +335,12 @@ namespace Microsoft.Maui.Handlers
 				options.ProfileName = initializingArgs.ProfileName;
 
 				await webView.EnsureCoreWebView2Async(env, options);
+
+				// The control can be closed or disconnected while initialization is in flight.
+				if (webView.CoreWebView2 is null)
+				{
+					return false;
+				}
 
 				webView.CoreWebView2.Settings.AreDevToolsEnabled = Handler?.DeveloperTools.Enabled ?? false;
 				webView.CoreWebView2.Settings.IsWebMessageEnabled = true;
@@ -348,10 +371,11 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(WebView2 platformView)
 			{
 				platformView.WebMessageReceived -= OnWebMessageReceived;
-				platformView.CoreWebView2.WebResourceRequested -= OnWebResourceRequested;
 
+				// CoreWebView2 is null until initialization completes and again after the control is closed.
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
 				{
+					webView2.WebResourceRequested -= OnWebResourceRequested;
 					webView2.Stop();
 				}
 

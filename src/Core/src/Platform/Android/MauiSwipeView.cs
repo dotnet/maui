@@ -2,9 +2,12 @@
 using System.Collections.Generic;
 using System.Linq;
 using Android.Content;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
 using AndroidX.Core.Widget;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Graphics;
@@ -35,7 +38,7 @@ namespace Microsoft.Maui.Platform
 		APointF? _initialPoint;
 		SwipeDirection? _swipeDirection;
 		float _swipeOffset;
-		float _swipeThreshold;
+		float _swipeOpenDistance;
 		bool _isSwipeEnabled;
 		bool _isResettingSwipe;
 		bool _isOpen;
@@ -90,7 +93,10 @@ namespace Microsoft.Maui.Platform
 		{
 			base.OnTouchEvent(e);
 
-			if (e?.Action == MotionEventActions.Move && !ShouldInterceptTouch(e))
+			// ShouldInterceptTouch re-evaluates the swipe direction from the total pointer
+			// travel, so once a swipe is in progress it must not filter the moves anymore:
+			// a pointer that drifts out of the bounds would cancel the active gesture
+			if (e?.Action == MotionEventActions.Move && !_isSwiping && !ShouldInterceptTouch(e))
 				return true;
 
 			ProcessSwipingInteractions(e);
@@ -420,7 +426,9 @@ namespace Microsoft.Maui.Platform
 
 		bool ProcessTouchMove(APointF point)
 		{
-			if (_contentView == null || !TouchInsideContent(point) || _initialPoint == null)
+			// Only require the touch to be inside the content to start a swipe; once the
+			// gesture is in progress it has to keep tracking the pointer wherever it goes
+			if (_contentView == null || _initialPoint == null || (!_isSwiping && !TouchInsideContent(point)))
 				return false;
 
 			if (!_isOpen)
@@ -483,7 +491,7 @@ namespace Microsoft.Maui.Platform
 			if (TouchInsideContent(point))
 				return false;
 
-			if (_swipeOffset == _swipeThreshold)
+			if (_swipeOffset == _swipeOpenDistance)
 				return true;
 
 			return false;
@@ -603,8 +611,8 @@ namespace Microsoft.Maui.Platform
 						_swipeItems.Add(item, swipeItem);
 					}
 
-					if (swipeItem != null)
-						swipeItems.Add(swipeItem);
+					swipeItems.Add(swipeItem);
+					AttachSwipeItemAccessibilityDelegate(swipeItem);
 				}
 			}
 
@@ -680,12 +688,13 @@ namespace Microsoft.Maui.Platform
 							break;
 					}
 
-					// AtMost lets custom SwipeItemView content size itself; Exactly forces precise dimensions for default SwipeItems.
-					var measureMode = item is ISwipeItemView ? MeasureSpecMode.AtMost : MeasureSpecMode.Exactly;
+					// Width: Exactly for default SwipeItems (ensures text is visible), AtMost for custom SwipeItemView.
+					// Height: Always AtMost so the button can self-size and keep icon+text vertically centered.
+					var widthMode = item is ISwipeItemView ? MeasureSpecMode.AtMost : MeasureSpecMode.Exactly;
 
 					child.Measure(
-						MeasureSpec.MakeMeasureSpec(swipeItemWidth, measureMode),
-						MeasureSpec.MakeMeasureSpec(swipeItemHeight, measureMode));
+						MeasureSpec.MakeMeasureSpec(swipeItemWidth, widthMode),
+						MeasureSpec.MakeMeasureSpec(swipeItemHeight, MeasureSpecMode.AtMost));
 
 					child.Layout(l, t, r, b);
 
@@ -705,7 +714,7 @@ namespace Microsoft.Maui.Platform
 
 			if (view != null && view is AView platformView)
 			{
-				_swipeThreshold = 0;
+				_swipeOpenDistance = 0;
 				LayoutSwipeItems(GetNativeSwipeItems());
 				SwipeToThreshold(false);
 			}
@@ -762,7 +771,6 @@ namespace Microsoft.Maui.Platform
 					item.Handler.DisconnectHandler();
 				}
 			}
-
 			_swipeItems.Clear();
 
 			if (_actionView != null)
@@ -790,11 +798,26 @@ namespace Microsoft.Maui.Platform
 				{
 					case SwipeDirection.Left:
 					case SwipeDirection.Right:
-						_contentView.Animate()?.TranslationX(offset)?.SetDuration(swipeAnimationDuration);
+						if (animated)
+							_contentView.Animate()?.TranslationX(offset)?.SetDuration(swipeAnimationDuration);
+						else
+						{
+							// A zero-duration animator needs a frame to run, so it can still be
+							// pending when the view is detached right after a programmatic open,
+							// keeping the view tree alive; apply the value directly instead
+							_contentView.Animate()?.Cancel();
+							_contentView.TranslationX = offset;
+						}
 						break;
 					case SwipeDirection.Up:
 					case SwipeDirection.Down:
-						_contentView.Animate()?.TranslationY(offset)?.SetDuration(swipeAnimationDuration);
+						if (animated)
+							_contentView.Animate()?.TranslationY(offset)?.SetDuration(swipeAnimationDuration);
+						else
+						{
+							_contentView.Animate()?.Cancel();
+							_contentView.TranslationY = offset;
+						}
 						break;
 				}
 			}
@@ -832,7 +855,7 @@ namespace Microsoft.Maui.Platform
 		{
 			_isResettingSwipe = false;
 			_isSwiping = false;
-			_swipeThreshold = 0;
+			_swipeOpenDistance = 0;
 			_swipeDirection = null;
 			DisposeSwipeItems();
 		}
@@ -855,7 +878,7 @@ namespace Microsoft.Maui.Platform
 
 			_isResettingSwipe = true;
 			_isSwiping = false;
-			_swipeThreshold = 0;
+			_swipeOpenDistance = 0;
 
 			if (animated)
 			{
@@ -905,7 +928,7 @@ namespace Microsoft.Maui.Platform
 		void SwipeToThreshold(bool animated = true)
 		{
 			var completeAnimationDuration = animated ? SwipeAnimationDuration : 0;
-			_swipeOffset = GetSwipeThreshold();
+			_swipeOffset = GetSwipeOpenDistance();
 			float swipeThreshold = _context.ToPixels(_swipeOffset);
 
 			if (_swipeTransitionMode == SwipeTransitionMode.Reveal && _contentView != null)
@@ -958,7 +981,7 @@ namespace Microsoft.Maui.Platform
 
 		float ValidateSwipeOffset(float offset)
 		{
-			var swipeThreshold = GetSwipeThreshold();
+			var swipeThreshold = GetSwipeOpenDistance();
 
 			switch (_swipeDirection)
 			{
@@ -1012,9 +1035,14 @@ namespace Microsoft.Maui.Platform
 			if (_swipeDirection == null)
 				return;
 
-			var swipeThresholdPercent = OpenSwipeThresholdPercentage * GetSwipeThreshold();
+			float triggerThreshold;
 
-			if (Math.Abs(_swipeOffset) >= swipeThresholdPercent)
+			if (Element != null && Element.Threshold > 0)
+				triggerThreshold = Math.Min((float)Element.Threshold, GetSwipeOpenDistance());
+			else
+				triggerThreshold = OpenSwipeThresholdPercentage * GetSwipeOpenDistance();
+
+			if (Math.Abs(_swipeOffset) >= triggerThreshold)
 			{
 				var swipeItems = GetSwipeItemsByDirection();
 
@@ -1041,30 +1069,25 @@ namespace Microsoft.Maui.Platform
 				ResetSwipe();
 		}
 
-		float GetSwipeThreshold()
+		float GetSwipeOpenDistance()
 		{
-			if (Math.Abs(_swipeThreshold) > double.Epsilon)
-				return _swipeThreshold;
+			if (Math.Abs(_swipeOpenDistance) > double.Epsilon)
+				return _swipeOpenDistance;
 
 			var swipeItems = GetSwipeItemsByDirection();
 
 			if (swipeItems == null)
 				return 0;
 
-			_swipeThreshold = GetSwipeThreshold(swipeItems);
+			_swipeOpenDistance = GetSwipeOpenDistance(swipeItems);
 
-			return _swipeThreshold;
+			return _swipeOpenDistance;
 		}
 
-		float GetSwipeThreshold(ISwipeItems swipeItems)
+		float GetSwipeOpenDistance(ISwipeItems swipeItems)
 		{
 			if (Element == null)
 				return 0f;
-
-			double threshold = Element.Threshold;
-
-			if (threshold > 0)
-				return (float)threshold;
 
 			float swipeThreshold = 0;
 
@@ -1114,7 +1137,12 @@ namespace Microsoft.Maui.Platform
 
 			foreach (var swipeItem in swipeItems)
 			{
-				if (swipeItem is ISwipeItemView)
+				// Execute mode sizes each menu item to its measured native content width
+				// (see GetSwipeItemSize) instead of a fixed contentWidth * 0.8 open distance,
+				// so the swipe/open threshold must be computed from that same per-item sizing
+				// below — otherwise the drag can end far short of (or past) the rendered
+				// SwipeItem(s), leaving a dead gap during the swipe.
+				if (swipeItem is ISwipeItemView || (swipeItem is ISwipeItemMenuItem && swipeItems.Mode == SwipeMode.Execute))
 					useSwipeItemsSize = true;
 
 				if (GetIsVisible(swipeItem))
@@ -1139,55 +1167,6 @@ namespace Microsoft.Maui.Platform
 					var contentWidthSwipeThreshold = contentWidth * 0.8f;
 
 					return contentWidthSwipeThreshold;
-				}
-			}
-
-			return SwipeViewExtensions.SwipeThreshold;
-		}
-
-
-		float GetRevealModeSwipeThreshold()
-		{
-			var swipeItems = GetSwipeItemsByDirection();
-
-			if (swipeItems == null)
-				return SwipeViewExtensions.SwipeThreshold;
-
-			bool isHorizontal = IsHorizontalSwipe();
-
-			float swipeItemsSize = 0;
-			bool hasSwipeItemView = false;
-
-			foreach (var swipeItem in swipeItems)
-			{
-				if (swipeItem is ISwipeItemView)
-					hasSwipeItemView = true;
-
-				if (GetIsVisible(swipeItem))
-				{
-					var swipeItemSize = GetSwipeItemSize(swipeItem);
-
-					if (isHorizontal)
-						swipeItemsSize += (float)swipeItemSize.Width;
-					else
-						swipeItemsSize += (float)swipeItemSize.Height;
-				}
-			}
-
-			if (hasSwipeItemView)
-			{
-				var swipeItemsWidthSwipeThreshold = swipeItemsSize * 0.8f;
-
-				return swipeItemsWidthSwipeThreshold;
-			}
-			else
-			{
-				if (_contentView != null)
-				{
-					var contentSize = isHorizontal ? _contentView.Width : _contentView.Height;
-					var contentSizeSwipeThreshold = contentSize * 0.8f;
-
-					return contentSizeSwipeThreshold;
 				}
 			}
 
@@ -1229,7 +1208,6 @@ namespace Microsoft.Maui.Platform
 			if (items == null)
 				return Size.Zero;
 
-			double threshold = Element.Threshold;
 			double contentHeight = _context.FromPixels(_contentView.Height);
 			double contentWidth = _context.FromPixels(_contentView.Width);
 
@@ -1239,19 +1217,20 @@ namespace Microsoft.Maui.Platform
 				{
 					var swipeItemViewSizeRequest = horizontalSwipeItemView.Measure(double.PositiveInfinity, double.PositiveInfinity);
 
-					double swipeItemWidth;
-
-					if (swipeItemViewSizeRequest.Width > 0)
-						swipeItemWidth = threshold > swipeItemViewSizeRequest.Width ? threshold : (float)swipeItemViewSizeRequest.Width;
-					else
-						swipeItemWidth = threshold > SwipeViewExtensions.SwipeItemWidth ? threshold : SwipeViewExtensions.SwipeItemWidth;
+					double swipeItemWidth = swipeItemViewSizeRequest.Width > 0
+						? (float)swipeItemViewSizeRequest.Width
+						: SwipeViewExtensions.SwipeItemWidth;
 
 					return new Size(swipeItemWidth, contentHeight);
 				}
 
-				if (swipeItem is ISwipeItem)
+				if (swipeItem is ISwipeItemMenuItem)
 				{
-					return new Size(items.Mode == SwipeMode.Execute ? (threshold > 0 ? threshold : contentWidth) / items.Count : (threshold < SwipeViewExtensions.SwipeItemWidth ? SwipeViewExtensions.SwipeItemWidth : threshold), contentHeight);
+					double swipeItemWidth = items.Mode == SwipeMode.Execute
+						? GetExecuteModeItemWidth(contentWidth, contentHeight)
+						: SwipeViewExtensions.SwipeItemWidth;
+
+					return new Size(swipeItemWidth, contentHeight);
 				}
 			}
 			else
@@ -1260,12 +1239,9 @@ namespace Microsoft.Maui.Platform
 				{
 					var swipeItemViewSizeRequest = verticalSwipeItemView.Measure(double.PositiveInfinity, double.PositiveInfinity);
 
-					double swipeItemHeight;
-
-					if (swipeItemViewSizeRequest.Width > 0)
-						swipeItemHeight = threshold > swipeItemViewSizeRequest.Height ? threshold : (float)swipeItemViewSizeRequest.Height;
-					else
-						swipeItemHeight = threshold > contentHeight ? threshold : contentHeight;
+					double swipeItemHeight = swipeItemViewSizeRequest.Height > 0
+						? (float)swipeItemViewSizeRequest.Height
+						: contentHeight;
 
 					return new Size(contentWidth / items.Count, swipeItemHeight);
 				}
@@ -1273,11 +1249,37 @@ namespace Microsoft.Maui.Platform
 				if (swipeItem is ISwipeItem)
 				{
 					var swipeItemHeight = GetSwipeItemHeight();
-					return new Size(contentWidth / items.Count, (threshold > 0 && threshold < swipeItemHeight) ? threshold : swipeItemHeight);
+					return new Size(contentWidth / items.Count, swipeItemHeight);
 				}
 			}
 
 			return Size.Zero;
+		}
+
+		double GetExecuteModeItemWidth(double contentWidth, double contentHeight)
+		{
+			double totalWidth = 0;
+			int visibleItemCount = 0;
+
+			foreach (var pair in _swipeItems)
+			{
+				if (pair.Key is not ISwipeItemMenuItem || !GetIsVisible(pair.Key) || pair.Value is not AView view)
+				{
+					continue;
+				}
+
+				view.Measure(
+					MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified),
+					MeasureSpec.MakeMeasureSpec((int)_context.ToPixels(contentHeight), MeasureSpecMode.Exactly));
+
+				double measuredWidth = _context.FromPixels(view.MeasuredWidth);
+				totalWidth += measuredWidth;
+				visibleItemCount++;
+			}
+
+			return visibleItemCount == 0
+				? SwipeViewExtensions.SwipeItemWidth
+				: totalWidth > contentWidth ? contentWidth / visibleItemCount : totalWidth / visibleItemCount;
 		}
 
 		float GetSwipeItemHeight()
@@ -1326,8 +1328,8 @@ namespace Microsoft.Maui.Platform
 
 				if (swipeButton?.Visibility == ViewStates.Visible)
 				{
-					var swipeItemX = swipeButton.Left / _density;
-					var swipeItemY = swipeButton.Top / _density;
+					var swipeItemX = (_actionView.GetX() + swipeButton.GetX()) / _density;
+					var swipeItemY = (_actionView.GetY() + swipeButton.GetY()) / _density;
 					var swipeItemHeight = swipeButton.Height / _density;
 					var swipeItemWidth = swipeButton.Width / _density;
 
@@ -1343,6 +1345,85 @@ namespace Microsoft.Maui.Platform
 						break;
 					}
 				}
+			}
+		}
+
+		void AttachSwipeItemAccessibilityDelegate(AView swipeItemView)
+		{
+			// Avoid re-wrapping an already-attached delegate;
+			if (ViewCompat.GetAccessibilityDelegate(swipeItemView) is SwipeItemAccessibilityDelegate)
+			{
+				return;
+			}
+
+			var currentDelegate = ViewCompat.GetAccessibilityDelegate(swipeItemView);
+			ViewCompat.SetAccessibilityDelegate(swipeItemView, new SwipeItemAccessibilityDelegate(this, currentDelegate));
+		}
+
+		bool TryExecuteSwipeItemFromAccessibility(AView? host)
+		{
+			if (_isResettingSwipe || host is null || host.Visibility != ViewStates.Visible)
+			{
+				return false;
+			}
+
+			ISwipeItem? swipeItem = null;
+
+			foreach (var kvp in _swipeItems)
+			{
+				if (ReferenceEquals(kvp.Value, host))
+				{
+					swipeItem = kvp.Key;
+					break;
+				}
+			}
+
+			if (swipeItem is null)
+			{
+				return false;
+			}
+
+			ExecuteSwipeItem(swipeItem);
+
+			var swipeItems = GetSwipeItemsByDirection();
+
+			if (swipeItems?.SwipeBehaviorOnInvoked != SwipeBehaviorOnInvoked.RemainOpen)
+			{
+				ResetSwipe();
+			}
+
+			return true;
+		}
+
+		sealed class SwipeItemAccessibilityDelegate(MauiSwipeView swipeView, AccessibilityDelegateCompat? originalDelegate) : AccessibilityDelegateCompatWrapper(originalDelegate)
+		{
+			readonly WeakReference<MauiSwipeView> _swipeViewRef = new(swipeView);
+
+			public override void OnInitializeAccessibilityNodeInfo(AView? host, AccessibilityNodeInfoCompat? info)
+			{
+				base.OnInitializeAccessibilityNodeInfo(host, info);
+
+				//Without this, non-clickable platform views never expose the action, so ACTION_CLICK
+				// is never dispatched to PerformAccessibilityAction below.
+				if (info is not null)
+				{
+					info.AddAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ActionClick);
+					info.Clickable = true;
+				}
+			}
+
+			public override bool PerformAccessibilityAction(AView? host, int action, Bundle? args)
+			{
+				if (host is not null &&
+					action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ActionClick?.Id &&
+					_swipeViewRef.TryGetTarget(out var swipeView))
+				{
+					if (swipeView.TryExecuteSwipeItemFromAccessibility(host))
+					{
+						return true;
+					}
+				}
+				return base.PerformAccessibilityAction(host, action, args);
 			}
 		}
 
@@ -1373,55 +1454,62 @@ namespace Microsoft.Maui.Platform
 			if (_contentView == null)
 				return;
 
-			var openSwipeItem = e.OpenSwipeItem;
-			var animated = e.Animated;
-
-			UpdateIsOpen(true);
-			ProgrammaticallyOpenSwipeItem(openSwipeItem, animated);
+			ProgrammaticallyOpenSwipeItem(e.OpenSwipeItem, e.Animated);
 		}
 
 		void ProgrammaticallyOpenSwipeItem(OpenSwipeItem openSwipeItem, bool animated)
 		{
-			if (_isOpen)
-			{
-				if (_previousOpenSwipeItem == openSwipeItem)
-					return;
+			var swipeDirection = GetSwipeDirection(openSwipeItem);
+			var swipeItems = GetSwipeItemsByDirection(swipeDirection);
 
-				ResetSwipe(false);
-			}
-
-			_previousOpenSwipeItem = openSwipeItem;
-
-			switch (openSwipeItem)
-			{
-				case OpenSwipeItem.BottomItems:
-					_swipeDirection = SwipeDirection.Up;
-					break;
-				case OpenSwipeItem.LeftItems:
-					_swipeDirection = SwipeDirection.Right;
-					break;
-				case OpenSwipeItem.RightItems:
-					_swipeDirection = SwipeDirection.Left;
-					break;
-				case OpenSwipeItem.TopItems:
-					_swipeDirection = SwipeDirection.Down;
-					break;
-			}
-
-			var swipeItems = GetSwipeItemsByDirection();
-
+			// An empty side cannot open: leave the view and the reported open state
+			// untouched instead of resetting and reporting open with nothing showing
 			if (swipeItems == null || swipeItems.Count == 0)
 				return;
 
+			UpdateIsOpen(true);
+
+			if (_isOpen)
+			{
+				// _isOpen is also set by a partial swipe. When the items that are already
+				// showing are the requested ones, complete the swipe below without resetting
+				// first: the reset would clear Element.IsOpen and end the gesture tracking
+				// of a swipe that may still be in progress
+				if (_swipeDirection == swipeDirection)
+				{
+					if (Math.Abs(_swipeOffset) == GetSwipeOpenDistance())
+						return;
+				}
+				else
+				{
+					ResetSwipe(false);
+
+					// The reset cleared the open state the current request already applied
+					UpdateIsOpen(true);
+				}
+			}
+
+			_previousOpenSwipeItem = openSwipeItem;
+			_swipeDirection = swipeDirection;
+
 			UpdateSwipeItems();
 
-			var swipeThreshold = GetSwipeThreshold();
+			var swipeThreshold = GetSwipeOpenDistance();
 			UpdateOffset(swipeThreshold);
 
 			Swipe(animated);
 
 			_swipeOffset = Math.Abs(_swipeOffset);
 		}
+
+		static SwipeDirection GetSwipeDirection(OpenSwipeItem openSwipeItem) =>
+			openSwipeItem switch
+			{
+				OpenSwipeItem.BottomItems => SwipeDirection.Up,
+				OpenSwipeItem.LeftItems => SwipeDirection.Right,
+				OpenSwipeItem.TopItems => SwipeDirection.Down,
+				_ => SwipeDirection.Left,
+			};
 
 		void UpdateOffset(float swipeOffset)
 		{
@@ -1477,9 +1565,11 @@ namespace Microsoft.Maui.Platform
 
 			bool isOpen = false;
 
-			var swipeThresholdPercent = OpenSwipeThresholdPercentage * GetSwipeThreshold();
+			float triggerThreshold = (Element != null && Element.Threshold > 0)
+				? Math.Min((float)Element.Threshold, GetSwipeOpenDistance())
+				: OpenSwipeThresholdPercentage * GetSwipeOpenDistance();
 
-			if (Math.Abs(_swipeOffset) >= swipeThresholdPercent)
+			if (Math.Abs(_swipeOffset) >= triggerThreshold)
 				isOpen = true;
 
 			Element?.SwipeEnded(new SwipeViewSwipeEnded(_swipeDirection.Value, isOpen));

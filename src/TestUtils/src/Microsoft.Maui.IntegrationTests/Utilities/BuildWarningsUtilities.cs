@@ -1,8 +1,9 @@
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Logging.StructuredLogger;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.Maui.IntegrationTests
 {
@@ -27,6 +28,17 @@ namespace Microsoft.Maui.IntegrationTests
 
 		private static string NormalizeFilePath(string file) => file.Replace("\\\\", "/", StringComparison.Ordinal).Replace('\\', '/');
 
+		// Roslyn names compiler-generated local functions as "<Method>g__Local|<ordinal>_<slot>". The
+		// "|<ordinal>_<slot>" segment is positional and shifts whenever unrelated code in the containing
+		// type changes (for example as dotnet/android dependencies flow), so matching the AOT-warning
+		// baseline on the exact string flakes even though the same member still produces the same warning.
+		// Normalizing only that volatile segment keeps the assertion meaningful. See https://github.com/dotnet/maui/issues/36142.
+		private static readonly System.Text.RegularExpressions.Regex s_compilerGeneratedOrdinal =
+			new System.Text.RegularExpressions.Regex(@"\|\d+_\d+", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+		private static string NormalizeCompilerGeneratedOrdinals(string message) =>
+			s_compilerGeneratedOrdinal.Replace(message, "|N_N");
+
 		/// <summary>
 		/// Reads build errors from a binlog file and outputs them to the test output.
 		/// This makes errors visible in Azure DevOps logs instead of requiring artifact downloads.
@@ -43,14 +55,26 @@ namespace Microsoft.Maui.IntegrationTests
 			}
 
 			var errors = new List<string>();
-			foreach (var record in new BinLogReader().ReadRecords(binLogFilePath))
+			try
 			{
-				if (record.Args is BuildErrorEventArgs error)
+				ReadBuildEvents(binLogFilePath, args =>
 				{
-					var file = NormalizeFilePath(error.File ?? "");
-					var location = error.LineNumber > 0 ? $"({error.LineNumber},{error.ColumnNumber})" : "";
-					errors.Add($"{file}{location}: error {error.Code}: {error.Message}");
-				}
+					if (args is BuildErrorEventArgs error)
+					{
+						var file = NormalizeFilePath(error.File ?? "");
+						var location = error.LineNumber > 0 ? $"({error.LineNumber},{error.ColumnNumber})" : "";
+						errors.Add($"{file}{location}: error {error.Code}: {error.Message}");
+					}
+				});
+			}
+			catch (Exception ex) when (ex is IOException or InvalidDataException)
+			{
+				// A timed-out build can leave a truncated binlog. Keep the original build failure visible.
+				var message = $"[BuildWarningsUtilities] Could not completely read binlog '{binLogFilePath}': {ex.Message}";
+				if (output is null)
+					Console.WriteLine(message);
+				else
+					output.WriteLine(message);
 			}
 
 			if (errors.Count > 0)
@@ -74,15 +98,52 @@ namespace Microsoft.Maui.IntegrationTests
 		public static List<WarningsPerFile> ReadNativeAOTWarningsFromBinLog(string binLogFilePath)
 		{
 			var actualWarnings = new List<WarningsPerFile>();
-			foreach (var record in new BinLogReader().ReadRecords(binLogFilePath))
+			ReadBuildEvents(binLogFilePath, args =>
 			{
-				if (record.Args is BuildWarningEventArgs warning && !string.IsNullOrEmpty(warning.Message))
+				if (args is BuildWarningEventArgs warning && !string.IsNullOrEmpty(warning.Message))
 				{
 					// We normalize all warnings file paths for easier comparison
 					actualWarnings.AddActualWarning(NormalizeFilePath(warning.File), warning.Code, warning.Message);
 				}
-			}
+			});
 			return actualWarnings;
+		}
+
+		internal static void ReadBuildEvents(string binLogFilePath, Action<BuildEventArgs> processEvent)
+		{
+			using var stream = File.OpenRead(binLogFilePath);
+			// Unlike ReadRecords, Replay does not initialize message resources in a fresh process.
+			Strings.Initialize();
+			var reader = new BinLogReader();
+			bool buildFinished = false;
+			reader.AnyEventRaised += (_, args) =>
+			{
+				buildFinished |= args is BuildFinishedEventArgs;
+				processEvent(args);
+			};
+			// Replay otherwise reports read exceptions only through this event.
+			reader.OnException += exception => ExceptionDispatchInfo.Capture(NormalizeReadException(exception)).Throw();
+			reader.Replay(stream);
+
+			// BuildFinished precedes the embedded imports and final end-of-file marker.
+			if (reader.HasEncounteredTruncation)
+				throw new InvalidDataException("The binlog is incomplete: the end-of-file marker was not recorded.");
+			if (!buildFinished)
+				throw new InvalidDataException("The binlog is incomplete: no BuildFinished event was recorded.");
+		}
+
+		internal static Exception NormalizeReadException(Exception exception)
+		{
+			// StructuredLogger 2.3.246 passes a short ReadBytes(16) result to Guid instead of reporting EOF.
+			// OnException surrounds record deserialization, not the dispatched processEvent callback.
+			if (exception is ArgumentException { ParamName: "b" } &&
+				exception.GetType() == typeof(ArgumentException) &&
+				exception.TargetSite?.DeclaringType == typeof(Guid))
+			{
+				return new InvalidDataException($"The binlog contains an incomplete GUID: {exception.Message}", exception);
+			}
+
+			return exception;
 		}
 
 		private static void AddActualWarning(this List<WarningsPerFile> warnings, string file, string code, string message)
@@ -134,17 +195,25 @@ namespace Microsoft.Maui.IntegrationTests
 			foreach (var expectedWarningsPerFile in expectedWarnings)
 			{
 				var actualWarningsPerFile = actualWarnings.FirstOrDefault(actualWarning => actualWarning.File.CompareWarningsFilePaths(expectedWarningsPerFile.File));
-				if (actualWarningsPerFile is null) Assert.Fail($"Expected warnings file path '{expectedWarningsPerFile.File}' was not found.");
+				if (actualWarningsPerFile is null)
+					Assert.Fail($"Expected warnings file path '{expectedWarningsPerFile.File}' was not found.");
 
 				foreach (var expectedWarningsPerCode in expectedWarningsPerFile.WarningsPerCode)
 				{
 					var actualWarningsPerCode = actualWarningsPerFile!.WarningsPerCode.FirstOrDefault(x => x.Code == expectedWarningsPerCode.Code);
-					if (actualWarningsPerCode is null) Assert.Fail($"Expected warning code '{expectedWarningsPerCode.Code}' was not found for the expected warnings file path '{expectedWarningsPerFile.File}'");
+					if (actualWarningsPerCode is null)
+						Assert.Fail($"Expected warning code '{expectedWarningsPerCode.Code}' was not found for the expected warnings file path '{expectedWarningsPerFile.File}'");
 
 					foreach (var expectedWarningsMessage in expectedWarningsPerCode.Messages)
 					{
-						if (!actualWarningsPerCode!.Messages.Remove(expectedWarningsMessage))
+						// Match while ignoring the volatile compiler-generated local-function ordinal so the
+						// baseline does not flake when a dependency shifts it (see dotnet/maui#36142).
+						var normalizedExpected = NormalizeCompilerGeneratedOrdinals(expectedWarningsMessage);
+						var actualMessageIndex = actualWarningsPerCode!.Messages.FindIndex(
+							actualMessage => NormalizeCompilerGeneratedOrdinals(actualMessage) == normalizedExpected);
+						if (actualMessageIndex < 0)
 							Assert.Fail($"Expected warning message '{expectedWarningsMessage}' was not found for the expected warnings file path '{expectedWarningsPerFile.File}' and warning code '{expectedWarningsPerCode.Code}'");
+						actualWarningsPerCode!.Messages.RemoveAt(actualMessageIndex);
 					}
 
 					if (actualWarningsPerCode!.Messages.Count != 0)
@@ -172,43 +241,8 @@ namespace Microsoft.Maui.IntegrationTests
 		// These might be different from iOS/Mac warnings due to platform-specific implementations
 		private static readonly List<WarningsPerFile> expectedNativeAOTWarningsWindows = new();
 
-		// Android baseline warnings to ensure no new warnings are introduced
-		private static readonly List<WarningsPerFile> expectedNativeAOTWarningsAndroid = new()
-		{
-			new WarningsPerFile
-			{
-				File = "Xamarin.Android.Common.targets",
-				WarningsPerCode = new List<WarningsPerCode>
-				{
-					new WarningsPerCode
-					{
-						Code = "XA1040",
-						Messages = new List<string>
-						{
-							"The NativeAOT runtime on Android is an experimental feature and not yet suitable for production use. File issues at: https://github.com/dotnet/android/issues",
-						}
-					},
-				}
-			},
-			new WarningsPerFile
-			{
-				File = "ILC",
-				WarningsPerCode = new List<WarningsPerCode>
-				{
-					new WarningsPerCode
-					{
-						Code = "IL3050",
-						Messages = new List<string>
-						{
-							"Microsoft.Android.Runtime.ManagedTypeManager.<GetInvokerTypeCore>g__MakeGenericType|4_1(Type,Type[]): Using member 'System.Type.MakeGenericType(Type[])' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. The native code for this instantiation might not be available at runtime.",
-							"Android.Runtime.JNIEnv.MakeArrayType(Type): Using member 'System.Type.MakeArrayType()' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. The code for an array of the specified type might not be available.",
-							"Android.Runtime.JNINativeWrapper.CreateDelegate(Delegate): Using member 'System.Reflection.Emit.DynamicMethod.DynamicMethod(String,Type,Type[],Type,Boolean)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. Creating a DynamicMethod requires dynamic code.",
-							"Java.Interop.JavaConvert.<GetJniHandleConverter>g__MakeGenericType|2_0(Type,Type[]): Using member 'System.Type.MakeGenericType(Type[])' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling. The native code for this instantiation might not be available at runtime.",
-						}
-					},
-				}
-			},
-		};
+		// Android reports its experimental NativeAOT notice as a message, not a warning.
+		private static readonly List<WarningsPerFile> expectedNativeAOTWarningsAndroid = new();
 
 		public static List<WarningsPerFile> ExpectedNativeAOTWarnings
 		{

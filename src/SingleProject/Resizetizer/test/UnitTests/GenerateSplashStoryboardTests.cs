@@ -6,7 +6,6 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using SkiaSharp;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -80,6 +79,26 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
 
 			AssertFile(_storyboard);
+		}
+
+		[Fact]
+		public void RemovesThemedAssetCatalogWhenGeneratingStoryboard()
+		{
+			var assetCatalog = Path.Combine(DestinationDirectory, "Assets.xcassets");
+			Directory.CreateDirectory(Path.Combine(assetCatalog, "MauiSplashImage.imageset"));
+			File.WriteAllText(Path.Combine(assetCatalog, "MauiSplashImage.imageset", "Contents.json"), "{}");
+
+			var splash = new TaskItem("images/appiconfg.svg", new Dictionary<string, string>
+			{
+				["Color"] = "#ffffff",
+			});
+
+			var task = GetNewTask(splash);
+			var success = task.Execute();
+			Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
+
+			Assert.False(Directory.Exists(assetCatalog), "Themed asset catalog should be removed when falling back to storyboard generation.");
+			Assert.True(File.Exists(_storyboard), "Storyboard should be generated.");
 		}
 
 		[Theory]
@@ -166,6 +185,18 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			var success = task.Execute();
 
 			Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
+		}
+
+		[Fact]
+		public void UnresizedRasterSplashReferencesBundledImageName()
+		{
+			var splash = new TaskItem("images/camera.png");
+
+			var task = GetNewTask(splash);
+			var success = task.Execute();
+
+			Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
+			AssertFile(_storyboard, "camera.png", "1", "1", "1", "1");
 		}
 
 		[Fact]

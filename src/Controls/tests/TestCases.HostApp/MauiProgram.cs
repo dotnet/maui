@@ -33,6 +33,7 @@ namespace Maui.Controls.Sample
 					fonts.AddFont("FontAwesome.ttf", "FA");
 					fonts.AddFont("ionicons.ttf", "Ion");
 					fonts.AddFont("Montserrat-Bold.otf", "MontserratBold");
+					fonts.AddFont("MyCustomFont.ttf", "MyCustomFont");
 				})
 				.RenderingPerformanceAddMappers()
 				.Issue21109AddMappers()
@@ -41,7 +42,10 @@ namespace Maui.Controls.Sample
 				.Issue18720DatePickerAddMappers()
 				.Issue18720TimePickerAddMappers()
 				.Issue28945AddMappers()
-				.Issue25436RegisterNavigationService();
+				.Issue25436RegisterNavigationService()
+				.Issue36853RegisterServices()
+				.Issue38361RegisterServices()
+				.Issue34392AddHandlers();
 
 #if IOS || MACCATALYST
 			appBuilder.ConfigureCollectionViewHandlers();
@@ -56,6 +60,8 @@ namespace Maui.Controls.Sample
 #endif
 #if IOS || MACCATALYST
 				handlers.AddHandler(typeof(Issue11132Control), typeof(Issue11132ControlHandler));
+				handlers.AddHandler(typeof(Issue36749Button), typeof(Issue36749ButtonHandler));
+				handlers.AddHandler(typeof(Issue39061), typeof(Issue39061NavigationRenderer));
 #endif
 #if IOS || MACCATALYST || ANDROID
 				handlers.AddHandler(typeof(UITestEditor), typeof(UITestEditorHandler));
@@ -67,6 +73,18 @@ namespace Maui.Controls.Sample
 #endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS
 				handlers.AddHandler(typeof(Issue34310NativeHostView), typeof(Issue34310NativeHostViewHandler));
+#endif
+#if ANDROID
+				// The application is built before MainActivity receives the lane's launch intent.
+				handlers.AddHandler<Shell>(static _ =>
+				{
+					IElementHandler handler = Platform.MainActivity.UseShellRenderer
+						? new Microsoft.Maui.Controls.Handlers.Compatibility.ShellRenderer()
+						: new Microsoft.Maui.Controls.Handlers.ShellHandler();
+					Android.Util.Log.Info("MauiUITests", $"Using {handler.GetType().Name}");
+					return handler;
+				});
+				handlers.AddHandler(typeof(Issue7814TouchClaimView), typeof(Issue7814TouchClaimViewHandler));
 #endif
 			});
 

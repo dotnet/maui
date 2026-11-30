@@ -161,18 +161,18 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
 		{
+			handler.UpdateValue(nameof(ISearchBar.Text));
+
 			handler.QueryEditor?.UpdateIsReadOnly(searchBar);
 			handler.PlatformView?.UpdateCancelButtonState(searchBar);
 		}
 
-		// make it public in .net 11
-		internal static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
+		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.QueryEditor?.UpdateCursorPosition(searchBar);
 		}
 
-		// make it public in .net 11
-		internal static void MapSelectionLength(ISearchBarHandler handler, ISearchBar searchBar)
+		public static void MapSelectionLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.QueryEditor?.UpdateSelectionLength(searchBar);
 		}
@@ -223,7 +223,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			QueryEditor?.Post(() =>
 			{
-				if (VirtualView is ISearchBar searchBar && QueryEditor is EditText queryEditor)
+				if (((IElementHandler)this).VirtualView is ISearchBar searchBar && QueryEditor is EditText queryEditor)
 				{
 					var cursorPosition = queryEditor.GetCursorPosition();
 					var selectedTextLength = queryEditor.GetSelectedTextLength();
@@ -312,7 +312,10 @@ namespace Microsoft.Maui.Handlers
 				var virtualView = Handler.VirtualView;
 
 				if (virtualView != null)
+				{
 					virtualView.IsFocused = hasFocus;
+					v?.HideSoftInputIfReadOnly(virtualView, hasFocus);
+				}
 			}
 		}
 	}

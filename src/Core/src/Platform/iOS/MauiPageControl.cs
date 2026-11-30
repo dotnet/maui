@@ -10,10 +10,12 @@ namespace Microsoft.Maui.Platform
 	{
 		const int DefaultIndicatorSize = 6;
 		const double IndicatorSizeTolerance = 0.001;
-
+		const string SquareSymbol = "squareshape.fill";
+		const string CircleSymbol = "circlebadge.fill";
 		WeakReference<IIndicatorView>? _indicatorView;
 		bool _updatingPosition;
 		double _lastAppliedIndicatorSize = DefaultIndicatorSize;
+		WeakReference<UIView>? _indicatorLayoutView;
 
 		public MauiPageControl()
 		{
@@ -30,6 +32,9 @@ namespace Microsoft.Maui.Platform
 			if (indicatorView == null)
 			{
 				ValueChanged -= MauiPageControlValueChanged;
+				if (_indicatorLayoutView?.TryGetTarget(out var indicatorLayoutView) == true)
+					indicatorLayoutView.RemoveFromSuperview();
+				_indicatorLayoutView = null;
 			}
 			_indicatorView = indicatorView is null ? null : new(indicatorView);
 
@@ -51,20 +56,44 @@ namespace Microsoft.Maui.Platform
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
+			IIndicatorView? indicatorView = null;
+			_indicatorView?.TryGetTarget(out indicatorView);
+
+			if ((indicatorView as ITemplatedIndicatorView)?.IndicatorsLayoutOverride is ILayout layout)
+			{
+				// The template host needs valid bounds before RTL child positioning runs.
+				layout.Arrange(Bounds.ToRectangle());
+				return;
+			}
 
 			if (Subviews.Length == 0)
 				return;
 
 			UpdateIndicatorSize();
 
-			if (!IsSquare)
-				return;
+			if (indicatorView != null)
+			{
+				UpdateIndicatorShape();
+			}
+		}
 
-			UpdateSquareShape();
+		/// <inheritdoc/>
+		public override CGSize SizeThatFits(CGSize size)
+		{
+			if (_indicatorView?.TryGetTarget(out var indicatorView) == true
+				&& (indicatorView as ITemplatedIndicatorView)?.IndicatorsLayoutOverride is ILayout layout)
+			{
+				return layout.Measure((double)size.Width, (double)size.Height).ToCGSize();
+			}
+
+			return base.SizeThatFits(size);
 		}
 
 		public void UpdateIndicatorSize()
 		{
+			if (_indicatorLayoutView != null)
+				return;
+
 			if (IndicatorSize == 0 || IndicatorSize == _lastAppliedIndicatorSize)
 				return;
 
@@ -103,13 +132,39 @@ namespace Microsoft.Maui.Platform
 		{
 			if (_indicatorView is null || !_indicatorView.TryGetTarget(out var indicatorView))
 				return;
-			this.UpdatePages(indicatorView.GetMaximumVisible());
+			this.UpdatePages((indicatorView as ITemplatedIndicatorView)?.IndicatorsLayoutOverride == null
+				? indicatorView.GetMaximumVisible() : 0);
 			UpdatePosition();
 		}
 
-		void UpdateSquareShape()
+		internal void UpdateIndicatorTemplate(ILayout? layout, IMauiContext? mauiContext)
 		{
-			if (!(OperatingSystem.IsIOSVersionAtLeast(14) || OperatingSystem.IsTvOSVersionAtLeast(14)))
+			if (_indicatorLayoutView?.TryGetTarget(out var oldLayoutView) == true)
+				oldLayoutView.RemoveFromSuperview();
+			_indicatorLayoutView = null;
+
+			if (layout != null)
+			{
+				if (mauiContext == null)
+					throw new InvalidOperationException("MauiContext is required to display an indicator template.");
+
+				var indicatorLayoutView = layout.ToPlatform(mauiContext);
+				this.MarkAsCrossPlatformLayoutBacking();
+				_indicatorLayoutView = new(indicatorLayoutView);
+				AddSubview(indicatorLayoutView);
+			}
+			else
+			{
+				_lastAppliedIndicatorSize = double.NaN;
+			}
+
+			UpdateIndicatorCount();
+			SetNeedsLayout();
+		}
+
+		void UpdateIndicatorShape()
+		{
+			if (!(OperatingSystem.IsIOSVersionAtLeast(14) || OperatingSystem.IsTvOSVersionAtLeast(14) || OperatingSystem.IsMacCatalystVersionAtLeast(14)))
 			{
 				UpdateCornerRadius();
 				return;
@@ -118,19 +173,33 @@ namespace Microsoft.Maui.Platform
 			var uiPageControlContentView = Subviews[0];
 			if (uiPageControlContentView.Subviews.Length > 0)
 			{
-				var uiPageControlIndicatorContentView = uiPageControlContentView.Subviews[0];
-
-				foreach (var view in uiPageControlIndicatorContentView.Subviews)
+				foreach (var uiPageControlIndicatorContentView in uiPageControlContentView.Subviews)
 				{
-					if (view is UIImageView imageview)
-					{
-						if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsTvOSVersionAtLeast(13))
-							imageview.Image = UIImage.GetSystemImage("squareshape.fill");
-						var frame = imageview.Frame;
-						//the square shape is not the same size as the circle so we might need to correct the frame
-						imageview.Frame = new CGRect(frame.X - 6, frame.Y, frame.Width, frame.Height);
-					}
+					SetIndicatorShape(uiPageControlIndicatorContentView, IsSquare);
 				}
+			}
+		}
+
+		// Recursively find UIImageView and set its image
+		static void SetIndicatorShape(UIView view, bool isSquare)
+		{
+			if (view is UIImageView imageView)
+			{
+				if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsTvOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13))
+				{
+					imageView.Image = UIImage.GetSystemImage(isSquare ? SquareSymbol : CircleSymbol);
+					return;
+				}
+			}
+
+			if (view.Subviews is null || view.Subviews.Length == 0)
+			{
+				return;
+			}
+
+			foreach (var child in view.Subviews)
+			{
+				SetIndicatorShape(child, isSquare);
 			}
 		}
 
@@ -150,7 +219,7 @@ namespace Microsoft.Maui.Platform
 			indicatorView.Position = (int)CurrentPage;
 			//if we are iOS13 or lower and we are using a Square shape
 			//we need to update the CornerRadius of the new shape.
-			if (IsSquare && !(OperatingSystem.IsIOSVersionAtLeast(14) || OperatingSystem.IsTvOSVersionAtLeast(14)))
+			if (IsSquare && !(OperatingSystem.IsIOSVersionAtLeast(14) || OperatingSystem.IsTvOSVersionAtLeast(14) || OperatingSystem.IsMacCatalystVersionAtLeast(14)))
 				LayoutSubviews();
 
 		}

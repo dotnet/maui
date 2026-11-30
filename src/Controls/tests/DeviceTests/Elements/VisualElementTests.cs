@@ -1,18 +1,40 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
-#if IOS || MACCATALYST
-using NavigationViewHandler = Microsoft.Maui.Controls.Handlers.Compatibility.NavigationRenderer;
-#endif
-
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.VisualElement)]
 	public partial class VisualElementTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task AlreadyLoadedReadinessCompletesSynchronously()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Label, LabelHandler>()));
+			var label = new Label { Text = "Already loaded" };
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				Assert.True(label.IsLoaded);
+				Assert.True(label.IsLoadedOnPlatform());
+				Assert.True(OnLoadedAsync(label).IsCompletedSuccessfully);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public void AlreadyUnloadedReadinessCompletesSynchronously()
+		{
+			var label = new Label();
+			Assert.False(label.IsLoaded);
+			Assert.False(label.IsLoadedOnPlatform());
+			Assert.True(OnUnloadedAsync(label).IsCompletedSuccessfully);
+		}
+
 		[Fact]
 		public async Task CanCreateHandler()
 		{
@@ -32,6 +54,9 @@ namespace Microsoft.Maui.DeviceTests
 		[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 #endif
 		[Category(TestCategory.Lifecycle)]
+#if IOS || MACCATALYST
+		[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationRenderer)] // See RendererHandlerVariant.cs
+#endif
 		public class NewWindowCollection : ControlsHandlerTestBase
 		{
 			protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder builder)
@@ -42,13 +67,24 @@ namespace Microsoft.Maui.DeviceTests
 						.ConfigureBuilder(builder)
 						.ConfigureMauiHandlers(handlers =>
 						{
-							handlers.AddHandler<NavigationPage, NavigationViewHandler>();
+							RegisterNavigationPageHandler(handlers);
 #if WINDOWS || ANDROID
 							handlers.AddHandler<Toolbar, ToolbarHandler>();
-#else
-							handlers.AddHandler<NavigationPage, Controls.Handlers.Compatibility.NavigationRenderer>();
 #endif
 						});
+			}
+
+			// Extracted so an iOS/MacCatalyst-only subclass can swap in NavigationRenderer,
+			// letting every NewWindowCollection test run against both the NavigationPage
+			// renderer and handler. See VisualElementNavigationHandlerTests.iOS.cs and
+			// RendererHandlerVariant.cs.
+			protected virtual void RegisterNavigationPageHandler(IMauiHandlersCollection handlers)
+			{
+#if IOS || MACCATALYST
+				handlers.AddHandler<NavigationPage, NavigationRenderer>();
+#else
+				handlers.AddHandler<NavigationPage, NavigationViewHandler>();
+#endif
 			}
 
 			[Fact]
@@ -93,9 +129,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				await CreateHandlerAndAddToWindow<LayoutHandler>(parentLayout, async (handler) =>
 				{
+					await AssertEventually(() => loaded == 1, message: "Initial Loaded event did not fire");
 					parentLayout.Remove(layout);
 					await OnUnloadedAsync(layout);
 					await OnUnloadedAsync(editor);
+					await AssertEventually(() => unloaded == 1, message: "Unloaded event did not fire after parent removal");
 
 					Assert.Equal(1, loaded);
 					Assert.Equal(1, unloaded);
@@ -103,6 +141,7 @@ namespace Microsoft.Maui.DeviceTests
 					parentLayout.Add(layout);
 					await OnLoadedAsync(layout);
 					await OnLoadedAsync(editor);
+					await AssertEventually(() => loaded == 2, message: "Loaded event did not fire after parent reattachment");
 
 					Assert.Equal(2, loaded);
 					Assert.Equal(1, unloaded);
@@ -123,7 +162,7 @@ namespace Microsoft.Maui.DeviceTests
 				page.Loaded += (_, __) => loaded++;
 				page.NavigatedTo += (_, __) => loadedFired = (loaded == 1);
 
-				await CreateHandlerAndAddToWindow<NavigationViewHandler>(navPage, async (handler) =>
+				await CreateHandlerAndAddToWindow<IElementHandler>(navPage, async (handler) =>
 				{
 					await navPage.PushAsync(page);
 					Assert.True(loadedFired);
@@ -141,7 +180,7 @@ namespace Microsoft.Maui.DeviceTests
 				page.Loaded += (_, __) => loaded++;
 				page.Unloaded += (_, __) => unloaded++;
 
-				await CreateHandlerAndAddToWindow<NavigationViewHandler>(navPage, async (handler) =>
+				await CreateHandlerAndAddToWindow<IElementHandler>(navPage, async (handler) =>
 				{
 					Assert.Equal(0, loaded);
 					Assert.Equal(0, unloaded);

@@ -5,13 +5,22 @@
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
         <NavigationViewItem 
             x:Name="navViewItem"
+            AutomationProperties.AutomationId="{Binding AutomationId}"
+            AutomationProperties.AccessibilityView="{Binding AccessibilityView}"
             Content="{Binding Content}"
             Background="{Binding Background}" 
             IsEnabled="{Binding IsEnabled}"
             IsSelected="{Binding IsSelected, Mode=TwoWay}"
             MenuItemsSource="{Binding MenuItemsSource}"
-            Icon="{Binding Icon}"
-            />
+            Icon="{Binding Icon}">
+            <NavigationViewItem.InfoBadge>
+                <InfoBadge
+                    Value="{Binding BadgeValue}"
+                    Background="{Binding BadgeBackground, TargetNullValue={ThemeResource InfoBadgeBackground}}"
+                    Foreground="{Binding BadgeForeground, TargetNullValue={ThemeResource InfoBadgeForeground}}"
+                    Visibility="{Binding BadgeVisibility}" />
+            </NavigationViewItem.InfoBadge>
+        </NavigationViewItem>
     </DataTemplate>
 
 

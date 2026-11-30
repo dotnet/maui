@@ -53,6 +53,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		PropertyChangedEventHandler _layoutPropertyChanged;
 		Java.Lang.IRunnable _setAppBarLiftTargetRunnable;
 
+		CollectionViewAccessibilityMetadata _accessibilityMetadata;
+
 		~MauiRecyclerView() => _layoutPropertyChangedProxy?.Unsubscribe();
 
 		public MauiRecyclerView(Context context, Func<IItemsLayout> getItemsLayout, Func<TAdapter> getAdapter) : base(new ContextThemeWrapper(context, Resource.Style.collectionViewTheme))
@@ -60,10 +62,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_getItemsLayout = getItemsLayout ?? throw new ArgumentNullException(nameof(getItemsLayout));
 			CreateAdapter = getAdapter ?? throw new ArgumentNullException(nameof(getAdapter));
 
-			_emptyCollectionObserver = new DataChangeObserver(UpdateEmptyViewVisibility);
+			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
+		}
+
+		public override void SetAdapter(Adapter adapter)
+		{
+			base.SetAdapter(adapter);
+			_accessibilityMetadata?.InvalidateCache();
+		}
+
+		public override void SwapAdapter(Adapter adapter, bool removeAndRecycleExistingViews)
+		{
+			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
+			_accessibilityMetadata?.InvalidateCache();
 		}
 
 		protected override void OnAttachedToWindow()
@@ -156,6 +170,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Unhook whichever adapter is active
 				SetAdapter(null);
 
+				_accessibilityMetadata?.UnobserveAdapter(_emptyViewAdapter);
+				_accessibilityMetadata?.UnobserveAdapter(ItemsViewAdapter);
 				_emptyViewAdapter?.Dispose();
 				ItemsViewAdapter?.Dispose();
 			}
@@ -188,6 +204,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			ItemsView = newElement;
+
+			// Check the control instance: CollectionViewHandler uses ReorderableItemsView as TItemsView.
+			if (newElement is CollectionView && _accessibilityMetadata is null)
+			{
+				_accessibilityMetadata = new CollectionViewAccessibilityMetadata(this);
+				SetAccessibilityDelegateCompat(new CollectionViewAccessibilityDelegate(this, _accessibilityMetadata));
+				_accessibilityMetadata.ObserveAdapter(ItemsViewAdapter);
+				_accessibilityMetadata.ObserveAdapter(_emptyViewAdapter);
+			}
 
 			UpdateLayoutManager();
 
@@ -257,6 +282,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_emptyViewAdapter == null)
 				{
 					_emptyViewAdapter = new EmptyViewAdapter(ItemsView);
+					_accessibilityMetadata?.ObserveAdapter(_emptyViewAdapter);
 				}
 
 				if (ItemsView is StructuredItemsView structuredItemsView)
@@ -298,9 +324,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var previousLayoutDirection = LayoutDirection;
 			this.UpdateFlowDirection(ItemsView);
 
 			ReconcileFlowDirectionAndLayout();
+
+			if (LayoutDirection != previousLayoutDirection)
+			{
+				// Span offsets depend on direction and are cached on realized children.
+				InvalidateItemDecorations();
+			}
 		}
 
 		public virtual void UpdateAdapter()
@@ -308,15 +341,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldItemViewAdapter = ItemsViewAdapter;
 
 			_emptyCollectionObserver.Stop(oldItemViewAdapter);
+			_itemsUpdateScrollObserver.Stop(oldItemViewAdapter);
 
 			ItemsViewAdapter = CreateAdapter();
+			_accessibilityMetadata?.ObserveAdapter(ItemsViewAdapter);
 
 			(RecyclerViewScrollListener as RecyclerViewScrollListener<TItemsView, TItemsViewSource>)?.UpdateAdapter(ItemsViewAdapter);
 
 			if (GetAdapter() != _emptyViewAdapter)
 			{
-				_itemsUpdateScrollObserver.Stop(oldItemViewAdapter);
-
 				SetAdapter(null);
 
 				SwapAdapter(ItemsViewAdapter, true);
@@ -324,8 +357,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			UpdateEmptyView();
 
+			UpdateItemsUpdatingScrollMode();
+
 			_itemTouchHelperCallback?.SetAdapter(ItemsViewAdapter as IItemTouchHelperAdapter);
 
+			_accessibilityMetadata?.UnobserveAdapter(oldItemViewAdapter);
 			oldItemViewAdapter?.Dispose();
 		}
 
@@ -444,10 +480,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdateAdapter();
 
 			// Set up any properties which require observing data changes in the adapter
-			UpdateItemsUpdatingScrollMode();
-
 			UpdateEmptyView();
 			AddOrUpdateScrollListener();
+			UpdateItemsUpdatingScrollMode();
 			UpdateSnapBehavior();
 		}
 
@@ -456,9 +491,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsViewAdapter == null || ItemsView == null)
 				return;
 
-			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
+			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)
 			{
-				// Keeping the current items in view is the default, so we don't need to watch for data changes
+				ScrollHelper.AddScrollListener();
+			}
+			else
+			{
+				ScrollHelper.RemoveScrollListener();
+			}
+
+			if (ItemsView is CarouselView && ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
+			{
+				// CarouselView manages its position in response to collection changes.
 				_itemsUpdateScrollObserver.Stop(ItemsViewAdapter);
 			}
 			else
@@ -662,10 +706,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override bool OnTouchEvent(MotionEvent e)
 		{
-			// If ItemsView is disabled, don't handle touch events.
-			// But only when the ItemsView itself is explicitly disabled, not when it inherits
-			// IsEnabled=false from a parent (e.g. RefreshView.IsEnabled=false propagating down).
-			if (ItemsView?.IsEnabled == false && !ItemsView.IsExplicitlyEnabled)
+			// If ItemsView is disabled, don't handle touch events
+			if (ItemsView?.IsEnabled == false)
 			{
 				return false;
 			}
@@ -677,7 +719,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override bool DispatchTouchEvent(MotionEvent e)
 		{
-			if (ItemsView?.IsEnabled == false && !ItemsView.IsExplicitlyEnabled)
+			if (ItemsView?.IsEnabled == false)
 			{
 				return base.DispatchTouchEvent(e);
 			}
@@ -692,10 +734,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override bool OnInterceptTouchEvent(MotionEvent e)
 		{
-			// If ItemsView is disabled, intercept all touch events to prevent interactions.
-			// But only when the ItemsView itself is explicitly disabled, not when it inherits
-			// IsEnabled=false from a parent (e.g. RefreshView.IsEnabled=false propagating down).
-			if (ItemsView?.IsEnabled == false && !ItemsView.IsExplicitlyEnabled)
+			// If ItemsView is disabled, intercept all touch events to prevent interactions
+			if (ItemsView?.IsEnabled == false)
 			{
 				return true;
 			}
@@ -706,15 +746,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
 			base.OnLayout(changed, l, t, r, b);
-#pragma warning disable CS0618 // Obsolete
-			AViewCompat.SetClipBounds(this, new ARect(0, 0, Width, Height));
-#pragma warning restore CS0618 // Obsolete
-
+			ClipBounds = new ARect(0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
 			// to align the target item; if an adjustment is pending, execute it here.
 			// (Deliberately checking the private member here rather than the property accessor; the accessor will
 			// create a new ScrollHelper if needed, and there's no reason to do that until a Scroll is requested.)
 			_scrollHelper?.AdjustScroll();
+		}
+
+		protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+		{
+			base.OnSizeChanged(w, h, oldw, oldh);
+
+			// When the RecyclerView's size changes (e.g., after an orientation change while
+			// the CollectionView was not visible), we need to invalidate all visible item views
+			// to ensure they are re-measured with the new dimensions.
+			if (oldw > 0 && oldh > 0 && (Math.Abs(w - oldw) > 1 || Math.Abs(h - oldh) > 1))
+			{
+				InvalidateItemMeasures();
+			}
+		}
+
+		void InvalidateItemMeasures()
+		{
+			// Clear the adapter's static size cache (used by MeasureFirstItem strategy)
+			ItemsViewAdapter?.ClearMeasureCache();
+
+			// Force all visible children to invalidate their cached sizes and re-measure
+			for (int i = 0; i < ChildCount; i++)
+			{
+				if (GetChildAt(i) is ItemContentView itemContentView)
+				{
+					itemContentView.InvalidateCachedSize();
+					itemContentView.ForceLayout();
+				}
+			}
 		}
 
 		protected override void Dispose(bool disposing)
@@ -739,17 +805,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		class ParentScrollGestureDispatcher : IDisposable
 		{
 			readonly MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> _owner;
+			readonly DescendantDisallowInterceptListener _disallowInterceptListener;
 			readonly int[] _targetLocation = new int[2];
 			MotionEvent _downEvent;
 			AView _parentScrollTarget;
 			float _touchStartX;
 			float _touchStartY;
 			int? _scaledTouchSlop;
+			bool _descendantDisallowedIntercept;
 			GestureOwner _gestureOwner;
 
 			public ParentScrollGestureDispatcher(MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> owner)
 			{
 				_owner = owner;
+				_disallowInterceptListener = new DescendantDisallowInterceptListener(this);
+				_owner.AddOnItemTouchListener(_disallowInterceptListener);
 			}
 
 			public bool TryDispatchToParent(MotionEvent e, Func<MotionEvent, bool> dispatchToRecyclerView, out bool handled)
@@ -797,7 +867,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			public void Dispose()
 			{
+				_owner.RemoveOnItemTouchListener(_disallowInterceptListener);
+				_disallowInterceptListener.Dispose();
 				Reset();
+			}
+
+			public void RequestDisallowInterceptTouchEvent(bool disallowIntercept)
+			{
+				if (_gestureOwner != GestureOwner.Parent)
+				{
+					_descendantDisallowedIntercept = disallowIntercept;
+				}
 			}
 
 			void TrackDown(MotionEvent e)
@@ -852,6 +932,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (target is null)
 				{
 					return false;
+				}
+
+				var recyclerViewHandled = dispatchToRecyclerView(e);
+
+				if (_descendantDisallowedIntercept)
+				{
+					handled = recyclerViewHandled;
+					return true;
 				}
 
 				_parentScrollTarget = target;
@@ -942,6 +1030,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_owner.Parent?.RequestDisallowInterceptTouchEvent(false);
 				_parentScrollTarget = null;
+				_descendantDisallowedIntercept = false;
 				_gestureOwner = GestureOwner.Undecided;
 
 				if (_downEvent is not null)
@@ -962,6 +1051,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				RecyclerView,
 				Parent
 			}
+
+			sealed class DescendantDisallowInterceptListener : Java.Lang.Object, RecyclerView.IOnItemTouchListener
+			{
+				readonly ParentScrollGestureDispatcher _dispatcher;
+
+				public DescendantDisallowInterceptListener(ParentScrollGestureDispatcher dispatcher)
+				{
+					_dispatcher = dispatcher;
+				}
+
+				public bool OnInterceptTouchEvent(RecyclerView rv, MotionEvent e)
+				{
+					return false;
+				}
+
+				public void OnTouchEvent(RecyclerView rv, MotionEvent e)
+				{
+				}
+
+				public void OnRequestDisallowInterceptTouchEvent(bool disallowIntercept)
+				{
+					_dispatcher.RequestDisallowInterceptTouchEvent(disallowIntercept);
+				}
+			}
 		}
 
 		internal void UpdateEmptyViewVisibility()
@@ -980,7 +1093,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					itemCount++;
 			}
 
-			var showEmptyView = (ItemsView?.EmptyView is not null || ItemsView?.EmptyViewTemplate is not null) && ItemsViewAdapter.ItemCount == itemCount;
+			var sourceIsEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				&& ItemsViewAdapter.ItemsSource is ObservableGroupedSource groupedSource
+					? groupedSource.GroupCount == 0
+					: ItemsViewAdapter.ItemCount == itemCount;
+			var showEmptyView = (ItemsView?.EmptyView is not null || ItemsView?.EmptyViewTemplate is not null) && sourceIsEmpty;
 
 			var currentAdapter = GetAdapter();
 			if (showEmptyView && currentAdapter != _emptyViewAdapter)
@@ -1028,16 +1145,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		internal void AdjustScrollForItemUpdate()
+		internal void AdjustScrollForItemUpdate(bool itemsInserted)
 		{
 			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
-				ScrollTo(new ScrollToRequestEventArgs(GetLayoutManager().ItemCount, 0,
-					Microsoft.Maui.Controls.ScrollToPosition.MakeVisible, true));
+				var source = ItemsViewAdapter.ItemsSource;
+				int itemCount = source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
+
+				if (source is ObservableGroupedSource groupedSource)
+				{
+					itemCount = 0;
+					for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+					{
+						var group = groupedSource.GetGroupItemsViewSource(groupIndex);
+						itemCount += group.Count - (group.HasHeader ? 1 : 0) - (group.HasFooter ? 1 : 0);
+					}
+				}
+
+				if (itemCount > 0)
+				{
+					// A negative group index selects the flat data-index path without an item lookup.
+					ScrollTo(new ScrollToRequestEventArgs(itemCount - 1, -1,
+						Microsoft.Maui.Controls.ScrollToPosition.MakeVisible, true));
+				}
 			}
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)
 			{
 				ScrollHelper.UndoNextScrollAdjustment();
+			}
+			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
+				&& itemsInserted && ItemsView is not CarouselView)
+			{
+				if (GetLayoutManager().ItemCount > 0)
+				{
+					ScrollTo(new ScrollToRequestEventArgs(0, -1,
+						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
+				}
 			}
 		}
 
@@ -1068,8 +1211,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (RecyclerViewScrollListener == null)
 				return;
 
+			RemoveOnScrollListener(RecyclerViewScrollListener);
 			RecyclerViewScrollListener.Dispose();
-			ClearOnScrollListeners();
 			RecyclerViewScrollListener = null;
 		}
 	}
