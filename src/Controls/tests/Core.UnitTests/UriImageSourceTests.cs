@@ -123,6 +123,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task CancelReturnsTrueOnlyForLoadsWhoseResultIsNotUsed()
+		{
+			for (var i = 0; i < 500; i++)
+			{
+				var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+				var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var load = ((ILoaderUriImageSource)source).RunLoadAsync(token => release.Task.WaitAsync(token), CancellationToken.None);
+
+				// The load finishes while it is cancelled.
+				release.SetResult(1);
+				var cancelled = await source.Cancel();
+
+				if (cancelled)
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+				else
+					Assert.Equal(1, await load);
+			}
+		}
+
+		[Fact]
 		public async Task LoadsOfTheSameImageSourceDoNotCancelEachOther()
 		{
 			var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };

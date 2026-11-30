@@ -80,7 +80,10 @@ namespace Microsoft.Maui.Platform
 				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
 				{
 					onCancelled?.Invoke();
-					(image as IImageSourcePartLoadingCancelled)?.LoadingCancelled();
+
+					// Removing the image runs mappers, which may have started a newer load.
+					if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+						(image as IImageSourcePartLoadingCancelled)?.LoadingCancelled();
 				}
 
 				events?.LoadingCompleted(false);

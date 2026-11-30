@@ -134,20 +134,22 @@ namespace Microsoft.Maui.Controls
 				pending.Count++;
 			}
 
+			T result;
+			var cancelled = false;
 			try
 			{
 				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
 				// Resumes on the caller's context, like awaiting the load directly.
-				var result = await load(linked.Token);
-
-				// Cancelled after the load finished, but before its result was used.
-				linked.Token.ThrowIfCancellationRequested();
-				return result;
+				result = await load(linked.Token);
 			}
 			finally
 			{
 				lock (_loadsLock)
 				{
+					// Decided together with leaving the pending loads, so that Cancel() returns true only for loads it stopped
+					// (including one that finished, but whose result was not used yet).
+					cancelled = pending.Cancellation.IsCancellationRequested;
+
 					if (--pending.Count == 0)
 					{
 						if (_pendingLoads == pending)
@@ -156,6 +158,10 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+
+			if (cancelled)
+				throw new OperationCanceledException();
+			return result;
 		}
 
 		/// <summary>Cancels the loads of this image source that are in progress, if any.</summary>

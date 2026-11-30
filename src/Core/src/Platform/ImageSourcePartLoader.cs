@@ -90,6 +90,9 @@ namespace Microsoft.Maui.Platform
 
 			var token = SourceManager.BeginLoad();
 #if IOS || ANDROID || WINDOWS
+			// Unless it is kept, the image that is shown is released (or, on Android, removed) as the new load starts.
+			_isLoadedImageShown &= keepPrevious;
+
 			var fallbackGeneration = ++_fallbackGeneration;
 			CancelFallbacks();
 			var fallbackToken = (_fallbackCancellation = new CancellationTokenSource()).Token;
@@ -118,7 +121,6 @@ namespace Microsoft.Maui.Platform
 					RemoveOwnedImageFromView();
 					ReleaseOwnedResult();
 				}
-				_isLoadedImageShown &= keepPrevious;
 
 				// A kept image's replacement is set on the view by the loader itself, so the loader owns it from then on.
 				// It takes it over before the image is reported as loaded, which may start another load.
@@ -152,7 +154,22 @@ namespace Microsoft.Maui.Platform
 					? null
 					: _ => ShowFallbackAsync(errorSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => true, fallbackToken).FireAndForget();
 				var cancelledBySource = false;
-				Action onCancelled = () => cancelledBySource = true;
+				Action onCancelled = () =>
+				{
+					// The image source cancelled the load (for example UriImageSource.Cancel()). A kept image stays shown;
+					// otherwise nothing is shown, like after a failure without an error image (not the placeholder).
+					// Done before that is reported, which may start another load.
+					cancelledBySource = true;
+					_isLoadedImageShown = keepPrevious;
+					if (!keepPrevious)
+					{
+#if ANDROID
+						RemoveOwnedImageFromView();
+#endif
+						ReleaseOwnedResult();
+						Setter.SetImageSource(null);
+					}
+				};
 #endif
 
 #if IOS
@@ -197,17 +214,7 @@ namespace Microsoft.Maui.Platform
 
 				if (cancelledBySource)
 				{
-					// The image source cancelled the load (for example UriImageSource.Cancel()). A kept image stays shown;
-					// otherwise nothing is shown, like after a failure without an error image (not the placeholder).
-					if (!keepPrevious)
-					{
-#if ANDROID
-						RemoveOwnedImageFromView();
-#endif
-						Setter.SetImageSource(null);
-						ReleaseOwnedResult();
-					}
-					_isLoadedImageShown = keepPrevious;
+					// The image was already removed (see onCancelled).
 					SourceManager.CompleteLoad(null);
 					return;
 				}
@@ -358,6 +365,16 @@ namespace Microsoft.Maui.Platform
 			}
 
 			Setter.SetImageSource(image);
+			if (Setter.ImageSourcePart is { } part)
+			{
+#if ANDROID
+				if (platformView is global::Android.Widget.ImageView animatedView)
+					animatedView.UpdateIsAnimationPlaying(part);
+#elif IOS
+				if (platformView is UIKit.UIImageView animatedView)
+					animatedView.UpdateIsAnimationPlaying(part);
+#endif
+			}
 			_isLoadedImageShown = false;
 #if IOS
 			_decodedFor = null;
@@ -468,8 +485,13 @@ namespace Microsoft.Maui.Platform
 			if (window is null || window.Bounds.Width <= 0 || window.Bounds.Height <= 0)
 				return null;
 
-			// A window (on Mac Catalyst) can grow up to the size of its screen.
-			var area = forFallback && window.WindowScene?.Screen is { } screen ? screen.Bounds.Size : window.Bounds.Size;
+			// A window (on Mac Catalyst) can grow up to the size of its screen, which may also be rotated.
+			var area = window.Bounds.Size;
+			if (forFallback && window.WindowScene?.Screen is { } screen)
+			{
+				var screenSize = Math.Max(screen.Bounds.Width, screen.Bounds.Height);
+				area = new CoreGraphics.CGSize(screenSize, screenSize);
+			}
 			var width = Math.Max(Math.Max(area.Width, window.Bounds.Width), bounds.Width);
 			var height = Math.Max(Math.Max(area.Height, window.Bounds.Height), bounds.Height);
 			return new ImageDecodeOptions(width * density, height * density, image.Aspect, isViewSizeKnown: forFallback);

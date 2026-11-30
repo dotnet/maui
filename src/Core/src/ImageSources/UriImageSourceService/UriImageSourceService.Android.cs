@@ -143,6 +143,9 @@ namespace Microsoft.Maui
 
 		async Task<IImageSourceServiceResult?> LoadDownloadedDrawableAsync(IUriImageSource imageSource, ImageView imageView, CancellationToken cancellationToken)
 		{
+			// Read on the calling thread: the image source may be a bindable object.
+			var uri = imageSource.Uri;
+
 			try
 			{
 				// Like starting a Glide load, stop any previous load into this view (for example a recycled cell)
@@ -172,13 +175,16 @@ namespace Microsoft.Maui
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				Logger?.LogWarning(ex, "Unable to load image uri '{Uri}'.", imageSource.Uri.OriginalString);
+				Logger?.LogWarning(ex, "Unable to load image uri '{Uri}'.", uri?.OriginalString);
 				throw;
 			}
 		}
 
 		async Task<IImageSourceServiceResult<Drawable>?> GetDownloadedDrawableAsync(IUriImageSource imageSource, Context context, int width, int height, CancellationToken cancellationToken)
 		{
+			// Read on the calling thread: the image source may be a bindable object.
+			var uri = imageSource.Uri;
+
 			try
 			{
 				var image = await LoadFileAsync(imageSource, cancellationToken);
@@ -201,7 +207,7 @@ namespace Microsoft.Maui
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				Logger?.LogWarning(ex, "Unable to load image uri '{Uri}'.", imageSource.Uri.OriginalString);
+				Logger?.LogWarning(ex, "Unable to load image uri '{Uri}'.", uri?.OriginalString);
 				throw;
 			}
 		}
