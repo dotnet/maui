@@ -1,0 +1,232 @@
+using System;
+using System.CodeDom.Compiler;
+using System.Collections.Generic;
+using System.Linq;
+using System.Xml;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Microsoft.Maui.Controls.SourceGen;
+
+static class EventTriggerSourceGen
+{
+	static readonly XmlName EventName = new("", "Event");
+	static readonly XmlName TargetTypeName = new("", "TargetType");
+
+	public static bool TryCreate(
+		ElementNode node,
+		ITypeSymbol type,
+		IndentedTextWriter writer,
+		IDictionary<INode, ILocalValue> variables,
+		SourceGenContext context)
+	{
+		var eventTriggerType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.EventTrigger");
+		if (eventTriggerType is null || !type.Equals(eventTriggerType, SymbolEqualityComparer.Default))
+			return false;
+
+		if (!node.Properties.TryGetValue(EventName.LocalName, out var eventNode, out var eventPropertyName)
+			|| eventNode is not ValueNode { Value: string eventName }
+			|| string.IsNullOrEmpty(eventName))
+		{
+			ReportFallback(node, context, string.Empty, "the Event property is not a literal value");
+			return false;
+		}
+
+		if (!TryResolveTargetType(node, context, out var targetType) || targetType is null)
+		{
+			ReportFallback(node, context, eventName, "the event target type is not known at compile time");
+			return false;
+		}
+
+		if (!TryResolveEvent(targetType, eventName, context, out var eventSymbol))
+		{
+			ReportFallback(node, context, eventName, $"event '{targetType.ToFQDisplayString()}.{eventName}' is not accessible");
+			return false;
+		}
+
+		var delegateType = eventSymbol.Type as INamedTypeSymbol;
+		var invoke = delegateType?.DelegateInvokeMethod;
+		if (invoke is null
+			|| invoke.ReturnsByRef
+			|| invoke.ReturnsByRefReadonly
+			|| invoke.ReturnType.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer
+			|| eventSymbol.AddMethod is null
+			|| eventSymbol.RemoveMethod is null
+			|| invoke.Parameters.Any(parameter => !TryGetParameterPrefix(parameter.RefKind, out _)
+				|| parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer))
+		{
+			ReportFallback(node, context, eventName, $"delegate '{eventSymbol.Type.ToFQDisplayString()}' has an unsupported signature");
+			return false;
+		}
+
+		var targetTypeName = targetType.ToFQDisplayString();
+		var eventHandlerTypeName = delegateType!.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		var eventMemberName = GeneratorHelpers.EscapeIdentifier(eventSymbol.Name);
+		var eventReceiver = eventSymbol.IsStatic
+			? eventSymbol.ContainingType.ToFQDisplayString()
+			: "target";
+		var variableName = NamingHelpers.CreateUniqueVariableName(context, type);
+
+		writer.WriteLine($"var {variableName} = global::Microsoft.Maui.Controls.EventTrigger.Create<{targetTypeName}, {eventHandlerTypeName}>(");
+		writer.Indent++;
+		writer.WriteLine($"{SymbolDisplay.FormatLiteral(eventName, true)},");
+		writer.WriteLine($"static (target, handler) => {eventReceiver}.{eventMemberName} += handler,");
+		writer.WriteLine($"static (target, handler) => {eventReceiver}.{eventMemberName} -= handler,");
+		WriteHandlerFactory(writer, invoke, eventHandlerTypeName);
+		writer.WriteLine(eventSymbol.IsStatic ? "true);" : "false);");
+		writer.Indent--;
+
+		variables[node] = new LocalVariable(type, variableName);
+		if (!node.SkipProperties.Contains(eventPropertyName))
+			node.SkipProperties.Add(eventPropertyName);
+		node.RegisterSourceInfo(context, writer);
+		return true;
+	}
+
+	static bool TryResolveTargetType(ElementNode node, SourceGenContext context, out INamedTypeSymbol? targetType)
+	{
+		targetType = null;
+		var targetOwner = node.Parent switch
+		{
+			ListNode listNode => listNode.Parent as ElementNode,
+			ElementNode elementNode => elementNode,
+			_ => null,
+		};
+		if (targetOwner is null)
+			return false;
+
+		if (targetOwner.IsStyle(context))
+			return TryResolveStyleTargetType(targetOwner, context, out targetType);
+
+		if (targetOwner is RootNode)
+		{
+			targetType = context.RootType as INamedTypeSymbol;
+			return targetType is not null && InheritsFromBindableObject(targetType, context);
+		}
+
+		if (!targetOwner.XmlType.TryResolveTypeSymbol(
+				null,
+				context.Compilation,
+				context.XmlnsCache,
+				context.TypeCache,
+				out var ownerType)
+			|| ownerType is null
+			|| !InheritsFromBindableObject(ownerType, context))
+		{
+			return false;
+		}
+
+		targetType = ownerType;
+		return true;
+	}
+
+	static bool TryResolveStyleTargetType(ElementNode styleNode, SourceGenContext context, out INamedTypeSymbol? targetType)
+	{
+		for (var current = context; current is not null; current = current.ParentContext)
+		{
+			if (current.Types.TryGetValue(styleNode, out var type) && type is INamedTypeSymbol namedType)
+			{
+				targetType = namedType;
+				return InheritsFromBindableObject(targetType, context);
+			}
+		}
+
+		if (!styleNode.Properties.TryGetValue(TargetTypeName.LocalName, out var targetTypeNode))
+		{
+			targetType = null;
+			return false;
+		}
+
+		switch (targetTypeNode)
+		{
+			case ValueNode { Value: string targetTypeName }:
+				{
+					var targetTypeXml = TypeArgumentsParser.ParseSingle(targetTypeName, styleNode.NamespaceResolver, targetTypeNode as IXmlLineInfo);
+					if (targetTypeXml.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out targetType))
+						return targetType is not null && InheritsFromBindableObject(targetType, context);
+					return false;
+				}
+			case ElementNode targetTypeElement:
+				for (var current = context; current is not null; current = current.ParentContext)
+				{
+					if (current.Types.TryGetValue(targetTypeElement, out var type) && type is INamedTypeSymbol namedType)
+					{
+						targetType = namedType;
+						return InheritsFromBindableObject(targetType, context);
+					}
+				}
+				break;
+		}
+
+		targetType = null;
+		return false;
+	}
+
+	static bool TryResolveEvent(
+		ITypeSymbol targetType,
+		string eventName,
+		SourceGenContext context,
+		out IEventSymbol eventSymbol)
+	{
+		eventSymbol = targetType.GetAllEvents(eventName, context)
+			.FirstOrDefault(candidate =>
+				candidate.CanBeReferencedByName
+				&& candidate.AddMethod is not null
+				&& candidate.RemoveMethod is not null
+				&& context.Compilation.IsSymbolAccessibleWithin(candidate, context.RootType)
+				&& candidate.Type is INamedTypeSymbol { DelegateInvokeMethod: not null })!;
+		return eventSymbol is not null;
+	}
+
+	static bool InheritsFromBindableObject(ITypeSymbol type, SourceGenContext context)
+	{
+		var bindableObjectType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		return bindableObjectType is not null && type.InheritsFrom(bindableObjectType, context);
+	}
+
+	static void WriteHandlerFactory(IndentedTextWriter writer, IMethodSymbol invoke, string eventHandlerTypeName)
+	{
+		var parameters = new List<string>(invoke.Parameters.Length);
+		for (var index = 0; index < invoke.Parameters.Length; index++)
+		{
+			var parameter = invoke.Parameters[index];
+			TryGetParameterPrefix(parameter.RefKind, out var prefix);
+			var parameterType = parameter.Type.ToFQDisplayStringWithNullability();
+			parameters.Add($"{prefix}{parameterType} __eventArg{index}");
+		}
+
+		writer.WriteLine($"static invoke => ({eventHandlerTypeName})(({string.Join(", ", parameters)}) =>");
+		using (PrePost.NewBlock(writer, begin: "{", end: "}),"))
+		{
+			for (var index = 0; index < invoke.Parameters.Length; index++)
+				if (invoke.Parameters[index].RefKind == RefKind.Out)
+					writer.WriteLine($"__eventArg{index} = default!;");
+
+			writer.WriteLine("invoke();");
+			if (!invoke.ReturnsVoid)
+				writer.WriteLine("return default!;");
+		}
+	}
+
+	static bool TryGetParameterPrefix(RefKind refKind, out string prefix)
+	{
+		prefix = refKind switch
+		{
+			RefKind.None => "",
+			RefKind.Ref => "ref ",
+			RefKind.RefReadOnlyParameter => "ref readonly ",
+			RefKind.Out => "out ",
+			RefKind.In => "in ",
+			_ => "",
+		};
+		return refKind is RefKind.None or RefKind.Ref or RefKind.RefReadOnlyParameter or RefKind.Out or RefKind.In;
+	}
+
+	static void ReportFallback(ElementNode node, SourceGenContext context, string eventName, string reason)
+		=> context.ReportDiagnostic(Diagnostic.Create(
+			Descriptors.EventTriggerReflectionFallback,
+			LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, node, "EventTrigger"),
+			string.IsNullOrEmpty(eventName) ? "(dynamic)" : eventName,
+			reason));
+}

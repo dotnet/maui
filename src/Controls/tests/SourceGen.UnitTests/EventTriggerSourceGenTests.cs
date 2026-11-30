@@ -1,0 +1,203 @@
+using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.SourceGen;
+using Xunit;
+
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
+
+namespace Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
+
+public class EventTriggerSourceGenTests
+{
+	record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string TrimmableStyles = "true")
+		: AdditionalFile(
+			Text: SourceGeneratorDriver.ToAdditionalText(Path, Content),
+			Kind: "Xaml",
+			RelativePath: RelativePath ?? Path,
+			TargetPath: null,
+			ManifestResourceName: null,
+			TargetFramework: null,
+			NoWarn: null,
+			TrimmableStyles: TrimmableStyles);
+
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public void GeneratesExactDelegateSubscriptionsForAllKnownTargets(string trimmableStyles)
+	{
+		var targetCode =
+"""
+#nullable enable
+namespace Test;
+
+public delegate bool ComplexEventHandler(int number, ref readonly long token, ref string text, out int result);
+
+public class EventTarget : global::Microsoft.Maui.Controls.View
+{
+	public event ComplexEventHandler? Complex;
+	public static event global::System.EventHandler? StaticChanged;
+}
+
+public class DerivedEventTarget : global::Microsoft.Maui.Controls.View
+{
+	public event global::System.EventHandler? Changed;
+}
+
+public class ShadowingEventTarget : DerivedEventTarget
+{
+	public new event global::System.Action? Changed;
+}
+
+public class GenericEventTarget<T> : global::Microsoft.Maui.Controls.View
+{
+	public event global::System.Action<T, T, T>? Triplet;
+}
+
+public sealed class TestAction : global::Microsoft.Maui.Controls.TriggerAction<global::Microsoft.Maui.Controls.BindableObject>
+{
+	protected override void Invoke(global::Microsoft.Maui.Controls.BindableObject sender)
+	{
+	}
+}
+
+public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPage
+{
+}
+""";
+
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<ContentPage.Resources>
+		<Style TargetType="local:EventTarget">
+			<Style.Triggers>
+				<EventTrigger Event="Complex">
+					<local:TestAction />
+				</EventTrigger>
+			</Style.Triggers>
+		</Style>
+		<Style TargetType="{x:Type local:GenericEventTarget(x:String)}">
+			<Style.Triggers>
+				<EventTrigger Event="Triplet">
+					<local:TestAction />
+				</EventTrigger>
+			</Style.Triggers>
+		</Style>
+	</ContentPage.Resources>
+	<ContentPage.Triggers>
+		<EventTrigger Event="Appearing">
+			<local:TestAction />
+		</EventTrigger>
+	</ContentPage.Triggers>
+	<VerticalStackLayout>
+		<local:EventTarget>
+			<local:EventTarget.Triggers>
+				<EventTrigger Event="StaticChanged">
+					<local:TestAction />
+				</EventTrigger>
+			</local:EventTarget.Triggers>
+		</local:EventTarget>
+		<local:ShadowingEventTarget>
+			<local:ShadowingEventTarget.Triggers>
+				<EventTrigger Event="Changed">
+					<local:TestAction />
+				</EventTrigger>
+			</local:ShadowingEventTarget.Triggers>
+		</local:ShadowingEventTarget>
+	</VerticalStackLayout>
+</ContentPage>
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(targetCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml, TrimmableStyles: trimmableStyles));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		var generatedCode = GetGeneratedCode(result);
+		Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::Test.ComplexEventHandler>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("ref readonly long __eventArg1", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("ref string __eventArg2", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("out int __eventArg3", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("__eventArg3 = default!;", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("return default!;", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("global::Test.EventTarget.StaticChanged += handler", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("global::Test.EventTarget.StaticChanged -= handler", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("true);", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("EventTrigger.Create<global::Test.GenericEventTarget<string>, global::System.Action<string, string, string>>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("EventTrigger.Create<global::Test.TestPage, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("EventTrigger.Create<global::Test.ShadowingEventTarget, global::System.Action>", generatedCode, StringComparison.Ordinal);
+		Assert.DoesNotContain("var eventTrigger = new global::Microsoft.Maui.Controls.EventTrigger();", generatedCode, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void RuntimeStyleTargetFallsBackToMutableEventTrigger()
+	{
+		var targetCode =
+"""
+namespace Test;
+
+public class EventTarget : global::Microsoft.Maui.Controls.View
+{
+	public event global::System.EventHandler StaticChanged;
+}
+
+public static class EventTypes
+{
+	public static readonly global::System.Type EventTarget = typeof(global::Test.EventTarget);
+}
+
+public sealed class TestAction : global::Microsoft.Maui.Controls.TriggerAction<global::Microsoft.Maui.Controls.BindableObject>
+{
+	protected override void Invoke(global::Microsoft.Maui.Controls.BindableObject sender)
+	{
+	}
+}
+""";
+
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<ContentPage.Resources>
+		<Style x:Key="RuntimeStyle" TargetType="{x:Static local:EventTypes.EventTarget}">
+			<Style.Triggers>
+				<EventTrigger Event="StaticChanged">
+					<local:TestAction />
+				</EventTrigger>
+			</Style.Triggers>
+		</Style>
+	</ContentPage.Resources>
+</ContentPage>
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(targetCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		var generatedCode = GetGeneratedCode(result);
+		Assert.Contains("var eventTrigger = new global::Microsoft.Maui.Controls.EventTrigger();", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("eventTrigger.Event = \"StaticChanged\";", generatedCode, StringComparison.Ordinal);
+		Assert.DoesNotContain("EventTrigger.Create<global::Test.EventTarget", generatedCode, StringComparison.Ordinal);
+	}
+
+	static string GetGeneratedCode(GeneratorDriverRunResult result)
+		=> result.GeneratedTrees
+			.Single(tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal))
+			.GetText()
+			.ToString();
+}

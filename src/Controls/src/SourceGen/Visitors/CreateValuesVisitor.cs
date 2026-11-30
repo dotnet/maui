@@ -53,6 +53,9 @@ class CreateValuesVisitor : IXamlNodeVisitor
 			return;
 		}
 
+		if (EventTriggerSourceGen.TryCreate(node, type, writer, variables, Context))
+			return;
+
 		// Handle Style with trimmable constructor
 		if (Context.ProjectItem.TrimmableStyles && node.IsStyle(Context) && TryCreateTrimmableStyle(node, writer, variables, compilation, xmlnsCache, Context))
 		{

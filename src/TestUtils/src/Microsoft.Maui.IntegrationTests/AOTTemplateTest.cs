@@ -36,6 +36,7 @@ public class AOTTemplateTest : BaseTemplateTests
 		Assert.True(DotnetInternal.New(id, projectDir, framework.Split('-')[0], output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
+		AddEventTriggerAotSmoke(projectDir);
 
 		var extendedBuildProps = isWindowsFramework
 			? PrepareNativeAotBuildPropsWindows(runtimeIdentifier)
@@ -95,6 +96,7 @@ public class AOTTemplateTest : BaseTemplateTests
 		Assert.True(DotnetInternal.New(id, projectDir, framework.Split('-')[0], output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
+		AddEventTriggerAotSmoke(projectDir);
 
 		var extendedBuildProps = isWindowsFramework
 			? PrepareNativeAotBuildPropsWindows(runtimeIdentifier)
@@ -143,6 +145,28 @@ public class AOTTemplateTest : BaseTemplateTests
 				? BuildWarningsUtilities.ExpectedNativeAOTWarningsWindows
 				: BuildWarningsUtilities.ExpectedNativeAOTWarnings;
 		actualWarnings.AssertWarnings(expectedWarnings);
+	}
+
+	static void AddEventTriggerAotSmoke(string projectDir)
+	{
+		var mainPage = Path.Combine(projectDir, "MainPage.xaml");
+		FileUtilities.ReplaceInFile(
+			mainPage,
+			"<ScrollView>",
+			"""
+			<ContentPage.Triggers>
+				<EventTrigger Event="Appearing" />
+			</ContentPage.Triggers>
+			<ContentPage.Resources>
+				<Style TargetType="Button">
+					<Style.Triggers>
+						<EventTrigger Event="Clicked" />
+					</Style.Triggers>
+				</Style>
+			</ContentPage.Resources>
+
+			<ScrollView>
+			""");
 	}
 
 	private List<string> PrepareNativeAotBuildProps()

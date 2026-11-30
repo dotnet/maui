@@ -386,3 +386,4 @@ Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen(object? part, str
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
 virtual Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>.Invoke(TSource source, ref Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) -> void
+~static Microsoft.Maui.Controls.EventTrigger.Create<TTarget, TEventHandler>(string eventName, System.Action<TTarget, TEventHandler> addHandler, System.Action<TTarget, TEventHandler> removeHandler, System.Func<System.Action, TEventHandler> createHandler, bool isStaticEvent = false) -> Microsoft.Maui.Controls.EventTrigger

@@ -414,6 +414,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor EventTriggerReflectionFallback = new DiagnosticDescriptor(
+			id: "MAUIX2026",
+			title: "EventTrigger uses runtime reflection",
+			messageFormat: "EventTrigger event '{0}' cannot use source-generated subscription because {1}. The trigger will use runtime reflection and may be incompatible with trimming or NativeAOT.",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor QueryPropertyConflictsWithIQueryAttributable = new DiagnosticDescriptor(
 			id: "MAUI1201",
 			title: "Use a single query parameter handling mechanism",
