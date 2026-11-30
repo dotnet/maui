@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -15,13 +16,21 @@ public class BindingSourceGenerator : IIncrementalGenerator
 {
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
+		var bindingInterceptorsEnabled = context.AnalyzerConfigOptionsProvider
+			.Select(static (options, _) => IsBindingInterceptorsEnabled(options.GlobalOptions));
+
 		var bindingsWithDiagnostics = context.SyntaxProvider.CreateSyntaxProvider(
 			predicate: static (node, _) => IsSetBindingMethod(node) || IsCreateMethod(node),
 			transform: static (ctx, t) => GetBindingForGeneration(ctx, t)
 		)
 		.WithTrackingName(TrackingNames.BindingsWithDiagnostics);
 
-		context.RegisterSourceOutput(bindingsWithDiagnostics, (spc, bindingWithDiagnostic) =>
+		var enabledBindingsWithDiagnostics = bindingsWithDiagnostics
+			.Combine(bindingInterceptorsEnabled)
+			.Where(static input => input.Right)
+			.Select(static (input, _) => input.Left);
+
+		context.RegisterSourceOutput(enabledBindingsWithDiagnostics, (spc, bindingWithDiagnostic) =>
 		{
 			foreach (var diagnostic in bindingWithDiagnostic.Diagnostics)
 			{
@@ -29,12 +38,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			}
 		});
 
-		var bindings = bindingsWithDiagnostics
+		var bindings = enabledBindingsWithDiagnostics
 			.Where(static binding => !binding.HasDiagnostics)
 			.Select(static (binding, t) => binding.Value)
 			.WithTrackingName(TrackingNames.Bindings);
 
-		context.RegisterPostInitializationOutput(spc =>
+		context.RegisterPostInitializationOutput(static spc =>
 		{
 			spc.AddSource("GeneratedBindingInterceptorsCommon.g.cs", BindingCodeWriter.GenerateCommonCode());
 		});
@@ -60,6 +69,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			spc.AddSource(hintName, code);
 		});
 	}
+
+	static bool IsBindingInterceptorsEnabled(AnalyzerConfigOptions options) =>
+		!options.TryGetValue("build_property._MauiBindingInterceptorsSupport", out var value)
+		|| !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
 
 	private static string CreateHintName(string stableLocationId, SimpleLocation location)
 	{
