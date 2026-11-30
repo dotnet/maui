@@ -754,7 +754,13 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
+#if WINDOWS
+					// WinUI completes navigation inside Loaded; avoid running window closure or
+					// another navigation inline in that native callback.
+					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+#else
 					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
+#endif
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)
@@ -836,7 +842,13 @@ namespace Microsoft.Maui.Controls
 				},
 				deferNavigatedTo ? null : () =>
 				{
-					SendNavigated(null, navigationType);
+					// This initial navigation is for visiblePage. A navigation started meanwhile (a push made right after
+					// the handler connected) has already made another page current and sends that page's NavigatedTo
+					// itself, once its own navigation completes; reading CurrentPage here would raise it early instead.
+					if (ReferenceEquals(CurrentPage, visiblePage))
+					{
+						SendNavigated(null, navigationType);
+					}
 				})
 				.FireAndForget(Handler);
 			}

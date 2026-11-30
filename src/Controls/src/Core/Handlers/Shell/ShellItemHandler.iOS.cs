@@ -155,6 +155,7 @@ namespace Microsoft.Maui.Controls.Handlers
             CurrentRenderer = null;
             _currentSection = null;
             _displayedPage = null;
+            _moreNavigationDelegate?.Detach();
             _moreNavigationDelegate = null;
             _appearanceTracker?.Dispose();
             _appearanceTracker = null;
@@ -383,7 +384,10 @@ namespace Microsoft.Maui.Controls.Handlers
                 CurrentRenderer = renderer;
             }
 
-            if (ReferenceEquals(value, _tabBarController.MoreNavigationController))
+            // Programmatic selection reports the overflow section's controller even though UIKit displays it in More.
+            if (ReferenceEquals(value, _tabBarController.MoreNavigationController)
+                || (value is not null && _tabBarController.ViewControllers is { Length: > 5 } controllers
+                    && Array.IndexOf(controllers, value) >= 4))
             {
                 _moreNavigationDelegate ??= new MoreNavigationDelegate(this);
                 _tabBarController.MoreNavigationController.Delegate = _moreNavigationDelegate;
@@ -414,7 +418,7 @@ namespace Microsoft.Maui.Controls.Handlers
         /// <summary>
         /// Keeps <see cref="ShellItem.CurrentItem"/> in sync for MoreNavigationController selections.
         /// </summary>
-        sealed class MoreNavigationDelegate : UINavigationControllerDelegate
+        internal sealed class MoreNavigationDelegate : UINavigationControllerDelegate
         {
             readonly WeakReference<ShellItemHandler> _handlerRef;
 
@@ -423,8 +427,78 @@ namespace Microsoft.Maui.Controls.Handlers
                 _handlerRef = new WeakReference<ShellItemHandler>(handler);
             }
 
+            Microsoft.Maui.Platform.NavigationTransitionDriver? _transitionDriver;
+
+            /// <summary>Whether the More controller's current push or pop runs a page transition (set while UIKit asks for
+            /// the animator, so it is known as soon as PushViewController/PopViewController returns).</summary>
+            internal bool RunsPageTransition { get; private set; }
+
+            internal void ResetPageTransition() => RunsPageTransition = false;
+
+            /// <summary>Stops following the More controller's swipe-back. Call when the delegate is dropped.</summary>
+            internal void Detach() => _transitionDriver?.Detach();
+
+            // The More controller pushes the overflow section's pages itself, so page transitions are resolved here.
+            [Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
+            [Preserve(Conditional = true)]
+            public new IUIViewControllerAnimatedTransitioning GetAnimationControllerForOperation(UINavigationController navigationController, UINavigationControllerOperation operation, UIViewController fromViewController, UIViewController toViewController)
+            {
+                if (!_handlerRef.TryGetTarget(out var handler) || ((IElementHandler)handler).VirtualView is not ShellItem)
+                {
+                    return null!;
+                }
+
+                if (_transitionDriver is null)
+                {
+                    _transitionDriver = new Microsoft.Maui.Platform.NavigationTransitionDriver(navigationController);
+                    _transitionDriver.AttachInteractivePop();
+                }
+
+                var section = handler.CurrentRenderer?.ShellSection;
+                var animator = _transitionDriver.GetAnimationController(
+                    section as IView,
+                    operation,
+                    PageForViewController(section, handler.CurrentRenderer, fromViewController),
+                    PageForViewController(section, handler.CurrentRenderer, toViewController));
+                RunsPageTransition = animator is not null;
+                return animator!;
+            }
+
+            [Export("navigationController:interactionControllerForAnimationController:")]
+            [Preserve(Conditional = true)]
+            public new IUIViewControllerInteractiveTransitioning GetInteractionControllerForAnimationController(UINavigationController navigationController, IUIViewControllerAnimatedTransitioning animationController)
+                => _transitionDriver?.GetInteractionController()!;
+
+            static Page? PageForViewController(ShellSection? section, IShellSectionRenderer? renderer, UIViewController viewController)
+            {
+                if (section is null)
+                {
+                    return null;
+                }
+
+                // The section's own mapping knows its root view controller (which shows the current content page, and is
+                // what the More controller has on its stack) and the trackers of pages already taken off the stack.
+                var sectionHandler = renderer as ShellSectionHandler ?? (renderer as ShellSectionHandler.ShellSectionHandlerAdapter)?.Handler;
+                if (sectionHandler is not null)
+                {
+                    return ((Microsoft.Maui.Platform.INavigationManagerDelegate)sectionHandler).GetViewForViewController(viewController) as Page;
+                }
+
+                foreach (var page in section.Stack)
+                {
+                    if (page?.Handler is IPlatformViewHandler { ViewController: var vc } && vc == viewController)
+                    {
+                        return page;
+                    }
+                }
+
+                return null;
+            }
+
             public override void DidShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
             {
+                _transitionDriver?.TransitionEnded();
+
                 if (!_handlerRef.TryGetTarget(out var handler))
                 {
                     return;

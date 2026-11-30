@@ -29,6 +29,18 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 	/// </summary>
 	internal Histogram<int>? ArrangeHistogram { get; private set; }
 
+	/// <summary>
+	/// Gets a value indicating whether any measure metric is currently being listened to.
+	/// </summary>
+	internal bool IsMeasureEnabled =>
+		MeasureCounter?.Enabled == true || MeasureHistogram?.Enabled == true;
+
+	/// <summary>
+	/// Gets a value indicating whether any arrange metric is currently being listened to.
+	/// </summary>
+	internal bool IsArrangeEnabled =>
+		ArrangeCounter?.Enabled == true || ArrangeHistogram?.Enabled == true;
+
 	/// <inheritdoc/>
 	public void Create(Meter meter)
 	{

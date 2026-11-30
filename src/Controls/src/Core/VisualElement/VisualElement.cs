@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -515,7 +515,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		readonly Dictionary<Size, SizeRequest> _measureCache = new Dictionary<Size, SizeRequest>();
+		// Only used by the legacy (obsolete) measure path, so it is created lazily
+		Dictionary<Size, SizeRequest> _measureCache;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		int _batched;
@@ -1247,7 +1248,7 @@ namespace Microsoft.Maui.Controls
 		SizeRequest GetSizeRequest(double widthConstraint, double heightConstraint)
 		{
 			var constraintSize = new Size(widthConstraint, heightConstraint);
-			if (_measureCache.TryGetValue(constraintSize, out SizeRequest cachedResult))
+			if (_measureCache is not null && _measureCache.TryGetValue(constraintSize, out SizeRequest cachedResult))
 				return cachedResult;
 
 			double widthRequest = WidthRequest;
@@ -1290,7 +1291,7 @@ namespace Microsoft.Maui.Controls
 			var r = new SizeRequest(request, minimum);
 
 			if (r.Request.Width > 0 && r.Request.Height > 0)
-				_measureCache[constraintSize] = r;
+				(_measureCache ??= new Dictionary<Size, SizeRequest>())[constraintSize] = r;
 
 			return r;
 		}
@@ -1561,7 +1562,7 @@ namespace Microsoft.Maui.Controls
 
 		private protected void InvalidateMeasureCache()
 		{
-			_measureCache.Clear();
+			_measureCache?.Clear();
 		}
 
 		/// <inheritdoc/>
@@ -2289,6 +2290,11 @@ namespace Microsoft.Maui.Controls
 			// during an arrange pass, which indicates the actual width and height of the platform element.
 			// Changes to WidthRequestProperty and HeightRequestProperty will propagate to the handler via the `OnRequestChanged` method.
 			if (valueChanged && this.Batched && (property == HeightProperty.PropertyName || property == WidthProperty.PropertyName))
+				return;
+
+			// While the animation engine applies one frame to this element, transform updates are coalesced
+			// (see VisualElement.Animations.cs). Only the engine sets this; every other write is unchanged.
+			if (valueChanged && _animationFrameDepth > 0 && DeferTransformUpdate(property))
 				return;
 
 			base.UpdateHandlerValue(property, valueChanged);
