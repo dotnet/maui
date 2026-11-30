@@ -603,6 +603,74 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ProgrammaticFallbackKeyCommandsSkipDisabledRowsAndNavigateSubmenu()
+		{
+			if ((!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15)) ||
+				OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			SetupBuilder();
+			var clicks = 0;
+			var leaf = new MenuFlyoutItem { Text = "Run", Command = new Command(() => clicks++) };
+			var submenu = new MenuFlyoutSubItem { Text = "Submenu" };
+			submenu.Add(new MenuFlyoutItem { Text = "Nested action" });
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout
+			{
+				leaf, new MenuFlyoutItem { Text = "Disabled", IsEnabled = false },
+				new MenuFlyoutSeparator(), new MenuFlyoutItem { Text = "Also disabled", IsEnabled = false }, submenu
+			});
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var presenting = GetContextFlyoutPresentingController(handler.PlatformView);
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					await AssertEventually(() => presenting.PresentedViewController is UINavigationController);
+					var navigation = Assert.IsType<UINavigationController>(presenting.PresentedViewController);
+					var root = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+					await AssertEventually(() => root.IsFirstResponder);
+					SendKey(root, UIKeyCommand.DownArrow);
+					AssertSelection(root, 0, 0);
+					SendKey(root, UIKeyCommand.DownArrow);
+					AssertSelection(root, 1, 1);
+					SendKey(root, UIKeyCommand.UpArrow);
+					AssertSelection(root, 0, 0);
+					SendKey(root, UIKeyCommand.DownArrow);
+					SendKey(root, UIKeyCommand.RightArrow);
+					var nested = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+					Assert.NotSame(root, nested);
+					Assert.Equal("Submenu", nested.Title);
+					SendKey(nested, UIKeyCommand.LeftArrow);
+					Assert.Same(root, navigation.TopViewController);
+
+					if (root.TableView.IndexPathForSelectedRow is { } selected)
+						root.TableView.DeselectRow(selected, false);
+					SendKey(root, UIKeyCommand.DownArrow);
+					AssertSelection(root, 0, 0);
+					SendKey(root, "\r");
+					await AssertEventually(() => clicks == 1 && presenting.PresentedViewController is null);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+			});
+
+			static void SendKey(UITableViewController page, string input)
+			{
+				var command = Assert.Single(page.KeyCommands, command => (string)command.Input == input && command.ModifierFlags == 0);
+				Assert.True(UIApplication.SharedApplication.SendAction(command.Action, page, command, null));
+			}
+
+			static void AssertSelection(UITableViewController page, int section, int row)
+			{
+				using var expected = NSIndexPath.FromRowSection(row, section);
+				Assert.Equal(expected, page.TableView.IndexPathForSelectedRow);
+			}
+		}
+
+		[Fact]
 		public async Task ProgrammaticNativeMenuRefreshesMutatedFileSource()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
