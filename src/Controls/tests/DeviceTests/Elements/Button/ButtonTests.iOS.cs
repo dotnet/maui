@@ -54,7 +54,10 @@ namespace Microsoft.Maui.DeviceTests
 			protected override UIButton CreatePlatformView()
 			{
 				var button = base.CreatePlatformView();
-				button.Configuration = UIButtonConfiguration.BorderedButtonConfiguration;
+				var configuration = UIButtonConfiguration.BorderedButtonConfiguration;
+				configuration.ImagePlacement = NSDirectionalRectEdge.Trailing;
+				configuration.ImagePadding = 24;
+				button.Configuration = configuration;
 				return button;
 			}
 		}
@@ -151,6 +154,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #endif
+		[Fact]
+		public async Task DisconnectRestoresOwnedNativeAlignment()
+		{
+			var button = new Button { Text = "Title", FlowDirection = FlowDirection.LeftToRight };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				var originalHorizontal = platform.HorizontalAlignment;
+				var originalVertical = platform.VerticalAlignment;
+				var originalTitle = platform.TitleLabel.TextAlignment;
+				button.HorizontalTextAlignment = TextAlignment.End;
+				button.VerticalTextAlignment = TextAlignment.End;
+				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Equal(originalHorizontal, platform.HorizontalAlignment);
+				Assert.Equal(originalVertical, platform.VerticalAlignment);
+				Assert.Equal(originalTitle, platform.TitleLabel.TextAlignment);
+			});
+		}
+
+		[Fact]
+		public async Task ConfiguredImagePreservesNativeDefaultsWithoutExplicitContentLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Button, ConfiguredAlignmentButtonHandler>()));
+			var button = new Button { Text = "Native title", ImageSource = "red.png", Padding = new Thickness(40) };
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0);
+				var bounds = new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height);
+				var layout = (ICrossPlatformLayout)button;
+				layout.CrossPlatformArrange(bounds);
+				var nativeInsets = platform.Configuration.ContentInsets;
+				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
+				Assert.Equal(24d, (double)platform.Configuration.ImagePadding);
+
+				button.HorizontalTextAlignment = TextAlignment.Start;
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(new NSDirectionalEdgeInsets(40, 40, 40, 40), platform.Configuration.ContentInsets);
+				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
+
+				button.ClearValue(Button.HorizontalTextAlignmentProperty);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(nativeInsets, platform.Configuration.ContentInsets);
+				Assert.Equal(24d, (double)platform.Configuration.ImagePadding);
+			});
+		}
+
 		[Theory]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Left, false)]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Right, false)]

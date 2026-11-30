@@ -195,27 +195,43 @@ namespace Microsoft.Maui.Controls
 			button.Handler?.UpdateValue(nameof(HorizontalTextAlignment));
 			button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
 
-			if (image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle))
+			bool imageGroup = image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle);
+			if (platformButton.Configuration is not null)
 			{
-				if (platformButton.Configuration is { } configuration)
+				if (button.Handler is ButtonHandler handler)
 				{
-					var imagePlacement = layout.Position switch
+					(NSDirectionalRectEdge, nfloat)? imageLayout = null;
+					NSDirectionalEdgeInsets? insets = null;
+					if (imageGroup && button.IsSetExplicitly(ContentLayoutProperty))
 					{
-						ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
-						ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
-						ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
-						_ => NSDirectionalRectEdge.Bottom
-					};
-					if (configuration.ImagePlacement != imagePlacement || configuration.ImagePadding != spacing)
-					{
-						configuration.ImagePlacement = imagePlacement;
-						configuration.ImagePadding = spacing;
-						platformButton.Configuration = configuration;
+						var placement = layout.Position switch
+						{
+							ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
+							ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
+							ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
+							_ => NSDirectionalRectEdge.Bottom
+						};
+						imageLayout = (placement, spacing);
 					}
-
-					return;
+					if (imageGroup && (button.IsSetExplicitly(HorizontalTextAlignmentProperty) || button.IsSetExplicitly(VerticalTextAlignmentProperty)))
+					{
+						var configuredPadding = button.Padding.IsNaN ? ButtonHandler.DefaultPadding : button.Padding;
+						var rtl = platformButton.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+						insets = new NSDirectionalEdgeInsets(
+							(nfloat)(configuredPadding.Top + borderWidth), (nfloat)((rtl ? configuredPadding.Right : configuredPadding.Left) + borderWidth),
+							(nfloat)(configuredPadding.Bottom + borderWidth), (nfloat)((rtl ? configuredPadding.Left : configuredPadding.Right) + borderWidth));
+					}
+					handler.UpdateConfiguredContentLayout(platformButton, imageLayout, insets);
 				}
+				return;
+			}
 
+			if (button.Handler is ButtonHandler legacyHandler)
+			{
+				legacyHandler.UpdateConfiguredContentLayout(platformButton, null, null);
+			}
+			if (imageGroup)
+			{
 				var padding = button.Padding;
 				if (padding.IsNaN)
 				{
