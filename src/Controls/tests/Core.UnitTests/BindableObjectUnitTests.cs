@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Maui.Controls.Internals;
@@ -422,6 +423,60 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			mock.Other = true;
 
 			Assert.True(vm.Boolean);
+		}
+
+		[Fact]
+		public void PropertyChangedExceptionDiscardsQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "throws")
+				{
+					mock.Text = "abandoned";
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "throws");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "throws", "fresh" }, notifications);
+		}
+
+		[Fact]
+		public void ExceptionWhileDrainingDiscardsRemainingQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "initial")
+				{
+					mock.Text = "throws";
+					mock.Text = "abandoned";
+				}
+				else if (mock.Text == "throws")
+				{
+					throw new InvalidOperationException("The delayed write failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "initial");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "initial", "throws", "fresh" }, notifications);
 		}
 
 		[Fact]

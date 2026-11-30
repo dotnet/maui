@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -56,6 +57,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public int TrackPropertyChangedOnPropertyChangedCount { get; private set; }
 		public int TrackPropertyChangedUpdateHandlerValueCount { get; private set; }
 
+		public void RaiseTrackPropertyChanged() => OnPropertyChanged(TrackPropertyChangedDelegateProperty.PropertyName);
+
 		private static void OnTrackPropertyChangedDelegate(BindableObject bindable, object oldValue, object newValue)
 		{
 			((TestElement)bindable).TrackPropertyChangedDelegateCount++;
@@ -88,6 +91,95 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ElementTests
 		: BaseTestFixture
 	{
+		sealed class TrackingElementHandler : ElementHandler<TestElement, object>
+		{
+			static readonly IPropertyMapper<TestElement, TrackingElementHandler> Mapper =
+				new PropertyMapper<TestElement, TrackingElementHandler>(ElementMapper)
+				{
+					[TestElement.TrackPropertyChangedDelegateProperty.PropertyName] = (handler, _) => handler.UpdateCount++
+				};
+
+			public TrackingElementHandler() : base(Mapper)
+			{
+			}
+
+			public int UpdateCount { get; set; }
+
+			protected override object CreatePlatformElement() => new object();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NotificationExceptionDoesNotSuppressLaterHandlerUpdate(bool throwInPropertyCallback)
+		{
+			var element = new TestElement();
+			var handler = new TrackingElementHandler();
+			handler.SetVirtualView(element);
+			handler.UpdateCount = 0;
+			bool shouldThrow = true;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (shouldThrow && !throwInPropertyCallback && e.PropertyName == TestElement.TrackPropertyChangedDelegateProperty.PropertyName)
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+			};
+			element.TrackPropertyChanged += (_, _) =>
+			{
+				if (shouldThrow && throwInPropertyCallback && element.TrackPropertyChangedDelegateCount > 0)
+					throw new InvalidOperationException("The bindable property callback failed.");
+			};
+
+			Assert.Throws<InvalidOperationException>(() => element.TrackPropertyChangedDelegate = 1);
+			Assert.Equal(0, handler.UpdateCount);
+
+			shouldThrow = false;
+			element.RaiseTrackPropertyChanged();
+
+			Assert.Equal(1, handler.UpdateCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NestedClearPreservesOuterPendingHandlerUpdate(bool throwDuringClear)
+		{
+			var element = new TestElement();
+			var handler = new TrackingElementHandler();
+			handler.SetVirtualView(element);
+			handler.UpdateCount = 0;
+			bool handlingOuterNotification = false;
+			bool clearing = false;
+			int nestedUpdates = throwDuringClear ? 0 : 1;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != TestElement.TrackPropertyChangedDelegateProperty.PropertyName)
+					return;
+
+				if (clearing && throwDuringClear)
+					throw new InvalidOperationException("The nested notification failed.");
+
+				if (handlingOuterNotification)
+					return;
+
+				handlingOuterNotification = true;
+				clearing = true;
+				if (throwDuringClear)
+					Assert.Throws<InvalidOperationException>(() => element.ClearValue(TestElement.TrackPropertyChangedDelegateProperty));
+				else
+					element.ClearValue(TestElement.TrackPropertyChangedDelegateProperty);
+				clearing = false;
+
+				Assert.Equal(nestedUpdates, handler.UpdateCount);
+				element.RaiseTrackPropertyChanged();
+				Assert.Equal(nestedUpdates, handler.UpdateCount);
+			};
+
+			element.TrackPropertyChangedDelegate = 1;
+			Assert.Equal(nestedUpdates + 1, handler.UpdateCount);
+
+			element.RaiseTrackPropertyChanged();
+			Assert.Equal(nestedUpdates + 2, handler.UpdateCount);
+		}
 
 		[Fact]
 		public void ValidateHandleUpdatesHappenAfterPropertyChangedDelegate()
