@@ -714,9 +714,10 @@ static class SetPropertyHelpers
 			// Both must be collections, or both must be non-collections
 			if (fromIsCollection == toIsCollection)
 			{
-				// Same inheritance chain or one is an interface. An element created in XAML has exactly its
-				// declared type, so when it is a collection class that doesn't implement the target collection
-				// interface (e.g. a Layout for an IList<View>) it is an item to add, not a value to cast.
+				// Same inheritance chain or one is an interface. An element constructed in XAML, without a factory
+				// method or markup extension, has exactly its declared type, so when it is a collection class that
+				// doesn't implement the target collection interface (e.g. a Layout for an IList<View>) it is an item
+				// to add, not a value to cast.
 				if (fromType.InheritsFrom(toType, context) ||
 					toType.InheritsFrom(fromType, context) ||
 					(toType.TypeKind == TypeKind.Interface && !(fromIsCollection && IsElementOfType(valueNode, fromType, context) && !fromType.Implements(toType))) ||
@@ -732,8 +733,10 @@ static class SetPropertyHelpers
 
 	static bool IsElementOfType(INode? node, ITypeSymbol type, SourceGenContext context)
 		=> node is ElementNode elementNode
+			&& !elementNode.Properties.ContainsKey(XmlName.xFactoryMethod)
 			&& elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
-			&& SymbolEqualityComparer.Default.Equals(elementType, type);
+			&& SymbolEqualityComparer.Default.Equals(elementType, type)
+			&& !elementType.IsValueProvider(context, out _, out _, out _, out _);
 
 	static void Set(IndentedTextWriter writer, ILocalValue parentVar, string localName, INode node, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
