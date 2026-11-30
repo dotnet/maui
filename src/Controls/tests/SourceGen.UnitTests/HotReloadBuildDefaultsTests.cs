@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
+[Trait("Category", "LongRunning")]
 public class HotReloadBuildDefaultsTests
 {
 	[Theory]
@@ -21,30 +22,25 @@ public class HotReloadBuildDefaultsTests
 	[InlineData("Debug", "<EnableMauiIncrementalHotReload>false</EnableMauiIncrementalHotReload>", "true", "false")]
 	public async Task LateOverridesAgreeWithRuntimeSwitch(string configuration, string overrides, string enabled, string incremental)
 	{
-		var repository = new DirectoryInfo(AppContext.BaseDirectory);
-		while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "global.json")))
-			repository = repository.Parent;
-		Assert.NotNull(repository);
-
 		var directory = Path.Combine(Path.GetTempPath(), $"maui-hot-reload-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directory);
 		try
 		{
 			var coreDirectory = Path.Combine(directory, "core");
 			Directory.CreateDirectory(coreDirectory);
-			foreach (var file in Directory.GetFiles(Path.Combine(repository.FullName, "src/Core/src/nuget/buildTransitive"), "*.targets"))
+			foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "BuildTargets", "Core"), "*.targets"))
 				File.Copy(file, Path.Combine(coreDirectory, Path.GetFileName(file)));
 			// Bundled versions are generated at pack time and do not affect Hot Reload evaluation.
 			await File.WriteAllTextAsync(Path.Combine(coreDirectory, "Microsoft.Maui.Core.BundledVersions.targets"),
 				"<Project />", TestContext.Current.CancellationToken);
 			var core = Path.Combine(coreDirectory, "Microsoft.Maui.Core.targets");
-			var controls = Path.Combine(repository.FullName, "src/Controls/src/Build.Tasks/nuget/buildTransitive/netstandard2.0/Microsoft.Maui.Controls.Build.Tasks.targets");
+			var controls = Path.Combine(AppContext.BaseDirectory, "BuildTargets", "Controls", "Microsoft.Maui.Controls.Build.Tasks.targets");
 			var project = Path.Combine(directory, "Test.csproj");
 			await File.WriteAllTextAsync(project, $"""
 				<Project>
 				  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 				  <PropertyGroup>
-				    <TargetFramework>net12.0</TargetFramework>
+				    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
 				    <Configuration>{configuration}</Configuration>
 				  </PropertyGroup>
 				  <Import Project="{core}" />
@@ -55,10 +51,9 @@ public class HotReloadBuildDefaultsTests
 			await File.WriteAllTextAsync(Path.Combine(directory, "Directory.Build.targets"),
 				$"<Project><PropertyGroup>{overrides}</PropertyGroup></Project>", TestContext.Current.CancellationToken);
 
-			var dotnet = Path.Combine(repository.FullName, ".dotnet", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
-			var start = new ProcessStartInfo(File.Exists(dotnet) ? dotnet : "dotnet")
+			var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
 			{
-				WorkingDirectory = repository.FullName,
+				WorkingDirectory = AppContext.BaseDirectory,
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,
 			};
@@ -67,7 +62,15 @@ public class HotReloadBuildDefaultsTests
 			using var process = Process.Start(start)!;
 			var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
 			var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-			await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+			try
+			{
+				await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+			}
+			finally
+			{
+				if (!process.HasExited)
+					process.Kill(entireProcessTree: true);
+			}
 			var text = await output;
 			Assert.True(process.ExitCode == 0, text + await error);
 			using var json = JsonDocument.Parse(text);
