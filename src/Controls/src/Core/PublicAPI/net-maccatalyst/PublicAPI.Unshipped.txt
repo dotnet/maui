@@ -382,7 +382,6 @@ Microsoft.Maui.Controls.Label.IsTextSelectable.set -> void
 ~Microsoft.Maui.Controls.Style.LazyInitialization.set -> void
 ~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, (TProperty value, bool success)> getter, System.Action<TSource, TProperty> setter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners
-Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen(object? part, string! propertyName) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen<T>(T part, string! propertyName) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
