@@ -48,7 +48,9 @@ public class XamlGeneratorBenchmarks
 	GeneratorDriver _xamlEditDriver = null!;
 	GeneratorDriver _bodyEditDriver = null!;
 	GeneratorDriver _signatureEditDriver = null!;
+	GeneratorDriver _inheritedDataTypeDriver = null!;
 	AdditionalFile[] _files = null!;
+	AdditionalFile[] _inheritedDataTypeFiles = null!;
 	AdditionalFile _currentXamlFile = null!;
 	Compilation _currentBodyCompilation = null!;
 	Compilation _currentSignatureCompilation = null!;
@@ -61,12 +63,16 @@ public class XamlGeneratorBenchmarks
 		_files = Enumerable.Range(0, FileCount)
 			.Select(index => CreateXamlFile(index, "Initial"))
 			.ToArray();
+		_inheritedDataTypeFiles = Enumerable.Range(0, FileCount)
+			.Select(CreateInheritedDataTypeXamlFile)
+			.ToArray();
 		var helperTree = CSharpSyntaxTree.ParseText(
 			"public class Helper { public void Work() { var value = 1; } }",
 			path: "Helper.cs");
 		var pageTree = CSharpSyntaxTree.ParseText(
 			string.Concat(Enumerable.Range(0, FileCount)
-				.Select(index => $"namespace Test {{ public partial class Page{index} {{ }} }}")),
+				.Select(index => $"namespace Test {{ public partial class Page{index} {{ }} }}"))
+				+ " namespace Test { public sealed class ViewModel { public string Name { get; set; } = \"Name\"; } }",
 			path: "Pages.cs");
 		_compilation = CreateMauiCompilation().AddSyntaxTrees(helperTree, pageTree);
 
@@ -74,6 +80,7 @@ public class XamlGeneratorBenchmarks
 		_xamlEditDriver = CreateDriver(_files).RunGenerators(_compilation);
 		_bodyEditDriver = CreateDriver(_files).RunGenerators(_compilation);
 		_signatureEditDriver = CreateDriver(_files).RunGenerators(_compilation);
+		_inheritedDataTypeDriver = CreateDriver(_inheritedDataTypeFiles).RunGenerators(_compilation);
 		_currentXamlFile = _files[0];
 		_currentBodyCompilation = _compilation;
 		_currentSignatureCompilation = _compilation;
@@ -82,6 +89,10 @@ public class XamlGeneratorBenchmarks
 	[Benchmark(Baseline = true)]
 	public void Cold()
 		=> _ = CreateDriver(_files).RunGenerators(_compilation).GetRunResult();
+
+	[Benchmark]
+	public void ColdWithInheritedXDataType()
+		=> _ = CreateDriver(_inheritedDataTypeFiles).RunGenerators(_compilation).GetRunResult();
 
 	[Benchmark]
 	public void Unchanged()
@@ -136,6 +147,7 @@ public class XamlGeneratorBenchmarks
 		Validate(_xamlEditDriver);
 		Validate(_bodyEditDriver);
 		Validate(_signatureEditDriver);
+		Validate(_inheritedDataTypeDriver);
 	}
 
 	static GeneratorDriver CreateDriver(AdditionalFile[] files)
@@ -164,6 +176,28 @@ public class XamlGeneratorBenchmarks
 			$"Page{index}.xaml",
 			$"Page{index}.xaml",
 			$"Test.Page{index}.xaml",
+			"net12.0",
+			null);
+
+	static AdditionalFile CreateInheritedDataTypeXamlFile(int index)
+		=> new(
+			ToAdditionalText($"DataTypePage{index}.xaml",
+				$$"""
+				<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				             xmlns:local="clr-namespace:Test"
+				             x:Class="Test.Page{{index}}"
+				             x:DataType="local:ViewModel">
+					<VerticalStackLayout>
+						{{string.Concat(Enumerable.Range(0, ElementsPerFile).Select(static _ => "\n\t\t\t\t<Label Text=\"{Binding Name}\" />"))}}
+						<Button Text="End" />
+					</VerticalStackLayout>
+				</ContentPage>
+				"""),
+			"Xaml",
+			$"DataTypePage{index}.xaml",
+			$"DataTypePage{index}.xaml",
+			$"Test.DataTypePage{index}.xaml",
 			"net12.0",
 			null);
 

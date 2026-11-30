@@ -74,6 +74,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_itemContentView.RealizeContent(View, itemsView);
 
 				_selectedTemplate = template;
+
+				// The new content isn't selected yet, and its visual states decide whether the item view shows the
+				// default selection color.
+				InvalidateIsSelected();
 			}
 
 			_itemContentView.HandleItemSizingStrategy(reportMeasure, size);

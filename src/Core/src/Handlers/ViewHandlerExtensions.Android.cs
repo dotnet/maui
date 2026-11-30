@@ -130,7 +130,7 @@ namespace Microsoft.Maui
 
 			platformView.Layout(left, top, right, bottom);
 
-			viewHandler.Invoke(nameof(IView.Frame), frame);
+			Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
 		}
 
 		/// <summary>

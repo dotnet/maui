@@ -180,7 +180,8 @@ namespace Microsoft.Maui
 				{
 					isCurrent = true;
 					_sourceLoad = null;
-					_sourceResult = result;
+					if (result is not null)
+						_sourceResult = result;
 					IsResolutionDependent = isResolutionDependent;
 					CurrentResolution = currentResolution;
 				}
@@ -214,6 +215,49 @@ namespace Microsoft.Maui
 #endif
 
 			return false;
+		}
+
+		/// <summary>
+		/// Records the result of the load that is in progress as soon as its image is shown, so that a load that is
+		/// started before it completes releases (or keeps) it.
+		/// </summary>
+		public bool TrySetResult(IDisposable result, CancellationToken token)
+		{
+			lock (_lock)
+			{
+				if (_sourceLoad?.Token != token)
+					return false;
+
+				_sourceResult = result;
+				return true;
+			}
+		}
+
+		/// <summary>
+		/// Takes the result of the completed load, so that starting the next load does not release it.
+		/// </summary>
+		public IDisposable? DetachResult()
+		{
+			lock (_lock)
+			{
+				var result = _sourceResult;
+				_sourceResult = null;
+				return result;
+			}
+		}
+
+		/// <summary>
+		/// Replaces the result of the completed load with another image of the same source (for example decoded at a larger size).
+		/// </summary>
+		public void ReplaceResult(IDisposable result)
+		{
+			IDisposable? previous;
+			lock (_lock)
+			{
+				previous = _sourceResult;
+				_sourceResult = result;
+			}
+			previous?.Dispose();
 		}
 
 		public void Reset()

@@ -1612,6 +1612,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, vm.ListenerCount);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ValueThatCannotNotifyRemovesHandlerAtItsPosition(bool failFirstRemoval)
+		{
+			var child = new Node { Name = "child" };
+			var vm = new Node { Child = child };
+			var observeChild = true;
+			var binding = new TypedBinding<Node, string?>(
+				static source => (source.Child?.Name, true),
+				null,
+				listenerCount: 2,
+				(Node source, ref TypedBindingListeners listeners) =>
+				{
+					listeners.Listen(source, nameof(Node.Child));
+					if (observeChild)
+						listeners.Listen(source.Child, nameof(Node.Name));
+					else
+						listeners.Listen(new Frame { Child = source.Child }, nameof(Frame.Child));
+				});
+			var bindable = Bind(binding, vm);
+			Assert.Equal(1, child.ListenerCount);
+
+			if (failFirstRemoval)
+				child.BeforeUnsubscribe = () =>
+				{
+					child.BeforeUnsubscribe = null;
+					throw new InvalidOperationException("Event removal failed");
+				};
+
+			observeChild = false;
+			vm.Raise(nameof(Node.Child));
+
+			if (failFirstRemoval)
+			{
+				Assert.Equal(1, child.Unsubscribes);
+				Assert.Equal(1, child.ListenerCount);
+				vm.Raise(nameof(Node.Child));
+				Assert.Equal(2, child.Unsubscribes);
+			}
+
+			Assert.Equal(0, child.ListenerCount);
+			Assert.Equal(1, vm.ListenerCount);
+			GC.KeepAlive(bindable);
+		}
+
 		[Fact]
 		public void LegacyNullHandlerKeepsTheFollowingPositions()
 		{

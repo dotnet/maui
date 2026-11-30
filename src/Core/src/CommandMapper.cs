@@ -211,6 +211,33 @@ namespace Microsoft.Maui
 			action?.Invoke(viewHandler, virtualView, args);
 		}
 
+		/// <summary>
+		/// Invokes the command for <paramref name="key"/> like <see cref="Invoke"/> does, but boxes <paramref name="args"/>
+		/// only if the command might read them: while it runs as built in, <paramref name="argsIgnoringCommand"/>, a
+		/// framework command that ignores its arguments, gets <see langword="null"/> instead.
+		/// </summary>
+		internal void InvokeBoxingArgsIfRead<TArgs>(IElementHandler viewHandler, IElement virtualView, string key, TArgs args, FrameworkCell? argsIgnoringCommand)
+			where TArgs : struct
+		{
+			if (!viewHandler.CanInvokeMappers())
+				return;
+
+			var action = GetCommandDirect(key);
+			if (action is null)
+				return;
+
+			if (argsIgnoringCommand is not null && argsIgnoringCommand.RunsBuiltIn(action))
+				action(viewHandler, virtualView, null);
+			else
+				action(viewHandler, virtualView, args);
+		}
+
+		/// <summary>
+		/// Gets the built-in framework command for <paramref name="key"/>, or <see langword="null"/> if this mapper has none.
+		/// </summary>
+		internal FrameworkCell? GetFrameworkCell(string key) =>
+			_frameworkCells is not null && _frameworkCells.TryGetValue(key, out var cell) ? cell : null;
+
 		public virtual Command? GetCommand(string key)
 		{
 			// A customized key holds the registration that includes the app customizations recorded so far.
@@ -248,17 +275,26 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// A built-in framework command of a sealed mapper, changed in place by lazy framework remaps.
 		/// </summary>
-		sealed class FrameworkCell
+		internal sealed class FrameworkCell
 		{
+			readonly Command _builtIn;
 			volatile Command _current;
 
 			public FrameworkCell(Command command)
 			{
+				_builtIn = command;
 				_current = command;
 				Mapping = (handler, view, args) => _current(handler, view, args);
 			}
 
 			public Command Mapping { get; }
+
+			/// <summary>
+			/// Gets whether invoking <paramref name="command"/> runs this framework command as it was built in, that is,
+			/// <paramref name="command"/> is this command and no lazy framework remap has changed it.
+			/// </summary>
+			public bool RunsBuiltIn(Command command) =>
+				ReferenceEquals(command, Mapping) && ReferenceEquals(_current, _builtIn);
 
 			public void Modify(Func<Command?, Command> modification) =>
 				_current = modification(_current);
