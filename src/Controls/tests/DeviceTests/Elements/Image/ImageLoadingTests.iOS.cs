@@ -208,7 +208,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var red = CreateLargePng();
-			var blue = CreateLargePng(UIColor.Blue);
+			var blue = CreateLargePng(blue: true);
 			var serveBlue = false;
 			_server.Respond(_ => LargePng(serveBlue ? blue : red));
 			var image = CreateSizedImage(new UriImageSource { Uri = RedUri }, 30, 20, Aspect.AspectFit);
@@ -293,16 +293,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		/// <summary>Creates a PNG of 1200x800 pixels by default (red by default).</summary>
-		static byte[] CreateLargePng(UIColor color = null, int width = LargeWidth, int height = LargeHeight)
+		/// <remarks>Uses Core Graphics and Image I/O, which (unlike UIKit) can be used on any thread.</remarks>
+		static byte[] CreateLargePng(bool blue = false, int width = LargeWidth, int height = LargeHeight)
 		{
-			var format = new UIGraphicsImageRendererFormat { Scale = 1 };
-			var renderer = new UIGraphicsImageRenderer(new CGSize(width, height), format);
-			using var image = renderer.CreateImage(context =>
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using var context = new CGBitmapContext(null, width, height, 8, width * 4, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+			context.SetFillColor(blue ? 0 : 1, 0, blue ? 1 : 0, 1);
+			context.FillRect(new CGRect(0, 0, width, height));
+			using var cgImage = context.ToImage();
+
+			var data = new Foundation.NSMutableData();
+			using (var destination = ImageIO.CGImageDestination.Create(data, "public.png", 1))
 			{
-				(color ?? UIColor.Red).SetFill();
-				context.FillRect(new CGRect(0, 0, width, height));
-			});
-			return image.AsPNG().ToArray();
+				destination.AddImage(cgImage);
+				destination.Close();
+			}
+			return data.ToArray();
 		}
 	}
 }
