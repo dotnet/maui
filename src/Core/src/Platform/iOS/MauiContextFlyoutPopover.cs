@@ -83,6 +83,7 @@ namespace Microsoft.Maui.Platform
 			if (controller.IsBeingPresented || controller.IsBeingDismissed || controller.ModalPresentationStyle == UIModalPresentationStyle.Popover)
 				throw new InvalidOperationException("A context flyout cannot be presented while another popover or presentation transition is active.");
 
+			MenuFlyoutSubItemHandler.RefreshContextChildren(flyout, context);
 			var sections = CreateSections(flyout, context);
 			if (sections.Count == 0)
 				throw new InvalidOperationException("The attached context flyout must contain an action, not only separators.");
@@ -323,12 +324,6 @@ namespace Microsoft.Maui.Platform
 				}
 
 				var itemHandler = element.ToHandler(context);
-				if (itemHandler is MenuFlyoutSubItemHandler subItem)
-					subItem.RefreshContextMetadata();
-				// Leaf source changes already run their mapper. Replaying it here could erase a custom image.
-				else if (itemHandler is MenuFlyoutItemHandler menuItem)
-					menuItem.TryRefreshContextPlatformView();
-
 				var mappedElement = itemHandler.PlatformView;
 				if (mappedElement is UIAction { Attributes: var attributes } &&
 					(attributes & UIMenuElementAttributes.Hidden) != 0)

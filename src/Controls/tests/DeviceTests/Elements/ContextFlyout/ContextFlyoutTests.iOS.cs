@@ -1376,6 +1376,71 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FirstGestureMenuUsesLatestNestedChildren(bool reopenWithRenamedSubmenus)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var old = new MenuFlyoutItem { Text = "Old" };
+			var inner = new MenuFlyoutSubItem { Text = "Inner" };
+			inner.Add(old);
+			var outer = new MenuFlyoutSubItem { Text = "Outer" };
+			outer.Add(inner);
+			var flyout = new MenuFlyout { outer };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var view = handler.PlatformView;
+				var controller = GetContextFlyoutPresentingController(view);
+				async Task OpenAndClose()
+				{
+					try
+					{
+						FlyoutBase.ShowContextFlyout(label);
+						Assert.Single(view.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+					}
+					finally
+					{
+						ProgrammaticContextFlyoutPresenter.Remove(view);
+					}
+					await AssertEventually(() => !view.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any() &&
+						controller.PresentedViewController is null);
+				}
+
+				await OpenAndClose();
+				var outerHandler = outer.Handler;
+				var innerHandler = inner.Handler;
+				Assert.NotNull(outerHandler);
+				Assert.NotNull(innerHandler);
+				Assert.True(inner.Remove(old));
+				inner.Add(new MenuFlyoutItem { Text = "New" });
+				if (reopenWithRenamedSubmenus)
+				{
+					outer.Text = "Updated outer";
+					inner.Text = "Updated inner";
+					await OpenAndClose();
+				}
+
+				var interaction = Assert.Single(view.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				var outerMenu = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				var innerMenu = Assert.IsType<UIMenu>(Assert.Single(outerMenu.Children));
+				Assert.Equal(outer.Text, outerMenu.Title);
+				Assert.Equal(inner.Text, innerMenu.Title);
+				Assert.Equal("New", Assert.IsType<UIAction>(Assert.Single(innerMenu.Children)).Title);
+				Assert.Same(outerHandler, outer.Handler);
+				Assert.Same(innerHandler, inner.Handler);
+				GC.KeepAlive(old);
+			});
+		}
+
 		[Fact]
 		public async Task MenuBarRestoresAcceleratorInMovedContextSubmenu()
 		{
