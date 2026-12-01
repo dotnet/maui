@@ -63,8 +63,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <summary>Gets the initial value for the input field.</summary>
 		public string InitialValue { get; }
 
-		/// <summary>Gets the one-time initial selection, or null for platform-specific default behavior.</summary>
-		/// <remarks>Android, iOS, and Mac Catalyst preserve native selection behavior for null; Windows places the caret at the end.</remarks>
+		/// <summary>Gets the one-time initial selection, or null to keep native selection behavior.</summary>
 		public PromptTextSelection InitialSelection { get; }
 
 		/// <summary>Gets the maximum input length, or -1 for no limit.</summary>
