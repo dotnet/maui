@@ -13,6 +13,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SwitchHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MaterialSwitchUsesCustomTrackTintWhileDisabled(bool isOn) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var platformView = CreateMaterialSwitch(MauiContext.Context!);
+				var customColor = ContrastingTrackColor(platformView, isOn, enabled: false);
+				var oppositeTint = GetTrackTint(platformView, !isOn, enabled: false);
+				var view = new SwitchStub { IsOn = isOn, TrackColor = customColor };
+				platformView.UpdateIsOn(view);
+				platformView.UpdateTrackColor(view);
+
+				platformView.Enabled = false;
+				Assert.Equal(customColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn, enabled: false));
+				Assert.Equal(oppositeTint, GetTrackTint(platformView, !isOn, enabled: false));
+
+				var newColor = ContrastingTrackColor(platformView, isOn, enabled: false);
+				view.TrackColor = newColor;
+				platformView.UpdateTrackColor(view);
+				Assert.Equal(newColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn, enabled: false));
+				Assert.Equal(oppositeTint, GetTrackTint(platformView, !isOn, enabled: false));
+			});
+
+		static MaterialSwitch CreateMaterialSwitch(global::Android.Content.Context context) =>
+			new(MauiMaterialContextThemeWrapper.Create(context, useMaterial3: true));
+
+		static Color ContrastingTrackColor(MaterialSwitch platformView, bool isOn, bool enabled = true) =>
+			GetTrackTint(platformView, isOn, enabled) == AColor.Red.ToArgb() ? Graphics.Colors.Blue : Graphics.Colors.Red;
+
+		static int GetTrackTint(MaterialSwitch platformView, bool isOn, bool enabled = true)
+		{
+			const int enabledState = global::Android.Resource.Attribute.StateEnabled;
+			const int checkedState = global::Android.Resource.Attribute.StateChecked;
+			int[] states = enabled
+				? (isOn ? [enabledState, checkedState] : [enabledState])
+				: (isOn ? [checkedState] : []);
+			var tint = platformView.TrackTintList;
+			Assert.NotNull(tint);
+			return tint.GetColorForState(states, AColor.Transparent);
+		}
+
 		[Fact]
 		public Task MaterialSwitchKeepsCustomOnTintWhenTurningOffWithoutOffColor() =>
 			InvokeOnMainThreadAsync(() =>
