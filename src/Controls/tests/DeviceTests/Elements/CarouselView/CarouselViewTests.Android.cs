@@ -199,7 +199,7 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifyIndexlessCollectionChange(2, "C", 2, replacement, items =>
 			{
 				if (replaceRange)
-					items.ReplaceRange(2, replacement, "Y");
+					items.ReplaceRange(2, 2, replacement, "Y");
 				else
 					items.Replace(2, replacement);
 			});
@@ -208,11 +208,19 @@ namespace Microsoft.Maui.DeviceTests
 		public Task IndexlessInsertionPreservesCurrentItem()
 			=> VerifyIndexlessCollectionChange(1, "B", 2, "B", items => items.InsertFirst("X"));
 
-		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change)
+		[Fact]
+		public Task AmbiguousIndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "B", 3, "B", items => items.InsertFirst("A"), "A", "A", "B", "C");
+
+		[Fact]
+		public Task UnequalIndexlessReplacementPreservesPositionAndUpdatesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
+
+		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
 		{
 			SetupBuilder();
 
-			var items = new IndexlessCarouselItems();
+			var items = new IndexlessCarouselItems(initialItems.Length == 0 ? new[] { "A", "B", "C", "D" } : initialItems);
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -246,9 +254,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class IndexlessCarouselItems : IEnumerable<string>, INotifyCollectionChanged
+		sealed class IndexlessCarouselItems(string[] items) : IEnumerable<string>, INotifyCollectionChanged
 		{
-			readonly List<string> _items = new() { "A", "B", "C", "D" };
+			readonly List<string> _items = new(items);
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
@@ -259,10 +267,10 @@ namespace Microsoft.Maui.DeviceTests
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
 			}
 
-			public void ReplaceRange(int index, params string[] items)
+			public void ReplaceRange(int index, int oldCount, params string[] items)
 			{
-				var oldItems = _items.GetRange(index, items.Length);
-				_items.RemoveRange(index, items.Length);
+				var oldItems = _items.GetRange(index, oldCount);
+				_items.RemoveRange(index, oldCount);
 				_items.InsertRange(index, items);
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems));
 			}
