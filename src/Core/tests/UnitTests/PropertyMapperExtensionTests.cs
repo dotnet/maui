@@ -863,6 +863,51 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void LiveRemapCaptureDoesNotAffectDirectUpdatesFromRegisteredWrapper(bool bulkUpdate, bool sameHandler)
+		{
+			var log = string.Empty;
+			const string key = nameof(IView.Background);
+			var ancestor = CreateMapper(() => log += "A;");
+			var originalHandler = Substitute.For<IViewHandler>();
+			var originalButton = new Button();
+			var nestedHandler = sameHandler ? originalHandler : Substitute.For<IViewHandler>();
+			var nestedButton = sameHandler ? originalButton : new Button();
+			WrappingPropertyMapper parent = null;
+			bool updating = false;
+			parent = new WrappingPropertyMapper(() =>
+			{
+				if (updating)
+					return;
+
+				updating = true;
+				try
+				{
+					if (bulkUpdate)
+						parent.UpdateProperties(nestedHandler, nestedButton);
+					else
+						parent.UpdateProperty(nestedHandler, nestedButton, key);
+					log += "|";
+				}
+				finally
+				{
+					updating = false;
+				}
+			}) { Chained = new IPropertyMapper[] { ancestor } };
+			parent.ModifyMappingForControls<IView, IViewHandler>(key,
+				(handler, view, previous) => previous?.Invoke(handler, view), keepInheritedMappingLive: true);
+
+			var saved = parent.GetProperty(key);
+			ancestor.AppendToMapping(key, (_, _) => log += "B;");
+
+			saved(originalHandler, originalButton);
+			Assert.Equal("A;B;|A;", log);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void PublicLiveRemapCaptureKeepsOriginalChainAndObservesLaterFrameworkRemaps(bool typed)

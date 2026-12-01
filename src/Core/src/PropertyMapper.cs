@@ -317,6 +317,15 @@ namespace Microsoft.Maui
 
 		internal bool TryUpdatePropertyCore(string key, IElementHandler viewHandler, IElement virtualView)
 		{
+			if (!MappingCustomization.HasFrameworkCapture)
+				return TryUpdateCurrentProperty(key, viewHandler, virtualView);
+
+			using var scope = new MappingCustomization.FrameworkCaptureScope();
+			return TryUpdateCurrentProperty(key, viewHandler, virtualView);
+		}
+
+		bool TryUpdateCurrentProperty(string key, IElementHandler viewHandler, IElement virtualView)
+		{
 			var cachedMappers = Merged.CachedMappers;
 			if (cachedMappers.TryGetValue(key, out var action))
 			{
@@ -456,6 +465,8 @@ namespace Microsoft.Maui
 			{
 				return;
 			}
+
+			using var scope = new MappingCustomization.FrameworkCaptureScope();
 
 			// One read of the merged reference: `keys[i]` is then guaranteed to be the key whose mapping is
 			// `mappers[i]`, even if another thread replaces the merge (with a same-sized one or not) while
@@ -602,6 +613,28 @@ namespace Microsoft.Maui
 		{
 			[ThreadStatic]
 			static CapturedFrameworkMapping? t_capturedFrameworkMapping;
+
+			public static bool HasFrameworkCapture => t_capturedFrameworkMapping is not null;
+
+			// A direct mapper dispatch always resolves the current mapping, even if a wrapper
+			// around a saved delegate started the dispatch before forwarding to that delegate.
+			public readonly struct FrameworkCaptureScope : IDisposable
+			{
+				readonly CapturedFrameworkMapping? _capture;
+
+				public FrameworkCaptureScope()
+				{
+					_capture = t_capturedFrameworkMapping;
+					if (_capture is not null)
+						t_capturedFrameworkMapping = null;
+				}
+
+				public void Dispose()
+				{
+					if (_capture is not null)
+						t_capturedFrameworkMapping = _capture;
+				}
+			}
 
 			readonly PropertyMapper _owner;
 			readonly string _key;
