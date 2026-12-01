@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Handlers
 	public partial class MenuFlyoutItemHandler
 	{
 		internal static Dictionary<int, IMenuElement> menus = new Dictionary<int, IMenuElement>();
-		bool _convertedToContextAction;
+		bool _createdContextAction;
 		bool _initializingContextAction;
 
 		bool IsInContextFlyout()
@@ -33,7 +33,6 @@ namespace Microsoft.Maui.Handlers
 			// A menu-bar rebuild may still be pending. Replace the platform element for this
 			// handler without detaching it or mutating the command in the previous menu.
 			PlatformView = action;
-			_convertedToContextAction = true;
 			_initializingContextAction = true;
 			try
 			{
@@ -49,18 +48,17 @@ namespace Microsoft.Maui.Handlers
 		internal void RestoreMenuBarPlatformView()
 		{
 			// A move back into the menu bar before the next rebuild must restore shortcuts.
-			if (!_convertedToContextAction || PlatformView is not UIAction || IsInContextFlyout() ||
+			if (!_createdContextAction || PlatformView is not UIAction || IsInContextFlyout() ||
 				CreatePlatformElement() is not UICommand command)
 				return;
 
 			PlatformView = command;
-			_convertedToContextAction = false;
 			_mapper.UpdateProperties(this, VirtualView);
 		}
 
 		protected override UIMenuElement CreatePlatformElement()
 		{
-			_convertedToContextAction = false;
+			_createdContextAction = false;
 			// https://github.com/dotnet/maui/issues/9332
 			// The menu code needs to be converted over to using `UIAction`
 			// so that all of this can be the same
@@ -80,6 +78,7 @@ namespace Microsoft.Maui.Handlers
 							item.Clicked();
 					});
 
+				_createdContextAction = true;
 				return uiAction;
 			}
 

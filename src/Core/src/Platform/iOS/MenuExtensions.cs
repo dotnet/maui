@@ -138,6 +138,8 @@ namespace Microsoft.Maui.Platform
 				var handler = item.ToHandler(mauiContext);
 				if (handler is MenuFlyoutItemHandler itemHandler)
 					itemHandler.RestoreMenuBarPlatformView();
+				else if (handler is MenuFlyoutSubItemHandler submenuHandler)
+					submenuHandler.RestoreMenuBarPlatformView();
 				platformMenuElements[i] = (UIMenuElement)handler.PlatformView!;
 			}
 
@@ -170,4 +172,3 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 }
-

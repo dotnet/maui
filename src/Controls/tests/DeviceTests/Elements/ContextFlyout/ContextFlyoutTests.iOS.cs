@@ -1313,6 +1313,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task MenuBarRestoresAcceleratorInMovedContextSubmenu()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var item = new MenuFlyoutItem { Text = "Shortcut" };
+			item.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = "M", Modifiers = KeyboardAcceleratorModifiers.Cmd });
+			var inner = new MenuFlyoutSubItem { Text = "Inner" };
+			inner.Add(item);
+			var outer = new MenuFlyoutSubItem { Text = "Outer" };
+			outer.Add(inner);
+			var flyout = new MenuFlyout { outer };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.IsType<UIAction>(item.Handler.PlatformView);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+
+				var itemHandler = item.Handler;
+				var outerHandler = outer.Handler;
+				Assert.True(flyout.Remove(outer));
+				var menuBarItem = new MenuBarItem { Text = "ContextFlyoutTestMenu" };
+				menuBarItem.Add(outer);
+				using var menu = menuBarItem.ToPlatformMenu(menuBarItem.Text, null, handler.MauiContext, null);
+				var outerMenu = Assert.IsType<UIMenu>(Assert.Single(menu.Children));
+				var innerMenu = Assert.IsType<UIMenu>(Assert.Single(outerMenu.Children));
+				Assert.Equal("m", Assert.IsType<UIKeyCommand>(Assert.Single(innerMenu.Children)).Input);
+				Assert.Same(itemHandler, item.Handler);
+				Assert.Same(outerHandler, outer.Handler);
+			});
+		}
+
+		[Fact]
 		public async Task NativeContextSubmenuMetadataUpdatesKeepHandlerConnected()
 		{
 			SetupBuilder();

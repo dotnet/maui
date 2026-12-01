@@ -71,6 +71,16 @@ namespace Microsoft.Maui.Handlers
 			return parent is IMenuFlyout;
 		}
 
+		internal void RestoreMenuBarPlatformView()
+		{
+			if (!_contextMenu || IsInContextFlyout())
+				return;
+
+			// Creation uses the menu-bar builder and restores cached descendants before composing the new menu.
+			PlatformView = CreatePlatformElement();
+			_mapper.UpdateProperties(this, VirtualView);
+		}
+
 		protected override UIMenu CreatePlatformElement()
 		{
 			_childrenChanged = false;
