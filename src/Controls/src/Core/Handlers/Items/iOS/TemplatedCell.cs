@@ -296,6 +296,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CurrentTemplate = measurementCell.CurrentTemplate;
 			_size = measurementCell._size;
 			SetRenderer(measurementCell.PlatformHandler);
+			this.TransferAccessibilityTraitState(measurementCell);
 			_bound = true;
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 		}

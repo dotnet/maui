@@ -8,6 +8,7 @@ using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using PassKit;
 using UIKit;
@@ -163,6 +164,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (cell is DefaultCell2 DefaultCell2)
 			{
 				DefaultCell2.Label.Text = ItemsSource[indexpathAdjusted].ToString();
+				if (ItemsView is CollectionView)
+					DefaultCell2.UpdateAccessibilityTraits(ItemsView);
 			}
 
 			return cell;

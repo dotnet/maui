@@ -750,6 +750,196 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "ItemTapped makes items clickable with touch feedback in SelectionMode None, until the last handler is removed")]
+		public async Task ItemTappedTogglesClickabilityAndTouchFeedbackInSelectionModeNone()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var itemView = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+
+				Assert.False(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+
+				var taps = 0;
+				void OnItemTapped(object sender, ItemTappedEventArgs e) => taps++;
+				collectionView.ItemTapped += OnItemTapped;
+
+				Assert.True(itemView.HasOnClickListeners);
+				Assert.True(itemView.Clickable);
+				Assert.NotNull(itemView.Foreground);
+
+				itemView.PerformClick();
+				Assert.Equal(1, taps);
+				Assert.Null(collectionView.SelectedItem);
+
+				collectionView.ItemTapped -= OnItemTapped;
+
+				Assert.False(itemView.HasOnClickListeners);
+				Assert.False(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+			});
+		}
+
+		[Fact]
+		public async Task UnselectedTouchFeedbackRequiresOptingInToItemTapped()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.SelectionChanged += (s, e) => collectionView.SelectedItem = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var itemView = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+
+				Assert.True(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+
+				var original = new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Red);
+				itemView.Foreground = original;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				collectionView.ItemTapped += OnItemTapped;
+
+				Assert.NotNull(itemView.Foreground);
+				Assert.NotSame(original, itemView.Foreground);
+
+				itemView.PerformClick();
+
+				Assert.Null(collectionView.SelectedItem);
+				Assert.NotNull(itemView.Foreground);
+
+				collectionView.ItemTapped -= OnItemTapped;
+				Assert.True(itemView.Clickable);
+				Assert.Same(original, itemView.Foreground);
+			});
+		}
+
+		[Fact]
+		public async Task GroupedTapCapturesTheFilteredPositionBeforeSelectionChangesTheSource()
+		{
+			SetupBuilder();
+			var firstGroup = new[] { "A" };
+			var tappedGroup = new[] { "B" };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new object[] { "ignored", firstGroup, tappedGroup },
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) =>
+			{
+				Assert.Null(collectionView.ItemsSource);
+				taps.Add(args);
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = handler.PlatformView;
+				LayoutAndGetViewHolder(platform);
+				collectionView.SelectionChanged += (_, _) => collectionView.ItemsSource = null;
+
+				var holder = platform.FindViewHolderForAdapterPosition(1);
+				Assert.NotNull(holder);
+				Assert.True(holder.ItemView.PerformClick());
+
+				Assert.Null(collectionView.ItemsSource);
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(tappedGroup, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Fact(DisplayName = "Rebinding a visible item does not report its next tap twice")]
+		public async Task RebindingAVisibleItemDoesNotDuplicateTaps()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.None
+			};
+			var taps = new List<object>();
+			collectionView.ItemTapped += (s, e) => taps.Add(e.Item);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+
+				// RecyclerView rebinds visible holders in place, without recycling them, when an item changes
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+
+				viewHolder.ItemView.PerformClick();
+
+				Assert.Equal(new object[] { "Item 1" }, taps);
+			});
+		}
+
+		[Fact(DisplayName = "Items an adapter makes non-selectable stay non-clickable when rebound")]
+		public async Task AdapterIsSelectionEnabledOverrideIsRespected()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, NonSelectableCollectionViewHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<NonSelectableCollectionViewHandler>(collectionView);
+				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+				collectionView.SelectionMode = SelectionMode.Multiple;
+
+				Assert.False(viewHolder.ItemView.HasOnClickListeners);
+				Assert.False(viewHolder.ItemView.Clickable);
+			});
+		}
+
+		class NonSelectableCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new NonSelectableAdapter(VirtualView);
+
+			class NonSelectableAdapter : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>
+			{
+				public NonSelectableAdapter(ReorderableItemsView itemsView) : base(itemsView)
+				{
+				}
+
+				protected override bool IsSelectionEnabled(global::Android.Views.ViewGroup parent, int viewType) => false;
+			}
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode Single → Multiple keeps click listeners")]
 		public async Task SelectionModeSingleToMultipleKeepsClickListeners()
 		{

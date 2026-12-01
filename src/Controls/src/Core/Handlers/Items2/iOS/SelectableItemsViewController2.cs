@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TItemsView : SelectableItemsView
 	{
 		bool _updateSelectionWhenAttached;
+		SelectionMode _mappedSelectionMode;
 
 		public SelectableItemsViewController2(TItemsView selectableItemsView, UICollectionViewLayout layout)
 			: base(selectableItemsView, layout)
@@ -28,11 +29,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		public override void ItemSelected(UICollectionView collectionView, NSIndexPath indexPath)
 		{
-			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
+			var preparedTap = _preparedTap;
+			_preparedTap = null;
+			var capturedTap = preparedTap is { } prepared && prepared.Section == indexPath.Section && prepared.Item == indexPath.Item
+				? prepared.Tap
+				: null;
+
+			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled ||
+				(capturedTap is not null && !ReferenceEquals(preparedTap.Value.Source, ItemsView.ItemsSource)))
 			{
+				QueueItemTapped(capturedTap, selected: true);
 				return;
 			}
+
+			var tap = capturedTap ?? CreateItemTappedEventArgs(indexPath);
 			FormsSelectItem(indexPath);
+			QueueItemTapped(tap, selected: true);
 		}
 
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
@@ -42,7 +54,143 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				return;
 			}
+
+			var tap = CreateItemTappedEventArgs(indexPath);
 			FormsDeselectItem(indexPath);
+			QueueItemTapped(tap, selected: false);
+		}
+
+		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
+		internal bool ShouldSelectItemCore(NSIndexPath indexPath)
+		{
+			// Leave native selection policy to UIKit unless the app opts in to ItemTapped.
+			if (ItemsView is { IsItemTapEnabled: false })
+			{
+				return true;
+			}
+
+			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
+			{
+				return false;
+			}
+
+			if (ItemsView.SelectionMode != SelectionMode.None)
+			{
+				// UIKit can deselect another row before calling ItemSelected. Capture the target before
+				// SelectionChanged from that deselection can synchronously replace the source.
+				_preparedTap = (indexPath.Section, indexPath.Item, ItemsView.ItemsSource, CreateItemTappedEventArgs(indexPath));
+				EnsureTapDispatch();
+				return true;
+			}
+
+			// Selection is only allowed in None mode so that taps are reported; the item itself never becomes selected
+			QueueItemTapped(CreateItemTappedEventArgs(indexPath), selected: true);
+			return false;
+		}
+
+		ItemTappedEventArgs _pendingTap;
+		(nint Section, nint Item, object Source, ItemTappedEventArgs Tap)? _preparedTap;
+		bool _pendingTapSelected;
+		bool _isTapQueued;
+
+		// One click or tap can make UIKit deselect other items besides selecting the tapped one: the previous item in
+		// Single mode, and on Mac Catalyst every other item in Multiple mode, because a plain click replaces the
+		// selection. Collect the callbacks of one event and report a single tap: the selected item if there is one,
+		// otherwise the deselected item (a tap that deselects it in Multiple mode).
+		void QueueItemTapped(ItemTappedEventArgs tap, bool selected)
+		{
+			if (tap is null)
+			{
+				return;
+			}
+
+			if (_pendingTap is null || selected || !_pendingTapSelected)
+			{
+				_pendingTap = tap;
+				_pendingTapSelected = selected;
+			}
+
+			EnsureTapDispatch();
+		}
+
+		void EnsureTapDispatch()
+		{
+			if (!_isTapQueued)
+			{
+				_isTapQueued = true;
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(SendPendingItemTapped);
+			}
+		}
+
+		void SendPendingItemTapped()
+		{
+			var tap = _pendingTap;
+			_pendingTap = null;
+			_preparedTap = null;
+			_isTapQueued = false;
+
+			ItemsView?.SendItemTapped(tap);
+		}
+
+		ItemTappedEventArgs CreateItemTappedEventArgs(NSIndexPath indexPath)
+		{
+			if (!ItemsView.IsItemTapEnabled)
+			{
+				return null;
+			}
+
+			var item = GetItemAtIndex(indexPath);
+
+			if (ItemsView is GroupableItemsView { IsGrouped: true })
+			{
+				return ItemsView.CreateItemTappedEventArgs(item, ItemsSource.Group(indexPath), (int)indexPath.Section, (int)indexPath.Item);
+			}
+
+			return ItemsView.CreateItemTappedEventArgs(item, null, -1, (int)indexPath.Item);
+		}
+
+		// Track only selection enabled by the tap feature, not selection enabled by the app.
+		bool _enabledSelectionForItemTap;
+		string _selectionMappingThatEnabledItemTap;
+		bool _reapplyingSelectionMappingAfterItemTap;
+
+		internal void UpdateItemTapEnabled()
+		{
+			UpdateItemTapSelection();
+			CollectionView.UpdateAccessibilityTraits(ItemsView);
+		}
+
+		void UpdateItemTapSelection()
+		{
+			if (ItemsView.SelectionMode == SelectionMode.None && ItemsView.IsEnabled && ItemsView.IsItemTapEnabled)
+			{
+				if (!CollectionView.AllowsSelection)
+				{
+					CollectionView.AllowsSelection = true;
+					_enabledSelectionForItemTap = true;
+				}
+			}
+			else if (_enabledSelectionForItemTap)
+			{
+				_enabledSelectionForItemTap = false;
+				var mapping = CollectionView.AllowsSelection ? _selectionMappingThatEnabledItemTap : null;
+				_selectionMappingThatEnabledItemTap = null;
+				CollectionView.AllowsSelection = false;
+
+				if (mapping is null || ItemsView.Handler is not { } handler)
+					return;
+
+				// Reapply customization from the mapping whose framework step enabled native selection.
+				_reapplyingSelectionMappingAfterItemTap = true;
+				try
+				{
+					handler.UpdateValue(mapping);
+				}
+				finally
+				{
+					_reapplyingSelectionMappingAfterItemTap = false;
+				}
+			}
 		}
 
 		// Called by Forms to mark an item selected 
@@ -195,15 +343,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal void UpdateSelectionMode()
+		internal void UpdateSelectionMode(string mapping = nameof(SelectableItemsView.SelectionMode))
 		{
 			var mode = ItemsView.SelectionMode;
 			var isEnabled = ItemsView.IsEnabled;
 
+			// Releasing tap-owned input does not change modes or clear native selection.
+			if (_reapplyingSelectionMappingAfterItemTap)
+			{
+				_reapplyingSelectionMappingAfterItemTap = false;
+				if (mode == SelectionMode.None && !ItemsView.IsItemTapEnabled)
+					return;
+			}
+
+			_enabledSelectionForItemTap = false;
+			_selectionMappingThatEnabledItemTap = null;
+			var previousMode = _mappedSelectionMode;
+			_mappedSelectionMode = mode;
 			switch (mode)
 			{
 				case SelectionMode.None:
-					CollectionView.AllowsSelection = false;
+					if (previousMode != SelectionMode.None && isEnabled && ItemsView.IsItemTapEnabled)
+						ClearSelection();
+
+					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;
+					if (_enabledSelectionForItemTap)
+						_selectionMappingThatEnabledItemTap = mapping;
+					CollectionView.AllowsSelection = _enabledSelectionForItemTap;
 					CollectionView.AllowsMultipleSelection = false;
 					ClearsSelectionOnViewWillAppear = true;
 					break;
