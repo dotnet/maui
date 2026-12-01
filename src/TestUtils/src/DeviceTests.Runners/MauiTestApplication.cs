@@ -166,7 +166,7 @@ class MauiTestApplication : Application
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
 					// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
 					// exception, user-stream and callback pointers are all null.
-					var written = unsafe(MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+					var written = unsafe (MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
 						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
 					if (!written)
 					{
