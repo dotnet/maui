@@ -125,19 +125,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override int DetermineTargetPosition(ScrollToRequestEventArgs args)
 		{
-			if (args.Mode == ScrollToMode.Element)
-				return ItemsViewAdapter.GetPositionForItem(args.Item);
+			var index = args.Mode == ScrollToMode.Element
+				? ItemsViewAdapter?.GetPositionForItem(args.Item) ?? -1
+				: args.Index;
 
 			if (!Carousel.Loop)
-				return args.Index;
+				return index;
 
-			if (_carouselViewLoopManager == null)
-				return -1;
-
-			var carouselPosition = GetCarouselViewCurrentIndex(Carousel.Position);
-			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, carouselPosition, args.Index);
-
-			return getGoIndex;
+			return index < 0 ? -1 : _carouselViewLoopManager?.GetGoToIndex(this, index) ?? -1;
 		}
 
 		public override bool OnTouchEvent(MotionEvent e)
@@ -192,6 +187,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Reset lifecycle state so the next element setup starts cleanly.
 			_initialized = false;
 			_lastLoopValue = null;
+			_carouselViewLoopManager?.ClearPendingScrollToEvents();
 
 			ClearLayoutListener();
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
@@ -264,41 +260,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void ScrollTo(ScrollToRequestEventArgs args)
 		{
-			if (Carousel?.Loop == true && args.Mode == ScrollToMode.Element)
-			{
-				var index = ItemsViewAdapter?.GetPositionForItem(args.Item) ?? -1;
-				if (index < 0)
-				{
-					System.Diagnostics.Debug.WriteLine($"Invalid scroll request: position = {index}");
-					return;
-				}
+			if (_carouselViewLoopManager == null || Carousel is not { } carousel)
+				return;
 
-				// Use the logical index for both loop target resolution and _gotoPosition tracking.
-				args = new ScrollToRequestEventArgs(index, -1, args.ScrollToPosition, args.IsAnimated);
-			}
-
+			var loopItemRequest = carousel.Loop && args.Mode == ScrollToMode.Element;
 			var position = DetermineTargetPosition(args);
 
-			if (_carouselViewLoopManager == null)
+			if (position == -1 && loopItemRequest && (ItemsViewAdapter?.GetPositionForItem(args.Item) ?? -1) < 0)
+			{
+				System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: item not found.");
 				return;
+			}
+
+			if (position == -1 && carousel.Loop && args.Mode == ScrollToMode.Position)
+			{
+				var itemCount = ItemsViewAdapter?.ItemsSource?.Count ?? 0;
+				if (args.Index < 0 || (itemCount > 0 && args.Index >= itemCount))
+				{
+					System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: index out of range.");
+					return;
+				}
+			}
 
 			_scrollToCounter++;
 
-			// Special case here
-			// We could have a race condition where we are scrolling our collection to center the first item
-			// And at the same time the user is requesting we go to a particular item
 			if (position == -1)
 			{
 				_gotoPosition = -1;
-				if (Carousel.Loop)
-					_carouselViewLoopManager.AddPendingScrollTo(args);
+				if (carousel.Loop)
+					_carouselViewLoopManager.SetPendingScrollTo(args);
 
 				return;
 			}
 
+			// A request handled now supersedes a request still waiting for layout.
+			_carouselViewLoopManager.ClearPendingScrollToEvents();
+
+			// A looping item scroll can be interrupted. Let native scroll events report the
+			// centered item rather than waiting for a target the animation may never reach.
+			if (loopItemRequest)
+				_gotoPosition = -1;
+
 			if (args.IsAnimated)
 			{
-				if (_gotoPosition == -1 && _initialized)
+				if (!loopItemRequest && _gotoPosition == -1 && _initialized)
 					_gotoPosition = args.Index;
 				ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
 			}
@@ -527,6 +532,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var loopValue = Carousel.Loop;
 			var previousLoopValue = _lastLoopValue;
 			_lastLoopValue = loopValue;
+			if (!loopValue)
+				_carouselViewLoopManager?.ClearPendingScrollToEvents();
 
 			// Ignore startup mapper call and repeated same-value mapper calls.
 			if (!_initialized || !previousLoopValue.HasValue || previousLoopValue.Value == loopValue)
@@ -1052,9 +1059,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void IMauiCarouselRecyclerView.UpdateFromPosition()
 		{
-			if (!_initialized)
+			if (!_initialized && Carousel.Loop)
 			{
-				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
+				_carouselViewLoopManager.SetPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
 			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;

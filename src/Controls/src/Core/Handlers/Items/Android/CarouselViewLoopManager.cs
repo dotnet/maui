@@ -1,5 +1,4 @@
 ﻿#nullable disable
-using System.Collections.Generic;
 using AndroidX.RecyclerView.Widget;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -9,7 +8,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public const int LoopScale = 16384;
 
 		IItemsViewSource _itemsSource;
-		readonly Queue<ScrollToRequestEventArgs> _pendingScrollTo = new Queue<ScrollToRequestEventArgs>();
+		ScrollToRequestEventArgs _pendingScrollTo;
 
 		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
 		{
@@ -36,13 +35,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (recyclerView is not IMauiRecyclerView<ItemsView> mauiRecyclerView)
 				return;
 
-			if (_pendingScrollTo.TryDequeue(out ScrollToRequestEventArgs scrollToRequestEventArgs))
-				mauiRecyclerView.ScrollTo(scrollToRequestEventArgs);
+			if (_pendingScrollTo is { } args)
+			{
+				_pendingScrollTo = null;
+				mauiRecyclerView.ScrollTo(args);
+			}
 		}
 
-		public void AddPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo.Enqueue(args);
+		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;
 
-		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
+		public void ClearPendingScrollToEvents() => _pendingScrollTo = null;
+
+		public int GetGoToIndex(RecyclerView recyclerView, int newPosition)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
 				return -1;

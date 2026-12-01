@@ -17,6 +17,40 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToItemWithLoopDisplaysRequestedItem(bool animate)
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "B", "C", "D", "E" };
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				using var initialPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(4, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					collectionView.CellForItem(initialPath) is TemplatedCell2);
+
+				carousel.ScrollTo(items[3], position: ScrollToPosition.Center, animate: animate);
+
+				await AssertEventually(() => carousel.Position == 3 &&
+					Equals(carousel.CurrentItem, items[3]) &&
+					collectionView.CellForItem(targetPath) is TemplatedCell2);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

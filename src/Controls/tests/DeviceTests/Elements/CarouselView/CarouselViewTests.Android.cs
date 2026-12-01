@@ -146,6 +146,131 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ScrollToItemWithLoopSettlesOnLatestRequest(bool supersede)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 17).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => carousel.Position == 0 &&
+					GetPlatformPosition(handler) >= items.Length &&
+					GetPlatformPosition(handler) % items.Length == 0);
+
+				var initialAdapterPosition = GetPlatformPosition(handler);
+				carousel.ScrollTo(items[8]);
+				if (supersede)
+					carousel.ScrollTo(items[1], animate: false);
+
+				var targetIndex = supersede ? 1 : 8;
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, items[targetIndex]) &&
+					GetPlatformPosition(handler) == initialAdapterPosition + targetIndex,
+					timeout: 5000);
+			});
+		}
+
+		[Fact]
+		public async Task ScrollToItemWithLoopResolvesDeferredItemAfterReordering()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 9).Select(index => new CarouselItem(index)).ToArray();
+			var target = items[3];
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carousel);
+				var recyclerView = handler.PlatformView;
+				try
+				{
+					Assert.Equal(0, recyclerView.ChildCount);
+					carousel.ScrollTo(target, position: ScrollToPosition.Center);
+					(items[1], items[3]) = (items[3], items[1]);
+
+					await recyclerView.AttachAndRun(() => AssertEventually(() =>
+						recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+						carousel.Position == 1 &&
+						ReferenceEquals(carousel.CurrentItem, target) &&
+						GetPlatformPosition(handler) % items.Length == 1));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NewerScrollToItemWithLoopSupersedesDeferredRequest(bool duringFirstScroll)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 9).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carousel);
+				var recyclerView = handler.PlatformView;
+				try
+				{
+					Assert.Equal(0, recyclerView.ChildCount);
+					carousel.ScrollTo(items[3], animate: false);
+
+					if (duringFirstScroll)
+						carousel.Scrolled += RequestLatestItem;
+					else
+						carousel.ScrollTo(items[1], animate: false);
+
+					await recyclerView.AttachAndRun(() => AssertEventually(() =>
+						recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+						carousel.Position == 1 &&
+						ReferenceEquals(carousel.CurrentItem, items[1]) &&
+						GetPlatformPosition(handler) % items.Length == 1));
+
+					void RequestLatestItem(object sender, ItemsViewScrolledEventArgs args)
+					{
+						if (args.CenterItemIndex < 0)
+							return;
+
+						carousel.Scrolled -= RequestLatestItem;
+						carousel.ScrollTo(items[1], animate: false);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task SelectingCurrentItemInsideCurrentItemChangedUpdatesRenderedItem(bool loop)
 		{
 			SetupBuilder();

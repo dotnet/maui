@@ -60,6 +60,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					if (carouselViewController2.ItemsSource is not { ItemCount: > 0 })
 					{
+						System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: no items.");
 						return;
 					}
 
@@ -67,6 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					index = itemIndexPath?.Row ?? -1;
 					if (index < 0)
 					{
+						System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: item not found.");
 						return;
 					}
 				}
