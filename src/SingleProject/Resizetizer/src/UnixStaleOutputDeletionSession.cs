@@ -229,12 +229,8 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			var descriptorPath = $"/proc/self/fd/{handle.DangerousGetHandle().ToInt64()}";
 			var buffer = new byte[4096];
-			long length;
-			unsafe
-			{
-				// SAFETY: readlink writes at most the supplied array's byte length and does not retain it.
-				length = LinuxReadLink(descriptorPath, buffer, new UIntPtr((uint)buffer.Length)).ToInt64();
-			}
+			// SAFETY: readlink writes at most the supplied array's byte length and does not retain it.
+			var length = unsafe (LinuxReadLink(descriptorPath, buffer, new UIntPtr((uint)buffer.Length)).ToInt64());
 
 			if (length < 0)
 			{
