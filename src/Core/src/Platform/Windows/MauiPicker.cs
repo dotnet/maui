@@ -15,9 +15,11 @@ namespace Microsoft.Maui.Platform
 	internal sealed partial class MauiPicker : ComboBox
 	{
 		static readonly DependencyProperty[] s_selectionPlacementProperties =
-			[Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty];
+			[Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty, Canvas.ZIndexProperty];
 		static readonly DependencyProperty[] s_canvasPlacementProperties =
 			[Canvas.LeftProperty, Canvas.TopProperty, Canvas.ZIndexProperty];
+		// Canvas.ZIndex applies to children of all Panels.
+		static readonly DependencyProperty[] s_panelPlacementProperties = [Canvas.ZIndexProperty];
 
 		Panel? _selectionParent;
 		Grid? _selectionHost;
@@ -228,21 +230,17 @@ namespace Microsoft.Maui.Platform
 			{
 				Grid => s_selectionPlacementProperties,
 				Canvas => s_canvasPlacementProperties,
-				_ => null
+				_ => s_panelPlacementProperties
 			};
-			if (placementProperties is not null)
+			_selectionHost = selectionHost;
+			_selectionPlacementProperties = placementProperties;
+			_selectionPlacementTokens = new long[placementProperties.Length];
+			DependencyPropertyChangedCallback updatePlacement = UpdateSelectionPlacement;
+			for (int i = 0; i < placementProperties.Length; i++)
 			{
-				void UpdatePlacement(DependencyObject sender, DependencyProperty property) =>
-					selectionHost.SetValue(property, sender.GetValue(property));
-
-				_selectionPlacementProperties = placementProperties;
-				_selectionPlacementTokens = new long[placementProperties.Length];
-				for (int i = 0; i < placementProperties.Length; i++)
-				{
-					var property = placementProperties[i];
-					_selectionPlacementTokens[i] = presenter.RegisterPropertyChangedCallback(property, UpdatePlacement);
-					UpdatePlacement(presenter, property);
-				}
+				var property = placementProperties[i];
+				_selectionPlacementTokens[i] = presenter.RegisterPropertyChangedCallback(property, updatePlacement);
+				UpdateSelectionPlacement(presenter, property);
 			}
 			children.Insert(index, selectionHost);
 
@@ -260,7 +258,6 @@ namespace Microsoft.Maui.Platform
 			popupBorder.Child = popupHost;
 
 			_selectionParent = parent;
-			_selectionHost = selectionHost;
 			_selectionSlot = selectionSlot;
 			_selectionPresenter = presenter;
 			_popupBorder = popupBorder;
@@ -269,6 +266,9 @@ namespace Microsoft.Maui.Platform
 			ClearButton = clearButton;
 			PopupClearButton = popupClearButton;
 		}
+
+		void UpdateSelectionPlacement(DependencyObject sender, DependencyProperty property) =>
+			_selectionHost?.SetValue(property, sender.GetValue(property));
 
 		Button CreateClearButton(string name, Button? button = null)
 		{

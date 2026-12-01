@@ -502,7 +502,8 @@ namespace Microsoft.Maui.DeviceTests
 					        </Grid.ColumnDefinitions>
 					        <ContentPresenter x:Name="ContentPresenter"
 					                          Grid.Row="{Binding SelectedIndex}" Grid.Column="{Binding SelectedIndex}"
-					                          Grid.RowSpan="{Binding SelectedIndex}" Grid.ColumnSpan="{Binding SelectedIndex}" />
+					                          Grid.RowSpan="{Binding SelectedIndex}" Grid.ColumnSpan="{Binding SelectedIndex}"
+					                          Canvas.ZIndex="{Binding SelectedIndex}" />
 					        <Popup x:Name="Popup">
 					            <Border x:Name="PopupBorder">
 					                <ScrollViewer x:Name="ScrollViewer">
@@ -526,28 +527,29 @@ namespace Microsoft.Maui.DeviceTests
 					Source = source,
 					Path = new UI.Xaml.PropertyPath(nameof(ComboBox.SelectedIndex))
 				});
-				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
+				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
 
 				picker.IsClearButtonVisible = true;
 				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
 				Assert.Same(originalParent, VisualTreeHelper.GetParent(host));
 				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
 				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
-				Assert.Equal((2, 2, 2, 2), GetPlacement(host));
+				Assert.Equal((2, 2, 2, 2, 2), GetPlacement(host));
 				source.SelectedIndex = 1;
-				await AssertEventually(() => GetPlacement(host) == (1, 1, 1, 1) && WGrid.GetRow(popupContent) == 1);
+				await AssertEventually(() => GetPlacement(host) == (1, 1, 1, 1, 1) && WGrid.GetRow(popupContent) == 1);
 
 				picker.IsClearButtonVisible = false;
 				Assert.Same(originalParent, VisualTreeHelper.GetParent(presenter));
 				Assert.Same(popupContent, popupBorder.Child);
 				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
+				Assert.NotNull(presenter.GetBindingExpression(Canvas.ZIndexProperty));
 				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
 				source.SelectedIndex = 2;
-				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
-				Assert.Equal((1, 1, 1, 1), GetPlacement(host));
+				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
+				Assert.Equal((1, 1, 1, 1, 1), GetPlacement(host));
 
-				static (int Row, int Column, int RowSpan, int ColumnSpan) GetPlacement(UI.Xaml.FrameworkElement element) =>
-					(WGrid.GetRow(element), WGrid.GetColumn(element), WGrid.GetRowSpan(element), WGrid.GetColumnSpan(element));
+				static (int Row, int Column, int RowSpan, int ColumnSpan, int ZIndex) GetPlacement(UI.Xaml.FrameworkElement element) =>
+					(WGrid.GetRow(element), WGrid.GetColumn(element), WGrid.GetRowSpan(element), WGrid.GetColumnSpan(element), Canvas.GetZIndex(element));
 			});
 		}
 
@@ -602,6 +604,55 @@ namespace Microsoft.Maui.DeviceTests
 
 				static (double Left, double Top, int ZIndex) GetPlacement(UI.Xaml.FrameworkElement element) =>
 					(Canvas.GetLeft(element), Canvas.GetTop(element), Canvas.GetZIndex(element));
+			});
+		}
+
+		[Fact]
+		public async Task WindowsClearButtonsForwardBoundZIndexForOtherPanels()
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
+				await AssertEventually(() => native.IsLoaded);
+				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load("""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					                 TargetType="ComboBox">
+					    <StackPanel>
+					        <ContentPresenter x:Name="ContentPresenter"
+					                          Canvas.ZIndex="{Binding SelectedIndex}" />
+					        <Popup x:Name="Popup">
+					            <Border x:Name="PopupBorder">
+					                <ScrollViewer x:Name="ScrollViewer">
+					                    <ItemsPresenter />
+					                </ScrollViewer>
+					            </Border>
+					        </Popup>
+					    </StackPanel>
+					</ControlTemplate>
+					""");
+				var source = new ComboBox { ItemsSource = new[] { "Zero", "One", "Two" }, SelectedIndex = 2 };
+				native.DataContext = source;
+				native.ApplyTemplate();
+				var presenter = native.GetDescendantByName<ContentPresenter>("ContentPresenter");
+				var stack = Assert.IsType<StackPanel>(VisualTreeHelper.GetParent(presenter));
+				await AssertEventually(() => Canvas.GetZIndex(presenter) == 2);
+
+				picker.IsClearButtonVisible = true;
+				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
+				Assert.Same(stack, VisualTreeHelper.GetParent(host));
+				Assert.Equal(2, Canvas.GetZIndex(host));
+
+				source.SelectedIndex = 1;
+				await AssertEventually(() => Canvas.GetZIndex(host) == 1);
+
+				picker.IsClearButtonVisible = false;
+				Assert.Same(stack, VisualTreeHelper.GetParent(presenter));
+				Assert.NotNull(presenter.GetBindingExpression(Canvas.ZIndexProperty));
+				source.SelectedIndex = 2;
+				await AssertEventually(() => Canvas.GetZIndex(presenter) == 2);
+				Assert.Equal(1, Canvas.GetZIndex(host));
 			});
 		}
 
