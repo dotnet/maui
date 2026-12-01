@@ -175,25 +175,20 @@ namespace Microsoft.Maui.Resizetizer
 					Attributes = ObjectCaseInsensitive,
 				};
 
-				int status;
-				IntPtr rawHandle;
-				unsafe
-				{
-					// SAFETY: The name allocations and parent reference stay alive until this synchronous
-					// call returns. Optional allocation-size and EA pointers are null with zero EA length.
-					status = NtCreateFile(
-						out rawHandle,
-						desiredAccess,
-						ref attributes,
-						out _,
-						IntPtr.Zero,
-						0,
-						FileShareRead | FileShareWrite,
-						FileOpen,
-						options,
-						IntPtr.Zero,
-						0);
-				}
+				// SAFETY: The name allocations and parent reference stay alive until this synchronous
+				// call returns. Optional allocation-size and EA pointers are null with zero EA length.
+				var status = unsafe (NtCreateFile(
+					out var rawHandle,
+					desiredAccess,
+					ref attributes,
+					out _,
+					IntPtr.Zero,
+					0,
+					FileShareRead | FileShareWrite,
+					FileOpen,
+					options,
+					IntPtr.Zero,
+					0));
 
 				if (status < 0)
 				{
@@ -266,11 +261,8 @@ namespace Microsoft.Maui.Resizetizer
 
 		static uint GetFinalPathName(SafeFileHandle handle, char[] buffer)
 		{
-			unsafe
-			{
-				// SAFETY: The Unicode buffer size is supplied in characters, including space for a terminator.
-				return GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Length, 0);
-			}
+			// SAFETY: The Unicode buffer size is supplied in characters, including space for a terminator.
+			return unsafe (GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Length, 0));
 		}
 
 		static string NormalizeDevicePath(string path)
@@ -320,16 +312,12 @@ namespace Microsoft.Maui.Resizetizer
 					DeleteFile = 1,
 				};
 
-				bool deleted;
-				unsafe
-				{
-					// SAFETY: The information class and byte size match the marshaled disposition structure.
-					deleted = SetFileInformationByHandle(
-						handle,
-						FileDispositionInfo,
-						ref disposition,
-						(uint)Marshal.SizeOf(typeof(FileDispositionInformation)));
-				}
+				// SAFETY: The information class and byte size match the marshaled disposition structure.
+				var deleted = unsafe (SetFileInformationByHandle(
+					handle,
+					FileDispositionInfo,
+					ref disposition,
+					(uint)Marshal.SizeOf(typeof(FileDispositionInformation))));
 
 				if (!deleted)
 				{

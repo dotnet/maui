@@ -63,30 +63,20 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			substituteBytes.CopyTo(buffer, 16);
 			printBytes.CopyTo(buffer, 16 + substituteBytes.Length + 2);
 
-			Microsoft.Win32.SafeHandles.SafeFileHandle openedHandle;
-			unsafe
-			{
-				// SAFETY: Optional security and template pointers are null; the marshaler owns the path.
-				openedHandle = CreateFile(
-					junction,
-					GenericWrite,
-					FileShareAll,
-					IntPtr.Zero,
-					OpenExisting,
-					FileFlagBackupSemantics | FileFlagOpenReparsePoint,
-					IntPtr.Zero);
-			}
-
-			using var handle = openedHandle;
+			// SAFETY: Optional security and template pointers are null; the marshaler owns the path.
+			using var handle = unsafe (CreateFile(
+				junction,
+				GenericWrite,
+				FileShareAll,
+				IntPtr.Zero,
+				OpenExisting,
+				FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+				IntPtr.Zero));
 			if (handle.IsInvalid)
 				throw new Win32Exception(Marshal.GetLastWin32Error());
 
-			bool success;
-			unsafe
-			{
-				// SAFETY: The input size matches the array; there is no output buffer or asynchronous operation.
-				success = DeviceIoControl(handle, FsctlSetReparsePoint, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero);
-			}
+			// SAFETY: The input size matches the array; there is no output buffer or asynchronous operation.
+			var success = unsafe (DeviceIoControl(handle, FsctlSetReparsePoint, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero));
 
 			if (!success)
 				throw new Win32Exception(Marshal.GetLastWin32Error());
