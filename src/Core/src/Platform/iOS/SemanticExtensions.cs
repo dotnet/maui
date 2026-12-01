@@ -230,7 +230,7 @@ namespace Microsoft.Maui.Platform
 			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
 		}
 
-		static bool UsesContentSemantics(UIView platformView, IView view) =>
+		internal static bool UsesContentSemantics(UIView platformView, IView view) =>
 			view is IContentView and not ILayout && platformView is not (UIControl or SemanticSwitchContentView);
 
 		static bool HasContentSemantics(Semantics semantics) =>

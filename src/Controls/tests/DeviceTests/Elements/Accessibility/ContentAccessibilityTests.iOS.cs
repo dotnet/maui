@@ -136,6 +136,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AccessibilityActivateInvokesBorderTap()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var tap = new TapGestureRecognizer();
+		int taps = 0;
+		tap.Tapped += (sender, _) =>
+		{
+			Assert.Same(border, sender);
+			taps++;
+		};
+		border.GestureRecognizers.Add(tap);
+
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.AccessibilityActivate());
+			Assert.Equal(1, taps);
+		});
+	}
+
+	[Fact]
 	public async Task ReplacementSemanticsMapperDoesNotSuppressExplicitAccessibilityRole()
 	{
 		var view = new ContentView { Content = new Button { Text = "Child action" } };
