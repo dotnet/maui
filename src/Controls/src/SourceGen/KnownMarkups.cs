@@ -418,9 +418,8 @@ internal class KnownMarkups
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
 			// 4. An omitted or explicitly null source uses the binding context at runtime and
-			//    can use inherited x:DataType. Other unresolved explicit sources (such as
-			//    {StaticResource}, {x:Static}, or a literal) need binding-local x:DataType;
-			//    otherwise fall back to a string-based Binding.
+			//    can use inherited x:DataType. Other explicit sources need binding-local x:DataType
+			//    unless a concrete source object is compatible with the inherited type.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
@@ -449,6 +448,11 @@ internal class KnownMarkups
 				if (dataTypeSymbol is null && (usesBindingContext || markupNode.Properties.ContainsKey(XmlName.xDataType)))
 				{
 					TryGetXDataType(markupNode, context, out dataTypeSymbol);
+				}
+				else if (dataTypeSymbol is null
+					&& TryGetKnownExplicitSourceType(sourceNode, isSourcePropertyElement, context) is ITypeSymbol explicitSourceType)
+				{
+					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, context);
 				}
 			}
 
@@ -599,9 +603,26 @@ internal class KnownMarkups
 			}
 		}
 
-		static bool TryGetXDataType(ElementNode node, SourceGenContext context, out ITypeSymbol? dataTypeSymbol)
+		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, SourceGenContext context)
+		{
+			// Don't warn about inherited x:DataType unless the binding will actually use it.
+			var diagnostics = new List<Diagnostic>();
+			if (!TryGetXDataType(node, context, out var inheritedType, diagnostics.Add) || inheritedType is null)
+				return null;
+
+			var conversion = context.Compilation.ClassifyConversion(sourceType, inheritedType);
+			if (!conversion.IsIdentity && !(conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing)))
+				return null;
+
+			foreach (var diagnostic in diagnostics)
+				context.ReportDiagnostic(diagnostic);
+			return inheritedType;
+		}
+
+		static bool TryGetXDataType(ElementNode node, SourceGenContext context, out ITypeSymbol? dataTypeSymbol, Action<Diagnostic>? reportDiagnostic = null)
 		{
 			dataTypeSymbol = null;
+			reportDiagnostic ??= context.ReportDiagnostic;
 
 			if (!TryFindXDataTypeNode(node, context, out INode? dataTypeNode, out bool xDataTypeIsInOuterScope)
 				|| dataTypeNode is null)
@@ -613,7 +634,7 @@ internal class KnownMarkups
 
 			if (xDataTypeIsInOuterScope)
 			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingWithXDataTypeFromOuterScope, location));
+				reportDiagnostic(Diagnostic.Create(Descriptors.BindingWithXDataTypeFromOuterScope, location));
 				// continue compilation - this is a warning
 			}
 
@@ -646,7 +667,7 @@ internal class KnownMarkups
 					ctx = ctx.ParentContext;
 				}
 
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, "Binding with x:DataType TypeExtension which cannot be resolved"));
+				reportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, "Binding with x:DataType TypeExtension which cannot be resolved"));
 				return false;
 			}
 
@@ -654,7 +675,7 @@ internal class KnownMarkups
 			if (dataTypeName is null)
 			{
 				// TODO
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, $"dataTypeNode is not a value node, got {dataTypeNode} instead"));
+				reportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, $"dataTypeNode is not a value node, got {dataTypeNode} instead"));
 				// throw new BuildException(XDataTypeSyntax, dataTypeNode as IXmlLineInfo, null);
 				// throw new Exception($"dataTypeNode {dataTypeNode} is not a value node"); // TODO
 				return false;
@@ -677,13 +698,13 @@ internal class KnownMarkups
 				// TODO
 				// throw new BuildException(XDataTypeSyntax, dataTypeNode as IXmlLineInfo, null);
 				// throw new Exception($"cannot parse {dataTypeName}"); // TODO
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, "Cannot parse x:DataType value"));
+				reportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, "Cannot parse x:DataType value"));
 				return false;
 			}
 
 			if (!dataType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out INamedTypeSymbol? symbol) || symbol is null)
 			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.TypeResolution, location, dataTypeName));
+				reportDiagnostic(Diagnostic.Create(Descriptors.TypeResolution, location, dataTypeName));
 				return false;
 			}
 
@@ -779,6 +800,20 @@ internal class KnownMarkups
 
 			isSourcePropertyElement = false;
 			return null;
+		}
+
+		static ITypeSymbol? TryGetKnownExplicitSourceType(INode? sourceNode, bool isSourcePropertyElement, SourceGenContext context)
+		{
+			if (!isSourcePropertyElement || sourceNode is not ElementNode sourceElement
+				|| !context.Variables.TryGetValue(sourceElement, out var sourceValue)
+				|| sourceValue.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource"), SymbolEqualityComparer.Default)
+				|| !sourceElement.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
+				|| elementType is null)
+				return null;
+
+			return elementType.Equals(sourceValue.Type, SymbolEqualityComparer.Default)
+				&& !elementType.IsValueProvider(context, out _, out _, out _, out _)
+				? elementType : null;
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
