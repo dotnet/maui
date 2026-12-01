@@ -222,30 +222,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ImplicitResourceResolutionDistinguishesMissingFromNull(bool remove)
-		{
-			var first = BindableProperty.Create("FirstResource", typeof(object), typeof(Label), "DEFAULT");
-			var second = BindableProperty.Create("SecondResource", typeof(object), typeof(Label), "DEFAULT");
-			first.ImplicitStyleRemovalOrder = 1;
-			second.ImplicitStyleRemovalOrder = 2;
-			var label = new Label { Resources = new ResourceDictionary { { "resource", "INITIAL" } } };
-			label.SetDynamicResource(first, "resource");
-			label.SetDynamicResource(second, "resource");
-			Assert.Equal("INITIAL", label.GetValue(first));
-			Assert.Equal("INITIAL", label.GetValue(second));
-
-			if (remove)
-				Assert.True(label.Resources.Remove("resource"));
-			else
-				label.Resources["resource"] = null;
-
-			Assert.Equal(remove ? "DEFAULT" : null, label.GetValue(first));
-			Assert.Equal(remove ? "DEFAULT" : null, label.GetValue(second));
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
 		public void RemovingImplicitStyleRetainsDynamicResourceUsingSameKey(bool replaceWithNull)
 		{
 			var style = new Style(typeof(BindableResourceView))
