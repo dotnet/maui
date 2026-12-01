@@ -151,6 +151,17 @@ namespace Microsoft.Maui.Handlers
 					RefreshAncestorContentRoles();
 				return;
 			}
+
+			if (property == nameof(IView.Opacity) && this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
+			{
+				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
+				_mapper?.UpdateProperty(this, VirtualView, property);
+				if (PlatformView is UIKit.UIView updatedView
+					&& (!ReferenceEquals(opacityView, updatedView)
+						|| wasNonTransparent != Platform.SemanticExtensions.IsNonTransparent(opacityHandler, updatedView)))
+					RefreshAncestorContentRoles();
+				return;
+			}
 #endif
 			_mapper?.UpdateProperty(this, VirtualView, property);
 		}

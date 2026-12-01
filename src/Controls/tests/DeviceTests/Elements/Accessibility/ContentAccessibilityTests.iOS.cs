@@ -191,6 +191,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AncestorRoleUsesFinalMappedOpacity()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<MinimumOpacityButtonHandler>(button);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			button.Opacity = 0;
+			Assert.True(buttonHandler.PlatformView.Alpha > 0);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class MinimumOpacityButtonHandler : ButtonHandler
+	{
+		public MinimumOpacityButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			{
+				if (handler.PlatformView.Alpha == 0)
+					handler.PlatformView.Alpha = 0.1f;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
 	{
 		var button = new Button { Text = "Action" };

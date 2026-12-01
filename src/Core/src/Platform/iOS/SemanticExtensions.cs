@@ -384,6 +384,9 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
+		internal static bool IsNonTransparent(IViewHandler handler, UIView platformView) =>
+			platformView.Alpha > 0 && (handler.ContainerView is not UIView container || container.Alpha > 0);
+
 		internal static bool IsAccessibleLeaf(IViewHandler handler, UIView view) =>
 			view.IsAccessibilityElement && IsAccessibleBranch(view)
 				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
