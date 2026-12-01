@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Diagnostics;
+using Microsoft.Maui.Diagnostics;
+using Microsoft.Maui.Platform;
+using UIKit;
+using Xunit;
+
+namespace Microsoft.Maui.DeviceTests;
+
+[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+public class PromptSelectionTests : ControlsHandlerTestBase
+{
+	[Theory]
+	[InlineData(0, 6, "X.pdf")]
+	[InlineData(6, 0, "ReportX.pdf")]
+	[InlineData(6, int.MaxValue, "ReportX")]
+	public Task PromptAppliesFixedSelection(int start, int length, string expected) =>
+		WithPrompt(new PromptTextSelection(start, length), field =>
+		{
+			field.InsertText("X");
+			Assert.Equal(expected, field.Text);
+		});
+
+	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit)
+	{
+		var page = new ContentPage();
+		return CreateHandlerAndAddToWindow(page, async () =>
+		{
+			using var observer = new PromptActionObserver(page);
+			var window = ((IPlatformViewHandler)page.Handler).PlatformView.Window;
+			var result = page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, -1, null, "Report.pdf", selection);
+
+			UIAlertController alert = null;
+			try
+			{
+				await AssertHelpers.AssertEventually(() =>
+				{
+					var controller = window.RootViewController;
+					while (controller?.PresentedViewController is not null)
+						controller = controller.PresentedViewController;
+					alert = controller as UIAlertController;
+					return alert?.TextFields?.SingleOrDefault()?.IsFirstResponder == true && observer.Save is not null;
+				}, timeout: 5000, message: "The native prompt did not finish opening.");
+
+				var field = Assert.Single(alert.TextFields);
+				edit(field);
+				Assert.False(result.IsCompleted, "Editing and changing focus must not submit the prompt.");
+				var editedText = field.Text;
+				observer.Save.Command.Execute(null);
+				Assert.Equal(editedText, await result.WaitAsync(TimeSpan.FromSeconds(5)));
+				await AssertHelpers.AssertEventually(() => alert.PresentingViewController is null, timeout: 5000);
+			}
+			finally
+			{
+				if (alert?.PresentingViewController is not null)
+				{
+					if (!result.IsCompleted && observer.Cancel is not null)
+					{
+						observer.Cancel.Command.Execute(null);
+						await result.WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
+					await AssertHelpers.AssertEventually(() => !alert.IsBeingDismissed, timeout: 5000);
+					if (alert.PresentingViewController is not null)
+						await alert.DismissViewControllerAsync(false);
+				}
+			}
+		});
+	}
+
+	sealed class PromptActionObserver : IObserver<KeyValuePair<string, object>>, IDisposable
+	{
+		readonly Page _page;
+		readonly IDisposable _subscription;
+
+		public PromptActionObserver(Page page)
+		{
+			_page = page;
+			_subscription = NativeElementDiagnostics.Listener.Subscribe(this);
+		}
+
+		public MenuItem Save { get; private set; }
+		public MenuItem Cancel { get; private set; }
+
+		public void OnNext(KeyValuePair<string, object> notification)
+		{
+			if (notification.Key == NativeElementDiagnostics.RegisteredEventName &&
+				notification.Value is object[] { Length: >= 4 } payload &&
+				ReferenceEquals(payload[1], _page) &&
+				payload[2] is MenuItem action &&
+				Equals(payload[3], NativeElementRoles.DialogAction))
+			{
+				if (action.Text == "Save")
+					Save = action;
+				else if (action.Text == "Cancel")
+					Cancel = action;
+			}
+		}
+
+		public void Dispose() => _subscription.Dispose();
+		public void OnCompleted() { }
+		public void OnError(Exception error) { }
+	}
+}
