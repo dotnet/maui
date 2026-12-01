@@ -40,22 +40,50 @@ namespace Microsoft.Maui.Controls
 
 		internal static void RemapTextAlignment(IPropertyMapper<IButton, IButtonHandler> mapper)
 		{
-			mapper.ModifyMappingForControls<Button, IButtonHandler>(nameof(HorizontalTextAlignment), (handler, button, previous) =>
+			mapper.ModifyMappingForControls<IButton, IButtonHandler>(nameof(HorizontalTextAlignment), (handler, view, previous) =>
 			{
+				if (view is not Button button)
+				{
+					// A reused handler can be rebound to a non-Controls IButton; release the alignment it owns.
+					ReleaseOwnedTextAlignment(handler, horizontal: true);
+					previous?.Invoke(handler, view);
+					return;
+				}
+
 				if (handler is ButtonHandler buttonHandler)
 					MapHorizontalTextAlignment(buttonHandler, button);
 
 				if (handler is not ButtonHandler || !button.HasTextAlignment(HorizontalTextAlignmentProperty))
 					previous?.Invoke(handler, button);
 			}, keepInheritedMappingLive: true);
-			mapper.ModifyMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), (handler, button, previous) =>
+			mapper.ModifyMappingForControls<IButton, IButtonHandler>(nameof(VerticalTextAlignment), (handler, view, previous) =>
 			{
+				if (view is not Button button)
+				{
+					ReleaseOwnedTextAlignment(handler, horizontal: false);
+					previous?.Invoke(handler, view);
+					return;
+				}
+
 				if (handler is ButtonHandler buttonHandler)
 					MapVerticalTextAlignment(buttonHandler, button);
 
 				if (handler is not ButtonHandler || !button.HasTextAlignment(VerticalTextAlignmentProperty))
 					previous?.Invoke(handler, button);
 			}, keepInheritedMappingLive: true);
+		}
+
+		static void ReleaseOwnedTextAlignment(IButtonHandler handler, bool horizontal)
+		{
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (handler is not ButtonHandler buttonHandler)
+				return;
+
+			if (horizontal && buttonHandler.OwnsHorizontalTextAlignment)
+				buttonHandler.UpdateHorizontalTextAlignment(null);
+			else if (!horizontal && buttonHandler.OwnsVerticalTextAlignment)
+				buttonHandler.UpdateVerticalTextAlignment(null);
+#endif
 		}
 
 		bool HasTextAlignment(BindableProperty property) =>

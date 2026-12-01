@@ -113,6 +113,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("AB", calls);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void NonControlsButtonStillReachesInheritedTextAlignmentMapping(bool horizontal)
+		{
+			var key = horizontal ? nameof(Button.HorizontalTextAlignment) : nameof(Button.VerticalTextAlignment);
+			var calls = 0;
+			var textMapper = new PropertyMapper<ITextButton, IButtonHandler>();
+			textMapper.AppendToMapping(key, (handler, view) => calls++);
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(textMapper).WithFrameworkMappingsSealed();
+			Button.RemapTextAlignment(mapper);
+
+			var view = NSubstitute.Substitute.For<IButton, ITextButton>();
+			mapper.UpdateProperty(new ButtonHandlerStub(mapper), view, key);
+			Assert.Equal(1, calls);
+		}
+
 		class ButtonHandlerStub : ButtonHandler
 		{
 			public ButtonHandlerStub(IPropertyMapper mapper) : base(mapper)

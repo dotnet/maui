@@ -441,6 +441,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RebindingToNonControlsButtonRestoresOwnedNativeAlignment()
+		{
+			var button = new Button { Text = "Title" };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				var originalHorizontal = platform.HorizontalAlignment;
+				var originalVertical = platform.VerticalAlignment;
+				var originalTitle = platform.TitleLabel.TextAlignment;
+				button.HorizontalTextAlignment = TextAlignment.End;
+				button.VerticalTextAlignment = TextAlignment.End;
+				Assert.True(handler.OwnsHorizontalTextAlignment);
+				Assert.True(handler.OwnsVerticalTextAlignment);
+
+				handler.SetVirtualView(new NonControlsButton());
+				Assert.Same(platform, handler.PlatformView);
+				Assert.False(handler.OwnsHorizontalTextAlignment);
+				Assert.False(handler.OwnsVerticalTextAlignment);
+				Assert.Equal(originalHorizontal, platform.HorizontalAlignment);
+				Assert.Equal(originalVertical, platform.VerticalAlignment);
+				Assert.Equal(originalTitle, platform.TitleLabel.TextAlignment);
+			});
+		}
+
+		class NonControlsButton : Microsoft.Maui.Controls.View, ITextButton
+		{
+			public Thickness Padding => Thickness.Zero;
+			public Color StrokeColor => Colors.Black;
+			public double StrokeThickness => 0;
+			public int CornerRadius => 0;
+			public string Text => "Rebound";
+			public Color TextColor => Colors.Black;
+			public double CharacterSpacing => 0;
+			public Font Font => Font.Default;
+			public void Clicked() { }
+			public void Pressed() { }
+			public void Released() { }
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
