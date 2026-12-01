@@ -1261,6 +1261,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FirstGestureMenuRefreshesSubmenuWithoutDisconnecting(bool prematerialize)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var old = new MenuFlyoutItem { Text = "Old" };
+			var inner = new MenuFlyoutSubItem { Text = "Inner" };
+			inner.Add(old);
+			var flyout = new MenuFlyout { inner };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, flyout);
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				if (prematerialize)
+					inner.ToHandler(handler.MauiContext);
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
+				Assert.Null(flyout.Handler);
+				var original = inner.Handler;
+				if (!prematerialize)
+				{
+					Assert.True(flyout.Remove(inner));
+					var outer = new MenuFlyoutSubItem { Text = "Outer" };
+					outer.Add(inner);
+					flyout.Add(outer);
+				}
+				Assert.True(inner.Remove(old));
+				inner.Add(new MenuFlyoutItem { Text = "New" });
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				var menu = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				if (!prematerialize)
+					menu = Assert.IsType<UIMenu>(Assert.Single(menu.Children));
+				Assert.Equal("New", Assert.IsType<UIAction>(Assert.Single(menu.Children)).Title);
+				Assert.Same(original, inner.Handler);
+				GC.KeepAlive(old);
+			});
+		}
+
 		[Fact]
 		public async Task NativeContextSubmenuMetadataUpdatesKeepHandlerConnected()
 		{

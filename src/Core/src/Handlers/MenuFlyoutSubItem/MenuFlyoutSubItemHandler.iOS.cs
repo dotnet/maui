@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -9,6 +10,40 @@ namespace Microsoft.Maui.Handlers
 		string? _contextText;
 		bool _contextHasSource;
 		bool _contextMenu;
+		bool _childrenChanged;
+
+		internal static bool RefreshContextChildren(IList<IMenuElement> elements, IMauiContext context)
+		{
+			bool changed = false;
+			for (int i = 0; i < elements.Count; i++)
+			{
+				var item = elements[i];
+				if (item is IMenuFlyoutSubItem submenu)
+				{
+					bool descendantChanged = RefreshContextChildren(submenu, context);
+					if (item.Handler is MenuFlyoutSubItemHandler handler)
+					{
+						if (!handler._contextMenu)
+						{
+							handler.RefreshContextMetadata();
+							changed = true;
+						}
+						else if (handler._childrenChanged || descendantChanged)
+						{
+							using var contents = submenu.ToPlatformMenu(context);
+							handler.PlatformView = handler.PlatformView.GetMenuByReplacingChildren(contents.Children);
+							handler._childrenChanged = false;
+							changed = true;
+						}
+					}
+				}
+				else if (item.Handler is MenuFlyoutItemHandler handler)
+				{
+					changed |= handler.TryRefreshContextPlatformView();
+				}
+			}
+			return changed;
+		}
 
 		internal void RefreshContextMetadata()
 		{
@@ -38,6 +73,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIMenu CreatePlatformElement()
 		{
+			_childrenChanged = false;
 			_contextMenu = IsInContextFlyout();
 			if (_contextMenu)
 			{
@@ -93,12 +129,13 @@ namespace Microsoft.Maui.Handlers
 			Rebuild();
 		}
 
-		static void Rebuild()
+		void Rebuild()
 		{
-			// For context flyout support this likely also needs some logic like in MenuFlyoutItemHandler.iOS.cs where
-			// it follows one code path for main menus (this existing code), and a different code path for context menus that
-			// rebuilds the UIMenu of the context menu.
-			// https://github.com/dotnet/maui/issues/9359
+			if (_contextMenu)
+				_childrenChanged = true;
+			if (IsInContextFlyout())
+				return;
+
 			MenuBarHandler.Rebuild();
 		}
 	}

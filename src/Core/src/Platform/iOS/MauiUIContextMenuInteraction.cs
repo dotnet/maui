@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using CoreGraphics;
 using Foundation;
+using Microsoft.Maui.Handlers;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -13,8 +13,6 @@ namespace Microsoft.Maui.Platform
 	[UnsupportedOSPlatform("tvos")]
 	class MauiUIContextMenuInteraction : UIContextMenuInteraction
 	{
-		static readonly ConditionalWeakTable<IElementHandler, WeakReference<IMenuFlyoutSubItem>> _programmaticSubmenus = new();
-
 		WeakReference<IElementHandler> _handler;
 
 		// Store a reference to the platform delegate so that it is not garbage collected
@@ -31,9 +29,6 @@ namespace Microsoft.Maui.Platform
 		static IUIContextMenuInteractionDelegate CreateDelegate(out IUIContextMenuInteractionDelegate del) =>
 			del = new FlyoutUIContextMenuInteractionDelegate();
 
-		internal static void TrackProgrammaticSubmenu(IMenuFlyoutSubItem submenu, IElementHandler handler) =>
-			_programmaticSubmenus.AddOrUpdate(handler, new(submenu));
-
 		public UIContextMenuConfiguration? GetConfigurationForMenu()
 		{
 			var contextFlyout = (Handler?.VirtualView as IContextFlyoutElement)?.ContextFlyout;
@@ -46,18 +41,7 @@ namespace Microsoft.Maui.Platform
 				handler.DisconnectHandler();
 			else if (contextFlyout is IMenuFlyout menuFlyout)
 			{
-				// Rebuild submenu snapshots created by programmatic presentation, not app-owned handlers.
-				for (int i = 0; i < menuFlyout.Count; i++)
-				{
-					var item = menuFlyout[i];
-					if (item?.Handler is { } itemHandler &&
-						_programmaticSubmenus.TryGetValue(itemHandler, out var owner) &&
-						owner.TryGetTarget(out var submenu) && ReferenceEquals(submenu, item))
-					{
-						_programmaticSubmenus.Remove(itemHandler);
-						itemHandler.DisconnectHandler();
-					}
-				}
+				MenuFlyoutSubItemHandler.RefreshContextChildren(menuFlyout, mauiContext);
 			}
 			var contextFlyoutHandler = contextFlyout.ToHandler(mauiContext);
 			var contextFlyoutPlatformView = contextFlyoutHandler.PlatformView;

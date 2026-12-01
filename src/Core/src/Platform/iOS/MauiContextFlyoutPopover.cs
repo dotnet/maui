@@ -83,9 +83,7 @@ namespace Microsoft.Maui.Platform
 			if (controller.IsBeingPresented || controller.IsBeingDismissed || controller.ModalPresentationStyle == UIModalPresentationStyle.Popover)
 				throw new InvalidOperationException("A context flyout cannot be presented while another popover or presentation transition is active.");
 
-			var previousSubmenuHandlers = new Dictionary<IMenuFlyoutSubItem, IElementHandler>(ReferenceEqualityComparer.Instance);
-			CollectSubmenuHandlers(flyout, previousSubmenuHandlers);
-			var sections = CreateSections(flyout, context, previousSubmenuHandlers);
+			var sections = CreateSections(flyout, context);
 			if (sections.Count == 0)
 				throw new InvalidOperationException("The attached context flyout must contain an action, not only separators.");
 
@@ -311,22 +309,7 @@ namespace Microsoft.Maui.Platform
 			menu.Dispose();
 		}
 
-		// Creating a parent UIMenu can implicitly create handlers for all its descendants.
-		static void CollectSubmenuHandlers(IList<IMenuElement> elements, Dictionary<IMenuFlyoutSubItem, IElementHandler> handlers)
-		{
-			for (int i = 0; i < elements.Count; i++)
-			{
-				if (elements[i] is IMenuFlyoutSubItem submenu)
-				{
-					if (submenu.Handler is { } handler)
-						handlers[submenu] = handler;
-					CollectSubmenuHandlers(submenu, handlers);
-				}
-			}
-		}
-
-		static List<List<MenuEntry>> CreateSections(IList<IMenuElement> elements, IMauiContext context,
-			Dictionary<IMenuFlyoutSubItem, IElementHandler> previousSubmenuHandlers)
+		static List<List<MenuEntry>> CreateSections(IList<IMenuElement> elements, IMauiContext context)
 		{
 			var sections = new List<List<MenuEntry>>();
 			List<MenuEntry>? section = null;
@@ -361,11 +344,8 @@ namespace Microsoft.Maui.Platform
 				{
 					if (mappedElement is not UIMenu mappedMenu)
 						throw new InvalidOperationException("The submenu handler must provide a native UIMenu.");
-					if (!previousSubmenuHandlers.TryGetValue(submenu, out var previousHandler) ||
-						!ReferenceEquals(previousHandler, itemHandler))
-						MauiUIContextMenuInteraction.TrackProgrammaticSubmenu(submenu, itemHandler);
 					section.Add(new MenuEntry(element, mappedMenu.Title, mappedMenu.Image,
-						CreateSections(submenu, context, previousSubmenuHandlers)));
+						CreateSections(submenu, context)));
 				}
 				else
 				{
