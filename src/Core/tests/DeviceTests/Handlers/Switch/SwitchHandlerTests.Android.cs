@@ -101,6 +101,27 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(disabledThemeTint, GetTrackTint(platformView, isOn, enabled: false));
 			});
 
+		[Fact]
+		public Task MaterialSwitchRestoresDisabledUncheckedTintWhenOnlyThatTintDiffers() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var platformView = CreateMaterialSwitch(MauiContext.Context!);
+				var enabledOff = AColor.Red.ToArgb();
+				var disabledOff = AColor.Blue.ToArgb();
+				using var themeTint = ColorStateListExtensions.CreateSwitchTrack(
+					AColor.Green.ToArgb(), enabledOff, AColor.Gray.ToArgb(), disabledOff);
+				platformView.TrackTintList = themeTint;
+				var view = new SwitchStub { TrackColor = Graphics.Colors.Red };
+				platformView.UpdateTrackColor(view);
+				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false));
+				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false, enabled: false));
+
+				view.TrackColor = null;
+				platformView.UpdateTrackColor(view);
+				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false));
+				Assert.Equal(disabledOff, GetTrackTint(platformView, isOn: false, enabled: false));
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
