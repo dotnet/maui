@@ -49,6 +49,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AutomaticTabsStayHiddenWhenNavigationRootResizesOverContentPage()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+			var navigation = new NavigationPage(tabs);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+
+				nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.ActualWidth == 900);
+				Assert.Null(nav.PinPaneDisplayModeTo);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+				Assert.False(nav.IsPaneOpen);
+
+				await navigation.PopAsync(false);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.True(nav.IsPaneOpen);
+			});
+		}
+
+		[Fact]
 		public async Task ChangingTabBarDisplayModeKeepsCurrentPage()
 		{
 			SetupBuilder();

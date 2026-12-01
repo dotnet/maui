@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls
 		NavigationRootManager? _navigationRootManager;
 		WFrame? _navigationFrame;
 		bool _connectedToHandler;
+		bool _hasDisappeared;
 		Page? _displayedPage;
 		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
@@ -180,6 +181,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			OnTabbedPageDisappearing(this, EventArgs.Empty);
+			_hasDisappeared = false;
 
 			_navigationView = null;
 			_navigationRootManager = null;
@@ -190,6 +192,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
 		{
+			_hasDisappeared = false;
 			if (_navigationView != null)
 			{
 				_navigationView.UpdateTabBarDisplayMode(TabBarDisplayMode, pinDefault: false);
@@ -226,6 +229,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnTabbedPageDisappearing(object? sender, EventArgs e)
 		{
+			_hasDisappeared = true;
 			if (_navigationView != null && OwnsNavigationViewItems())
 			{
 				// Clear stale selection so the NavigationView does not ghost-show this
@@ -249,7 +253,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_navigationView != null && OwnsNavigationViewItems())
 			{
-				if (TabBarDisplayMode == TabBarDisplayMode.Automatic)
+				if (!_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Automatic)
 					Handler?.UpdateValue(nameof(TabBarDisplayMode));
 				this.InvalidateMeasure();
 				this.Arrange(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height));
@@ -379,7 +383,7 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
 		{
-			if (view.OwnsNavigationViewItems())
+			if (!view._hasDisappeared && view.OwnsNavigationViewItems())
 			{
 				view._navigationView?.UpdateTabBarDisplayMode(view.TabBarDisplayMode, pinDefault: false);
 				view.UpdateSidebarAppearance();
