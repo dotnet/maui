@@ -68,6 +68,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingLoopSingletonDefersSelection(bool assignCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "First" };
+			var replacement = new[] { "Replacement" };
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				var changes = new List<object>();
+				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.ItemsSource = replacement;
+				Assert.Null(carousel.CurrentItem);
+				Assert.Equal(new object[] { null }, changes);
+				if (assignCurrentItem)
+				{
+					carousel.CurrentItem = replacement[0];
+					Assert.Same(replacement[0], carousel.CurrentItem);
+				}
+
+				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				Assert.Equal(new object[] { null, replacement[0] }, changes);
+			});
+		}
+
 		[Fact]
 		public async Task SourceReplacementFromLastPagePreservesAnimatedCurrentItemRedirect()
 		{

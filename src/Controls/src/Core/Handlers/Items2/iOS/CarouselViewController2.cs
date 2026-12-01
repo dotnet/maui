@@ -359,10 +359,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			// Only peek along the paging axis changes the first page's native offset.
 			bool resetNativeOffset = ItemsView is CarouselView current &&
-				(current.Loop || current.Position != 0 ||
+				(current.Position != 0 ||
 					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
 					(InitialPositionSet && IsScrollInteractionActive()));
+			bool wasLoopSingleton = ItemsSource?.ItemCount == 1;
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -370,7 +371,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
-			base.UpdateItemsSource();
+			bool wasResettingSourceOffset = _isResettingSourceOffset;
+			// A synchronous reload callback must not publish the replacement singleton.
+			_isResettingSourceOffset |= wasLoopSingleton && ItemsView?.Loop == true && !resetNativeOffset;
+			try
+			{
+				base.UpdateItemsSource();
+			}
+			finally
+			{
+				_isResettingSourceOffset = wasResettingSourceOffset;
+			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
 
@@ -413,11 +424,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				if (resetNativeOffset)
+				bool deferSelection = !resetNativeOffset && (!carousel.Loop || (wasLoopSingleton && resetSource.ItemCount == 1));
+				if (resetNativeOffset || carousel.Loop)
 				{
-					ScrollToFirstItemAfterSourceReset();
+					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
 				}
-				else if (ItemsSource is { ItemCount: > 0 } source)
+
+				if (deferSelection && ItemsSource is { ItemCount: > 0 } source)
 				{
 					// A settled first page may not produce a native scroll callback after reload.
 					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
@@ -485,7 +498,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isUpdating = false;
 		}
 
-		void ScrollToFirstItemAfterSourceReset()
+		void ScrollToFirstItemAfterSourceReset(bool publishSelection)
 		{
 			if (ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
@@ -526,7 +539,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_isResettingSourceOffset = wasResettingSourceOffset;
 			}
 
-			SetPosition(0);
+			if (publishSelection)
+			{
+				SetPosition(0);
+			}
 		}
 
 		protected override bool IsHorizontal => ItemsView?.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal;
