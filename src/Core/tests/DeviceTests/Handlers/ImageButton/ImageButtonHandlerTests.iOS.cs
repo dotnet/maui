@@ -980,6 +980,70 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public Task WrappingBackgroundOverrideSeesRequestedGradientRadius(bool invokeDirectly, bool customizeRadius, bool appendBackgroundMapping)
+		{
+			var mapper = new WrappingBackgroundMapper(customizeRadius);
+			var backgroundCalls = 0;
+			if (appendBackgroundMapping)
+				mapper.AppendToMapping(nameof(IView.Background), (_, _) => backgroundCalls++);
+			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius), (handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = 100,
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				backgroundCalls = 0;
+				if (invokeDirectly)
+					mapper.GetProperty(nameof(IView.Background))!(handler, imageButton);
+				else
+					handler.UpdateValue(nameof(IView.Background));
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(appendBackgroundMapping ? 1 : 0, backgroundCalls);
+				Assert.Equal(100, mapper.RadiusSeen, Precision);
+				Assert.Equal(invokeDirectly && !customizeRadius ? 100 : 25, (double)gradient.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(customizeRadius ? 25 : invokeDirectly ? 100 : 40, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		sealed class WrappingBackgroundMapper(bool customizeRadius)
+			: PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+		{
+			public double RadiusSeen { get; private set; }
+
+			public override Action<IElementHandler, IElement>? GetProperty(string key)
+			{
+				var mapping = base.GetProperty(key);
+				if (key != nameof(IView.Background) || mapping is null)
+					return mapping;
+
+				return (handler, view) =>
+				{
+					mapping(handler, view);
+					var button = ((IImageButtonHandler)handler).PlatformView;
+					var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+					RadiusSeen = (double)gradient.CornerRadius;
+					if (customizeRadius && RadiusSeen != 25)
+						gradient.CornerRadius = 25;
+				};
+			}
+		}
+
 		[Fact]
 		public Task ReusedHandlerMapsIncomingGradientRadiusBeforeCustomization()
 		{

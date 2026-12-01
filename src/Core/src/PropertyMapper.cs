@@ -411,9 +411,14 @@ namespace Microsoft.Maui
 			{
 				// A direct call through an override may run app code after this base mapping
 				// returns. Only handler dispatch can scope the complete override delegate.
-				if (key == nameof(IButtonStroke.CornerRadius) && OverridesGetProperty)
-					return mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)
-						? scoped.Inner : mapping;
+				if (OverridesGetProperty)
+				{
+					if (key == nameof(IButtonStroke.CornerRadius))
+						return mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)
+							? scoped.Inner : mapping;
+
+					return s_nativeBackgroundMappings.GetValue(mapping, static action => new NativeBackgroundMapping(action).Mapping);
+				}
 
 				return WrapPlatformMapping(key, mapping);
 			}
@@ -607,9 +612,12 @@ namespace Microsoft.Maui
 			var isBackgroundMapping = button is not null && mapping.Target is BackgroundMapping background
 				&& ReferenceEquals(mapping, background.Mapping);
 			// A nested property update is independent of delegates invoked inline by a customization.
-			if (button is not null || t_mappingComposition.RadiusHandler is not null || t_mappingComposition.BackgroundHandler is not null)
+			if (button is not null || t_mappingComposition.RadiusHandler is not null || t_mappingComposition.BackgroundHandler is not null
+				|| t_nativeBackgroundHandler is not null)
 			{
 				var previous = t_mappingComposition;
+				var previousNativeBackground = t_nativeBackgroundHandler;
+				t_nativeBackgroundHandler = null;
 				var outer = button?.SuspendRadiusMappings() ?? default;
 				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
 					button is not null && !isBackgroundMapping ? handler : null, null, null);
@@ -627,6 +635,7 @@ namespace Microsoft.Maui
 					{
 						button?.RestoreRadiusMappings(outer);
 						t_mappingComposition = previous;
+						t_nativeBackgroundHandler = previousNativeBackground;
 					}
 				}
 				return;
@@ -642,6 +651,11 @@ namespace Microsoft.Maui
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_nativeBackgroundMappings = new();
+
+		// The handler whose Background mapping is invoked directly through a GetProperty override.
+		[ThreadStatic]
+		static IElementHandler? t_nativeBackgroundHandler;
 
 		internal static void EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
 		{
@@ -654,6 +668,9 @@ namespace Microsoft.Maui
 
 		internal static void EnlistBackgroundMapping(Platform.MauiImageButton button)
 		{
+			if (t_nativeBackgroundHandler is Handlers.IImageButtonHandler native && ReferenceEquals(native.PlatformView, button))
+				return;
+
 			if (t_mappingComposition.BackgroundButton is null &&
 				t_mappingComposition.BackgroundHandler is Handlers.IImageButtonHandler handler &&
 				ReferenceEquals(handler.PlatformView, button))
@@ -674,7 +691,7 @@ namespace Microsoft.Maui
 			}
 
 			var previous = t_mappingComposition;
-			t_mappingComposition = (handler, handler, null, null);
+			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler, null, null);
 			try
 			{
 				mapping?.Invoke(handler, view);
@@ -733,7 +750,8 @@ namespace Microsoft.Maui
 
 			void Invoke(IElementHandler handler, IElement view)
 			{
-				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button })
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button }
+					|| ReferenceEquals(t_nativeBackgroundHandler, handler))
 				{
 					_mapping(handler, view);
 					return;
@@ -751,6 +769,44 @@ namespace Microsoft.Maui
 				finally
 				{
 					button.EndBackgroundMapping();
+				}
+			}
+		}
+
+		/// <summary>
+		/// A Background mapping returned by a <see cref="GetProperty"/> override for direct invocation. The override
+		/// can customize the gradient after this mapping returns, so the gradient radius stays under native control,
+		/// as after a standalone background update.
+		/// </summary>
+		sealed class NativeBackgroundMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public NativeBackgroundMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
+			void Invoke(IElementHandler handler, IElement view)
+			{
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton })
+				{
+					_mapping(handler, view);
+					return;
+				}
+
+				var previous = t_nativeBackgroundHandler;
+				t_nativeBackgroundHandler = handler;
+				try
+				{
+					_mapping(handler, view);
+				}
+				finally
+				{
+					t_nativeBackgroundHandler = previous;
 				}
 			}
 		}
