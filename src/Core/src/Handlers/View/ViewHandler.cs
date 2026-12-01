@@ -580,7 +580,8 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 #if __IOS__ || MACCATALYST
-			var platformView = handler is not ElementHandler ? handler.PlatformView as PlatformView : null;
+			var platformView = handler is not (ElementHandler or IRefreshesContentRolesAfterMapping)
+				? handler.PlatformView as PlatformView : null;
 			bool wasNonTransparent = platformView is not null && SemanticExtensions.IsNonTransparent(handler, platformView);
 #endif
 

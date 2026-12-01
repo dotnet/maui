@@ -122,9 +122,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Element is TElement element && e.PropertyName != null)
 			{
+#if IOS || MACCATALYST
+				var opacityView = e.PropertyName == nameof(IView.Opacity)
+					? ((IElementHandler)this).PlatformView as PlatformView : null;
+				bool wasNonTransparent = opacityView is not null
+					&& Microsoft.Maui.Platform.SemanticExtensions.IsNonTransparent(this, opacityView);
+#endif
 				_mapper.UpdateProperty(this, element, e.PropertyName);
 #if IOS || MACCATALYST
-				if (e.PropertyName == nameof(IView.Semantics) && ((IElementHandler)this).PlatformView is PlatformView platformView)
+				if ((e.PropertyName == nameof(IView.Semantics) ||
+					opacityView is not null) &&
+					((IElementHandler)this).PlatformView is PlatformView platformView &&
+					(opacityView is null || !ReferenceEquals(opacityView, platformView) ||
+						wasNonTransparent != Microsoft.Maui.Platform.SemanticExtensions.IsNonTransparent(this, platformView)))
 					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 			}

@@ -217,6 +217,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AncestorRoleUsesFinalMappedCompatibilityOpacity()
+	{
+		var child = new BoxView();
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<MinimumOpacityRenderer>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(renderer, child.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			child.Opacity = 0;
+			Assert.True(renderer.Alpha > 0);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class MinimumOpacityRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public MinimumOpacityRenderer() : base(CreateMapper())
+		{
+		}
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			{
+				if (handler.ContainerView is UIView wrapper && wrapper.Alpha == 0)
+					wrapper.Alpha = 0.1f;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedOpacity()
 	{
 		var button = new Button { Text = "Action" };
