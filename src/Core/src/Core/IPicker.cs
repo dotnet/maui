@@ -9,6 +9,13 @@ namespace Microsoft.Maui
 	/// </summary>
 	public interface IPicker : IView, ITextStyle, ITextAlignment, IItemDelegate<string>
 	{
+		/// <summary>Gets how the picker presents its choices.</summary>
+		/// <remarks>
+		/// Menu contents use system styling. On iOS and Mac Catalyst before 17.4,
+		/// menu presentation supports user interaction but not programmatic opening.
+		/// </remarks>
+		PickerPresentationMode PresentationMode => PickerPresentationMode.Default;
+
 		/// <summary>
 		/// Gets or sets a value indicating whether the dropdown is currently open.
 		/// </summary>
