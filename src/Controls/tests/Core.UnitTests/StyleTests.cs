@@ -1119,6 +1119,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			parent.Resources["base"] = baseStyle;
 
 			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+			Assert.Equal(0, exit.InvokeCount);
 		}
 
 		[Theory]
