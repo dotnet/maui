@@ -59,6 +59,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void PresetFactoryIsPublic()
+		{
+			var factory = typeof(PromptTextSelection).GetMethod(nameof(PromptTextSelection.FromPreset), new[] { typeof(PromptTextSelectionPreset) });
+			Assert.NotNull(factory);
+			Assert.True(factory.IsStatic);
+		}
+
+		[Fact]
 		public void UndefinedPresetIsRejectedBeforeRequestingPrompt()
 		{
 			var page = new ContentPage();

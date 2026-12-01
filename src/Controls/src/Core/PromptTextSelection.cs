@@ -79,7 +79,11 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public override int GetHashCode() => unchecked((Start * 397 ^ Length) * 397 ^ (int)_kind);
 
-		internal static PromptTextSelection FromPreset(PromptTextSelectionPreset initialSelection) =>
+		/// <summary>Creates a selection from a preset for use with APIs that accept a <see cref="PromptTextSelection"/>.</summary>
+		/// <param name="initialSelection">The preset to convert.</param>
+		/// <returns>The selection represented by the preset.</returns>
+		/// <exception cref="ArgumentOutOfRangeException"><paramref name="initialSelection"/> is not a defined preset.</exception>
+		public static PromptTextSelection FromPreset(PromptTextSelectionPreset initialSelection) =>
 			initialSelection switch
 			{
 				PromptTextSelectionPreset.All => new PromptTextSelection(SelectionKind.All),
