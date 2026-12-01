@@ -98,8 +98,6 @@ public class MaterialSwitchMapperTests : ControlsHandlerTestBase
 				Assert.NotNull(originalTint);
 				Assert.Equal(AColor.Red.ToArgb(), originalTint.GetColorForState(
 					[AAttribute.StateEnabled, AAttribute.StateChecked], AColor.Transparent));
-				var originalOffTint = originalTint.GetColorForState([AAttribute.StateEnabled], AColor.Transparent);
-
 				view.IsToggled = false;
 
 				Assert.False(platformView.Checked);
@@ -107,7 +105,7 @@ public class MaterialSwitchMapperTests : ControlsHandlerTestBase
 				var actualTint = platformView.TrackTintList;
 				Assert.NotNull(actualTint);
 				Assert.Same(originalTint, actualTint);
-				Assert.Equal(originalOffTint, actualTint.GetColorForState([AAttribute.StateEnabled], AColor.Transparent));
+				Assert.Equal(AColor.Red.ToArgb(), actualTint.GetColorForState([AAttribute.StateEnabled], AColor.Transparent));
 			}
 			finally
 			{
