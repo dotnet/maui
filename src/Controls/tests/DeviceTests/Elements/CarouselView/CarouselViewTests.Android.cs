@@ -216,6 +216,83 @@ namespace Microsoft.Maui.DeviceTests
 		public Task UnequalIndexlessReplacementPreservesPositionAndUpdatesCurrentItem()
 			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopingIndexlessReplaceNotifiesOnlyKnownPositions(bool ambiguous)
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(ambiguous ? new[] { "A", "A", "C", "D" } : new[] { "A", "B", "C", "D" });
+			var position = ambiguous ? 0 : 2;
+			var before = ambiguous ? "A" : "C";
+			var after = ambiguous ? "A" : "X";
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				Position = position,
+				CurrentItem = before,
+				IsScrollAnimated = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				Android.Views.View CenteredCell() => recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f);
+				bool Shows(string value)
+				{
+					var label = (CenteredCell() as ItemContentView)?.View as Label;
+					return carousel.Position == position && Equals(carousel.CurrentItem, value)
+						&& Equals(label?.BindingContext, value) && label?.Text == value;
+				}
+
+				await AssertEventually(() => Shows(before), message: "Expected the original item at the center.");
+				var virtualPosition = recyclerView.GetChildAdapterPosition(CenteredCell());
+				Assert.True(virtualPosition >= 4);
+				Assert.Equal(position, virtualPosition % 4);
+
+				var adapter = recyclerView.GetAdapter();
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.Replace(position, after);
+					Assert.Equal(ambiguous ? new[] { "reset" } :
+						new[] { $"change:{position}:1", $"change:{virtualPosition}:1" }, observer.Events);
+					await AssertEventually(() => Shows(after), message: "Expected the replacement at the same logical position.");
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
+		{
+			public List<string> Events { get; } = new();
+			public override void OnChanged() => Events.Add("reset");
+			public override void OnItemRangeChanged(int positionStart, int itemCount)
+				=> Events.Add($"change:{positionStart}:{itemCount}");
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Java.Lang.Object payload)
+				=> OnItemRangeChanged(positionStart, itemCount);
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+				=> Events.Add($"insert:{positionStart}:{itemCount}");
+			public override void OnItemRangeRemoved(int positionStart, int itemCount)
+				=> Events.Add($"remove:{positionStart}:{itemCount}");
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount)
+				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
+		}
+
 		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
 		{
 			SetupBuilder();
