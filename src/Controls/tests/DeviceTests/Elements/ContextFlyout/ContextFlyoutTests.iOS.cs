@@ -158,6 +158,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ConnectedContextActionHonorsPrependedTextMapping()
+		{
+			SetupBuilder();
+			var originalMapper = MenuFlyoutItemHandler.Mapper;
+			var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+			mapper.PrependToMapping(nameof(IMenuElement.Text), (handler, view) =>
+				Assert.IsType<UIAction>(handler.PlatformView).Title = $"Mapped {view.Text}");
+			MenuFlyoutItemHandler.Mapper = mapper;
+			try
+			{
+				var item = new MenuFlyoutItem { Text = "Before" };
+				var flyout = new MenuFlyout { item };
+				var label = CreateContextFlyoutTarget();
+				FlyoutBase.SetContextFlyout(label, flyout);
+				await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+				{
+					item.ToHandler(handler.MauiContext);
+					item.Text = "After";
+					Assert.Equal("Mapped After", Assert.IsType<UIAction>(item.Handler.PlatformView).Title);
+				});
+			}
+			finally
+			{
+				MenuFlyoutItemHandler.Mapper = originalMapper;
+			}
+		}
+
+		[Fact]
 		public async Task ProgrammaticNativeMenuTextMappingDoesNotAccumulate()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
@@ -1213,6 +1241,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		[Fact]
+		public async Task GestureMenuKeepsTextMappedImageWithoutSource()
+		{
+			SetupBuilder();
+			var originalMapper = MenuFlyoutItemHandler.Mapper;
+			var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+			mapper.AppendToMapping(nameof(IMenuElement.Text), (handler, _) =>
+			{
+				using var image = UIImage.FromBundle("red.png");
+				Assert.NotNull(image);
+				Assert.IsType<UIAction>(handler.PlatformView).Image = image;
+			});
+			MenuFlyoutItemHandler.Mapper = mapper;
+			try
+			{
+				var item = new MenuFlyoutItem { Text = "Action" };
+				var flyout = new MenuFlyout { item };
+				var label = CreateContextFlyoutTarget();
+				FlyoutBase.SetContextFlyout(label, flyout);
+				await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+				{
+					var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+					using var config = interaction.GetConfigurationForMenu();
+					Assert.NotNull(config);
+					var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+					Assert.NotNull(Assert.IsType<UIAction>(Assert.Single(root.Children)).Image);
+				});
+			}
+			finally
+			{
+				MenuFlyoutItemHandler.Mapper = originalMapper;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

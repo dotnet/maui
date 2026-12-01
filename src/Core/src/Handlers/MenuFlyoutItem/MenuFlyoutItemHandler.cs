@@ -27,7 +27,6 @@ namespace Microsoft.Maui.Handlers
 #if MACCATALYST || IOS
 			// IsEnabled replaces native attributes before app Source mappings customize them.
 			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
-			[nameof(IMenuElement.Text)] = MapContextText,
 			[nameof(IMenuElement.Source)] = MapSource,
 #endif
 		};
