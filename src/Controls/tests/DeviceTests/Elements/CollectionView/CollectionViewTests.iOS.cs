@@ -1116,11 +1116,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task ItemTappedPreservesNativeSelectionMapping(bool useItems2, bool enableBeforeAttachment)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public Task ItemTappedPreservesNativeSelectionMapping(bool useItems2, bool enableBeforeAttachment, bool mapIsEnabled)
 		{
 			EnsureHandlerCreated();
 			return InvokeOnMainThreadAsync(() =>
@@ -1129,13 +1131,13 @@ namespace Microsoft.Maui.DeviceTests
 				if (enableBeforeAttachment)
 					collectionView.ItemTappedCommand = new Command(() => { });
 
-				const string key = nameof(SelectableItemsView.SelectionMode);
+				var key = mapIsEnabled ? nameof(IView.IsEnabled) : nameof(SelectableItemsView.SelectionMode);
 				IElementHandler handler;
 				UICollectionView platform;
 				if (useItems2)
 				{
 					var mapper = new PropertyMapper<CollectionView, CollectionViewHandler2>(CollectionViewHandler2.Mapper);
-					mapper.AppendToMapping(key, (h, _) => h.Controller.CollectionView.AllowsSelection = true);
+					mapper.AppendToMapping(key, (h, view) => h.Controller.CollectionView.AllowsSelection = view.IsEnabled);
 					var items2 = new CollectionViewHandler2(mapper);
 					handler = items2;
 					Attach();
@@ -1145,7 +1147,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 					var mapper = new PropertyMapper<CollectionView, CollectionViewHandler>(CollectionViewHandler.Mapper);
-					mapper.AppendToMapping(key, (h, _) => h.Controller.CollectionView.AllowsSelection = true);
+					mapper.AppendToMapping(key, (h, view) => h.Controller.CollectionView.AllowsSelection = view.IsEnabled);
 					var legacy = new CollectionViewHandler(mapper);
 					handler = legacy;
 					Attach();
@@ -1156,10 +1158,19 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					using var index = NSIndexPath.FromItemSection(0, 0);
+					if (mapIsEnabled)
+					{
+						collectionView.IsEnabled = false;
+						Assert.False(platform.AllowsSelection);
+						collectionView.IsEnabled = true;
+					}
+
 					Assert.True(platform.AllowsSelection);
 					collectionView.ItemTappedCommand = null;
 					Assert.True(platform.AllowsSelection);
 					Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+					if (mapIsEnabled)
+						return;
 
 					collectionView.SelectionMode = SelectionMode.Single;
 					collectionView.SelectionMode = SelectionMode.None;

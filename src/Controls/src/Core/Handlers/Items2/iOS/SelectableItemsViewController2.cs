@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// Track only selection enabled by the tap feature, not selection enabled by the app.
 		bool _enabledSelectionForItemTap;
-		bool _selectionModeEnabledItemTap;
+		string _selectionMappingThatEnabledItemTap;
 		bool _reapplyingSelectionMappingAfterItemTap;
 
 		internal void UpdateItemTapEnabled()
@@ -173,18 +173,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (_enabledSelectionForItemTap)
 			{
 				_enabledSelectionForItemTap = false;
-				var reapplyMapping = _selectionModeEnabledItemTap && CollectionView.AllowsSelection;
-				_selectionModeEnabledItemTap = false;
+				var mapping = CollectionView.AllowsSelection ? _selectionMappingThatEnabledItemTap : null;
+				_selectionMappingThatEnabledItemTap = null;
 				CollectionView.AllowsSelection = false;
 
-				if (!reapplyMapping || ItemsView.Handler is not { } handler)
+				if (mapping is null || ItemsView.Handler is not { } handler)
 					return;
 
-				// An appended SelectionMode mapping may also have enabled native selection.
+				// Reapply customization from the mapping whose framework step enabled native selection.
 				_reapplyingSelectionMappingAfterItemTap = true;
 				try
 				{
-					handler.UpdateValue(nameof(SelectableItemsView.SelectionMode));
+					handler.UpdateValue(mapping);
 				}
 				finally
 				{
@@ -343,7 +343,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal void UpdateSelectionMode()
+		internal void UpdateSelectionMode(string mapping = nameof(SelectableItemsView.SelectionMode))
 		{
 			var mode = ItemsView.SelectionMode;
 			var isEnabled = ItemsView.IsEnabled;
@@ -357,7 +357,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			_enabledSelectionForItemTap = false;
-			_selectionModeEnabledItemTap = false;
+			_selectionMappingThatEnabledItemTap = null;
 			var previousMode = _mappedSelectionMode;
 			_mappedSelectionMode = mode;
 			switch (mode)
@@ -367,7 +367,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						ClearSelection();
 
 					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;
-					_selectionModeEnabledItemTap = _enabledSelectionForItemTap;
+					if (_enabledSelectionForItemTap)
+						_selectionMappingThatEnabledItemTap = mapping;
 					CollectionView.AllowsSelection = _enabledSelectionForItemTap;
 					CollectionView.AllowsMultipleSelection = false;
 					ClearsSelectionOnViewWillAppear = true;
