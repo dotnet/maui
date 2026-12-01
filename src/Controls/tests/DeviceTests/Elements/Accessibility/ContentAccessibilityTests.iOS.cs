@@ -124,6 +124,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ReincludingSubtreeRestoresItsContentRole()
+	{
+		var button = new Button { Text = "Action" };
+		var border = new Border { Content = button };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetExcludedWithChildren(border, true);
+			button.IsVisible = false;
+			button.IsVisible = true;
+			AutomationProperties.SetExcludedWithChildren(border, false);
+			Assert.False(handler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
 	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole()
 	{
 		var collection = new CollectionView

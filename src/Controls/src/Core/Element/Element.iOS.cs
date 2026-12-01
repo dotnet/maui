@@ -44,7 +44,10 @@ namespace Microsoft.Maui.Controls
 
 			var _defaultAccessibilityElementsHidden = Control.AccessibilityElementsHidden || Control is UIControl;
 			Control.AccessibilityElementsHidden = (bool)((bool?)view.GetValue(AutomationProperties.ExcludedWithChildrenProperty) ?? _defaultAccessibilityElementsHidden);
-			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
+			if (handler is IViewHandler viewHandler && ReferenceEquals(handler.VirtualView, view))
+				Microsoft.Maui.Platform.SemanticExtensions.ContentChanged(viewHandler);
+			else
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
 		}
 
 		static void MapAutomationPropertiesIsInAccessibleTree(IElementHandler handler, IElement element)
