@@ -368,6 +368,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingThreeStateWhilePublishingIndeterminateAnimationAppliesQueuedReplacement(bool baseValue)
+		{
+			var checkBox = new CheckBox { IsThreeState = true, IsChecked = baseValue };
+			var owner = new Animations.AnimationTestBase.TestOwner();
+			var checkedChanges = new List<bool?>();
+			var commands = 0;
+			checkBox.CheckedChanged += (_, e) =>
+			{
+				checkedChanges.Add(e.CheckedValue);
+				if (e.CheckedValue is null)
+					checkBox.IsThreeState = false;
+			};
+			checkBox.Command = new Command(() => commands++);
+
+			Assert.Equal(Microsoft.Maui.Controls.Animations.AnimationWriteResult.Written, checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, null, owner));
+
+			Assert.False(checkBox.IsThreeState);
+			Assert.False(checkBox.IsChecked);
+			Assert.True(checkBox.HasAnimationValue(CheckBox.IsCheckedProperty));
+			Assert.Same(owner, checkBox.GetAnimationOwner(CheckBox.IsCheckedProperty));
+			Assert.Equal(new bool?[] { null, false }, checkedChanges);
+			Assert.Equal(2, commands);
+
+			checkBox.ClearAnimationValue(CheckBox.IsCheckedProperty, owner);
+
+			Assert.False(checkBox.HasAnimationValue(CheckBox.IsCheckedProperty));
+			Assert.Null(checkBox.GetAnimationOwner(CheckBox.IsCheckedProperty));
+			Assert.Equal(baseValue, checkBox.IsChecked);
+			Assert.Equal(baseValue ? new bool?[] { null, false, true } : new bool?[] { null, false }, checkedChanges);
+			Assert.Equal(checkedChanges.Count, commands);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
