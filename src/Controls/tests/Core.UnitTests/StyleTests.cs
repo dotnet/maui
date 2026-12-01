@@ -1394,11 +1394,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public void ReplacingClassBasePreservesBaseSharedWithExplicitOrImplicitStyle(bool implicitStyle, bool triggerBase)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public void ReplacingClassBasePreservesBaseSharedWithExplicitOrImplicitStyle(bool implicitStyle, bool triggerBase, bool singleClass)
 		{
 			var shared = new Style(typeof(Label))
 			{
@@ -1413,7 +1417,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			if (implicitStyle)
 				resources.Add(surviving);
-			var label = new Label { StyleClass = new[] { "accent", "other" } };
+			var label = new Label { StyleClass = singleClass ? new[] { "accent" } : new[] { "accent", "other" } };
 			if (!implicitStyle)
 				label.Style = surviving;
 			var parent = new ContentView { Resources = resources, Content = label };
