@@ -110,6 +110,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_positionBeforeBoundsChange < 0)
 			{
+				// On iOS 26 Position can change before its debounced native scroll starts.
+				if (_scrollDebounce is not null && ItemsView is CarouselView carousel &&
+					ItemsSource is { } source && carousel.Position >= 0 && carousel.Position < source.ItemCount &&
+					GetIndexForItem(carousel.CurrentItem).Row is var currentItemPosition &&
+					currentItemPosition >= 0 && currentItemPosition != carousel.Position)
+				{
+					_positionBeforeBoundsChange = carousel.Position;
+					_animateBoundsSelection = carousel.AnimatePositionChanges;
+					return;
+				}
+
 				if (_scrollToTarget >= 0)
 				{
 					_positionBeforeBoundsChange = _scrollToTarget;
@@ -253,9 +264,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!_pagingAxisChanged && _animateBoundsSelection)
 			{
 				// Replay after the rotation hook so a selection it redirected can also animate.
-				_scrollDebounce?.Cancel();
-				_scrollDebounce?.Dispose();
-				_scrollDebounce = null;
+				CancelPositionDebounce();
 				var alignment = _boundsScrollToAlignment;
 				CancelBoundsChangeRestoration();
 				if (alignment is { } nativeAlignment)
@@ -338,6 +347,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
+			CancelPositionDebounce();
 			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
@@ -491,9 +501,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			InitialPositionSet = false;
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
-			_scrollDebounce?.Cancel();
-			_scrollDebounce?.Dispose();
-			_scrollDebounce = null;
+			CancelPositionDebounce();
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			// Remove the block-based observer using the stored token (RemoveObserver(this,...) does not remove block observers).
@@ -1033,6 +1041,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			_gotoPosition = -1;
+			CancelPositionDebounce();
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
 			_scrollToAlignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
@@ -1176,12 +1185,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))
 			{
-				var old = _scrollDebounce;
-				_scrollDebounce = new CancellationTokenSource();
 				// Cancel any pending position update to prevent race conditions
-				old?.Cancel();
-				old?.Dispose();
-				var token = _scrollDebounce.Token;
+				CancelPositionDebounce();
+				var debounce = new CancellationTokenSource();
+				_scrollDebounce = debounce;
+				var token = debounce.Token;
 
 				try
 				{
@@ -1193,12 +1201,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						MainThread.BeginInvokeOnMainThread(() =>
 						{
 							// Re-validate state after the delay to avoid operating on stale or disposed views
-							if (token.IsCancellationRequested || !InitialPositionSet)
+							if (!ReferenceEquals(_scrollDebounce, debounce) || token.IsCancellationRequested)
 							{
 								return;
 							}
 
-							if (ItemsView is not CarouselView currentCarousel)
+							_scrollDebounce = null;
+							debounce.Dispose();
+
+							if (!InitialPositionSet || ItemsView is not CarouselView currentCarousel)
 							{
 								return;
 							}
@@ -1234,6 +1245,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			// SetCurrentItem(carouselPosition);
+		}
+
+		void CancelPositionDebounce()
+		{
+			_scrollDebounce?.Cancel();
+			_scrollDebounce?.Dispose();
+			_scrollDebounce = null;
 		}
 
 		async Task UpdateInitialPosition()

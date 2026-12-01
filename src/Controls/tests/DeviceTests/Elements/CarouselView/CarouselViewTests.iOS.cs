@@ -112,6 +112,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HeightOnlyResizePreservesDebouncedPositionAnimation()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				controller.UpdateResizeState();
+				var collectionView = controller.CollectionView;
+				var bounds = collectionView.Bounds;
+
+				carousel.Position = 3;
+				Assert.Same(items[0], carousel.CurrentItem);
+				carousel.HeightRequest = (double)bounds.Height - 40;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				controller.ViewWillLayoutSubviews();
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+
+				Assert.Same(items[0], carousel.CurrentItem);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
