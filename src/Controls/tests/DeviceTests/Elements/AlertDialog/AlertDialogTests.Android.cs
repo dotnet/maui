@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
+using Android.Util;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.Graphics;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -38,6 +39,20 @@ namespace Microsoft.Maui.DeviceTests
 					? Resource.Style.Maui_Material3_Theme_NoActionBar
 					: Resource.Style.Maui_MainTheme_NoActionBar;
 				using var themedContext = new global::Android.Views.ContextThemeWrapper(configurationContext, theme);
+				if (!isDarkTheme)
+				{
+					var materialTheme = useMaterial3
+						? Resource.Style.Theme_Material3_DayNight
+						: Resource.Style.Theme_MaterialComponents_DayNight;
+					using var materialContext = new global::Android.Views.ContextThemeWrapper(configurationContext, materialTheme);
+					const int alertDialogTheme = global::Android.Resource.Attribute.AlertDialogTheme;
+					using var inheritedTheme = new TypedValue();
+					using var actualTheme = new TypedValue();
+					Assert.True(materialContext.Theme.ResolveAttribute(alertDialogTheme, inheritedTheme, true));
+					Assert.True(themedContext.Theme.ResolveAttribute(alertDialogTheme, actualTheme, true));
+					Assert.Equal(inheritedTheme.ResourceId, actualTheme.ResourceId);
+				}
+
 				using var builder = new FrameworkAlertDialog.Builder(themedContext);
 				using var dialog = builder
 					.SetTitle("Set date and time")
