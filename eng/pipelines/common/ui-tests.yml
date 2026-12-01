@@ -2,6 +2,7 @@ parameters:
   androidPool: { }
   androidLinuxPool: { }
   iosPool: { }
+  iosXcodeVersion: ''
   windowsPool: { }
   windowsBuildPool: { }
   macosPool: { }
@@ -21,15 +22,21 @@ parameters:
     - 'Accessibility,ActionSheet,ActivityIndicator,Animation,AppLinks'
     - 'Border,BoxView,Brush,Button'
     - 'CarouselView'
+    # CollectionView remains the umbrella category for local runs. CI uses the explicit CollectionView1-7 shard categories below.
+    - 'CollectionView1'
+    - 'CollectionView2'
+    - 'CollectionView3'
+    - 'CollectionView4'
+    - 'CollectionView5'
+    - 'CollectionView6'
+    - 'CollectionView7'
     - 'Cells,CheckBox,ContextActions,CustomRenderers,DatePicker,Dispatcher,DisplayAlert,DisplayPrompt,DragAndDrop'
-    - 'CollectionView'
     - 'Entry'
     - 'Editor,Effects,Essentials,FlyoutPage,Focus,Fonts,Frame,Gestures,GraphicsView'
     - 'Image,ImageButton,IndicatorView,InputTransparent,IsEnabled,IsVisible'
     - 'Label'
     - 'Layout'
     - 'Lifecycle,ManualReview,Maps'
-    - 'ListView'
     - 'Navigation'
     - 'Page,Performance,Picker,ProgressBar'
     - 'RadioButton,RefreshView'
@@ -40,7 +47,9 @@ parameters:
     - 'ScrollView'
     - 'SearchBar,Shape,Slider'
     - 'SoftInput,Stepper,Switch,SwipeView'
-    - 'Shell'
+    # Shell remains the umbrella category for local runs. CI uses Shell1 and Shell2 on every platform.
+    - 'Shell1'
+    - 'Shell2'
     - 'TabbedPage,TableView,TimePicker,TitleView,ToolbarItem,Triggers'
     - 'ViewBaseTests,VisualStateManager,Window'
     - 'WebView'
@@ -190,6 +199,52 @@ stages:
                       platform: 'Android'
                       artifactName: 'uitest-snapshot-results-android-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
 
+  - stage: android_ui_tests_shell_renderer
+    displayName: Android UITests Shell Renderer
+    dependsOn: build_ui_tests_coreclr
+    jobs:
+      - ${{ each project in parameters.projects }}:
+        - ${{ if ne(project.android, '') }}:
+          - ${{ each api in parameters.androidApiLevels }}:
+            - ${{ if not(containsValue(project.androidApiLevelsExclude, api)) }}:
+              - job: shell_renderer_android_ui_tests_${{ project.name }}_${{ api }}
+                strategy:
+                  matrix:
+                    Shell1:
+                      CATEGORYGROUP: Shell1
+                    Shell2:
+                      CATEGORYGROUP: Shell2
+                timeoutInMinutes: 240
+                workspace:
+                  clean: all
+                displayName: ${{ coalesce(project.desc, project.name) }} Shell Renderer (API ${{ api }})
+                pool: ${{ parameters.androidLinuxPool }}
+                variables:
+                  APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
+                steps:
+                  - template: ui-tests-steps.yml
+                    parameters:
+                      platform: android
+                      version: ${{ api }}
+                      path: ${{ project.android }}
+                      app: ${{ project.app }}
+                      ${{ if eq(api, 27) }}:
+                        device: android-emulator-32_${{ api }}
+                      ${{ if not(eq(api, 27)) }}:
+                        device: android-emulator-64_${{ api }}
+                      provisionatorChannel: ${{ parameters.provisionatorChannel }}
+                      agentPoolAccessToken: ${{ parameters.agentPoolAccessToken }}
+                      testFilter: $(CATEGORYGROUP)
+                      testConfigurationArgs: "ShellRenderer"
+                      headless: ${{ parameters.headless }}
+                      skipProvisioning: ${{ parameters.skipProvisioning }}
+                      runtimeVariant: "CoreCLR"
+
+                  - template: ui-tests-collect-snapshot-diffs.yml
+                    parameters:
+                      platform: 'Android Shell Renderer'
+                      artifactName: 'uitest-snapshot-results-android-shell-renderer-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
+
   - stage: android_ui_tests_material3
     displayName: Android UITests Material3
     dependsOn: build_ui_tests_material3
@@ -287,7 +342,11 @@ stages:
                 displayName: ${{ coalesce(project.desc, project.name) }} (v${{ version }})
                 pool: ${{ parameters.iosPool }}
                 variables:
-                  REQUIRED_XCODE: $(DEVICETESTS_REQUIRED_XCODE)
+                  ${{ if ne(parameters.iosXcodeVersion, '') }}:
+                    XCODE: ${{ parameters.iosXcodeVersion }}
+                    REQUIRED_XCODE: ${{ parameters.iosXcodeVersion }}
+                  ${{ else }}:
+                    REQUIRED_XCODE: $(DEVICETESTS_REQUIRED_XCODE)
                   APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
                 steps:
                   - template: ui-tests-steps.yml
@@ -315,94 +374,6 @@ stages:
                       platform: 'iOS'
                       artifactName: 'uitest-snapshot-results-ios-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
 
-  - stage: ios_ui_tests_coreclr_cv1
-    displayName: iOS UITests CoreCLR CollectionView1
-    dependsOn: build_ui_tests_coreclr
-    jobs:
-      - ${{ each project in parameters.projects }}:
-        - ${{ if ne(project.ios, '') }}:
-          - ${{ each version in parameters.iosVersions }}:
-            - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
-              - job: CV1_ios_ui_tests_coreclr_${{ project.name }}_${{ replace(version, '.', '_') }}
-                timeoutInMinutes: ${{ parameters.timeoutInMinutes }} # how long to run the job before automatically cancelling
-                workspace:
-                  clean: all
-                displayName: ${{ coalesce(project.desc, project.name) }} (v${{ version }})
-                pool: ${{ parameters.iosPool }}
-                variables:
-                  REQUIRED_XCODE: $(DEVICETESTS_REQUIRED_XCODE)
-                  APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
-                steps:
-                  - template: ui-tests-steps.yml
-                    parameters:
-                      platform: ios
-                      ${{ if eq(version, 'latest') }}:
-                        version: 18.5
-                      ${{ if ne(version, 'latest') }}:
-                        version: ${{ version }}
-                      path: ${{ project.ios }}
-                      app: ${{ project.app }}
-                      ${{ if eq(version, 'latest') }}:
-                        device: ios-simulator-64
-                      ${{ if ne(version, 'latest') }}:
-                        device: ios-simulator-64_${{ version }}
-                      provisionatorChannel: ${{ parameters.provisionatorChannel }}
-                      runtimeVariant : "CoreCLR"
-                      testFilter: "CollectionView"
-                      headless: ${{ parameters.headless }}
-                      testConfigurationArgs: "CollectionView1"
-                      skipProvisioning: ${{ parameters.skipProvisioning }}
-                  
-                  # Collect and publish iOS CV1 snapshot diffs
-                  - template: ui-tests-collect-snapshot-diffs.yml
-                    parameters:
-                      platform: 'iOS CV1'
-                      artifactName: 'uitest-snapshot-results-ios-cv1-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
-
-  - stage: ios_ui_tests_coreclr_carv1
-    displayName: iOS UITests CoreCLR CarouselView1
-    dependsOn: build_ui_tests_coreclr
-    jobs:
-      - ${{ each project in parameters.projects }}:
-        - ${{ if ne(project.ios, '') }}:
-          - ${{ each version in parameters.iosVersions }}:
-            - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
-              - job: CARV1_ios_ui_tests_coreclr_${{ project.name }}_${{ replace(version, '.', '_') }}
-                timeoutInMinutes: ${{ parameters.timeoutInMinutes }} # how long to run the job before automatically cancelling
-                workspace:
-                  clean: all
-                displayName: ${{ coalesce(project.desc, project.name) }} (v${{ version }})
-                pool: ${{ parameters.iosPool }}
-                variables:
-                  REQUIRED_XCODE: $(DEVICETESTS_REQUIRED_XCODE)
-                  APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
-                steps:
-                  - template: ui-tests-steps.yml
-                    parameters:
-                      platform: ios
-                      ${{ if eq(version, 'latest') }}:
-                        version: 18.5
-                      ${{ if ne(version, 'latest') }}:
-                        version: ${{ version }}
-                      path: ${{ project.ios }}
-                      app: ${{ project.app }}
-                      ${{ if eq(version, 'latest') }}:
-                        device: ios-simulator-64
-                      ${{ if ne(version, 'latest') }}:
-                        device: ios-simulator-64_${{ version }}
-                      provisionatorChannel: ${{ parameters.provisionatorChannel }}
-                      runtimeVariant : "CoreCLR"
-                      testFilter: "CarouselView"
-                      headless: ${{ parameters.headless }}
-                      testConfigurationArgs: "CollectionView1"
-                      skipProvisioning: ${{ parameters.skipProvisioning }}
-                  
-                  # Collect and publish iOS CARV1 snapshot diffs
-                  - template: ui-tests-collect-snapshot-diffs.yml
-                    parameters:
-                      platform: 'iOS CARV1'
-                      artifactName: 'uitest-snapshot-results-ios-carv1-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
-
   - ${{ if and(eq(parameters.BuildNativeAOT, true), eq(parameters.RunNativeAOT, true)) }}:
     - stage: ios_ui_tests_nativeaot
       displayName: iOS UITests NativeAOT
@@ -424,6 +395,9 @@ stages:
                   displayName: ${{ coalesce(project.desc, project.name) }} (v${{ version }})
                   pool: ${{ parameters.iosPool }}
                   variables:
+                    ${{ if ne(parameters.iosXcodeVersion, '') }}:
+                      XCODE: ${{ parameters.iosXcodeVersion }}
+                      REQUIRED_XCODE: ${{ parameters.iosXcodeVersion }}
                     APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
                   steps:
                     - template: ui-tests-steps.yml

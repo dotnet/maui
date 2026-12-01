@@ -370,11 +370,6 @@ namespace Microsoft.Maui.Platform
 				editText.UpdateIsSpellCheckEnabled(textInput);
 			}
 
-			if (keyboard == Keyboard.Numeric)
-			{
-				editText.KeyListener = LocalizedDigitsKeyListener.Create(editText.InputType);
-			}
-
 			if (textInput is IEntry entry)
 			{
 				if (entry.IsPassword)
@@ -387,16 +382,26 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
-					if (editText.InputType.HasFlag(InputTypes.ClassText))
+					if (editText.InputType.HasFlag(InputTypes.ClassText) &&
+						editText.InputType.HasFlag(InputTypes.TextVariationPassword))
 						editText.InputType &= ~InputTypes.TextVariationPassword;
 
-					if (editText.InputType.HasFlag(InputTypes.ClassNumber))
+					if (editText.InputType.HasFlag(InputTypes.ClassNumber) &&
+						editText.InputType.HasFlag(InputTypes.NumberVariationPassword))
 						editText.InputType &= ~InputTypes.NumberVariationPassword;
 				}
 			}
 
 			if (textInput is IEditor)
 				editText.InputType |= InputTypes.TextFlagMultiLine;
+
+			if (keyboard == Keyboard.Numeric)
+			{
+				// InputType changes replace the listener; install it last and retain the final flags.
+				var inputType = editText.InputType;
+				editText.KeyListener = LocalizedDigitsKeyListener.Create(inputType);
+				editText.SetRawInputType(inputType);
+			}
 
 			if (textInput is IElement element)
 			{

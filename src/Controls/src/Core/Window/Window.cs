@@ -698,6 +698,18 @@ namespace Microsoft.Maui.Controls
 		// the FlyoutPage) and the nested case (e.g. NavigationPage wrapping a FlyoutPage).
 		static void ReleaseFlyoutDrawerCallbacks(Page page)
 		{
+			if (page.Handler is Handlers.Compatibility.ShellRenderer compatibilityShellRenderer)
+			{
+				compatibilityShellRenderer.ReleaseDrawerCallbackBeforePageChange();
+				return;
+			}
+
+			if (page.Handler is Handlers.ShellHandler shellHandler)
+			{
+				shellHandler.ReleaseDrawerCallbackBeforePageChange();
+				return;
+			}
+
 			if (page.Handler is FlyoutViewHandler flyoutHandler)
 			{
 				flyoutHandler.ReleaseDrawerCallbackBeforePageChange();
@@ -764,7 +776,13 @@ namespace Microsoft.Maui.Controls
 
 			if (oldPage?.IsLoaded == true)
 			{
-				this.OnUnloaded(() => oldPage.DisconnectHandlers());
+				var disconnectHandled = false;
+				HandleLoadedPageDisconnect(oldPage, ref disconnectHandled);
+
+				if (!disconnectHandled)
+				{
+					this.OnUnloaded(oldPage.DisconnectHandlers);
+				}
 			}
 			else
 			{
@@ -773,6 +791,8 @@ namespace Microsoft.Maui.Controls
 
 			Handler?.UpdateValue(nameof(IWindow.FlowDirection));
 		}
+
+		partial void HandleLoadedPageDisconnect(Page page, ref bool disconnectHandled);
 
 		void OnPageHandlerChanged(object? sender, EventArgs e)
 		{
@@ -851,6 +871,12 @@ namespace Microsoft.Maui.Controls
 			if (page is null)
 				return false;
 
+			// Framework containers are handled below based on their current navigation state.
+			// App and third-party overrides must always receive the back press because only
+			// invoking the override can determine whether it consumes the navigation.
+			if (page.HasBackButtonPressedOverride)
+				return true;
+
 			switch (page)
 			{
 				case Shell shell:
@@ -887,8 +913,8 @@ namespace Microsoft.Maui.Controls
 
 				default:
 					// Conservative default: return false for unknown page types.
-					// We cannot know whether a custom container's OnBackButtonPressed() returns true,
-					// so we avoid suppressing the back-to-home animation speculatively.
+					// Custom overrides were handled above, so the system can safely provide
+					// the back-to-home animation for pages with framework behavior.
 					return false;
 			}
 		}

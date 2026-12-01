@@ -52,8 +52,14 @@ namespace Microsoft.Maui.Controls
 			if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
-			if (shellNavigationParameters.PagePushing != null && navigationRequest == null)
-				Routing.RegisterImplicitPageRoute(shellNavigationParameters.PagePushing);
+			bool registeredPagePushingRoute = shellNavigationParameters.PagePushing is not null && navigationRequest is null;
+			string pagePushingRoute = null;
+			Page previousPagePushingRoute = null;
+			if (registeredPagePushingRoute)
+			{
+				pagePushingRoute = Routing.GetRoute(shellNavigationParameters.PagePushing);
+				previousPagePushingRoute = Routing.RegisterImplicitPageRoute(shellNavigationParameters.PagePushing);
+			}
 
 			var state = shellNavigationParameters.TargetState ?? new ShellNavigationState(Routing.GetRoute(shellNavigationParameters.PagePushing), false);
 			bool? animate = shellNavigationParameters.Animated;
@@ -82,7 +88,14 @@ namespace Microsoft.Maui.Controls
 						accept = await navigatingArgs.DeferredTask;
 
 					if (!accept)
+					{
+						if (registeredPagePushingRoute)
+						{
+							Routing.UnregisterImplicitPageRoute(shellNavigationParameters.PagePushing, pagePushingRoute, previousPagePushingRoute);
+						}
+
 						return;
+					}
 				}
 			}
 
@@ -131,11 +144,11 @@ namespace Microsoft.Maui.Controls
 							if (!seg.IsParameter)
 								continue;
 							if (pathParameters.TryGetValue(seg.Value, out var val))
-						{
-							var prefixedKey = $"{routeKey}.{seg.Value}";
-							if (!parameters.ContainsKey(prefixedKey))
-								parameters[prefixedKey] = val;
-						}
+							{
+								var prefixedKey = $"{routeKey}.{seg.Value}";
+								if (!parameters.ContainsKey(prefixedKey))
+									parameters[prefixedKey] = val;
+							}
 						}
 					}
 				}
@@ -359,6 +372,9 @@ namespace Microsoft.Maui.Controls
 			// a prior cycle from propagating to pages that are not the navigation target.
 			if (!isLastItem && filteredQuery.Count == 0)
 			{
+				if (baseShellItem is ShellContent shellContent)
+					shellContent.ApplyQueryAttributesFromIntermediateNavigation();
+
 				return;
 			}
 
@@ -419,7 +435,14 @@ namespace Microsoft.Maui.Controls
 				foreach (var datum in existing)
 				{
 					if (!returnValue.ContainsKey(datum.Key))
-						returnValue[datum.Key] = datum.Value;
+					{
+						if (existing.IsShellContentQueryParameter(datum.Key))
+							returnValue.SetShellContentQueryParameter(datum.Key, datum.Value);
+						else if (existing.IsShellContentQueryStringParameter(datum.Key))
+							returnValue.SetShellContentQueryStringParameter(datum.Key, datum.Value);
+						else
+							returnValue[datum.Key] = datum.Value;
+					}
 				}
 
 				return returnValue;
