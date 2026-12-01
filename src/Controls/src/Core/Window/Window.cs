@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="TitleBar"/>.</summary>
 		public static readonly BindableProperty TitleBarProperty = BindableProperty.Create(
-			nameof(TitleBar), typeof(TitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
+			nameof(TitleBar), typeof(ITitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
 
 		/// <summary>Bindable property for <see cref="IsMinimizable"/>.</summary>
 		public static readonly BindableProperty IsMinimizableProperty = BindableProperty.Create(nameof(IsMinimizable),
