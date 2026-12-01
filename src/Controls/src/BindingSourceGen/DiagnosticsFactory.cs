@@ -136,4 +136,15 @@ internal static class DiagnosticsFactory
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true),
 		location);
+
+	public static DiagnosticInfo MemberRequiresUnsafeContext(Location location)
+	=> new DiagnosticInfo(
+		new DiagnosticDescriptor(
+			id: "BSG0012",
+			title: "Member in path requires an unsafe context",
+			messageFormat: "The path contains a member that requires an unsafe context because it or one of its accessors is marked unsafe. Generated bindings cannot preserve that obligation. Use a member that does not require an unsafe context or use a string-based Binding.",
+			category: "Usage",
+			defaultSeverity: DiagnosticSeverity.Error,
+			isEnabledByDefault: true),
+		location);
 }

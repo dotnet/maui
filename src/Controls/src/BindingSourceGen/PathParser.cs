@@ -8,12 +8,19 @@ internal class PathParser
 {
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
+	private readonly bool _updatedMemorySafetyRules;
 
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
 	{
 		_context = context;
 		_enabledNullable = enabledNullable;
+		_updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
 	}
+
+	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
+	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
+	private bool RequiresUnsafeContext(ISymbol? symbol)
+		=> _updatedMemorySafetyRules && symbol is not null && symbol.RequiresUnsafeContextToAccess();
 
 	internal Result<List<IPathPart>> ParsePath(CSharpSyntaxNode? expressionSyntax)
 	{
@@ -56,6 +63,11 @@ internal class PathParser
 			}
 
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(memberAccess.GetLocation()));
+		}
+
+		if (RequiresUnsafeContext(symbol))
+		{
+			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(memberAccess.Name.GetLocation()));
 		}
 
 		var isReferenceType = typeInfo.IsReferenceType;
@@ -170,6 +182,11 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)
 	{
+		if (RequiresUnsafeContext(_context.SemanticModel.GetSymbolInfo(memberBinding).Symbol))
+		{
+			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(memberBinding.Name.GetLocation()));
+		}
+
 		var member = memberBinding.Name.Identifier.Text;
 		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
@@ -254,6 +271,11 @@ internal class PathParser
 		if (argumentList.Count != 1)
 		{
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(location));
+		}
+
+		if (RequiresUnsafeContext(elementAccessSymbol))
+		{
+			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(location));
 		}
 
 		var indexExpression = argumentList[0].Expression;

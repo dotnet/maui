@@ -112,7 +112,9 @@ internal static class SourceGenHelpers
 			? ParseOptions.WithFeatures(ParseOptions.Features.Append(new KeyValuePair<string, string>("updated-memory-safety-rules", "")))
 			: ParseOptions;
 		var compilation = CreateCompilationFromSyntaxTrees([CSharpSyntaxTree.ParseText(source, parseOptions, path: @"Path\To\Program.cs")]);
-		compilation = compilation.WithOptions(((CSharpCompilationOptions)compilation.Options).WithAllowUnsafe(allowUnsafe));
+		compilation = compilation.WithOptions(((CSharpCompilationOptions)compilation.Options)
+			.WithOutputKind(OutputKind.DynamicallyLinkedLibrary)
+			.WithAllowUnsafe(allowUnsafe));
 
 		return Run(compilation, new[] { new BindingSourceGenerator() });
 	}
