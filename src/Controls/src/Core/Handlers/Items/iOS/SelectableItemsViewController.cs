@@ -13,6 +13,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	public class SelectableItemsViewController<TItemsView> : StructuredItemsViewController<TItemsView>
 		where TItemsView : SelectableItemsView
 	{
+		SelectionMode _mappedSelectionMode;
+
 		public SelectableItemsViewController(TItemsView selectableItemsView, ItemsViewLayout layout)
 			: base(selectableItemsView, layout)
 		{
@@ -309,8 +311,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (mode)
 			{
 				case SelectionMode.None:
-					// Selection can stay enabled in None mode to report taps, so clear any selection left from a previous mode
-					ClearSelection();
 					return;
 				case SelectionMode.Single:
 					var selectedItem = ItemsView.SelectedItem;
@@ -347,9 +347,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_enabledSelectionForItemTap = false;
 			_selectionModeEnabledItemTap = false;
+			var previousMode = _mappedSelectionMode;
+			_mappedSelectionMode = mode;
 			switch (mode)
 			{
 				case SelectionMode.None:
+					if (previousMode != SelectionMode.None && isEnabled && ItemsView.IsItemTapEnabled)
+						ClearSelection();
+
 					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;
 					_selectionModeEnabledItemTap = _enabledSelectionForItemTap;
 					CollectionView.AllowsSelection = _enabledSelectionForItemTap;

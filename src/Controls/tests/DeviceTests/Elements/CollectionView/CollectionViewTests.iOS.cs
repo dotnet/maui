@@ -1086,6 +1086,12 @@ namespace Microsoft.Maui.DeviceTests
 
 			using var index = NSIndexPath.FromItemSection(0, 0);
 			Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+			platform.SelectItem(index, false, UICollectionViewScrollPosition.None);
+			collectionView.SelectedItem = "A";
+			Assert.Equal(index, Assert.Single(platform.GetIndexPathsForSelectedItems()));
+			collectionView.SelectedItem = null;
+			Assert.Equal(index, Assert.Single(platform.GetIndexPathsForSelectedItems()));
+			platform.DeselectItem(index, false);
 
 			collectionView.ItemTappedCommand = new Command(() => { });
 			Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
@@ -1099,9 +1105,12 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(platform.AllowsSelection);
 
 			collectionView.SelectionMode = SelectionMode.Single;
+			platform.SelectItem(index, false, UICollectionViewScrollPosition.None);
+			Assert.Single(platform.GetIndexPathsForSelectedItems());
 			collectionView.ItemTappedCommand = new Command(() => { });
 			collectionView.SelectionMode = SelectionMode.None;
 			Assert.True(platform.AllowsSelection);
+			Assert.Empty(platform.GetIndexPathsForSelectedItems());
 			collectionView.ItemTappedCommand = null;
 			Assert.False(platform.AllowsSelection);
 		}
