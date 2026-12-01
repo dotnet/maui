@@ -6,7 +6,7 @@
     <TabBar>
         <Tab Title="Home" x:Name="FirstTab">
             <ShellContent
-            Title="Home" >
+            Title="Home" Route="HomeRoot">
             <ShellContent.ContentTemplate>
                 <DataTemplate>
                     <ContentPage x:Name="firstPage">
