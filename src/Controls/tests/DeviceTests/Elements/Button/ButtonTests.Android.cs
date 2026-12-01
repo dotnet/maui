@@ -283,8 +283,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task HorizontalImageAndTextAlignmentPreservesNativeVerticalCoordinates()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ImageAndTextAlignmentPreservesOtherAxisNativeCoordinates(bool vertical)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Button, ButtonHandler>()));
 			var button = new Button
@@ -296,14 +298,23 @@ namespace Microsoft.Maui.DeviceTests
 				FontSize = 14,
 				WidthRequest = 300,
 				HeightRequest = 260,
-				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 8)
+				FlowDirection = FlowDirection.LeftToRight,
+				ContentLayout = new Button.ButtonContentLayout(vertical
+					? Button.ButtonContentLayout.ImagePosition.Top : Button.ButtonContentLayout.ImagePosition.Left, 8)
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
 				var platform = ((ButtonHandler)button.Handler).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Width > 0 && platform.Height > 0);
 				platform.Gravity = (platform.Gravity & ~GravityFlags.VerticalGravityMask) | GravityFlags.Top;
-				platform.IconSize = (int)(platform.TextSize * 3);
+				if (vertical)
+				{
+					const GravityFlags horizontalMask = GravityFlags.HorizontalGravityMask | GravityFlags.RelativeLayoutDirection;
+					platform.Gravity = (platform.Gravity & ~horizontalMask) | GravityFlags.End;
+					platform.TextAlignment = global::Android.Views.TextAlignment.ViewEnd;
+				}
+				else
+					platform.IconSize = (int)(platform.TextSize * 3);
 				var width = platform.Width;
 				var height = platform.Height;
 
@@ -322,6 +333,22 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				var baseline = Capture();
+				if (vertical)
+				{
+					Assert.True(baseline.Image.Center.X < baseline.Text.Center.X);
+					button.VerticalTextAlignment = TextAlignment.End;
+					var aligned = Capture();
+					Assert.NotEqual(baseline.Text.Top, aligned.Text.Top);
+					Assert.Equal((baseline.Image.Left, baseline.Text.Left, baseline.Image.Right, baseline.Text.Right),
+						(aligned.Image.Left, aligned.Text.Left, aligned.Image.Right, aligned.Text.Right));
+
+					button.ClearValue(Button.VerticalTextAlignmentProperty);
+					var cleared = Capture();
+					Assert.Equal((baseline.Image.Left, baseline.Text.Left, baseline.Image.Right, baseline.Text.Right),
+						(cleared.Image.Left, cleared.Text.Left, cleared.Image.Right, cleared.Text.Right));
+					return;
+				}
+
 				Assert.True(baseline.Image.Height > baseline.Text.Height);
 				button.HorizontalTextAlignment = TextAlignment.Start;
 				var horizontal = Capture();
