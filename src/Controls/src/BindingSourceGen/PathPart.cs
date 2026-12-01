@@ -68,7 +68,7 @@ public record MemberAccess(
 /// </param>
 public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false) : IPathPart
 {
-	public string? PropertyName => $"{DefaultMemberName}[{Index}]";
+	public string? PropertyName => $"{DefaultMemberName}[{(Index is EnumIndex enumIndex ? enumIndex.MemberName : Index)}]";
 
 	public bool Equals(IPathPart other)
 	{
@@ -86,6 +86,8 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 /// </summary>
 public sealed record EnumIndex(string FullyQualifiedEnumValue)
 {
+	internal string MemberName => FullyQualifiedEnumValue.Substring(FullyQualifiedEnumValue.LastIndexOf('.') + 1);
+
 	public override string ToString() => FullyQualifiedEnumValue;
 }
 

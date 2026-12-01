@@ -104,7 +104,8 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("TypedBinding<global::Test.EnumKeys, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("(source[global::Test.Key.@class], true)", generated, StringComparison.Ordinal);
 		Assert.Contains("source[global::Test.Key.@class] = value;", generated, StringComparison.Ordinal);
-		Assert.Contains("\"Item[global::Test.Key.class]\"", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Item[class]\"", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Item[global::Test.Key.class]\"", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
