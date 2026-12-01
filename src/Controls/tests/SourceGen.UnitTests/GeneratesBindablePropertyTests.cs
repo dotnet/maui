@@ -1024,21 +1024,27 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("internal", true)]
-	[InlineData("protected internal", true)]
-	[InlineData("internal protected", true)]
-	[InlineData("Internal", false)]
-	[InlineData("friend", false)]
-	public void AccessibilityGivenAsAString_IsReadAsCSharpKeywords(string keywords, bool isRecognized)
+	[InlineData("internal", "internal")]
+	[InlineData("protected internal", "protected internal")]
+	[InlineData("internal protected", "protected internal")]
+	[InlineData("Internal", null)]
+	[InlineData("friend", null)]
+	public void AccessibilityGivenAsAString_IsReadAsCSharpKeywords(string keywords, string? expectedAccessibility)
 	{
 		var (result, _) = RunWithLibraryMarkedAttributes(
 			"<Label Text=\"plain\" />",
 			HostsWith($$"""
 	[Acme.KeywordAttached<int>("Level", FieldKeywords = "{{keywords}}")]
-	public static partial class Emphasis;
+	public partial class Emphasis;
 """));
 
-		Assert.Equal(isRecognized ? 0 : 1, result.Diagnostics.Count(static d => d.Id == "MAUIX2026"));
+		Assert.Equal(expectedAccessibility is null ? 1 : 0, result.Diagnostics.Count(static d => d.Id == "MAUIX2026"));
+		var stub = Assert.Single(GetStubs(result));
+		const string field = "static readonly global::Microsoft.Maui.Controls.BindableProperty LevelProperty";
+		if (expectedAccessibility is null)
+			Assert.DoesNotContain("LevelProperty", stub, StringComparison.Ordinal);
+		else
+			Assert.Contains($"{{ {expectedAccessibility} {field}", stub, StringComparison.Ordinal);
 	}
 
 	[Fact]
