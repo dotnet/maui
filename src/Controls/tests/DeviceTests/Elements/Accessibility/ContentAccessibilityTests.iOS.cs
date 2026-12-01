@@ -1186,6 +1186,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 #pragma warning restore CS0618
 
+	[Fact]
+	public async Task AncestorRoleTracksCompatibilityLeafExclusion()
+	{
+		var child = new BoxView();
+		SemanticProperties.SetDescription(child, "Included");
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<ConditionalLeafRenderer>(child);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetDescription(child, "Excluded");
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ConditionalLeafRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public ConditionalLeafRenderer() : base(CreateMapper())
+		{
+		}
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, child) =>
+			{
+				if (handler.PlatformView is UILabel native && SemanticProperties.GetDescription(child) == "Excluded")
+					native.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
 	sealed class ExcludedContentViewHandler : ContentViewHandler
 	{
 		public ExcludedContentViewHandler() : base(CreateMapper())
