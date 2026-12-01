@@ -282,6 +282,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EqualContentLayoutSetAndClearRefreshesConfiguredImageLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Button, ConfiguredAlignmentButtonHandler>()));
+			var button = new Button { Text = "Title", ImageSource = "red.png", HorizontalTextAlignment = TextAlignment.Start };
+			button.ContentLayout = button.ContentLayout;
+
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0);
+				((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
+				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration.ImagePlacement);
+				Assert.Equal(10d, (double)platform.Configuration.ImagePadding);
+
+				button.ClearValue(Button.ContentLayoutProperty);
+				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
+				Assert.Equal(24d, (double)platform.Configuration.ImagePadding);
+
+				button.ContentLayout = button.ContentLayout;
+				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration.ImagePlacement);
+				Assert.Equal(10d, (double)platform.Configuration.ImagePadding);
+			});
+		}
+
+		[Fact]
 		public async Task ConfiguredContentLayoutMapperCustomizationSurvivesArrange()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

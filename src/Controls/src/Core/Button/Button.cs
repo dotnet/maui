@@ -170,6 +170,15 @@ namespace Microsoft.Maui.Controls
 				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 				Handler?.UpdateValue(property.PropertyName);
 			}
+#if IOS || MACCATALYST
+			else if (!changed && property == ContentLayoutProperty &&
+				Handler is ButtonHandler { PlatformView: { } platformButton } &&
+				_configuredImageLayoutRequested != ShouldMapConfiguredImageLayout(platformButton))
+			{
+				Handler.UpdateValue(nameof(ContentLayout));
+				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			}
+#endif
 		}
 
 		/// <summary>
