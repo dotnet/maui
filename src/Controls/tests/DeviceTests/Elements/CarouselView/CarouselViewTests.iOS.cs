@@ -221,14 +221,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, true, false, false)]
-		[InlineData(true, false, true, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(false, true, false, true, true)]
-		[InlineData(false, false, false, true, true)]
+		[InlineData(false, false, true, false, false, 3)]
+		[InlineData(true, false, true, false, false, 3)]
+		[InlineData(false, true, false, false, false, 3)]
+		[InlineData(false, false, false, false, false, 3)]
+		[InlineData(false, true, false, true, true, 3)]
+		[InlineData(false, false, false, true, true, 3)]
+		[InlineData(false, true, true, true, false, 4)]
+		[InlineData(false, false, true, true, false, 4)]
+		[InlineData(false, false, true, true, true, 4)]
 		public async Task SourceReplacementHonorsSelectionRedirect(bool useCurrentItem, bool loop, bool animate,
-			bool fromCurrentItemChanged, bool scrollToItem)
+			bool fromCurrentItemChanged, bool scrollToItem, int target)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -246,13 +249,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
-				const int target = 3;
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				var collectionView = controller.CollectionView;
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
 
 				bool redirected = false;
+				bool resetToFirstPage = false;
+				carousel.PositionChanged += (_, e) => resetToFirstPage |= e.CurrentPosition == 0;
 				void Redirect()
 				{
 					if (redirected || carousel.CurrentItem is not null)
@@ -278,6 +282,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected);
+				if (target == 4)
+				{
+					Assert.False(resetToFirstPage);
+				}
 
 				await AssertEventually(() =>
 				{
@@ -292,7 +300,7 @@ namespace Microsoft.Maui.DeviceTests
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					var bounds = collectionView.Bounds;
 					return Math.Abs((double)(frame.X + frame.Width / 2 - (bounds.X + bounds.Width / 2))) <= 1;
-				}, message: "The item requested from PositionChanged was not selected and centered.");
+				}, message: "The requested replacement item was not selected and centered.");
 			});
 		}
 

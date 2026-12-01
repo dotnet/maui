@@ -1149,7 +1149,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (!args.IsAnimated)
+			if (!args.IsAnimated || (target == carousel.Position && IsNotifyingSourceReset))
 			{
 				using var indexPath = GetScrollToIndexPath(target);
 				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
@@ -1210,7 +1210,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void TrackAnimatedScrollTo(int target, int origin, UICollectionViewScrollPosition alignment)
 		{
-			if (origin < 0 || target == origin)
+			if (target == origin)
+			{
+				// The same index in the replacement source is a new selection, even if UIKit
+				// is already at that offset and produces no arrival callback.
+				RecordSourceResetScrollTarget(target);
+				return;
+			}
+
+			if (origin < 0)
 			{
 				return;
 			}
