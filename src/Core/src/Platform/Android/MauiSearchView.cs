@@ -66,13 +66,16 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
+			var cancelButton = _showCancelButton ? null : this.GetCancelButton();
+			var visibility = cancelButton?.Visibility;
+
 			base.OnLayout(changed, left, top, right, bottom);
 
-			if (!_showCancelButton && this.GetCancelButton() is ImageView cancelButton &&
-				cancelButton.Visibility != ViewStates.Gone)
-			{
-				cancelButton.Visibility = ViewStates.Gone;
-			}
+			// SearchView may reapply its default visibility while laying out. Preserve
+			// the value produced by the complete mapper chain, including app customizations.
+			if (!_showCancelButton && visibility is ViewStates desiredVisibility && cancelButton is not null &&
+				cancelButton.Visibility != desiredVisibility)
+				cancelButton.Visibility = desiredVisibility;
 		}
 	}
 }

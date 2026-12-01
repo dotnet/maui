@@ -7,6 +7,8 @@ using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AColor = Android.Graphics.Color;
@@ -165,6 +167,35 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateSearchBarHandler(searchBar, material3);
 				Assert.False(searchBar.IsFocused);
 				Assert.True(IsClearButtonVisible(handler));
+			});
+		}
+
+		[Fact]
+		public async Task Material2LayoutPreservesAppendedClearButtonVisibility()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var calls = 0;
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, _) =>
+				{
+					calls++;
+					Assert.IsAssignableFrom<ImageView>(handler.PlatformView.GetCancelButton()).Visibility = ViewStates.Visible;
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				var native = handler.PlatformView;
+				var button = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+				Assert.False(searchBar.IsFocused);
+				Assert.Equal(ViewStates.Visible, button.Visibility);
+				var callsBeforeLayout = calls;
+				var spec = View.MeasureSpec.MakeMeasureSpec(300, MeasureSpecMode.Exactly);
+				native.Measure(spec, spec);
+				native.Layout(0, 0, 300, 300);
+				Assert.Equal(ViewStates.Visible, button.Visibility);
+				Assert.Equal(callsBeforeLayout, calls);
 			});
 		}
 
