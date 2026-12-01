@@ -1164,8 +1164,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
-		[Fact]
-		public async Task NativeContextSubmenuUsesCurrentChildrenAfterProgrammaticOpening()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeContextSubmenuUsesCurrentChildrenAfterProgrammaticOpening(bool reparent)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
 				return;
@@ -1175,7 +1177,10 @@ namespace Microsoft.Maui.DeviceTests
 			var submenu = new MenuFlyoutSubItem { Text = "Group" };
 			submenu.Add(oldItem);
 			var label = CreateContextFlyoutTarget();
-			var flyout = new MenuFlyout { submenu };
+			var outer = new MenuFlyoutSubItem { Text = "Outer" };
+			if (reparent)
+				outer.Add(submenu);
+			var flyout = new MenuFlyout { reparent ? outer : submenu };
 			FlyoutBase.SetContextFlyout(label, flyout);
 			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
 			{
@@ -1190,14 +1195,20 @@ namespace Microsoft.Maui.DeviceTests
 					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
 				}
 
+				if (reparent)
+				{
+					Assert.True(outer.Remove(submenu));
+					flyout.Add(submenu);
+				}
 				Assert.True(submenu.Remove(oldItem));
 				submenu.Add(new MenuFlyoutItem { Text = "Replacement action" });
 				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
 				using var config = interaction.GetConfigurationForMenu();
 				Assert.NotNull(config);
 				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
-				var branch = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				var branch = Assert.Single(root.Children.OfType<UIMenu>(), child => child.Title == "Group");
 				Assert.Equal("Replacement action", Assert.IsType<UIAction>(Assert.Single(branch.Children)).Title);
+				GC.KeepAlive(oldItem);
 			});
 		}
 
