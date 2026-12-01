@@ -62,6 +62,27 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("source[123] = value;", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void PropertyElementReferenceEscapesKeywordEnumKey()
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<local:EnumKeys x:Name="keys" />
+	<Entry>
+		<Entry.Text>
+			<Binding Path="[class]" Mode="TwoWay">
+				<Binding.Source><x:Reference Name="keys" /></Binding.Source>
+			</Binding>
+		</Entry.Text>
+	</Entry>
+</VerticalStackLayout>
+""");
+		Assert.Contains("TypedBinding<global::Test.EnumKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source[global::Test.Key.@class], true)", generated, StringComparison.Ordinal);
+		Assert.Contains("source[global::Test.Key.@class] = value;", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Item[global::Test.Key.class]\"", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("<Binding.Source><local:Settings /></Binding.Source>")]
 	[InlineData("<Binding.Source><local:DerivedSettings /></Binding.Source>")]
@@ -213,6 +234,13 @@ public class ObjectKeys
 {
 	readonly System.Collections.Generic.Dictionary<object, string> _values = new() { [123] = "Integer", ["123"] = "String" };
 	public string this[object key] { get => _values[key]; set => _values[key] = value; }
+}
+
+public enum Key { @class }
+
+public class EnumKeys : Label
+{
+	public string this[Key key] { get => key.ToString(); set { } }
 }
 
 [AcceptEmptyServiceProvider]
