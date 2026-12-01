@@ -62,5 +62,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoadedRedirectNotifiesBothNavigationDestinations()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var first = new ContentPage();
+			var second = new ContentPage();
+			var navigation = new NavigationPage(root);
+			var timeout = TimeSpan.FromSeconds(5);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async _ =>
+			{
+				await OnNavigatedToAsync(root, timeout);
+
+				Task redirect = null;
+				int loadedCount = 0;
+				var rootDestinations = new List<Page>();
+				var firstDestinations = new List<Page>();
+				var firstSources = new List<Page>();
+				var secondSources = new List<Page>();
+				root.NavigatedFrom += (_, args) => rootDestinations.Add(args.DestinationPage);
+				first.NavigatedFrom += (_, args) => firstDestinations.Add(args.DestinationPage);
+				first.NavigatedTo += (_, args) => firstSources.Add(args.PreviousPage);
+				second.NavigatedTo += (_, args) => secondSources.Add(args.PreviousPage);
+				first.Loaded += (_, _) =>
+				{
+					loadedCount++;
+					redirect ??= navigation.PushAsync(second, false);
+				};
+
+				await navigation.PushAsync(first, false).WaitAsync(timeout);
+				Assert.NotNull(redirect);
+				await redirect.WaitAsync(timeout);
+
+				Assert.Equal(1, loadedCount);
+				Assert.Same(first, Assert.Single(rootDestinations));
+				Assert.Same(root, Assert.Single(firstSources));
+				Assert.Same(second, Assert.Single(firstDestinations));
+				Assert.Same(first, Assert.Single(secondSources));
+				Assert.Same(second, navigation.CurrentPage);
+			});
+		}
 	}
 }
