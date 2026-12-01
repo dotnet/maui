@@ -1,0 +1,89 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
+using UIKit;
+using Xunit;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class TabbedPageTests
+	{
+		[Theory]
+		[InlineData(TabBarDisplayMode.Automatic)]
+		[InlineData(TabBarDisplayMode.TabBar)]
+		[InlineData(TabBarDisplayMode.Sidebar)]
+		public async Task PreconfiguredTabDisplayModePreservesSelection(TabBarDisplayMode mode)
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = mode;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
+
+				if (OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				{
+					Assert.Equal(mode == TabBarDisplayMode.TabBar ? UITabBarControllerMode.TabBar : UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.False(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+					if (mode == TabBarDisplayMode.Sidebar)
+						controller.Sidebar.Hidden = true;
+				}
+
+				page.CurrentPage = page.Children[1];
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(page.CurrentPage.Handler).ViewController,
+					controller.SelectedViewController);
+				if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18))
+					&& mode == TabBarDisplayMode.Sidebar)
+				{
+					controller.View.LayoutIfNeeded();
+					Assert.True(controller.Sidebar.Hidden);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task TabDisplayModeRuntimeChangesPreserveControllersAndRestoreLegacyTraits()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
+				var selected = controller.SelectedViewController;
+				var modern = OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18);
+				var legacyMode = modern ? controller.Mode : default;
+				var hadOverride = modern && controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>();
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				page.Children.Add(new ContentPage { Title = "Added tab" });
+				Assert.Equal(page.Children.Count, controller.ViewControllers.Length);
+				Assert.Same(selected, controller.SelectedViewController);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+				controller.SelectedViewController = controller.ViewControllers[1];
+				Assert.Same(page.Children[1], page.CurrentPage);
+				page.Children.RemoveAt(page.Children.Count - 1);
+				Assert.Equal(page.Children.Count, controller.ViewControllers.Length);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				if (modern)
+				{
+					Assert.Equal(legacyMode, controller.Mode);
+					Assert.Equal(hadOverride, controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				}
+
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(page.CurrentPage.Handler).ViewController,
+					controller.SelectedViewController);
+				return Task.CompletedTask;
+			});
+		}
+	}
+}

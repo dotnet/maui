@@ -418,3 +418,14 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Automatic = 1 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Default = 0 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Sidebar = 3 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.TabBar = 2 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabbedPage.TabBarDisplayMode.get -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabbedPage.TabBarDisplayMode.set -> void
+static Microsoft.Maui.Controls.Shell.GetTabBarDisplayMode(Microsoft.Maui.Controls.BindableObject! obj) -> Microsoft.Maui.Controls.TabBarDisplayMode?
+static Microsoft.Maui.Controls.Shell.SetTabBarDisplayMode(Microsoft.Maui.Controls.BindableObject! obj, Microsoft.Maui.Controls.TabBarDisplayMode? value) -> void
+static readonly Microsoft.Maui.Controls.Shell.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty!
+~static readonly Microsoft.Maui.Controls.TabbedPage.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty

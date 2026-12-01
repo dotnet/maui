@@ -110,6 +110,11 @@ namespace Microsoft.Maui.Controls
 			view._tabbedPageManager?.ScrollToCurrentPage();
 		}
 
+		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
+		{
+			view._tabbedPageManager?.UpdateTabBarDisplayMode();
+		}
+
 		public static void MapIsSwipePagingEnabled(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view._tabbedPageManager?.UpdateSwipePaging();

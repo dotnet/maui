@@ -16,6 +16,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Badge;
 using Google.Android.Material.BottomNavigation;
+using Google.Android.Material.Navigation;
 using Google.Android.Material.Shape;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -32,6 +33,94 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarIncludesOverflowAndTracksTabChanges(bool bottomTabs)
+		{
+			SetupBuilder();
+			var pages = Enumerable.Range(0, 7).Select(i => new ContentPage { Title = $"Page {i}" }).ToArray();
+			pages[1].IsEnabled = false;
+			pages[2].IsVisible = false;
+			var tabbedPage = CreateBasicTabbedPage(bottomTabs, pages: pages);
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabbedPage.CurrentPage = pages[6];
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = handler.PlatformView.FindParent(view => view is CoordinatorLayout) as CoordinatorLayout;
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				Assert.Equal(7, sidebar.Menu.Size());
+				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(1).IsEnabled);
+				Assert.False(sidebar.Menu.FindItem(2).IsVisible);
+
+				tabbedPage.FlowDirection = FlowDirection.RightToLeft;
+				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Rtl &&
+					sidebar.Right == layout.Width - layout.PaddingRight);
+				tabbedPage.FlowDirection = FlowDirection.LeftToRight;
+				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Ltr &&
+					sidebar.Left == layout.PaddingLeft);
+
+				sidebar.Menu.PerformIdentifierAction(5, 0);
+				await AssertEventually(() => tabbedPage.CurrentPage == pages[5]);
+				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(6).IsChecked);
+				pages[5].Title = "Renamed";
+				pages[1].IsEnabled = true;
+				pages[2].IsVisible = true;
+				Assert.Equal("Renamed", sidebar.Menu.FindItem(5).TitleFormatted.ToString());
+				Assert.True(sidebar.Menu.FindItem(1).IsEnabled);
+				Assert.True(sidebar.Menu.FindItem(2).IsVisible);
+
+				tabbedPage.Children.Remove(pages[0]);
+				Assert.Equal(6, sidebar.Menu.Size());
+				Assert.True(sidebar.Menu.FindItem(4).IsChecked);
+				tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+				Assert.Same(pages[5], tabbedPage.CurrentPage);
+				await AssertEventually(() => bottomTabs
+					? tabbedPage.TabbedPageManager.BottomNavigationView.Parent is not null
+					: tabbedPage.TabbedPageManager.TabLayout.Parent is not null);
+			});
+		}
+
+		[Fact]
+		public async Task AutomaticRespondsToWindowWidthWithoutChangingSelection()
+		{
+			SetupBuilder();
+			var tabbedPage = CreateBasicTabbedPage(false, pages: new[]
+			{
+				new ContentPage { Title = "First" },
+				new ContentPage { Title = "Second" }
+			});
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+			tabbedPage.CurrentPage = tabbedPage.Children[1];
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = (CoordinatorLayout)handler.PlatformView.FindParent(view => view is CoordinatorLayout);
+				await AssertEventually(() => layout.Width > 0);
+				int originalWidth = layout.Width;
+				try
+				{
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
+					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
+					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+					Assert.True(sidebar.Menu.FindItem(1).IsChecked);
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
+					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+					Assert.Same(tabbedPage.Children[1], tabbedPage.CurrentPage);
+				}
+				finally
+				{
+					layout.Layout(layout.Left, layout.Top, layout.Left + originalWidth, layout.Bottom);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true, true)]
 		[InlineData(true, false)]

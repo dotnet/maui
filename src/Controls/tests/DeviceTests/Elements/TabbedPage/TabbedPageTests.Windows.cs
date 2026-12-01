@@ -26,6 +26,50 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.TabbedPage)]
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task EmptySidebarTabbedPageDoesNotPinTheNavigationRootAfterPop()
+		{
+			SetupBuilder();
+			var navigation = new NavigationPage(new ContentPage());
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				await navigation.PushAsync(tabs);
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+
+				tabs.Children.Clear();
+				await navigation.PopAsync();
+
+				Assert.Null(nav.PinPaneDisplayModeTo);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+				Assert.False(nav.IsPaneOpen);
+			});
+		}
+
+		[Fact]
+		public async Task ChangingTabBarDisplayModeKeepsCurrentPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				page.CurrentPage = page.Children[1];
+				var selected = nav.SelectedItem;
+				page.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				Assert.Same(selected, nav.SelectedItem);
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				Assert.Same(page.Children[1], page.CurrentPage);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact(DisplayName = "Toolbar Visible When Pushing To TabbedPage")]
 		public async Task ToolbarVisibleWhenPushingToTabbedPage()
 		{

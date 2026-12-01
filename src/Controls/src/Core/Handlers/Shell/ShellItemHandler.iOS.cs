@@ -46,6 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 [nameof(ShellItem.CurrentItem)] = MapCurrentItem,
                 [nameof(Element.AutomationId)] = MapAutomationId,
                 [Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
+                [Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode,
                 [PlatformConfiguration.iOSSpecific.Page.PrefersHomeIndicatorAutoHiddenProperty.PropertyName] = MapPrefersHomeIndicatorAutoHidden,
                 [PlatformConfiguration.iOSSpecific.Page.PrefersStatusBarHiddenProperty.PropertyName] = MapPrefersStatusBarHidden,
                 [PlatformConfiguration.iOSSpecific.Page.PreferredStatusBarUpdateAnimationProperty.PropertyName] = MapPreferredStatusBarUpdateAnimation,
@@ -728,6 +729,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var shellItemController = (IShellItemController)shellItem;
 
+            if (_tabManager?.DisplayMode.UsingAdaptiveTabs == true)
+            {
+                _tabManager.DisplayMode.UpdateVisibility(_tabBarController, shellItemController.ShowTabs);
+                return;
+            }
+
             if (OperatingSystem.IsMacCatalystVersionAtLeast(18) || OperatingSystem.IsIOSVersionAtLeast(18))
             {
 #if MACCATALYST
@@ -1105,6 +1112,16 @@ namespace Microsoft.Maui.Controls.Handlers
 
         public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem shellItem)
         {
+            handler.UpdateTabBarHidden();
+        }
+
+        internal static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem shellItem)
+        {
+            if (handler._tabManager is null || ((IElementHandler)handler).VirtualView is null)
+                return;
+
+            handler._tabBarController.UpdateTabBarDisplayMode(
+                Shell.GetEffectiveTabBarDisplayMode(shellItem), handler._tabManager.DisplayMode);
             handler.UpdateTabBarHidden();
         }
 

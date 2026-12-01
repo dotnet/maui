@@ -78,6 +78,60 @@ internal class TabbedViewManager
     bool _tabItemStyleLoaded;
     TabLayoutMediator _tabLayoutMediator;
     IDisposable _pendingFragment;
+    TabbedNavigationSidebar _sidebar;
+    AView _navigationLayout;
+    bool _tabsVisible;
+
+    internal bool IsSidebarVisible => _sidebar?.IsAttached == true;
+    internal void RefreshSidebar() => _sidebar?.Refresh();
+
+    TabBarDisplayMode DisplayMode => Element?.Owner switch
+    {
+        TabbedPage page => page.TabBarDisplayMode,
+        ShellItem item => Shell.GetEffectiveTabBarDisplayMode(item),
+        _ => TabBarDisplayMode.Default
+    };
+
+    internal void UpdateTabBarDisplayMode()
+    {
+        if (_tabsVisible)
+            SetTabLayout();
+    }
+
+    void OnNavigationLayoutChanged(object sender, AView.LayoutChangeEventArgs e)
+    {
+        if (_tabsVisible && DisplayMode == TabBarDisplayMode.Automatic && e.Right - e.Left != e.OldRight - e.OldLeft)
+            SetTabLayout();
+    }
+
+    void SelectSidebarTab(int index)
+    {
+        var element = Element;
+        if (element is null)
+            return;
+
+        if (index == element.CurrentTabIndex)
+        {
+            OnTabReselected?.Invoke(index);
+            return;
+        }
+
+        element.CurrentTab = element.Tabs[index];
+        if (!ReferenceEquals(Element, element))
+            return;
+        if (_managesViewPager)
+            ScrollToCurrentTab();
+        if (element.CurrentTabIndex == index)
+            OnTabSelected?.Invoke(index);
+    }
+
+    internal void UpdateSidebarAppearance()
+    {
+        _sidebar?.UpdateAppearance(
+            IsBottomTabPlacement ? _bottomNavigationView?.ItemTextColor : _tabLayout?.TabTextColors,
+            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint,
+            IsBottomTabPlacement ? _bottomNavigationView?.Background : _tabLayout?.Background);
+    }
 
     /// <summary>
     /// Callback invoked when a tab is selected. The consumer (Shell, TabbedPageManager) 
@@ -236,6 +290,13 @@ internal class TabbedViewManager
         {
             Element.TabsChanged -= OnTabsCollectionChanged;
             RemoveTabs();
+            if (_navigationLayout is not null)
+            {
+                _navigationLayout.LayoutChange -= OnNavigationLayoutChanged;
+                _navigationLayout = null;
+            }
+            _sidebar?.Dispose();
+            _sidebar = null;
             _context.GetNavigationRootManager().RootViewChanged -= RootViewChanged;
 
             if (_currentBarBackground is GradientBrush currentGradientBrush)
@@ -355,6 +416,8 @@ internal class TabbedViewManager
 
     public void RemoveTabs()
     {
+        _tabsVisible = false;
+        _sidebar?.Detach();
         _pendingFragment?.Dispose();
         _pendingFragment = null;
 
@@ -402,8 +465,7 @@ internal class TabbedViewManager
 
     public void SetTabLayout()
     {
-        _pendingFragment?.Dispose();
-        _pendingFragment = null;
+        _tabsVisible = true;
 
         int id;
         var rootManager = _context.GetNavigationRootManager();
@@ -415,6 +477,39 @@ internal class TabbedViewManager
             rootManager.RootViewChanged += RootViewChanged;
             return;
         }
+
+        var navigationLayout = rootManager.RootView.FindViewById(Resource.Id.navigation_layout);
+        if (!ReferenceEquals(_navigationLayout, navigationLayout))
+        {
+            if (_navigationLayout is not null)
+                _navigationLayout.LayoutChange -= OnNavigationLayoutChanged;
+            _navigationLayout = navigationLayout;
+            if (_navigationLayout is not null)
+                _navigationLayout.LayoutChange += OnNavigationLayoutChanged;
+        }
+
+        var mode = DisplayMode;
+        // Android's medium window size class begins at 600 density-independent pixels.
+        bool useSidebar = mode == TabBarDisplayMode.Sidebar ||
+            (mode == TabBarDisplayMode.Automatic &&
+                (_navigationLayout?.Width ?? 0) >= _context.Context.ToPixels(600));
+        if (useSidebar)
+        {
+            if (_sidebar?.IsAttached != true)
+            {
+                RemoveTabs();
+                _tabsVisible = true;
+                SetContentBottomMargin(0);
+                _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
+                _sidebar.Attach(rootManager.RootView);
+                UpdateSidebarAppearance();
+            }
+            return;
+        }
+
+        _sidebar?.Detach();
+        _pendingFragment?.Dispose();
+        _pendingFragment = null;
 
         if (IsBottomTabPlacement)
         {
@@ -501,6 +596,7 @@ internal class TabbedViewManager
 
     protected virtual void OnTabsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
+        _sidebar?.Refresh();
         if (IsBottomTabPlacement)
         {
             BottomNavigationView bottomNavigationView = _bottomNavigationView;
@@ -583,6 +679,7 @@ internal class TabbedViewManager
     /// </summary>
     public void SetSelectedTab(int index)
     {
+        _sidebar?.SetSelectedTab(index);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is not null && index >= 0)
@@ -625,6 +722,7 @@ internal class TabbedViewManager
             return;
         }
 
+        _sidebar?.UpdateTitle(index, title);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is null)
@@ -660,6 +758,7 @@ internal class TabbedViewManager
             return;
         }
 
+        _sidebar?.UpdateIcon(index);
         var tab = Element.Tabs[index];
 
         if (IsBottomTabPlacement)
@@ -700,6 +799,7 @@ internal class TabbedViewManager
             return;
         }
 
+        _sidebar?.UpdateEnabled(index, enabled);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is null)
@@ -733,6 +833,7 @@ internal class TabbedViewManager
 
     internal void ScrollToCurrentTab()
     {
+        _sidebar?.SetSelectedTab(Element?.CurrentTabIndex ?? -1);
         if (!_managesViewPager || Element?.CurrentTab is null)
         {
             return;
@@ -954,6 +1055,7 @@ internal class TabbedViewManager
             }
         }
 
+        UpdateSidebarAppearance();
         UpdateSystemChrome();
     }
 
@@ -1022,6 +1124,7 @@ internal class TabbedViewManager
             }
         }
 
+        UpdateSidebarAppearance();
         UpdateSystemChrome();
     }
 
@@ -1291,6 +1394,7 @@ internal class TabbedViewManager
     internal void UpdateTabItemStyle()
     {
         UpdateStyleForTabItem();
+        UpdateSidebarAppearance();
     }
 
     void UpdateBarTextColor()
@@ -1485,6 +1589,7 @@ internal class TabbedViewManager
             }
 
             _manager._previousTabIndex = position;
+            _manager._sidebar?.SetSelectedTab(position);
             _manager.OnPageSelected?.Invoke(position);
         }
 

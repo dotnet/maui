@@ -58,6 +58,59 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarSelectsOverflowAndHonorsCancelledNavigation()
+		{
+			SetupBuilder();
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(7, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<ShellItemHandler>(tabs.Handler);
+				var manager = handler._tabbedViewManager!;
+				await AssertEventually(() => manager.IsSidebarVisible);
+				var layout = handler.MauiContext!.GetNavigationRootManager().RootView!;
+				var container = layout.FindViewById<AndroidX.CoordinatorLayout.Widget.CoordinatorLayout>(Resource.Id.navigation_layout)!;
+				var sidebar = container.GetFirstChildOfType<Google.Android.Material.Navigation.NavigationView>();
+				Assert.Equal(7, sidebar.Menu.Size());
+
+				void CancelNavigation(object? sender, ShellNavigatingEventArgs args) => args.Cancel();
+				shell.Navigating += CancelNavigation;
+				try
+				{
+					sidebar.Menu.PerformIdentifierAction(6, 0);
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					Assert.True(sidebar.Menu.FindItem(0).IsChecked);
+					Assert.False(sidebar.Menu.FindItem(6).IsChecked);
+				}
+				finally
+				{
+					shell.Navigating -= CancelNavigation;
+				}
+
+				sidebar.Menu.PerformIdentifierAction(6, 0);
+				await AssertEventually(() => tabs.CurrentItem == tabs.Items[6]);
+				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(0).IsChecked);
+				tabs.Items[5].IsVisible = false;
+				Assert.Equal(6, sidebar.Menu.Size());
+				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				await AssertEventually(() => !manager.IsSidebarVisible);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				await AssertEventually(() => manager.IsSidebarVisible);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Default);
+				Assert.False(manager.IsSidebarVisible);
+				tabs.ClearValue(Shell.TabBarDisplayModeProperty);
+				Assert.True(manager.IsSidebarVisible);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				Assert.False(manager.IsSidebarVisible);
+				Assert.Same(tabs.Items[6], tabs.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task FirstSelectionCreatesOnceAndRevisitsRetainTabStacks()
 		{
 			SetupBuilder();

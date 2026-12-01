@@ -1,0 +1,144 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using UIKit;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class ShellTests
+	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+				{
+					var page = new ContentPage { Title = $"Page {i}" };
+					Shell.SetNavBarIsVisible(page, false);
+					tabs.Items.Add(new Tab { Title = page.Title, Items = { new ShellContent { Content = page } } });
+				}
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					GetTabControllerBackingView(shell).NextResponder);
+				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				var section = shell.CurrentItem.Items[6];
+				var root = Assert.IsType<ContentPage>(section.Items[0].Content);
+				shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var detail = new ContentPage { Title = "Detail" };
+				await root.Navigation.PushAsync(detail, false);
+
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController,
+					navigation.TopViewController);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Same(navigation, controller.SelectedViewController);
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController,
+					navigation.TopViewController);
+				await detail.Navigation.PopAsync(false);
+				Assert.Same(root, shell.CurrentPage);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabDisplayModeTracksShellAndItemChanges(bool useShellHandlerHierarchy)
+		{
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			Shell.SetNavBarIsVisible(firstPage, false);
+			Shell.SetNavBarIsVisible(secondPage, false);
+			var shell = await CreateTwoTabShellAsync(firstPage, secondPage);
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(firstPage);
+				await OnNavigatedToAsync(firstPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					GetTabControllerBackingView(shell).NextResponder);
+				var item = shell.CurrentItem;
+				var modern = OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18);
+
+				if (!useShellHandlerHierarchy)
+					Assert.Null(item.Handler);
+				if (modern)
+				{
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.False(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				}
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				if (modern)
+					Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				if (modern && (OperatingSystem.IsMacCatalyst() || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad))
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				if (modern && (OperatingSystem.IsMacCatalyst() || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad))
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				item.ClearValue(Shell.TabBarDisplayModeProperty);
+				if (modern)
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+
+				var added = new Tab { Title = "Added", Items = { new ShellContent { Content = new ContentPage() } } };
+				item.Items.Add(added);
+				Assert.Equal(3, controller.ViewControllers.Length);
+				item.Items.Remove(added);
+				Assert.Equal(2, controller.ViewControllers.Length);
+
+				if (modern)
+					controller.Sidebar.Hidden = true;
+				item.CurrentItem = item.Items[1];
+				await OnNavigatedToAsync(secondPage);
+				Assert.Equal(1, (int)controller.SelectedIndex);
+				if (modern)
+				{
+					controller.View.LayoutIfNeeded();
+					Assert.True(controller.Sidebar.Hidden);
+				}
+				Shell.SetTabBarIsVisible(secondPage, false);
+				if (modern)
+				{
+					Assert.True(controller.TabBarHidden);
+					Assert.True(controller.Sidebar.Hidden);
+				}
+				Shell.SetTabBarIsVisible(secondPage, true);
+				if (modern)
+					Assert.False(controller.TabBarHidden);
+			});
+		}
+	}
+}
