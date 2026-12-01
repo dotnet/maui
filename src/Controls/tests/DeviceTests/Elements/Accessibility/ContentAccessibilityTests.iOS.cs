@@ -140,6 +140,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 
 			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
 				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
+
+			collection.ItemsSource = Array.Empty<string>();
+			await AssertEventually(() => handler.PlatformView.IsAccessibilityElement &&
+				!handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
 	}
 

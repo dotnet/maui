@@ -9,6 +9,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items;
 
 public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPlatformMeasureInvalidationController
 {
+	bool _accessibilityContentChanged;
+	bool _layingOutSubviews;
 	bool _invalidateParentWhenMovedToWindow;
 	bool? _isSwipeEnabled;
 	bool? _isBounceEnabled;
@@ -236,11 +238,48 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	// during the very first layout pass, before SetSwipeEnabled(false) below runs. We reapply on
 	// every layout pass, for both enabled and disabled, since Bounces can otherwise revert to its
 	// default (true) after UIKit reconfigures the embedded scroller.
+	internal void InvalidateAccessibilityContent()
+	{
+		if (_accessibilityContentChanged)
+			return;
+
+		_accessibilityContentChanged = true;
+		if (!_layingOutSubviews)
+			SetNeedsLayout();
+	}
+
+	/// <inheritdoc/>
+	public override void SubviewAdded(UIView uiview)
+	{
+		base.SubviewAdded(uiview);
+		InvalidateAccessibilityContent();
+	}
+
+	/// <inheritdoc/>
+	public override void WillRemoveSubview(UIView uiview)
+	{
+		base.WillRemoveSubview(uiview);
+		InvalidateAccessibilityContent();
+	}
+
 	public override void LayoutSubviews()
 	{
-		base.LayoutSubviews();
-		// Deferred cells may not be attached until UIKit lays out the collection.
-		Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this);
+		_layingOutSubviews = true;
+		try
+		{
+			base.LayoutSubviews();
+		}
+		finally
+		{
+			_layingOutSubviews = false;
+		}
+
+		if (_accessibilityContentChanged)
+		{
+			// Wait for UIKit to attach and remove deferred cells and supplementary views.
+			_accessibilityContentChanged = false;
+			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this);
+		}
 
 		if (_isSwipeEnabled.HasValue)
 		{

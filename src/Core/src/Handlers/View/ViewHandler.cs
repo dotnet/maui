@@ -579,6 +579,13 @@ namespace Microsoft.Maui.Handlers
 				return;
 #endif
 
+#if __IOS__ || MACCATALYST
+			var opacityView = (handler.HasContainer ? handler.ContainerView : handler.PlatformView) as PlatformView;
+			bool wasNonTransparent = opacityView?.Alpha > 0;
+			var platformView = handler.PlatformView as PlatformView;
+			bool wasPlatformNonTransparent = platformView?.Alpha > 0;
+#endif
+
 			if (handler.HasContainer)
 			{
 				((PlatformView?)handler.ContainerView)?.UpdateOpacity(view);
@@ -589,7 +596,8 @@ namespace Microsoft.Maui.Handlers
 				((PlatformView?)handler.PlatformView)?.UpdateOpacity(view);
 
 #if __IOS__ || MACCATALYST
-			if (handler.PlatformView is PlatformView platformView)
+			if (platformView is not null && (wasNonTransparent != (opacityView?.Alpha > 0)
+				|| wasPlatformNonTransparent != (platformView.Alpha > 0)))
 				SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 		}
