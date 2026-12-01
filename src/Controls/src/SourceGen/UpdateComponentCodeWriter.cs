@@ -211,7 +211,10 @@ static class UpdateComponentCodeWriter
 					{
 						if (propDiff.PropertyName == XmlName.xName)
 							continue;
-						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+						// An edit that can't be applied to the live object (e.g. a construction-only
+						// property) aborts the whole patch, like an unsupported child-list change above.
+						if (!EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+							return null;
 					}
 				}
 				else
@@ -1499,19 +1502,39 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem)
 	{
 		if (!InheritsFrom(rootType, "global::Microsoft.Maui.Controls.ResourceDictionary")
-			|| nodeDiff.NewNode is not ElementNode setter
-			|| setter.XmlType.Name != "Setter"
-			|| !setter.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var setterType)
-			|| setterType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Setter"
-			|| nodeDiff.PropertyChanges.Any(change => change.PropertyName.LocalName != "Value"
-				|| change.Kind != PropertyDiffKind.Set || change.NewNode is not null))
+			|| nodeDiff.NewNode is not ElementNode changedNode)
 			return false;
 
-		var parent = setter.Parent is ListNode setters ? setters.Parent : setter.Parent;
-		if (parent is not ElementNode style || style.XmlType.Name != "Style"
-			|| !style.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var styleType)
-			|| styleType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Style"
-			|| style.Parent is not SGRootNode dictionary)
+		ElementNode? style;
+		ElementNode? oldStyle;
+		bool IsStyle(ElementNode node)
+			=> node.XmlType.Name == "Style"
+				&& node.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+				&& type?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Style";
+		static ElementNode? GetParentElement(ElementNode node)
+			=> (node.Parent is ListNode list ? list.Parent : node.Parent) as ElementNode;
+		if (IsStyle(changedNode))
+		{
+			// Style.TargetType is construction-only and keys implicit styles, so a changed
+			// TargetType must rebuild the style instead of assigning the read-only property.
+			if (!nodeDiff.PropertyChanges.Any(change => change.PropertyName == new XmlName("", "TargetType")))
+				return false;
+			style = changedNode;
+			oldStyle = nodeDiff.OldNode;
+		}
+		else if (changedNode.XmlType.Name == "Setter"
+			&& changedNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var setterType)
+			&& setterType?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter"
+			&& !nodeDiff.PropertyChanges.Any(change => change.PropertyName.LocalName != "Value"
+				|| change.Kind != PropertyDiffKind.Set || change.NewNode is not null))
+		{
+			style = GetParentElement(changedNode);
+			oldStyle = nodeDiff.OldNode is { } oldSetter ? GetParentElement(oldSetter) : null;
+		}
+		else
+			return false;
+
+		if (style is null || !IsStyle(style) || style.Parent is not SGRootNode dictionary)
 			return false;
 
 		string? key = null;
@@ -1522,6 +1545,9 @@ static class UpdateComponentCodeWriter
 			key = keyString;
 		}
 		bool isImplicitStyle = key is null && !style.Properties.ContainsKey(new XmlName("", "Class"));
+		// Keyed and Class styles are updated in place, which can't change their TargetType.
+		if (!isImplicitStyle && IsStyle(changedNode))
+			return false;
 		string? classStyleId = null;
 		if (!isImplicitStyle && key is null && (nodeIds?.TryGetValue(style, out classStyleId) != true || string.IsNullOrEmpty(classStyleId)))
 			return false;
@@ -1558,6 +1584,23 @@ static class UpdateComponentCodeWriter
 			}
 
 			var replacement = CreateReplacement(includeBase: true);
+			if (isImplicitStyle && oldStyle is not null
+				&& !oldStyle.Properties.ContainsKey(XmlName.xKey)
+				&& !oldStyle.Properties.ContainsKey(new XmlName("", "Class")))
+			{
+				var oldClone = (ElementNode)oldStyle.Clone();
+				oldClone.Accept(new XamlNodeVisitor((node, parentNode) => node.Parent = parentNode), dictionary);
+				oldClone.Accept(new ExpandMarkupsVisitor(context), null);
+				oldClone.Accept(new SimplifyTypeExtensionVisitor(), null);
+				var oldTargetType = SetPropertyHelpers.GetStyleTargetType(oldClone, context, reportDiagnostics: false);
+				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
+				if (oldTargetType is not null && !SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
+				{
+					// The implicit key is the target's Type.FullName; drop the stale entry so its former
+					// consumers fall back to their unstyled values.
+					codeWriter.WriteLine($"this.Remove(typeof({oldTargetType.ToFQDisplayString()}).FullName!);");
+				}
+			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
 				var styleId = nodeIds?.TryGetValue(style, out var id) == true
@@ -2032,7 +2075,8 @@ static class UpdateComponentCodeWriter
 		codeWriter.WriteLine($"this.{propName} = {valueExpr};");
 	}
 
-	static void EmitPropertyChange(
+	/// <returns><see langword="false"/> when the change can't be applied to the live object.</returns>
+	static bool EmitPropertyChange(
 		IndentedTextWriter codeWriter,
 		string castPrefix,
 		PropertyDiff propDiff,
@@ -2058,14 +2102,14 @@ static class UpdateComponentCodeWriter
 			if (string.IsNullOrEmpty(contentPropName))
 			{
 				codeWriter.WriteLine($"// Type '{nodeType.Name}' has no [ContentProperty] — text content change skipped");
-				return;
+				return true;
 			}
 			propName = contentPropName!;
 		}
 
 		// Event handlers: unsubscribe old, subscribe new
 		if (TryEmitEventChange(codeWriter, propDiff, nodeType, castPrefix, rootType, compilation, projectItem))
-			return;
+			return true;
 
 		if (propDiff.Kind == PropertyDiffKind.Clear)
 		{
@@ -2073,7 +2117,7 @@ static class UpdateComponentCodeWriter
 			{
 				// Attached property clear: "Grid.Row" → Grid.RowProperty
 				EmitAttachedPropertyClear(codeWriter, propDiff, varName, compilation, xmlnsCache, typeCache);
-				return;
+				return true;
 			}
 			// Use ClearValue via the BindableObject API when we know the bindable property field
 			if (nodeType != null && TryResolveBindablePropertyFieldFqn(nodeType, propName, out var bpFieldFqn, qualifyWithOwnerType: true))
@@ -2081,10 +2125,10 @@ static class UpdateComponentCodeWriter
 				// Remove any existing binding before clearing (prevents zombie bindings)
 				codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({bpFieldFqn});");
 				codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({bpFieldFqn});");
-				return;
+				return true;
 			}
 			codeWriter.WriteLine($"// Property '{propName}' cleared — skipped (no BP found)");
-			return;
+			return true;
 		}
 
 		// Kind == Set
@@ -2094,16 +2138,23 @@ static class UpdateComponentCodeWriter
 		if (propName.Contains('.'))
 		{
 			TryEmitAttachedPropertyChange(codeWriter, propDiff, varName, nodeType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-			return;
+			return true;
 		}
 
 		if (propDiff.NewNode != null)
 		{
+			// Markup values (bindings, resources) can also target a bindable property directly.
+			if (nodeType != null && !HasSettableProperty(nodeType, propName)
+				&& !TryResolveBindablePropertyFieldFqn(nodeType, propName, out _, qualifyWithOwnerType: true))
+				return false;
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
-				return;
+				return true;
 			codeWriter.WriteLine($"// Complex property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
-			return;
+			return true;
 		}
+
+		if (nodeType != null && !HasSettableProperty(nodeType, propName))
+			return false;
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
 		var valueExpr = BuildValueExpression(rawValue, nodeType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
@@ -2112,12 +2163,24 @@ static class UpdateComponentCodeWriter
 		{
 			// Cannot encode value inline — skip this property
 			codeWriter.WriteLine($"// Cannot encode '{propName}' = \"{EscapeString(rawValue)}\" inline — skipped");
-			return;
+			return true;
 		}
 
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, varName, nodeType, propName);
 		codeWriter.WriteLine($"{castPrefix}{propName} = {valueExpr};");
+		return true;
+	}
+
+	static bool HasSettableProperty(INamedTypeSymbol type, string propertyName)
+	{
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			var property = current.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault(p => !p.IsStatic && !p.IsIndexer);
+			if (property != null)
+				return property.SetMethod is { IsInitOnly: false } setter && setter.IsPublic();
+		}
+		return true;
 	}
 
 	/// <summary>
