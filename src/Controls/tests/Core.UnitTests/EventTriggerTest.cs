@@ -98,6 +98,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public new event EventHandler MockEvent;
 	}
 
+	internal class MockViewWithVirtualCustomEvent : View
+	{
+		public virtual event CustomEventHandler CustomEvent;
+
+		public virtual bool FireEvent(int number, ref string text)
+		{
+			var accepted = false;
+			CustomEvent?.Invoke(number, ref text, out accepted);
+			return accepted;
+		}
+	}
+
+	internal sealed class MockDerivedViewOverridingCustomEvent : MockViewWithVirtualCustomEvent
+	{
+		public override event CustomEventHandler CustomEvent;
+
+		public override bool FireEvent(int number, ref string text)
+		{
+			var accepted = false;
+			CustomEvent?.Invoke(number, ref text, out accepted);
+			return accepted;
+		}
+	}
+
 
 	public class EventTriggerTest : BaseTestFixture
 	{
@@ -258,6 +282,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.FireEvent();
 			Assert.Equal(1, action.InvokeCount);
 			view.Triggers.Remove(eventTrigger);
+		}
+
+		[Fact]
+		public void CreatedEventTriggerUsesSuppliedDelegatesForOverriddenEvent()
+		{
+			var action = new CountingTriggerAction();
+			var eventTrigger = EventTrigger.Create<MockViewWithVirtualCustomEvent, CustomEventHandler>(
+				"CustomEvent",
+				static (target, handler) => target.CustomEvent += handler,
+				static (target, handler) => target.CustomEvent -= handler,
+				static invoke => (CustomEventHandler)((int number, ref string text, out bool accepted) =>
+				{
+					accepted = true;
+					invoke();
+				}));
+			eventTrigger.Actions.Add(action);
+			var view = new MockDerivedViewOverridingCustomEvent();
+			view.Triggers.Add(eventTrigger);
+
+			var text = "value";
+			Assert.True(view.FireEvent(42, ref text));
+			Assert.Equal(1, action.InvokeCount);
+
+			view.Triggers.Remove(eventTrigger);
+			Assert.False(view.FireEvent(42, ref text));
+			Assert.Equal(1, action.InvokeCount);
 		}
 
 		[Fact]
