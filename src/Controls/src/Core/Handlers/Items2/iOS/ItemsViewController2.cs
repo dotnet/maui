@@ -39,6 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _disposed;
 		bool _isReconfiguringItems;
 		bool _isRotating;
+		bool _ownsControllerContainment;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.CarouselViewController2ControllerDoesNotLeakAfterNavigationPop")]
 		NSObject _orientationObserver;
 
@@ -100,6 +101,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				((IUIViewLifeCycleEvents)CollectionView).MovedToWindow -= MovedToWindow;
 
+				DetachFromHostingController();
 				CollectionView.Delegate = null;
 				Delegator?.Dispose();
 
@@ -332,6 +334,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else
 			{
 				DetachingFromWindow();
+				DetachFromHostingController();
+			}
+		}
+
+		void AttachToHostingController()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26) || ItemsView is not Microsoft.Maui.Controls.CollectionView ||
+				ParentViewController is not null || ViewIfLoaded?.Superview is not UIView superview ||
+				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this)
+			{
+				return;
+			}
+
+			// MAUI inserts the native view; UIKit also needs the owning controller in its hierarchy.
+			parent.AddChildViewController(this);
+			_ownsControllerContainment = true;
+			DidMoveToParentViewController(parent);
+		}
+
+		internal void DetachFromHostingController()
+		{
+			if (!_ownsControllerContainment)
+			{
+				return;
+			}
+
+			_ownsControllerContainment = false;
+			if (ParentViewController is not null)
+			{
+				WillMoveToParentViewController(null);
+				RemoveFromParentViewController();
 			}
 		}
 
