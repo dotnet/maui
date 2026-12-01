@@ -662,7 +662,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (FireLifeCycleEvents)
 			{
-				modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop));
+#if WINDOWS
+				// A deferred pop leaves the modal presented, and reconciliation waits for its handler.
+				// Keep the handlers until then; the Windows platform pop disconnects them in RemovePage.
+				bool disconnectHandlers = applyNow || !isPresented;
+#else
+				bool disconnectHandlers = true;
+#endif
+				modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop), disconnectHandlers);
 				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(modal, NavigationType.Pop));
 			}
 
