@@ -324,8 +324,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 			{
 				// Start uses LinearLayoutManager directly, unlike the jumps that stop
-				// the active animation through RecyclerView.ScrollToPosition.
-				if (supersedesLoopItemScroll && args.ScrollToPosition == Microsoft.Maui.Controls.ScrollToPosition.Start)
+				// the active animation through RecyclerView.ScrollToPosition. The native
+				// animation may still be settling after the loop target was published.
+				if (args.ScrollToPosition == Microsoft.Maui.Controls.ScrollToPosition.Start &&
+					(supersedesLoopItemScroll || (carousel.Loop &&
+						(ScrollState == RecyclerView.ScrollStateSettling || GetLayoutManager()?.IsSmoothScrolling == true))))
 				{
 					var request = _scrollToCounter;
 					StopScroll();

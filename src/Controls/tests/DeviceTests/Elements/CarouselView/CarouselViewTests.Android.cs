@@ -213,6 +213,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ScrollToStartWithLoopStopsMotionFromCurrentItemChanged()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 17).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { SnapPointsType = SnapPointsType.None },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					GetPlatformPosition(handler) >= items.Length &&
+					GetPlatformPosition(handler) % items.Length == 0);
+
+				var expectedAdapterPosition = GetPlatformPosition(handler) + 1;
+				var layoutManager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				var replaced = false;
+				var wasMoving = false;
+				var stopped = false;
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (replaced || !ReferenceEquals(args.CurrentItem, items[8]))
+						return;
+
+					replaced = true;
+					wasMoving = recyclerView.ScrollState == RecyclerView.ScrollStateSettling || layoutManager.IsSmoothScrolling;
+					carousel.ScrollTo(items[1], position: ScrollToPosition.Start, animate: false);
+					stopped = recyclerView.ScrollState == RecyclerView.ScrollStateIdle && !layoutManager.IsSmoothScrolling;
+				};
+
+				carousel.ScrollTo(items[8]);
+				await AssertEventually(() => replaced);
+				Assert.True(wasMoving, "The original animation was not active when the target was selected.");
+				Assert.True(stopped, "The Start jump did not stop the original animation.");
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					GetPlatformPosition(handler) == expectedAdapterPosition);
+			});
+		}
+
+		[Fact]
 		public async Task ScrollToItemWithLoopResolvesDeferredItemAfterReordering()
 		{
 			SetupBuilder();
