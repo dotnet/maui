@@ -363,7 +363,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
+				var previousPosition = carousel.Position;
 				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
+				// The null notification can synchronously start a scroll into the replacement source.
+				// Leave that request (or a selection already committed by UIKit) in control.
+				if (_gotoPosition >= 0 || _scrollToTarget >= 0 ||
+					(carousel.Position != previousPosition && carousel.CurrentItem is { } currentItem &&
+						GetIndexForItem(currentItem).Row == carousel.Position))
+				{
+					_isUpdating = false;
+					return;
+				}
+
 				carousel.SetValueFromRenderer(CarouselView.PositionProperty, 0);
 				// The Position=0 reset above indirectly sets _gotoPosition via
 				// UpdateFromPosition -> ScrollToPosition(0, oldPos, ...); clear it so later
