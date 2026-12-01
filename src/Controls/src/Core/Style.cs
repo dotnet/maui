@@ -325,8 +325,11 @@ namespace Microsoft.Maui.Controls
 
 		void IStyle.UnApply(BindableObject bindable) => UnApply(bindable, null, null);
 
-		internal void UnApply(BindableObject bindable, Style changedOwner, Style oldBase)
+		internal void UnApply(BindableObject bindable, Style changedOwner, Style oldBase, Func<Style, bool> isRetained = null)
 		{
+			if (isRetained?.Invoke(this) == true)
+				return;
+
 			lock (_targets)
 			{
 				// Nothing was applied to targets this style rejected.
@@ -335,7 +338,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// The dynamic resource value is already updated, but the old base is still applied.
-			UnApplyCore(bindable, this == changedOwner ? oldBase : BasedOn ?? GetBasedOnResource(bindable), changedOwner, oldBase);
+			UnApplyCore(bindable, this == changedOwner ? oldBase : BasedOn ?? GetBasedOnResource(bindable), changedOwner, oldBase, isRetained);
 			bindable.RemoveDynamicResource(_basedOnResourceProperty);
 			lock (_targets)
 			{
@@ -404,7 +407,7 @@ namespace Microsoft.Maui.Controls
 			((AttachedCollection<TriggerBase>)Triggers).AttachTo(bindable);
 		}
 
-		void UnApplyCore(BindableObject bindable, Style basedOn, Style changedOwner = null, Style oldBase = null)
+		void UnApplyCore(BindableObject bindable, Style basedOn, Style changedOwner = null, Style oldBase = null, Func<Style, bool> isRetained = null)
 		{
 			((AttachedCollection<TriggerBase>)Triggers).DetachFrom(bindable);
 			((AttachedCollection<Behavior>)Behaviors).DetachFrom(bindable);
@@ -415,7 +418,7 @@ namespace Microsoft.Maui.Controls
 			foreach (Setter setter in Setters)
 				setter.UnApply(bindable, (SetterSpecificity)specificity);
 
-			basedOn?.UnApply(bindable, changedOwner, oldBase);
+			basedOn?.UnApply(bindable, changedOwner, oldBase, isRetained);
 		}
 
 		/// <summary>
@@ -483,7 +486,7 @@ namespace Microsoft.Maui.Controls
 				|| BaseResourceKey is not null
 				|| BasedOn?.MayAttachTriggers() == true;
 
-		internal void UnApplyClassSetters(BindableObject target, Style owner, Style oldBase)
+		internal void UnApplyClassSetters(BindableObject target, Style owner, Style oldBase, Func<Style, bool> isRetained)
 		{
 			lock (_targets)
 			{
@@ -497,9 +500,10 @@ namespace Microsoft.Maui.Controls
 				setter.UnApply(target, (SetterSpecificity)specificity);
 
 			if (this == owner)
-				((IStyle)oldBase)?.UnApply(target);
+				// A surviving class clears and restores any retained ancestor in the setter passes.
+				oldBase?.UnApply(target, null, null, isRetained);
 			else
-				(BasedOn ?? GetBasedOnResource(target))?.UnApplyClassSetters(target, owner, oldBase);
+				(BasedOn ?? GetBasedOnResource(target))?.UnApplyClassSetters(target, owner, oldBase, isRetained);
 		}
 
 		internal void ApplyClassSetters(BindableObject target, Style owner, Style newBase)

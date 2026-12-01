@@ -1342,6 +1342,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingClassBasePreservesBaseSharedWithAnotherClass(bool wrapSharedBase)
+		{
+			var enterAction = new CountingTriggerAction();
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { enterAction }
+				} }
+			};
+			var oldBase = wrapSharedBase
+				? new Style(typeof(Label))
+				{
+					BasedOn = shared,
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+				}
+				: shared;
+			var label = new Label { StyleClass = new[] { "accent", "warning" } };
+			var defaultColor = label.TextColor;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", oldBase },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "warning", BasedOn = shared }
+				},
+				Content = label
+			};
+			Assert.Equal(30d, label.FontSize);
+			if (wrapSharedBase)
+				Assert.Equal(Colors.Blue, label.TextColor);
+			var entersBeforeRefresh = enterAction.InvokeCount;
+
+			parent.Resources["base"] = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+			};
+
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(2d, label.CharacterSpacing);
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Equal(entersBeforeRefresh, enterAction.InvokeCount);
+		}
+
 		[Fact]
 		public void ClassStyleWithBaseResourceRunsBaseTriggerActionsOnce()
 		{

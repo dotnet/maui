@@ -164,9 +164,11 @@ namespace Microsoft.Maui.Controls
 
 			if (newBase?.MayAttachTriggers() != true)
 			{
+				bool IsRetained(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+
 				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
 				foreach (var classStyle in classStyles)
-					classStyle.UnApplyClassSetters(Target, owner, oldBase);
+					classStyle.UnApplyClassSetters(Target, owner, oldBase, IsRetained);
 				foreach (var classStyle in classStyles)
 					classStyle.ApplyClassSetters(Target, owner, newBase);
 				return true;
