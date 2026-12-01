@@ -61,6 +61,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SourceReplacementFromLastPagePreservesAnimatedCurrentItemRedirect()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
+
+				bool redirected = false;
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (!redirected && ReferenceEquals(e.CurrentItem, replacement[0]))
+					{
+						redirected = true;
+						carousel.CurrentItem = replacement[3];
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+				Assert.Equal(0, carousel.Position);
+
+				// Simulate an intermediate native page before the animated redirect completes.
+				controller.SetPosition(1);
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(replacement[3], carousel.CurrentItem);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]));
+			});
+		}
+
 		[Theory]
 		[InlineData(false, ScrollToPosition.Center, false, 3)]
 		[InlineData(true, ScrollToPosition.Start, false, 3)]

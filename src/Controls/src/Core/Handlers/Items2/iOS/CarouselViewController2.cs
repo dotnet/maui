@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _deferBoundsRestorationScroll;
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
+		bool _isResettingSourceOffset;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
@@ -399,40 +400,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			// Resetting the outer ContentOffset does not reset the horizontal carousel's orthogonal
-			// scrolling container, so layout callbacks still report the old source's offset. Arm the
-			// target first so those stale positions are suppressed by SetPosition.
-			SetScrollTarget(0);
-
-			// ReloadData must finish layout before scrolling the new source.
-			CollectionView.LayoutIfNeeded();
-
-			var indexPath = GetScrollToIndexPath(0);
-			if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+			// Native layout can report either the old orthogonal offset or page zero.
+			// Publish the selection only after the native reset, so a redirect can take over.
+			bool wasResettingSourceOffset = _isResettingSourceOffset;
+			_isResettingSourceOffset = true;
+			try
 			{
-				_gotoPosition = -1;
-				return;
+				CollectionView.LayoutIfNeeded();
+
+				var indexPath = GetScrollToIndexPath(0);
+				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+				{
+					return;
+				}
+
+				var scrollPosition = IsHorizontal
+					? UICollectionViewScrollPosition.CenteredHorizontally
+					: UICollectionViewScrollPosition.CenteredVertically;
+
+#if MACCATALYST
+				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
+				mauiCollectionView?.ClearPendingScrollRestore();
+#endif
+
+				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
+
+#if MACCATALYST
+				mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+#endif
+			}
+			finally
+			{
+				_isResettingSourceOffset = wasResettingSourceOffset;
 			}
 
-			var scrollPosition = IsHorizontal
-				? UICollectionViewScrollPosition.CenteredHorizontally
-				: UICollectionViewScrollPosition.CenteredVertically;
-
-#if MACCATALYST
-			var mauiCollectionView = CollectionView as Items.MauiCollectionView;
-			mauiCollectionView?.ClearPendingScrollRestore();
-#endif
-
-			CollectionView.ScrollToItem(indexPath, scrollPosition, false);
-
-#if MACCATALYST
-			mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
-#endif
-
-			// Scrolling to an already centered item need not produce a callback.
-			SetScrollTarget(0);
 			SetPosition(0);
-			_gotoPosition = -1;
 		}
 
 		protected override bool IsHorizontal => ItemsView?.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal;
@@ -969,8 +971,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void SetPosition(int position)
 		{
-			// Suppress spurious calls from UIKit scroll callbacks during a collection batch update
-			if (_isInternalCollectionUpdate)
+			// Suppress spurious UIKit scroll callbacks while the native source offset is changing.
+			if (_isInternalCollectionUpdate || _isResettingSourceOffset)
 			{
 				return;
 			}
