@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly IEnumerable _internalCollection;
 		readonly IDispatcher _dispatcher;
+		readonly bool _preserveIndexlessSingleReplacement;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
 		bool _disposed;
@@ -33,13 +34,14 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher)
+		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher, bool preserveIndexlessSingleReplacement = false)
 		{
 			if (!(list is INotifyCollectionChanged incc))
 				throw new ArgumentException($"{nameof(list)} must implement {nameof(INotifyCollectionChanged)}");
 
 			_internalCollection = list;
 			_dispatcher = dispatcher;
+			_preserveIndexlessSingleReplacement = preserveIndexlessSingleReplacement;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
 
@@ -52,8 +54,14 @@ namespace Microsoft.Maui.Controls
 		class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
 		{
 			public IList Items { get; }
-			public ResetNotifyCollectionChangedEventArgs(IList items)
-				: base(NotifyCollectionChangedAction.Reset) => Items = items;
+			public NotifyCollectionChangedEventArgs Replacement { get; }
+
+			public ResetNotifyCollectionChangedEventArgs(IList items, NotifyCollectionChangedEventArgs replacement)
+				: base(NotifyCollectionChangedAction.Reset)
+			{
+				Items = items;
+				Replacement = replacement;
+			}
 		}
 
 		public event NotifyCollectionChangedEventHandler CollectionChanged;
@@ -81,7 +89,11 @@ namespace Microsoft.Maui.Controls
 						items.Add(item);
 				}
 
-				args = new ResetNotifyCollectionChangedEventArgs(items);
+				// CarouselView uses the Replace action to preserve its current position.
+				var replacement = _preserveIndexlessSingleReplacement &&
+					args.Action == NotifyCollectionChangedAction.Replace &&
+					args.OldItems.Count == 1 && args.NewItems.Count == 1 ? args : null;
+				args = new ResetNotifyCollectionChangedEventArgs(items, replacement);
 			}
 
 			_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
@@ -174,13 +186,41 @@ namespace Microsoft.Maui.Controls
 				throw new InvalidOperationException($"Cannot guarantee collection accuracy for Resets which do not use {nameof(ResetNotifyCollectionChangedEventArgs)}");
 			}
 
+			var replacement = resetArgs.Replacement;
+			if (replacement != null && resetArgs.Items.Count == Count)
+			{
+				// Compare snapshots before refreshing so equal values elsewhere don't select the wrong cell.
+				var index = -1;
+				for (int i = 0; i < Count; i++)
+				{
+					var previous = this[i];
+					var current = resetArgs.Items[i];
+					if (ReferenceEquals(previous, current) || (previous is ValueType && Equals(previous, current)))
+						continue;
+
+					if (index >= 0)
+					{
+						index = -1;
+						break;
+					}
+
+					index = i;
+				}
+
+				if (index >= 0)
+				{
+					replacement = new NotifyCollectionChangedEventArgs(
+						NotifyCollectionChangedAction.Replace, replacement.NewItems, replacement.OldItems, index);
+				}
+			}
+
 			Clear();
 			foreach (var item in resetArgs.Items)
 			{
 				Add(item);
 			}
 
-			OnCollectionChanged(args);
+			OnCollectionChanged(replacement ?? args);
 		}
 
 		internal void Dispose()

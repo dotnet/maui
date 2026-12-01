@@ -1,4 +1,7 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
@@ -185,6 +188,67 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(items[2], centeredLabel.BindingContext);
 				Assert.Equal(items[2], centeredLabel.Text);
 			});
+		}
+
+		[Theory]
+		[InlineData("D")]
+		[InlineData("A")]
+		public async Task IndexlessReplacementPreservesPositionAndUpdatesCurrentItem(string replacement)
+		{
+			SetupBuilder();
+
+			var items = new IndexlessCarouselItems();
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				Position = 2,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				bool ShowsItem(string item)
+				{
+					var cell = recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f) as ItemContentView;
+					return carousel.Position == 2 && Equals(carousel.CurrentItem, item)
+						&& GetPlatformPosition(handler) == 2 && (cell?.View as Label)?.Text == item;
+				}
+
+				await AssertEventually(() => ShowsItem("C"), message: "Expected C at position 2 before replacement.");
+
+				items.Replace(2, replacement);
+
+				await AssertEventually(() => ShowsItem(replacement), message: $"Expected {replacement} at position 2 after indexless replacement.");
+			});
+		}
+
+		sealed class IndexlessCarouselItems : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly List<string> _items = new() { "A", "B", "C" };
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Replace(int index, string item)
+			{
+				var oldItem = _items[index];
+				_items[index] = item;
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
+			}
+
+			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}
 
 		class CarouselItem

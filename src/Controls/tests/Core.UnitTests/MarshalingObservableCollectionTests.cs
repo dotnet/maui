@@ -291,6 +291,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task IndexlessSingleReplaceCanPreserveActionBeforeFollowingAdd() => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 2 };
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessSingleReplacement: true);
+			var events = new List<NotifyCollectionChangedEventArgs>();
+			var snapshots = new List<object[]>();
+			collection.CollectionChanged += (_, args) =>
+			{
+				events.Add(args);
+				snapshots.Add(collection.ToArray());
+			};
+
+			await Task.Run(() =>
+			{
+				source.ChangeWithoutIndex(NotifyCollectionChangedAction.Replace);
+				source.Add(99);
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal(2, events.Count);
+				Assert.Equal(NotifyCollectionChangedAction.Replace, events[0].Action);
+				Assert.Equal(0, events[0].NewStartingIndex);
+				Assert.Equal(7, events[0].NewItems[0]);
+				Assert.Equal(new object[] { 7, 1, 2 }, snapshots[0]);
+				Assert.Equal(NotifyCollectionChangedAction.Add, events[1].Action);
+				Assert.Equal(new object[] { 7, 1, 2, 99 }, snapshots[1]);
+			});
+		});
+
 		class RangeCollection : ObservableCollection<int>
 		{
 			public void ChangeWithoutIndex(NotifyCollectionChangedAction action)
