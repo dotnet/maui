@@ -686,6 +686,32 @@ namespace Test
 		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void SourceAttribute_IsRecognizedWhenItsMarkerHasAnAlias(bool global)
+	{
+		const string alias = "using Marker = Microsoft.Maui.Controls.Xaml.GeneratesBindablePropertyAttribute;";
+		var library = MarkerAndLibraryAttributes.Replace(
+			"[GeneratesBindableProperty(IsAttached = true, NameConstructorArgument = 0, ValueTypeGenericArgument = 0)]",
+			"[Marker(IsAttached = true, NameConstructorArgument = 0, ValueTypeGenericArgument = 0)]", StringComparison.Ordinal);
+		if (!global)
+			library = library.Replace("namespace Acme\n{", $"namespace Acme\n{{\n\t{alias}", StringComparison.Ordinal);
+
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(
+			CSharpSyntaxTree.ParseText(library, path: "Library.cs"),
+			CSharpSyntaxTree.ParseText(Hosts, path: "UserCode.cs"));
+		if (global)
+			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"global {alias}", path: "GlobalUsings.cs"));
+
+		var result = RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />")), assertNoCompilationErrors: false);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);",
+			result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString(), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AccessibilityEnumOfAnyVocabulary_IsMappedByTheLibrary()
 	{
