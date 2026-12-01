@@ -260,16 +260,17 @@ namespace Microsoft.Maui.Platform
 				s_contentRoleDefaults.Add(platformView, new(originalRole));
 			}
 
-			if (!RefreshContentSemantics(handler))
+			if (!role.HasValue && s_contentRoleDefaults.TryGetValue(platformView, out var previousRole))
 			{
-				if (role.HasValue)
-					platformView.IsAccessibilityElement = role.Value;
-				else if (s_contentRoleDefaults.TryGetValue(platformView, out var saved))
-					platformView.IsAccessibilityElement = saved.Value;
+				platformView.IsAccessibilityElement = previousRole.Value;
+				s_contentRoleDefaults.Remove(platformView);
 			}
 
-			if (!role.HasValue)
-				s_contentRoleDefaults.Remove(platformView);
+			RefreshContentSemantics(handler);
+
+			// A replacement Semantics mapping can map the label and hint without applying the role.
+			if (role.HasValue)
+				platformView.IsAccessibilityElement = role.Value;
 
 			return true;
 		}

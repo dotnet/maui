@@ -136,6 +136,34 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ReplacementSemanticsMapperDoesNotSuppressExplicitAccessibilityRole()
+	{
+		var view = new ContentView { Content = new Button { Text = "Child action" } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<TextOnlyContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(view, true);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+			view.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class TextOnlyContentViewHandler : ContentViewHandler
+	{
+		public TextOnlyContentViewHandler() : base(new PropertyMapper<IContentView, IContentViewHandler>(Mapper)
+		{
+			[nameof(IView.Semantics)] = (handler, view) => handler.PlatformView.AccessibilityLabel = view.Semantics?.Description,
+		})
+		{
+		}
+	}
+
+	[Fact]
 	public async Task GroupedContentKeepsItsOwnSemanticText()
 	{
 		var child = new Button { Text = "Child action" };
