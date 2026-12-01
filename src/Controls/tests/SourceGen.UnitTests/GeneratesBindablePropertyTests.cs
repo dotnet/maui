@@ -635,6 +635,29 @@ namespace Test
 		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null);
 
 	[Fact]
+	public void EscapedNamespaceAndNestedGenericHost_MergeWithUserDeclarations()
+	{
+		const string hosts = """
+			namespace @event.@namespace
+			{
+				public partial class @struct<@in>
+				{
+					[Acme.Attached<int>("Level")]
+					public static partial class @class<@out>;
+				}
+			}
+			""";
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{hosts}"));
+		var stubs = GeneratedBindablePropertyDeclarations.GetStubDeclarations(compilation,
+			GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, CancellationToken.None), CancellationToken.None);
+		var augmented = GeneratedBindablePropertyDeclarations.AddStubs(compilation, stubs, CancellationToken.None);
+		Assert.Empty(augmented.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+		var host = augmented.GetTypeByMetadataName("event.namespace.struct`1+class`1");
+		Assert.NotNull(host);
+		Assert.Single(host.GetMembers("LevelProperty"));
+	}
+
+	[Fact]
 	public void MarkedAttributeFromReferencedAssembly_IsResolved()
 	{
 		var libraryCompilation = CreateMauiCompilation("AcmeLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes));

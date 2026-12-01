@@ -323,7 +323,7 @@ static class GeneratedBindablePropertyDeclarations
 	{
 		var names = new Stack<string>();
 		for (var current = namespaceSymbol; !current.IsGlobalNamespace; current = current.ContainingNamespace)
-			names.Push(current.Name);
+			names.Push(GeneratorHelpers.EscapeIdentifier(current.Name));
 		return string.Join(".", names);
 	}
 
@@ -348,9 +348,9 @@ static class GeneratedBindablePropertyDeclarations
 
 		foreach (var type in types)
 		{
-			builder.Append("partial ").Append(GetTypeKeywords(type)).Append(' ').Append(type.Name);
+			builder.Append("partial ").Append(GetTypeKeywords(type)).Append(' ').Append(GeneratorHelpers.EscapeIdentifier(type.Name));
 			if (type.TypeParameters.Length > 0)
-				builder.Append('<').Append(string.Join(", ", type.TypeParameters.Select(static parameter => parameter.Name))).Append('>');
+				builder.Append('<').Append(string.Join(", ", type.TypeParameters.Select(static parameter => GeneratorHelpers.EscapeIdentifier(parameter.Name)))).Append('>');
 			builder.Append(" { ");
 		}
 
