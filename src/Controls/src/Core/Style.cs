@@ -395,9 +395,13 @@ namespace Microsoft.Maui.Controls
 			{
 				var specificity = (SetterSpecificity)objectspecificity;
 				var baseSpecificity = specificity.AsBaseStyle();
-				bool keepReplacement = newValue is not null &&
-					newValue.specificities.TryGetValue(bindable, out var existingSpecificity) &&
-					(SetterSpecificity)existingSpecificity > baseSpecificity;
+				bool keepReplacement = false;
+				if (newValue is not null)
+				{
+					lock (newValue._targets)
+						keepReplacement = newValue._targets.TryGetValue(bindable, out var existingSpecificity) &&
+							(SetterSpecificity)existingSpecificity > baseSpecificity;
+				}
 				if (!keepReplacement && newValue?.MayAttachTriggers() == true)
 				{
 					RefreshOwner();

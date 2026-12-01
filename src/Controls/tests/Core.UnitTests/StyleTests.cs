@@ -1525,6 +1525,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Blue, label.TextColor);
 		}
 
+		[Fact]
+		public void ReplacingImplicitBaseAppliesStylePreviouslyDetachedFromClass()
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					new Style(typeof(Label)) { BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(30d, label.FontSize);
+			label.StyleClass = Array.Empty<string>();
+			Assert.NotEqual(30d, label.FontSize);
+			parent.Resources["base"] = shared;
+			Assert.Equal(30d, label.FontSize);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
