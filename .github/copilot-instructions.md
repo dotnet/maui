@@ -221,7 +221,7 @@ When working with public API changes:
 
 ### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
 
-MAUI apps ship trimmed and with Native AOT. `IL2XXX` (trimming) and `IL3XXX` (AOT/single-file) warnings report code that can fail or behave differently at runtime in those apps. Suppressing such a warning hides the problem from the analyzers; it does not make the code safe.
+MAUI apps can be published with trimming or Native AOT, and MAUI libraries must work in those apps. `IL2XXX` (trimming) and `IL3XXX` (AOT/single-file) warnings report code that can fail or behave differently at runtime when an app is trimmed or AOT-compiled. Suppressing such a warning hides the problem from the analyzers; it does not make the code safe.
 
 - **Suppressing these warnings is almost always wrong.** Do not add `[UnconditionalSuppressMessage]`, `[SuppressMessage]`, `#pragma warning disable`, `<NoWarn>`, or analyzer/property changes (for example disabling `IsTrimmable`, `EnableTrimAnalyzer`, or `EnableAotAnalyzer`) to silence them.
 - **Never suppress without explicit, informed developer guidance.** Only a developer who understands the specific warning and the code path may approve a suppression. The suppression must include a `Justification` explaining why the code is safe when trimmed or AOT-compiled (for example, which types are guaranteed to be preserved and how).
