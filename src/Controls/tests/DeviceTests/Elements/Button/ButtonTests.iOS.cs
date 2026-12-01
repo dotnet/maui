@@ -119,7 +119,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 			}
 
-			protected LegacyImageGroupButtonHandler(IPropertyMapper mapper) : base(mapper)
+			protected LegacyImageGroupButtonHandler(PropertyMapper<Button, IButtonHandler> mapper) : base(mapper)
 			{
 				// Catalyst's stock background and text color mappings can install a configuration.
 				mapper[nameof(Button.Background)] = (handler, button) =>
@@ -135,7 +135,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 			}
 
-			static IPropertyMapper CreateMapper()
+			static PropertyMapper<Button, IButtonHandler> CreateMapper()
 			{
 				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
 				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
