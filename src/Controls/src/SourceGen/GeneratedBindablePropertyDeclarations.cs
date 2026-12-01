@@ -124,30 +124,35 @@ static class GeneratedBindablePropertyDeclarations
 		return scan;
 	}
 
-	static void ScanMembers(SyntaxList<MemberDeclarationSyntax> members, SourceScan scan)
+	static void ScanMembers(SyntaxList<MemberDeclarationSyntax> members, SourceScan scan, bool discoverMarkersOnly = false)
 	{
 		foreach (var member in members)
 		{
 			switch (member)
 			{
 				case BaseNamespaceDeclarationSyntax @namespace:
-					ScanMembers(@namespace.Members, scan);
+					ScanMembers(@namespace.Members, scan, discoverMarkersOnly);
 					break;
-				case TypeDeclarationSyntax type when type is not InterfaceDeclarationSyntax:
-					AddAttributeUses(type.AttributeLists, scan, canDeclareMarkerClass: type is ClassDeclarationSyntax, type.Identifier.ValueText);
-					ScanMembers(type.Members, scan);
+				case InterfaceDeclarationSyntax @interface:
+					// Discover nested marker classes without expanding the supported host shapes.
+					ScanMembers(@interface.Members, scan, discoverMarkersOnly: true);
 					break;
-				case ConstructorDeclarationSyntax constructor:
+				case TypeDeclarationSyntax type:
+					if (!discoverMarkersOnly || type is ClassDeclarationSyntax)
+						AddAttributeUses(type.AttributeLists, scan, canDeclareMarkerClass: type is ClassDeclarationSyntax, type.Identifier.ValueText, discoverMarkersOnly);
+					ScanMembers(type.Members, scan, discoverMarkersOnly);
+					break;
+				case ConstructorDeclarationSyntax constructor when !discoverMarkersOnly:
 					AddAttributeUses(constructor.AttributeLists, scan, canDeclareMarkerClass: false, null);
 					break;
-				case PropertyDeclarationSyntax property:
+				case PropertyDeclarationSyntax property when !discoverMarkersOnly:
 					AddAttributeUses(property.AttributeLists, scan, canDeclareMarkerClass: false, null);
 					break;
 			}
 		}
 	}
 
-	static void AddAttributeUses(SyntaxList<AttributeListSyntax> attributeLists, SourceScan scan, bool canDeclareMarkerClass, string? declaredClassName)
+	static void AddAttributeUses(SyntaxList<AttributeListSyntax> attributeLists, SourceScan scan, bool canDeclareMarkerClass, string? declaredClassName, bool discoverMarkersOnly = false)
 	{
 		foreach (var list in attributeLists)
 		{
@@ -163,7 +168,8 @@ static class GeneratedBindablePropertyDeclarations
 						scan.PossibleMarkerAliases.Add((use, declaredClassName));
 				}
 
-				scan.Uses.Add(use);
+				if (!discoverMarkersOnly)
+					scan.Uses.Add(use);
 			}
 		}
 	}

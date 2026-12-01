@@ -557,6 +557,27 @@ namespace Test
 	}
 
 	[Fact]
+	public void MarkerOnAttributeNestedInInterface_IsDiscovered()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("""<local:Badge Caption="{Binding Name}" />""", HostsWith("""
+		public interface Catalog
+		{
+			[Microsoft.Maui.Controls.Xaml.GeneratesBindableProperty]
+			public sealed class GeneratedCaptionAttribute : System.Attribute;
+		}
+
+		public partial class Badge : ContentView
+		{
+			[Catalog.GeneratedCaption]
+			public partial string Caption { get; set; }
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetBinding(global::Test.Badge.CaptionProperty,", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ReadOnlyAttachedProperty_DeclaresTheSameMembersAsAHandWrittenGetterOnlyHost()
 	{
 		const string xaml =
