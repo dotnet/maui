@@ -32,6 +32,7 @@ namespace Microsoft.Maui
 		const bool IsHotReloadEnabledByDefault = true;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
 		const bool IsImageDownsamplingEnabledByDefault = true;
+		const bool IsDependencyServiceAssemblyScanningEnabledByDefault = true;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}")]
@@ -40,6 +41,13 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsIVisualAssemblyScanningEnabledByDefault;
+
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}")]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+		public static bool IsDependencyServiceAssemblyScanningEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsDependencyServiceAssemblyScanningEnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsShellSearchResultsRendererDisplayMemberNameSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
