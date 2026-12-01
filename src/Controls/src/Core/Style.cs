@@ -391,7 +391,26 @@ namespace Microsoft.Maui.Controls
 				ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
 			}
 
-			if (mergedStyle?.TryRefreshImplicitSettersAbove(this, RefreshOwner) != true)
+			void RefreshNestedOwner()
+			{
+				if (newValue?.MayAttachTriggers() == true)
+				{
+					RefreshOwner();
+					return;
+				}
+
+				// Don't promote this style's triggers above the outer implicit style.
+				var specificity = (SetterSpecificity)objectspecificity;
+				foreach (var setter in Setters)
+					setter.UnApply(bindable, specificity);
+				oldValue?.UnApply(bindable, null, null, mergedStyle.ContainsStyle);
+				((IStyle)newValue)?.UnApply(bindable);
+				((IStyle)newValue)?.Apply(bindable, specificity.AsBaseStyle());
+				foreach (var setter in Setters)
+					setter.Apply(bindable, specificity);
+			}
+
+			if (mergedStyle?.TryRefreshImplicitSettersAbove(this, RefreshNestedOwner) != true)
 				RefreshOwner();
 		}
 

@@ -1440,10 +1440,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void ReplacingNestedImplicitBasePreservesOuterSetters()
 		{
 			var enterAction = new CountingTriggerAction();
+			var keyedEnterAction = new CountingTriggerAction();
 			var keyed = new Style(typeof(Label))
 			{
 				BaseResourceKey = "base",
-				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { keyedEnterAction },
+					Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+				} }
 			};
 			var derived = new Style(typeof(Label))
 			{
@@ -1453,7 +1461,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				{
 					Property = VisualElement.IsEnabledProperty,
 					Value = true,
-					EnterActions = { enterAction }
+					EnterActions = { enterAction },
+					Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 3d } }
 				} }
 			};
 			var label = new Label();
@@ -1464,13 +1473,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			Assert.Equal(Colors.Red, label.TextColor);
 			Assert.Equal(20d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
 			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, keyedEnterAction.InvokeCount);
 
 			parent.Resources["base"] = CreateBase(30d);
 
 			Assert.Equal(Colors.Red, label.TextColor);
 			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
 			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, keyedEnterAction.InvokeCount);
 
 			static Style CreateBase(double size) => new Style(typeof(Label))
 			{
