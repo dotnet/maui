@@ -48,6 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ItemViewRecyclePool _ownedPool;
 		bool _usingOwnedPool;
 		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
+		readonly FullDataSetChangeObserver _poolResetObserver;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -89,6 +90,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_ownedPool = new ItemViewRecyclePool();
 				base.SetRecycledViewPool(_ownedPool);
 				_usingOwnedPool = true;
+				_poolResetObserver = new FullDataSetChangeObserver(ClearOwnedPool);
 			}
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
@@ -96,13 +98,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void SetAdapter(Adapter adapter)
 		{
+			StopWatchingPoolResets();
 			base.SetAdapter(adapter);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
 		public override void SwapAdapter(Adapter adapter, bool removeAndRecycleExistingViews)
 		{
+			StopWatchingPoolResets();
 			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
@@ -112,6 +118,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_usingOwnedPool = _ownedPool is not null && pool == _ownedPool;
 			base.SetRecycledViewPool(pool);
 			if (previouslyUsingOwnedPool && !_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
+		}
+
+		void StopWatchingPoolResets()
+		{
+			if (_poolResetObserver is not null)
+			{
+				GetAdapter()?.UnregisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void StartWatchingPoolResets(Adapter adapter)
+		{
+			if (_poolResetObserver is not null)
+			{
+				adapter?.RegisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void ClearOwnedPool()
+		{
+			if (_usingOwnedPool)
 			{
 				_ownedPool.Clear();
 			}

@@ -1155,6 +1155,17 @@ namespace Microsoft.Maui.DeviceTests
 				return Task.CompletedTask;
 			});
 
+		[Fact]
+		public Task ClearingItemsSourceReleasesPooledItemViews() =>
+			WithPopulatedRecyclingPool(async (collectionView, data, recyclerView, _, pooledViews) =>
+			{
+				var adapter = recyclerView.GetAdapter();
+				data.Clear();
+				await AssertEventually(() => collectionView.LogicalChildrenInternal.Count == 0);
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+			});
+
 		async Task WithPopulatedRecyclingPool(
 			System.Func<CollectionView, ObservableCollection<string>, RecyclerView, RecyclerView.RecycledViewPool, Element[], Task> verify)
 		{

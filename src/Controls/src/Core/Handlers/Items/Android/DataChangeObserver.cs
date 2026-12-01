@@ -6,6 +6,11 @@ using Object = Java.Lang.Object;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
+	internal sealed class FullDataSetChangeObserver(Action onChanged) : AdapterDataObserver
+	{
+		public override void OnChanged() => onChanged();
+	}
+
 	internal class DataChangeObserver : RecyclerView.AdapterDataObserver
 	{
 		IntPtr _adapter;
