@@ -16,8 +16,6 @@ internal class InvocationParser
 	{
 		internal const string SetBinding = nameof(SetBinding);
 		internal const string Create = nameof(Create);
-		internal const string SetBindingUnsafe = nameof(SetBindingUnsafe);
-		internal const string CreateUnsafe = nameof(CreateUnsafe);
 	}
 
 	internal Result<InterceptedMethodType> ParseInvocation(InvocationExpressionSyntax invocationSyntax, CancellationToken t)
@@ -26,22 +24,20 @@ internal class InvocationParser
 
 		return methodName switch
 		{
-			InterceptedMethodsNames.SetBinding => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBinding, t),
-			InterceptedMethodsNames.SetBindingUnsafe => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBindingUnsafe, t),
-			InterceptedMethodsNames.Create => VerifyCorrectOverloadBindingCreate(invocationSyntax, InterceptedMethodType.Create, t),
-			InterceptedMethodsNames.CreateUnsafe => VerifyCorrectOverloadBindingCreate(invocationSyntax, InterceptedMethodType.CreateUnsafe, t),
+			InterceptedMethodsNames.SetBinding => VerifyCorrectOverloadSetBinding(invocationSyntax, t),
+			InterceptedMethodsNames.Create => VerifyCorrectOverloadBindingCreate(invocationSyntax, t),
 			_ => throw new NotSupportedException()
 		};
 	}
 
-	private Result<InterceptedMethodType> VerifyCorrectOverloadBindingCreate(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	private Result<InterceptedMethodType> VerifyCorrectOverloadBindingCreate(InvocationExpressionSyntax invocation, CancellationToken t)
 	{
 		var symbol = _context.SemanticModel.GetSymbolInfo(invocation.Expression).Symbol;
 		if (symbol is not null)
 		{
 			// If the symbol is available, ensure it is the expected method.
 			if (symbol is not IMethodSymbol methodSymbol
-				|| methodSymbol.Name != methodType.ToString()
+				|| methodSymbol.Name != "Create"
 				|| (methodSymbol.ContainingType?.Name != "Binding" && methodSymbol.ContainingType?.Name != "BindingBase")
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -63,17 +59,17 @@ internal class InvocationParser
 			}
 		}
 
-		return Result<InterceptedMethodType>.Success(methodType);
+		return Result<InterceptedMethodType>.Success(InterceptedMethodType.Create);
 	}
 
-	private Result<InterceptedMethodType> VerifyCorrectOverloadSetBinding(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	private Result<InterceptedMethodType> VerifyCorrectOverloadSetBinding(InvocationExpressionSyntax invocation, CancellationToken t)
 	{
 		var symbol = _context.SemanticModel.GetSymbolInfo(invocation.Expression).Symbol;
 		if (symbol is not null)
 		{
 			if (symbol is not IMethodSymbol methodSymbol
 				|| methodSymbol.Kind != SymbolKind.Method
-				|| methodSymbol.Name != methodType.ToString()
+				|| methodSymbol.Name != "SetBinding"
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
 				|| methodSymbol.Parameters.Length != 9
@@ -109,6 +105,6 @@ internal class InvocationParser
 			}
 		}
 
-		return Result<InterceptedMethodType>.Success(methodType);
+		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
 	}
 }

@@ -1,5 +1,4 @@
 #nullable enable
-static Microsoft.Maui.Controls.BindingBase.CreateUnsafe<TSource, TProperty>(System.Func<TSource, TProperty>! getter, Microsoft.Maui.Controls.BindingMode mode = Microsoft.Maui.Controls.BindingMode.Default, Microsoft.Maui.Controls.IValueConverter? converter = null, object? converterParameter = null, string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null) -> Microsoft.Maui.Controls.BindingBase!
 Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.End = 2 -> Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.Start = 1 -> Microsoft.Maui.Controls.ScrollAnchorMode
@@ -424,4 +423,3 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
-static Microsoft.Maui.Controls.BindableObjectExtensions.SetBindingUnsafe<TSource, TProperty>(this Microsoft.Maui.Controls.BindableObject! self, Microsoft.Maui.Controls.BindableProperty! targetProperty, System.Func<TSource, TProperty>! getter, Microsoft.Maui.Controls.BindingMode mode = Microsoft.Maui.Controls.BindingMode.Default, Microsoft.Maui.Controls.IValueConverter? converter = null, object? converterParameter = null, string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null) -> void

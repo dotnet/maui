@@ -30,12 +30,6 @@ public enum UnsafeAccessorDeclarationMode
 	/// <c>safe extern</c> methods, for compilations that use the updated memory safety rules and allow unsafe code.
 	/// </summary>
 	Safe,
-
-	/// <summary>
-	/// <c>unsafe extern</c> methods, for bindings created by <c>SetBindingUnsafe</c> or <c>CreateUnsafe</c> in compilations that use the updated
-	/// memory safety rules. The generated binding method body is an <c>unsafe</c> block.
-	/// </summary>
-	Unsafe,
 }
 
 public sealed record InterceptableLocationRecord(int Version, string Data);
@@ -86,9 +80,7 @@ public sealed record TypeDescription(
 public enum InterceptedMethodType
 {
 	SetBinding,
-	Create,
-	SetBindingUnsafe,
-	CreateUnsafe,
+	Create
 }
 
 [Flags]
