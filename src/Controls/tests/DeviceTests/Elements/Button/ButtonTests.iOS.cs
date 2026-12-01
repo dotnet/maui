@@ -113,7 +113,23 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		class ImageGroupCustomizedAlignmentButtonHandler : ButtonHandler
+		class LegacyImageGroupButtonHandler : ButtonHandler
+		{
+			public LegacyImageGroupButtonHandler() : this(new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper))
+			{
+			}
+
+			protected LegacyImageGroupButtonHandler(IPropertyMapper mapper) : base(mapper)
+			{
+				// Catalyst's stock background and text color mappings can install a configuration.
+				mapper[nameof(Button.Background)] = (handler, button) =>
+					handler.PlatformView.UpdateBackground(((IView)button).Background);
+				mapper[nameof(Button.TextColor)] = (handler, button) =>
+					handler.PlatformView.UpdateTextColor(button);
+			}
+		}
+
+		class ImageGroupCustomizedAlignmentButtonHandler : LegacyImageGroupButtonHandler
 		{
 			public ImageGroupCustomizedAlignmentButtonHandler() : base(CreateMapper())
 			{
@@ -122,11 +138,6 @@ namespace Microsoft.Maui.DeviceTests
 			static IPropertyMapper CreateMapper()
 			{
 				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
-				// Catalyst's stock background and text color mappings can install a configuration.
-				mapper[nameof(Button.Background)] = (handler, button) =>
-					handler.PlatformView.UpdateBackground(((IView)button).Background);
-				mapper[nameof(Button.TextColor)] = (handler, button) =>
-					handler.PlatformView.UpdateTextColor(button);
 				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
 					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center);
 				mapper.AppendToMapping(nameof(Button.VerticalTextAlignment), (handler, button) =>
@@ -474,6 +485,101 @@ namespace Microsoft.Maui.DeviceTests
 					var center = (Math.Min(image.Top, text.Top) + Math.Max(image.Bottom, text.Bottom)) / 2;
 					Assert.InRange(center, (double)platform.Bounds.Height / 2 - 8, (double)platform.Bounds.Height / 2 + 8);
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ImageAndTextGroupPreservesUnsetAlignmentAxis(bool configured, bool setHorizontal)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (configured)
+					handlers.AddHandler<Button, ConfiguredAlignmentButtonHandler>();
+				else
+					handlers.AddHandler<Button, LegacyImageGroupButtonHandler>();
+			}));
+			var button = new Button
+			{
+				Text = "A\nB",
+				ImageSource = "red.png",
+				LineBreakMode = LineBreakMode.WordWrap,
+				FontSize = 20,
+				BackgroundColor = Colors.White,
+				TextColor = Colors.Blue,
+				WidthRequest = 300,
+				HeightRequest = 260,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				FlowDirection = FlowDirection.LeftToRight,
+				BorderWidth = 0,
+				Padding = new Thickness(12, 16, 20, 24),
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 24)
+			};
+
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = Assert.IsAssignableFrom<ButtonHandler>(button.Handler).PlatformView;
+				await AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0 && platform.Bounds.Height > 0);
+				Assert.Equal(configured, platform.Configuration is not null);
+				if (platform.Configuration is { } configuration)
+				{
+					// Match the managed layout before enabling alignment so only alignment changes.
+					configuration.ImagePlacement = NSDirectionalRectEdge.Trailing;
+					configuration.ImagePadding = 24;
+					configuration.ContentInsets = new NSDirectionalEdgeInsets(16, 12, 24, 20);
+					platform.Configuration = configuration;
+				}
+				platform.HorizontalAlignment = UIControlContentHorizontalAlignment.Right;
+				platform.VerticalAlignment = UIControlContentVerticalAlignment.Bottom;
+
+				async Task<(Rect Image, Rect Title)> CaptureAsync()
+				{
+					((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
+					platform.SetNeedsLayout();
+					platform.LayoutIfNeeded();
+					var bitmap = await button.AsRawBitmapAsync();
+					return (GetRenderedRedImageBounds(bitmap), GetRenderedBlueTextBounds(bitmap));
+				}
+
+				var property = setHorizontal ? Button.HorizontalTextAlignmentProperty : Button.VerticalTextAlignmentProperty;
+				var before = await CaptureAsync();
+				double ChangedPosition(Rect rect) => setHorizontal ? rect.Right : rect.Bottom;
+				const double tolerance = 2;
+				void AssertPreservedPosition(Rect expected, Rect actual)
+				{
+					var expectedStart = setHorizontal ? expected.Top : expected.Left;
+					var actualStart = setHorizontal ? actual.Top : actual.Left;
+					var expectedEnd = setHorizontal ? expected.Bottom : expected.Right;
+					var actualEnd = setHorizontal ? actual.Bottom : actual.Right;
+					Assert.InRange(actualStart, expectedStart - tolerance, expectedStart + tolerance);
+					Assert.InRange(actualEnd, expectedEnd - tolerance, expectedEnd + tolerance);
+				}
+
+				foreach (var alignment in new[] { TextAlignment.Start, TextAlignment.Center })
+				{
+					button.SetValue(property, alignment);
+					var aligned = await CaptureAsync();
+					if (setHorizontal)
+						Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+					else
+						Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
+					Assert.True(ChangedPosition(before.Image) - ChangedPosition(aligned.Image) > 16,
+						$"{alignment} should move the image away from its native edge: {before.Image} -> {aligned.Image}.");
+					AssertPreservedPosition(before.Image, aligned.Image);
+					AssertPreservedPosition(before.Title, aligned.Title);
+				}
+
+				button.ClearValue(property);
+				var cleared = await CaptureAsync();
+				Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+				Assert.InRange(Math.Abs(ChangedPosition(before.Image) - ChangedPosition(cleared.Image)), 0, tolerance);
+				AssertPreservedPosition(before.Image, cleared.Image);
+				AssertPreservedPosition(before.Title, cleared.Title);
 			});
 		}
 
