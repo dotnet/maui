@@ -76,6 +76,28 @@ $"""
 	}
 
 	[Fact]
+	public void NamedElementBindingContextExpressionIsCompiledAsLiveBinding()
+	{
+		const string body =
+"""
+	<CollectionView ItemsSource="{Binding Items}">
+		<CollectionView.ItemTemplate>
+			<DataTemplate>
+				<Button CommandParameter="{Root.BindingContext.Selected}" />
+			</DataTemplate>
+		</CollectionView.ItemTemplate>
+	</CollectionView>
+""";
+		var (result, generated) = RunGenerator(Page(body), Code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.ContentPage, global::Test.ItemViewModel>", generated, StringComparison.Ordinal);
+		Assert.Contains("Source = this.Root", generated, StringComparison.Ordinal);
+		Assert.Contains("__source.BindingContext as global::Test.PageViewModel", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ReferencedElementInsideScopeUsesInheritedDataType()
 	{
 		var xaml = Page(
