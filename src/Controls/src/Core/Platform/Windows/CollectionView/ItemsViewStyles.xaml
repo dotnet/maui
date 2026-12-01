@@ -46,12 +46,6 @@
                 </local:ItemContentControl>
         </DataTemplate>
 
-        <DataTemplate x:Key="CollectionView2DefaultItemTemplate">
-                <controls:ItemContainer>
-                        <TextBlock Text="{Binding}"/>
-                </controls:ItemContainer>
-        </DataTemplate>
-
         <DataTemplate x:Key="GroupHeaderTemplate">
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
