@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Maps
 
 		protected override void OnBindingContextChanged()
 		{
-			if (ImageSource is not null)
+			if (ImageSource is not null && ReferenceEquals(ImageSource.Parent, this))
 			{
 				SetInheritedBindingContext(ImageSource, BindingContext);
 			}
@@ -120,8 +120,12 @@ namespace Microsoft.Maui.Controls.Maps
 			}
 
 			oldSource.SourceChanged -= OnImageSourceSourceChanged;
-			oldSource.Parent = null;
-			SetInheritedBindingContext(oldSource, null);
+
+			if (ReferenceEquals(oldSource.Parent, this))
+			{
+				oldSource.Parent = null;
+				SetInheritedBindingContext(oldSource, null);
+			}
 		}
 
 		void OnImageSourceChanged(ImageSource? newSource)
@@ -132,8 +136,16 @@ namespace Microsoft.Maui.Controls.Maps
 			}
 
 			newSource.SourceChanged += OnImageSourceSourceChanged;
-			newSource.Parent = this;
-			SetInheritedBindingContext(newSource, BindingContext);
+
+			if (newSource.Parent is null)
+			{
+				newSource.Parent = this;
+			}
+
+			if (ReferenceEquals(newSource.Parent, this))
+			{
+				SetInheritedBindingContext(newSource, BindingContext);
+			}
 		}
 
 		void OnImageSourceSourceChanged(object? sender, EventArgs e)

@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using CoreLocation;
 using MapKit;
@@ -24,7 +23,6 @@ namespace Microsoft.Maui.Maps.Platform
 
 		UILongPressGestureRecognizer? _mapLongClickedGestureRecognizer;
 		HashSet<IMapElement>? _trackedMapElements;
-		readonly HashSet<INotifyPropertyChanged> _subscribedPins = new(ReferenceEqualityComparer.Instance);
 		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
 		const int MaxIconCacheSize = 64;
 		readonly IconCache<UIImage> _iconCache = new(MaxIconCacheSize, image => image.Dispose());
@@ -347,6 +345,8 @@ namespace Microsoft.Maui.Maps.Platform
 		// applies the current ImageSource when they appear.
 		internal void UpdatePinImage(IMapPin pin)
 		{
+			_pinImageSourceVersions[pin] = GetPinImageSourceVersion(pin) + 1;
+
 			if (pin.MarkerId is not IMKAnnotation annotation || ViewForAnnotation(annotation) is not MKAnnotationView view)
 				return;
 
@@ -544,16 +544,10 @@ namespace Microsoft.Maui.Maps.Platform
 			if (handler?.MauiContext == null)
 				return;
 
-			DisconnectPins();
+			_pinImageSourceVersions.Clear();
 			foreach (IMapPin pin in pins)
 			{
-				if (pin is INotifyPropertyChanged observable)
-				{
-					observable.PropertyChanged += PinOnPropertyChanged;
-					_subscribedPins.Add(observable);
-				}
-
-				_pinImageSourceVersions.TryAdd(pin, 0);
+				_pinImageSourceVersions[pin] = 0;
 			}
 
 			UpdateClusterImageVersion(handler.VirtualView);
@@ -595,7 +589,7 @@ namespace Microsoft.Maui.Maps.Platform
 
 		internal void PrepareForReuse()
 		{
-			DisconnectPins();
+			_pinImageSourceVersions.Clear();
 			ClearMapElements();
 
 			if (Annotations?.Length > 0)
@@ -605,24 +599,6 @@ namespace Microsoft.Maui.Maps.Platform
 			_iconCache.Clear();
 			_clusterImageOwner = null;
 			_clusterImageVersion = int.MinValue;
-		}
-
-		void PinOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
-		{
-			if (e.PropertyName == nameof(IMapPin.ImageSource) && sender is IMapPin pin)
-			{
-				_pinImageSourceVersions.TryGetValue(pin, out var version);
-				_pinImageSourceVersions[pin] = version + 1;
-				InvokeOnMainThread(() => UpdatePinImage(pin));
-			}
-		}
-
-		void DisconnectPins()
-		{
-			foreach (var pin in _subscribedPins)
-				pin.PropertyChanged -= PinOnPropertyChanged;
-			_subscribedPins.Clear();
-			_pinImageSourceVersions.Clear();
 		}
 
 		long GetPinImageSourceVersion(IMapPin pin)
