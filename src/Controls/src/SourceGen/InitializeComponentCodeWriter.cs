@@ -462,8 +462,9 @@ $$"""
 		}
 
 		var templateNodeIds = NodeIdHelper.GetTemplateNodeIds(newRoot, effectiveNewIds!);
+		var potentiallyLazyResourceIds = UpdateComponentCodeWriter.GetPotentiallyLazyResourceIds(newRoot, effectiveNewIds!, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 		var previousResources = oldRoot.Properties.FirstOrDefault(property => property.Key.LocalName == "Resources").Value;
-		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources);
+		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources, potentiallyLazyResourceIds);
 	}
 
 	/// <summary>
