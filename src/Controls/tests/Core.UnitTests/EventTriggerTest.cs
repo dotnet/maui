@@ -306,26 +306,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task StaticCreatedEventTriggerDoesNotRetainOwners()
 		{
-			var (viewReference, triggerReference) = CreateStaticEventSubscription();
+			var source = new TestStaticEventSource();
+			var (viewReference, triggerReference) = CreateStaticEventSubscription(source);
+			var liveOwner = new MockViewWithStaticEvent();
+			var liveTrigger = CreateStaticEventTrigger(source);
+			var action = new CountingTriggerAction();
+			liveTrigger.Actions.Add(action);
+			liveOwner.Triggers.Add(liveTrigger);
+			Assert.Equal(2, source.SubscriberCount);
 
 			Assert.False(await viewReference.WaitForCollect());
 			Assert.False(await triggerReference.WaitForCollect());
 
-			MockViewWithStaticEvent.FireEvent();
+			source.Raise();
+			Assert.Equal(1, source.SubscriberCount);
+			Assert.Equal(1, action.InvokeCount);
+			source.Raise();
+			Assert.Equal(1, source.SubscriberCount);
+			Assert.Equal(2, action.InvokeCount);
+			liveOwner.Triggers.Remove(liveTrigger);
+			Assert.Equal(0, source.SubscriberCount);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference View, WeakReference Trigger) CreateStaticEventSubscription()
+		static (WeakReference View, WeakReference Trigger) CreateStaticEventSubscription(TestStaticEventSource source)
 		{
 			var view = new MockViewWithStaticEvent();
-			var trigger = EventTrigger.Create<MockViewWithStaticEvent, EventHandler>(
-				"StaticMockEvent",
-				static (_, handler) => MockViewWithStaticEvent.StaticMockEvent += handler,
-				static (_, handler) => MockViewWithStaticEvent.StaticMockEvent -= handler,
-				static invoke => (sender, args) => invoke(),
-				isStaticEvent: true);
+			var trigger = CreateStaticEventTrigger(source);
 			view.Triggers.Add(trigger);
 			return (new WeakReference(view), new WeakReference(trigger));
+		}
+
+		static EventTrigger CreateStaticEventTrigger(TestStaticEventSource source)
+			=> EventTrigger.Create<MockViewWithStaticEvent, EventHandler>(
+				nameof(TestStaticEventSource.Raised),
+				(_, handler) => source.Raised += handler,
+				(_, handler) => source.Raised -= handler,
+				static invoke => (sender, args) => invoke(),
+				isStaticEvent: true);
+
+		sealed class TestStaticEventSource
+		{
+			public event EventHandler Raised;
+
+			public int SubscriberCount => Raised?.GetInvocationList().Length ?? 0;
+
+			public void Raise() => Raised?.Invoke(null, EventArgs.Empty);
 		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/24152
