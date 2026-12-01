@@ -807,14 +807,17 @@ namespace Test
 		Assert.DoesNotContain(marked.Diagnostics, static d => d.Id == "MAUIX2026");
 	}
 
-	[Fact]
-	public void AccessibilityValueTheLibraryDidNotMap_IsReportedAtTheAttribute()
+	[Theory]
+	[InlineData("public enum Visibility { Everywhere, Assembly, Hidden }")]
+	[InlineData("public enum Visibility : ulong { Everywhere, Assembly, Hidden = ulong.MaxValue }")]
+	public void AccessibilityValueTheLibraryDidNotMap_IsReportedAtTheAttribute(string enumDeclaration)
 	{
 		var attributeLine = "\t[Acme.UnmappedVisibilityAttached<int>(\"Level\", FieldVisibility = Acme.Visibility.Hidden)]";
 		var hosts = HostsWith($"{attributeLine}\n\tpublic static partial class Emphasis;");
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<VerticalStackLayout><Label local:Emphasis.Level=\"3\" /></VerticalStackLayout>"));
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(
-			CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes, path: "Library.cs"),
+			CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes.Replace(
+				"public enum Visibility { Everywhere, Assembly, Hidden }", enumDeclaration, StringComparison.Ordinal), path: "Library.cs"),
 			CSharpSyntaxTree.ParseText(hosts, path: "UserCode.cs"));
 
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: false);
@@ -823,6 +826,9 @@ namespace Test
 		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
 		Assert.Contains("FieldVisibility", warning.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("UnmappedVisibilityAttachedAttribute", warning.GetMessage(), StringComparison.Ordinal);
+		var stub = Assert.Single(GetStubs(result));
+		Assert.DoesNotContain("LevelProperty", stub, StringComparison.Ordinal);
+		Assert.Contains("GetLevel(", stub, StringComparison.Ordinal);
 
 		var location = warning.Location.GetLineSpan();
 		Assert.Equal("UserCode.cs", location.Path);
