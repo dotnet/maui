@@ -94,21 +94,10 @@ namespace Microsoft.Maui
 
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}")]
-		public static bool EnableMauiDiagnostics
-		{
-			get
-			{
-				return AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
+		public static bool EnableMauiDiagnostics =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
 				? isEnabled
 				: EnableDiagnostics;
-			}
-			internal set
-			{
-				// This property is internal settable to allow tests to enable diagnostics.
-				// It should not be set in production code.
-				AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", value);
-			}
-		}
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}")]
 		public static bool EnableMauiAspire => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}", out bool isEnabled)
