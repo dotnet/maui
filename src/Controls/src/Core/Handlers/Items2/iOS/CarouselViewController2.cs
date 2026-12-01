@@ -23,11 +23,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _positionBeforeBoundsChange = -1;
 		(Items.IItemsViewSource Source, int Position, object Item)? _boundsSelectionSync;
 		ScrollToRequestEventArgs _boundsRestorationRequest;
+		bool _deferBoundsRestorationScroll;
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
+		bool _gotoPositionIsAnimated;
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The orientation observer token is removed from NSNotificationCenter in TearDown and Dispose, so it does not root this controller.")]
@@ -105,6 +107,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_positionBeforeBoundsChange = _gotoPosition >= 0
 					? _gotoPosition
 					: (ItemsView as CarouselView)?.Position ?? -1;
+				_animateBoundsSelection = _gotoPosition >= 0 && _gotoPositionIsAnimated;
 			}
 		}
 
@@ -155,11 +158,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void SendRotationScrollRequest(CarouselView carousel, int position)
+		void SendRotationScrollRequest(CarouselView carousel, int position, bool deferNativeScroll = false)
 		{
 			var request = new ScrollToRequestEventArgs(position, -1, Controls.ScrollToPosition.Center, false);
 			var previousRequest = _boundsRestorationRequest;
+			var previousDeferNativeScroll = _deferBoundsRestorationScroll;
 			_boundsRestorationRequest = request;
+			_deferBoundsRestorationScroll = deferNativeScroll;
 			try
 			{
 				carousel.SendScrollToRequested(request);
@@ -167,6 +172,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_boundsRestorationRequest = previousRequest;
+				_deferBoundsRestorationScroll = previousDeferNativeScroll;
 			}
 		}
 
@@ -203,7 +209,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool restoreNatively = !_isRotating;
 			if (_isRotating)
 			{
-				SendRotationScrollRequest(carousel, position);
+				// Notify listeners of the captured destination without jumping there before replay.
+				var deferNativeScroll = !_pagingAxisChanged && _animateBoundsSelection;
+				SendRotationScrollRequest(carousel, position, deferNativeScroll);
+				restoreNatively = deferNativeScroll && _positionBeforeBoundsChange >= 0;
 
 				if (_positionBeforeBoundsChange >= 0 && _positionBeforeBoundsChange != position)
 				{
@@ -265,7 +274,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_animateBoundsSelection = false;
 			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
 			{
-				_gotoPosition = position;
+				SetScrollTarget(position);
 				var previous = _boundsSelectionSync;
 				_boundsSelectionSync = (source, position, source[NSIndexPath.FromItemSection(position, _section)]);
 				try
@@ -334,7 +343,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Resetting the outer ContentOffset does not reset the horizontal carousel's orthogonal
 			// scrolling container, so layout callbacks still report the old source's offset. Arm the
 			// target first so those stale positions are suppressed by SetPosition.
-			_gotoPosition = 0;
+			SetScrollTarget(0);
 
 			// ReloadData must finish layout before scrolling the new source.
 			CollectionView.LayoutIfNeeded();
@@ -362,7 +371,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 #endif
 
 			// Scrolling to an already centered item need not produce a callback.
-			_gotoPosition = 0;
+			SetScrollTarget(0);
 			SetPosition(0);
 			_gotoPosition = -1;
 		}
@@ -782,6 +791,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal bool IsBoundsRestorationRequest(ScrollToRequestEventArgs request)
 			=> ReferenceEquals(request, _boundsRestorationRequest);
 
+		internal bool ShouldDeferBoundsRestorationScroll(ScrollToRequestEventArgs request)
+			=> _deferBoundsRestorationScroll && IsBoundsRestorationRequest(request);
+
 		internal void UpdateLoop()
 		{
 			if (!InitialPositionSet)
@@ -825,6 +837,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
+		void SetScrollTarget(int position, bool animate = false)
+		{
+			_gotoPosition = position;
+			_gotoPositionIsAnimated = animate;
+		}
+
 		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false)
 		{
 			if (ItemsView is not CarouselView carousel)
@@ -863,7 +881,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				_gotoPosition = goToPosition;
+				SetScrollTarget(goToPosition, animate);
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
 				// so it must clear/arm the MacCatalyst pending restore itself; otherwise it is not

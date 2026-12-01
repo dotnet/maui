@@ -53,6 +53,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			if (carouselViewController2.ShouldDeferBoundsRestorationScroll(args))
+			{
+				return;
+			}
+
 			// Only explicit requests cancel restoration; its own request must retain the layout gate.
 			if (!carouselViewController2.IsBoundsRestorationRequest(args))
 			{

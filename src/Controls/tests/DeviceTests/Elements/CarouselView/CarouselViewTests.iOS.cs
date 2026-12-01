@@ -774,11 +774,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task ConfirmedBoundsRestorationCompletesPendingAnimatedSelectionChange(bool loop, bool useCurrentItem)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, true, true)]
+		[InlineData(false, false, true, true)]
+		public async Task ConfirmedBoundsRestorationCompletesPendingAnimatedSelectionChange(bool loop, bool useCurrentItem, bool heightOnly, bool rotate)
 		{
 			SetupBuilder();
 
@@ -819,10 +825,26 @@ namespace Microsoft.Maui.DeviceTests
 					interval: 1, message: "The animated selection change did not enter the pending-scroll state.");
 
 				controller.UpdateResizeState();
+				int rotationRequestIndex = -1;
+				if (rotate)
+				{
+					carousel.ScrollToRequested += (_, args) => rotationRequestIndex = args.Index;
+					Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				}
+
 				var bounds = collectionView.Bounds;
-				var resizedWidth = bounds.Width - 40;
-				carousel.WidthRequest = (double)resizedWidth;
-				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
+				if (heightOnly)
+				{
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				}
+				else
+				{
+					var resizedWidth = bounds.Width - 40;
+					carousel.WidthRequest = (double)resizedWidth;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
+				}
 				controller.UpdateResizeState();
 				Assert.Equal(3, controller.PositionBeforeBoundsChange);
 				Assert.Equal(useCurrentItem ? 0 : 3, carousel.Position);
@@ -836,8 +858,18 @@ namespace Microsoft.Maui.DeviceTests
 				// Let UIKit report the restored cell after the resize gate is lifted.
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
-				collectionView.CollectionViewLayout.InvalidateLayout();
-				collectionView.LayoutIfNeeded();
+				if (heightOnly)
+				{
+					Assert.Equal(useCurrentItem ? 0 : 3, carousel.Position);
+					Assert.Same(items[useCurrentItem ? 3 : 0], carousel.CurrentItem);
+					Assert.Equal(3, (int)pendingScroll.GetValue(controller));
+					Assert.Equal(rotate ? 3 : -1, rotationRequestIndex);
+				}
+				else
+				{
+					collectionView.CollectionViewLayout.InvalidateLayout();
+					collectionView.LayoutIfNeeded();
+				}
 				using var restoredIndexPath = controller.GetScrollToIndexPath(3);
 				await AssertEventually(() => controller.PositionBeforeBoundsChange == -1 &&
 					(int)pendingScroll.GetValue(controller) == -1 &&
