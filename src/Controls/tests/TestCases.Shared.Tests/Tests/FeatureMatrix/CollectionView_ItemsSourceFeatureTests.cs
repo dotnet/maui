@@ -102,6 +102,18 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		Assert.That(App.FindElement("ItemsSourceItemOrder").GetText(), Is.EqualTo(expectedOrder));
 	}
 
+	private IUIElement? FindCollectionItem(IUIElement collectionView, string itemCaption)
+	{
+		var matches = Device switch
+		{
+			TestDevice.Android => collectionView.ById($"{App.Config.GetProperty<string>("AppId")}:id/{itemCaption}"),
+			TestDevice.Windows => collectionView.ByAccessibilityId(itemCaption),
+			_ => collectionView.ById(itemCaption)
+		};
+
+		return matches.FirstOrDefault();
+	}
+
 	private void AssertCollectionItemsAreNotRendered(params string[] itemCaptions)
 	{
 		foreach (var itemCaption in itemCaptions)
@@ -112,7 +124,10 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 
 	private void WaitForCollectionItem(string itemCaption)
 	{
-		App.WaitForElement(itemCaption);
+		var collectionView = App.WaitForElement(() => App.FindElement(CollectionViewItemsSource));
+		App.WaitForElement(
+			() => FindCollectionItem(collectionView, itemCaption),
+			$"CollectionView should render '{itemCaption}'.");
 	}
 
 	// ItemsSource replacement scenarios
