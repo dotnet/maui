@@ -184,16 +184,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SourceReplacementHonorsAnimatedRedirectFromPositionChanged(bool useCurrentItem)
+		[InlineData(false, false, true, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(false, true, false, true, true)]
+		[InlineData(false, false, false, true, true)]
+		public async Task SourceReplacementHonorsSelectionRedirect(bool useCurrentItem, bool loop, bool animate,
+			bool fromCurrentItemChanged, bool scrollToItem)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				Position = 4,
 				WidthRequest = 300,
 				HeightRequest = 200,
@@ -211,17 +216,28 @@ namespace Microsoft.Maui.DeviceTests
 					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
 
 				bool redirected = false;
-				carousel.PositionChanged += (_, e) =>
+				void Redirect()
 				{
-					if (redirected || e.CurrentPosition != 0 || carousel.CurrentItem is not null)
+					if (redirected || carousel.CurrentItem is not null)
 						return;
 
 					redirected = true;
 					if (useCurrentItem)
 						carousel.CurrentItem = replacement[target];
+					else if (scrollToItem)
+						carousel.ScrollTo(replacement[target], position: ScrollToPosition.Center, animate: animate);
 					else
-						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: true);
-				};
+						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: animate);
+				}
+
+				if (fromCurrentItemChanged)
+					carousel.CurrentItemChanged += (_, _) => Redirect();
+				else
+					carousel.PositionChanged += (_, e) =>
+					{
+						if (e.CurrentPosition == 0)
+							Redirect();
+					};
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected);

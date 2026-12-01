@@ -66,7 +66,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (VirtualView?.Loop == true)
 			{
-				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(args.Index);
+				var target = args.Index;
+				if (!args.IsAnimated && carouselViewController2.IsNotifyingSourceReset)
+				{
+					if (args.Mode == ScrollToMode.Element)
+					{
+						target = carouselViewController2.GetIndexForItem(args.Item).Row;
+					}
+					else if (args.GroupIndex is not (-1 or 0))
+					{
+						return;
+					}
+
+					if (target < 0 || target >= carouselViewController2.ItemsSource.ItemCount)
+					{
+						return;
+					}
+				}
+
+				using var goToIndexPath = carouselViewController2.GetScrollToIndexPath(target);
 
 				if (!IsIndexPathValid(goToIndexPath))
 				{
@@ -77,7 +95,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				UICollectionViewScrollDirection scrollDirection = IsHorizontal ? UICollectionViewScrollDirection.Horizontal : UICollectionViewScrollDirection.Vertical;
 				var loopScrollPosition = args.ScrollToPosition.ToCollectionViewScrollPosition(scrollDirection);
 
-				carouselViewController2.PrepareLoopScrollTo(args.Index, args.IsAnimated, loopScrollPosition);
+				carouselViewController2.PrepareLoopScrollTo(target, args.IsAnimated, loopScrollPosition);
 
 				// This looping path bypasses the base ScrollToRequested, so it must clear/arm
 				// the MacCatalyst pending restore itself; otherwise this scroll is not protected from

@@ -30,6 +30,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
 		Items.IItemsViewSource _resettingSourcePosition;
+		Items.IItemsViewSource _sourceResetNotificationSource;
+		int _sourceResetScrollTarget = -1;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
@@ -376,7 +378,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				var resetSource = ItemsSource;
 				var previousPosition = carousel.Position;
-				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
+				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
@@ -388,16 +390,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				var previousResetSource = _resettingSourcePosition;
-				_resettingSourcePosition = resetSource;
-				try
+				if (CompleteScrollRedirect(scrollTarget))
 				{
-					carousel.SetValueFromRenderer(CarouselView.PositionProperty, 0);
+					return;
 				}
-				finally
-				{
-					_resettingSourcePosition = previousResetSource;
-				}
+
+				scrollTarget = NotifyReset(CarouselView.PositionProperty, 0);
 
 				// PositionChanged runs before the mapper and can redirect the replacement.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
@@ -405,6 +403,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					(carousel.CurrentItem is { } selectedItem && GetIndexForItem(selectedItem).Row > 0))
 				{
 					_isUpdating = false;
+					return;
+				}
+
+				if (CompleteScrollRedirect(scrollTarget))
+				{
 					return;
 				}
 
@@ -432,6 +435,49 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// detached position change. This keeps a new ItemsSource/ViewModel resetting to the
 				// first item, matching Android behavior.
 				_lastSyncedPosition = 0;
+
+				int NotifyReset(BindableProperty property, object value)
+				{
+					var previousResetSource = _resettingSourcePosition;
+					var previousNotificationSource = _sourceResetNotificationSource;
+					var previousScrollTarget = _sourceResetScrollTarget;
+					_resettingSourcePosition = property == CarouselView.PositionProperty ? resetSource : null;
+					_sourceResetNotificationSource = resetSource;
+					_sourceResetScrollTarget = -1;
+					try
+					{
+						carousel.SetValueFromRenderer(property, value);
+						return _sourceResetScrollTarget;
+					}
+					finally
+					{
+						_resettingSourcePosition = previousResetSource;
+						_sourceResetNotificationSource = previousNotificationSource;
+						_sourceResetScrollTarget = previousScrollTarget;
+					}
+				}
+
+				bool CompleteScrollRedirect(int target)
+				{
+					if (target < 0 || target >= resetSource.ItemCount)
+					{
+						return false;
+					}
+
+					_isUpdating = false;
+					var previousSync = _boundsSelectionSync;
+					using var indexPath = NSIndexPath.FromItemSection(target, _section);
+					_boundsSelectionSync = (resetSource, target, resetSource[indexPath]);
+					try
+					{
+						SetPosition(target, resetSource);
+					}
+					finally
+					{
+						_boundsSelectionSync = previousSync;
+					}
+					return true;
+				}
 			}
 
 			_isUpdating = false;
@@ -1015,10 +1061,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal void SetPosition(int position)
+		internal void SetPosition(int position, Items.IItemsViewSource sourceReset = null)
 		{
 			// Suppress spurious UIKit scroll callbacks while the native source offset is changing.
-			if (_isInternalCollectionUpdate || _isResettingSourceOffset)
+			if (_isInternalCollectionUpdate || _isResettingSourceOffset ||
+				(_sourceResetScrollTarget >= 0 && IsNotifyingSourceReset))
 			{
 				return;
 			}
@@ -1066,6 +1113,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			_lastSyncedPosition = position;
 			ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			// A listener can replace the source again or redirect the selection during the renderer write.
+			if (sourceReset is not null && (!ReferenceEquals(sourceReset, ItemsSource) ||
+				!ReferenceEquals(carousel, ItemsView) || carousel.Position != position || _gotoPosition >= 0 ||
+				_scrollToTarget >= 0 || carousel.CurrentItem is not null))
+			{
+				return;
+			}
+
 			SetCurrentItem(position);
 			UpdateVisualStates();
 		}
@@ -1074,7 +1129,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			ClearScrollToRange();
 
-			if (!args.IsAnimated || !InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
+			if ((!args.IsAnimated && !IsNotifyingSourceReset) ||
+				!InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
 			{
 				return;
 			}
@@ -1091,6 +1147,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			if (!args.IsAnimated)
+			{
+				using var indexPath = GetScrollToIndexPath(target);
+				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+				{
+					return;
+				}
+
+				RecordSourceResetScrollTarget(target);
+				return;
+			}
+
+			ClearSourceResetScrollTarget();
 			TrackAnimatedScrollTo(target, carousel.Position,
 				Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection()));
 		}
@@ -1100,10 +1169,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 
 			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
-			if (animate && InitialPositionSet && ItemsView is CarouselView carousel &&
+			if (InitialPositionSet && ItemsView is CarouselView carousel &&
 				ItemsSource is { } source && target >= 0 && target < source.ItemCount)
 			{
-				TrackAnimatedScrollTo(target, carousel.Position, alignment);
+				if (animate)
+				{
+					ClearSourceResetScrollTarget();
+					TrackAnimatedScrollTo(target, carousel.Position, alignment);
+				}
+				else
+				{
+					RecordSourceResetScrollTarget(target);
+				}
+			}
+		}
+
+		internal bool IsNotifyingSourceReset =>
+			_sourceResetNotificationSource is not null && ReferenceEquals(_sourceResetNotificationSource, ItemsSource);
+
+		void RecordSourceResetScrollTarget(int target)
+		{
+			if (IsNotifyingSourceReset)
+			{
+				CancelPositionDebounce();
+				_gotoPosition = -1;
+				// UIKit can skip a callback during the reset or when the offset is already correct.
+				_sourceResetScrollTarget = target;
+			}
+		}
+
+		void ClearSourceResetScrollTarget()
+		{
+			if (IsNotifyingSourceReset)
+			{
+				_sourceResetScrollTarget = -1;
 			}
 		}
 
@@ -1203,6 +1302,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			ClearSourceResetScrollTarget();
+
 			if (currentItemIndex.Row == _gotoPosition)
 			{
 				_gotoPosition = -1;
@@ -1236,6 +1337,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// UpdateItemsSource owns the default native jump, after reset listeners have run.
 				return;
+			}
+
+			if (carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+			{
+				ClearSourceResetScrollTarget();
 			}
 
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
