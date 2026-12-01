@@ -14,10 +14,11 @@ namespace Microsoft.Maui.Controls.Platform
 			foreach (var gesture in virtualView.GestureRecognizers)
 			{
 				//Accessibility can't handle Tap Recognizers with > 1 tap
-				if (gesture is TapGestureRecognizer tgr && tgr.NumberOfTapsRequired == 1)
+				if (gesture is TapGestureRecognizer tgr && tgr.NumberOfTapsRequired == 1
+					&& (tgr.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary)
 				{
 					tapGestureRecognizer = tgr;
-					return (tgr.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary;
+					return true;
 				}
 			}
 			tapGestureRecognizer = null;
