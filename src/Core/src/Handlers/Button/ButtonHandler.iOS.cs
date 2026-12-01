@@ -381,7 +381,11 @@ namespace Microsoft.Maui.Handlers
 		{
 			public override void SetImageSource(UIImage? platformImage)
 			{
-				if (Handler?.PlatformView is not UIButton button)
+				if (Handler is not ButtonHandler handler)
+					return;
+
+				IElementHandler connection = handler;
+				if (connection.PlatformView is not UIButton button || connection.VirtualView is not IButton view)
 				{
 					return;
 				}
@@ -394,12 +398,13 @@ namespace Microsoft.Maui.Handlers
 				// Instead, the image is set internally and only applied to ImageView when the button is rendered.
 				// To ensure SizeThatFits is correct, and avoid race conditions, we have to force a layout.
 				button.LayoutIfNeeded();
-				if (Handler is ButtonHandler handler && handler.VirtualView is { } view)
+				// Layout and app mappers can disconnect the handler or rebind it to a new button.
+				if (ReferenceEquals(connection.VirtualView, view) && ReferenceEquals(connection.PlatformView, button))
 				{
 					if (handler.OwnsHorizontalTextAlignment || view is IButtonTextAlignment { HasHorizontalTextAlignment: true })
 						handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
-					if (handler.VirtualView is { } current &&
-						(handler.OwnsVerticalTextAlignment || current is IButtonTextAlignment { HasVerticalTextAlignment: true }))
+					if (ReferenceEquals(connection.VirtualView, view) && ReferenceEquals(connection.PlatformView, button) &&
+						(handler.OwnsVerticalTextAlignment || view is IButtonTextAlignment { HasVerticalTextAlignment: true }))
 						handler.UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
 				}
 			}

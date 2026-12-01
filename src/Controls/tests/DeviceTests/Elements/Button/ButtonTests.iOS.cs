@@ -17,6 +17,44 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ButtonTests
 	{
 		[Fact]
+		public async Task ImageAlignmentStopsAfterMapperDisconnectsHandler()
+		{
+			var button = new Button
+			{
+				Text = "Title",
+				HorizontalTextAlignment = TextAlignment.Start,
+				VerticalTextAlignment = TextAlignment.Start
+			};
+			var handler = await CreateHandlerAsync<DisconnectingImageAlignmentHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var image = UIImage.FromBundle("red.png");
+				Assert.NotNull(image);
+				handler.ImageSourceLoader.Setter.SetImageSource(image);
+
+				Assert.Null(((IElementHandler)handler).VirtualView);
+			});
+		}
+
+		class DisconnectingImageAlignmentHandler : ButtonHandler
+		{
+			public DisconnectingImageAlignmentHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var mapper = new PropertyMapper<IButton, IButtonHandler>(ButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
+				{
+					if (handler.PlatformView.CurrentImage is not null)
+						handler.DisconnectHandler();
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
 		public async Task AlignmentMapperCustomizationSurvivesArrange()
 		{
 			var button = new Button
