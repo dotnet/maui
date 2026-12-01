@@ -150,6 +150,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Two-State CheckBox Updates Image Immediately")]
+		public async Task TwoStateCheckBoxUpdatesImageImmediately()
+		{
+			var checkBoxStub = new CheckBoxStub { IsChecked = false };
+			await AttachAndRun<CheckBoxHandler>(checkBoxStub, handler =>
+			{
+				var native = GetNativeCheckBox(handler);
+				Assert.NotNull(native.Window);
+				Assert.False(native.IsThreeState);
+				native.LayoutIfNeeded();
+				var uncheckedImage = native.ImageForState(UIControlState.Normal);
+				Assert.NotNull(uncheckedImage);
+
+				checkBoxStub.IsChecked = true;
+				handler.UpdateValue(nameof(ICheckBox.IsChecked));
+
+				Assert.NotEqual(uncheckedImage, native.ImageForState(UIControlState.Normal));
+				Assert.True(native.Layer.AnimationKeys is null or { Length: 0 });
+			});
+		}
+
 		[Fact(DisplayName = "Accessibility Traits Init Correctly")]
 		public async Task AccessibilityTraitsSetWithHeading()
 		{

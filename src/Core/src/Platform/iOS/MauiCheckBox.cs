@@ -71,7 +71,8 @@ namespace Microsoft.Maui.Platform
 		internal float MinimumViewSize { get; set; }
 
 		/// <summary>Gets or sets the checked state, or null for indeterminate.</summary>
-		/// <remarks>State changes crossfade when attached to a window unless Reduce Motion is enabled.</remarks>
+		/// <remarks>Binary CheckBoxes update immediately. With <see cref="IsThreeState"/> enabled,
+		/// state changes crossfade when attached to a window unless Reduce Motion is enabled.</remarks>
 		public bool? IsChecked
 		{
 			get => _isChecked;
@@ -81,7 +82,7 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				_isChecked = value;
-				if (Window != null && !UIAccessibility.IsReduceMotionEnabled)
+				if (IsThreeState && Window != null && !UIAccessibility.IsReduceMotionEnabled)
 				{
 					UIView.Transition(this, 0.2,
 						UIViewAnimationOptions.TransitionCrossDissolve |
