@@ -427,3 +427,5 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.PresentationModeProperty -> Microsoft.Maui.Controls.BindableProperty
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.get -> System.Type
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.set -> void
