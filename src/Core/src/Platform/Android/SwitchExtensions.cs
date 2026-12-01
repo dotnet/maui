@@ -15,12 +15,18 @@ namespace Microsoft.Maui.Platform
 		// Per-Activity theming (different Activities can have different themes)
 		// Theme switching at runtime (dark mode toggle)
 		// Thread safety (no shared mutable state)
-		static readonly ConditionalWeakTable<MSwitch, ColorStateList> _defaultTrackTintCache = new();
+		static readonly ConditionalWeakTable<MSwitch, TrackTintState> _trackTintStateCache = new();
 		static readonly ConditionalWeakTable<MSwitch, ColorStateList> _defaultThumbTintCache = new();
 		static readonly int[] s_enabledChecked = [AAttribute.StateEnabled, AAttribute.StateChecked];
 		static readonly int[] s_enabledUnchecked = [AAttribute.StateEnabled];
 		static readonly int[] s_disabledChecked = [AAttribute.StateChecked];
 		static readonly int[] s_disabledUnchecked = [];
+
+		sealed class TrackTintState(ColorStateList themeTint, bool isOn)
+		{
+			public ColorStateList ThemeTint { get; } = themeTint;
+			public bool LastMappedIsOn { get; set; } = isOn;
+		}
 
 		// Tracks SwitchCompat instances that have had a custom ThumbColor applied, so the
 		// platform default thumb tint is only rebuilt when a previously-set custom color is
@@ -52,36 +58,49 @@ namespace Microsoft.Maui.Platform
 		{
 			// Cache the original theme tint before first modification 
 			// so it can be restored when TrackColor is cleared.
-			if (!_defaultTrackTintCache.TryGetValue(materialSwitch, out var defaultTrackTintList))
+			if (!_trackTintStateCache.TryGetValue(materialSwitch, out var tintState))
 			{
 				var themeTint = materialSwitch.TrackTintList;
-				if (themeTint is not null)
+				if (themeTint is null)
 				{
-					_defaultTrackTintCache.Add(materialSwitch, themeTint);
-					defaultTrackTintList = themeTint;
+					materialSwitch.TrackTintList = view.TrackColor?.ToDefaultColorStateList();
+					return;
 				}
+
+				tintState = new TrackTintState(themeTint, materialSwitch.Checked);
+				_trackTintStateCache.Add(materialSwitch, tintState);
 			}
 
-			var trackColor = view.TrackColor;
-			if (defaultTrackTintList is null)
-			{
-				materialSwitch.TrackTintList = trackColor?.ToDefaultColorStateList();
-				return;
-			}
-
+			var defaultTrackTintList = tintState.ThemeTint;
 			var currentTint = materialSwitch.TrackTintList ?? defaultTrackTintList;
 			var isOn = view.IsOn;
-			var customTint = trackColor?.ToPlatform().ToArgb();
+			var wasOn = tintState.LastMappedIsOn;
+			tintState.LastMappedIsOn = isOn;
+			var customTint = view.TrackColor?.ToPlatform().ToArgb();
 			var fallback = new AColor(defaultTrackTintList.DefaultColor);
 			var defaultOff = defaultTrackTintList.GetColorForState(s_enabledUnchecked, fallback);
 			var currentOff = currentTint.GetColorForState(s_enabledUnchecked, new AColor(defaultOff));
 			if (customTint is not { } color)
 			{
+				if (isOn)
+				{
+					materialSwitch.TrackTintList = defaultTrackTintList;
+					return;
+				}
+
 				var defaultDisabledOff = defaultTrackTintList.GetColorForState(s_disabledUnchecked, fallback);
 				var currentDisabledOff = currentTint.GetColorForState(s_disabledUnchecked, new AColor(defaultDisabledOff));
-				// Keep the checked endpoint while MaterialSwitch animates to the default off tint.
-				if (isOn || currentOff != defaultOff || currentDisabledOff != defaultDisabledOff)
-					materialSwitch.TrackTintList = defaultTrackTintList;
+				if (currentOff == defaultOff && currentDisabledOff == defaultDisabledOff)
+					return;
+
+				// Native toggles have already changed Checked; use the last mapped state to detect the transition.
+				materialSwitch.TrackTintList = wasOn
+					? ColorStateListExtensions.CreateSwitchTrack(
+						currentTint.GetColorForState(s_enabledChecked, fallback),
+						defaultOff,
+						currentTint.GetColorForState(s_disabledChecked, fallback),
+						defaultDisabledOff)
+					: defaultTrackTintList;
 				return;
 			}
 

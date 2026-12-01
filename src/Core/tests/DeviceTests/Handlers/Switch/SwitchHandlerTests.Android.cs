@@ -123,11 +123,60 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MaterialSwitchHandlerKeepsCheckedTintAfterPreviouslyUsedOffColorIsCleared(bool nativeToggle) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var themedView = CreateMaterialSwitch(MauiContext.Context!);
+				var defaultOff = GetTrackTint(themedView, isOn: false);
+				var defaultDisabledOff = GetTrackTint(themedView, isOn: false, enabled: false);
+				var offColor = ContrastingTrackColor(themedView, isOn: false);
+				var onColor = ContrastingTrackColor(themedView, isOn: true, avoid: offColor);
+				var view = new StateTrackColorSwitchStub { OnColor = onColor, OffColor = offColor };
+				var handler = CreateMaterialSwitchHandler(view);
+				var platformView = (MaterialSwitch)handler.PlatformView;
+
+				view.IsOn = true;
+				view.OffColor = null;
+				handler.UpdateValue(nameof(ISwitch.TrackColor));
+				Assert.True(platformView.Checked);
+				Assert.Equal(offColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn: false));
+
+				if (nativeToggle)
+					platformView.Checked = false;
+				else
+					view.IsOn = false;
+
+				Assert.False(view.IsOn);
+				Assert.False(platformView.Checked);
+				Assert.Equal(onColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn: true));
+				Assert.Equal(onColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn: true, enabled: false));
+				Assert.Equal(defaultOff, GetTrackTint(platformView, isOn: false));
+				Assert.Equal(defaultDisabledOff, GetTrackTint(platformView, isOn: false, enabled: false));
+			});
+
+		sealed class StateTrackColorSwitchStub : SwitchStub, ISwitch
+		{
+			public Color OnColor { get; set; }
+			public Color OffColor { get; set; }
+
+			Color ISwitch.TrackColor => IsOn ? OnColor : OffColor;
+		}
+
 		static MaterialSwitch CreateMaterialSwitch(global::Android.Content.Context context) =>
 			new(MauiMaterialContextThemeWrapper.Create(context, useMaterial3: true));
 
-		static Color ContrastingTrackColor(MaterialSwitch platformView, bool isOn, bool enabled = true) =>
-			GetTrackTint(platformView, isOn, enabled) == AColor.Red.ToArgb() ? Graphics.Colors.Blue : Graphics.Colors.Red;
+		static Color ContrastingTrackColor(MaterialSwitch platformView, bool isOn, bool enabled = true, Color avoid = null)
+		{
+			var tint = GetTrackTint(platformView, isOn, enabled);
+			if (tint != AColor.Red.ToArgb() && avoid != Graphics.Colors.Red)
+				return Graphics.Colors.Red;
+			if (tint != AColor.Blue.ToArgb() && avoid != Graphics.Colors.Blue)
+				return Graphics.Colors.Blue;
+			return Graphics.Colors.Green;
+		}
 
 		static int GetTrackTint(MaterialSwitch platformView, bool isOn, bool enabled = true)
 		{
