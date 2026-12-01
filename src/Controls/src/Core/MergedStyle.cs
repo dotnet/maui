@@ -166,14 +166,16 @@ namespace Microsoft.Maui.Controls
 			if (classStyles is null || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
 				return false;
 
+			bool UsesClassStyle(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+
 			if (newBase?.MayAttachTriggers() != true)
 			{
-				bool IsRetained(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target))
-					|| IsSharedWithOtherLayers(baseStyle);
+				bool IsRetained(Style baseStyle) => UsesClassStyle(baseStyle) || IsSharedWithOtherLayers(baseStyle);
 
 				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
 				foreach (var classStyle in classStyles)
 					classStyle.UnApplyClassSetters(Target, owner, oldBase, IsRetained);
+				RestoreImplicitSetters();
 				foreach (var classStyle in classStyles)
 					classStyle.ApplyClassSetters(Target, owner, newBase);
 				return true;
@@ -182,13 +184,32 @@ namespace Microsoft.Maui.Controls
 			// Class chains are fully reapplied below; only ancestors used solely by the explicit or
 			// implicit layer must stay applied.
 			bool IsRetainedOutsideClasses(Style baseStyle) => IsSharedWithOtherLayers(baseStyle)
-				&& !classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+				&& !UsesClassStyle(baseStyle);
 
 			foreach (var classStyle in classStyles)
 				classStyle.UnApply(Target, owner, oldBase, IsRetainedOutsideClasses);
+			RestoreImplicitSetters();
 			foreach (var classStyle in classStyles)
 				((IStyle)classStyle).Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 1, 0));
 			return true;
+
+			void RestoreImplicitSetters()
+			{
+				if (_implicitStyle is not Style implicitStyle)
+					return;
+
+				bool UsesHigherLayer(Style style) => UsesClassStyle(style)
+					|| (_style as Style)?.ContainsStyle(style, Target) == true;
+
+				for (var ancestor = oldBase; ancestor is not null; ancestor = ancestor.GetEffectiveBase(Target))
+				{
+					if (!UsesHigherLayer(ancestor) && implicitStyle.ContainsStyle(ancestor, Target))
+					{
+						implicitStyle.RestoreImplicitSetterChain(Target, UsesHigherLayer);
+						break;
+					}
+				}
+			}
 		}
 
 		// The explicit and implicit layers can share a replaced class ancestor and are not reapplied

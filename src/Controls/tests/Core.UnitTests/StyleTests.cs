@@ -1442,6 +1442,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(2d, label.CharacterSpacing);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingClassBaseRestoresImplicitSetterPrecedence(bool keepDeeperBaseInAnotherClass)
+		{
+			var common = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var shared = new Style(typeof(Label))
+			{
+				BasedOn = common,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var implicitStyle = new Style(typeof(Label))
+			{
+				BasedOn = shared,
+				Setters =
+				{
+					new Setter { Property = Label.TextColorProperty, Value = Colors.Red },
+					new Setter { Property = Label.FontSizeProperty, Value = 20d }
+				}
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", shared },
+					implicitStyle,
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "other", BasedOn = common }
+				}
+			};
+			label.StyleClass = keepDeeperBaseInAnotherClass ? new[] { "accent", "other" } : new[] { "accent" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			parent.Resources["base"] = null;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(keepDeeperBaseInAnotherClass ? 30d : 20d, label.FontSize);
+		}
+
 		[Fact]
 		public void ReplacingNestedImplicitBasePreservesOuterSetters()
 		{

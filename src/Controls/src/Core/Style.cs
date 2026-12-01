@@ -506,6 +506,31 @@ namespace Microsoft.Maui.Controls
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
 
+		internal Style GetEffectiveBase(BindableObject target) => BasedOn ?? GetBasedOnResource(target);
+
+		internal void RestoreImplicitSetterChain(BindableObject target, Func<Style, bool> usesHigherLayer)
+		{
+			if (usesHigherLayer(this) || !_targets.TryGetValue(target, out _) ||
+				!specificities.TryGetValue(target, out var previous))
+				return;
+
+			foreach (var setter in Setters)
+				setter.UnApply(target, (SetterSpecificity)previous);
+			GetEffectiveBase(target)?.RestoreImplicitSetterChain(target, usesHigherLayer);
+
+			// Implicit inheritance shares one specificity. Rebuild base-first without reattaching triggers.
+			var specificity = new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0);
+			lock (_targets)
+			{
+				if (!_targets.TryGetValue(target, out _))
+					return;
+				_targets.AddOrUpdate(target, specificity);
+			}
+			specificities.AddOrUpdate(target, specificity);
+			foreach (var setter in Setters)
+				setter.Apply(target, specificity);
+		}
+
 		internal bool RefreshSettersAbove(BindableObject target, Style owner, Action refreshOwner)
 		{
 			if (this == owner)
