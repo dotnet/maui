@@ -419,7 +419,7 @@ internal class KnownMarkups
 			//
 			// 4. An omitted or explicitly null source uses the binding context at runtime and
 			//    can use inherited x:DataType. Other explicit sources need binding-local x:DataType
-			//    unless a concrete source object is compatible with the inherited type.
+			//    unless the source's known type is compatible with the inherited type.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
@@ -804,14 +804,21 @@ internal class KnownMarkups
 
 		static ITypeSymbol? TryGetKnownExplicitSourceType(INode? sourceNode, bool isSourcePropertyElement, SourceGenContext context)
 		{
-			if (!isSourcePropertyElement || sourceNode is not ElementNode sourceElement
+			if (sourceNode is not ElementNode sourceElement
 				|| !context.Variables.TryGetValue(sourceElement, out var sourceValue)
 				|| sourceValue.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource"), SymbolEqualityComparer.Default)
 				|| !sourceElement.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
 				|| elementType is null)
 				return null;
 
-			return elementType.Equals(sourceValue.Type, SymbolEqualityComparer.Default)
+			if (elementType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticExtension"), SymbolEqualityComparer.Default))
+			{
+				// Unresolved x:Static members use object as a placeholder until C# compilation.
+				return sourceValue.Type.SpecialType == SpecialType.System_Object ? null : sourceValue.Type;
+			}
+
+			return isSourcePropertyElement
+				&& elementType.Equals(sourceValue.Type, SymbolEqualityComparer.Default)
 				&& !elementType.IsValueProvider(context, out _, out _, out _, out _)
 				? elementType : null;
 		}
