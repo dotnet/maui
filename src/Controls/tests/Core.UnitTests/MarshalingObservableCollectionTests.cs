@@ -359,6 +359,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Fact]
+		public Task AmbiguousIndexlessReplaceKeepsResetBeforeFollowingAdd() => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 1, 2 };
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var events = new List<(NotifyCollectionChangedEventArgs Args, int[] Snapshot)>();
+			collection.CollectionChanged += (_, args) => events.Add((args, collection.Cast<int>().ToArray()));
+
+			await Task.Run(() =>
+			{
+				source.ReplaceRange(1, 1, 1, indexless: true, replacement: new[] { 1 });
+				source.Add(99);
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal(new[] { NotifyCollectionChangedAction.Reset, NotifyCollectionChangedAction.Add }, events.Select(change => change.Args.Action));
+				Assert.Equal(new[] { 0, 1, 1, 2 }, events[0].Snapshot);
+				Assert.Equal(4, events[1].Args.NewStartingIndex);
+				Assert.Equal(new[] { 0, 1, 1, 2, 99 }, events[1].Snapshot);
+			});
+		});
+
+		[Fact]
 		public Task BulkIndexlessAddChecksOverlappingCandidatesInLinearTime() => DispatcherTest.Run(async () =>
 		{
 			const int size = 1_000;
