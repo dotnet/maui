@@ -163,8 +163,7 @@ static partial class ITypeSymbolExtensions
 		var owner = fieldSymbol.ContainingType;
 		var propertyName = fieldSymbol.Name.Substring(0, fieldSymbol.Name.Length - 8);
 		var property = owner.GetAllProperties(propertyName, context).OfType<IPropertySymbol>().FirstOrDefault();
-		var getter = property?.GetMethod
-				  ?? owner.GetAllMethods($"Get{propertyName}", context).FirstOrDefault(m => m.IsStatic && m.IsPublic() && m.Parameters.Length == 1);
+		var getter = property?.GetMethod ?? FindAttachedGetter();
 		if (getter == null)
 			return null;
 		// throw new BuildException(BuildExceptionCode.BPName, iXmlLineInfo, null, bpName, bpRef.DeclaringType);
@@ -180,6 +179,33 @@ static partial class ITypeSymbolExtensions
 
 		var typeConverter = attributes.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
 		return (getter.ReturnType, typeConverter);
+
+		IMethodSymbol? FindAttachedGetter()
+		{
+			var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+			IMethodSymbol? compatible = null;
+			IMethodSymbol? fallback = null;
+			foreach (var method in owner.GetAllMethods($"Get{propertyName}", context))
+			{
+				if (!method.IsStatic || !method.IsPublic() || method.Parameters.Length != 1)
+					continue;
+
+				fallback ??= method;
+				if (bindableObject is null || method.Arity != 0 || method.Parameters[0].RefKind != RefKind.None)
+					continue;
+
+				var receiver = method.Parameters[0].Type;
+				if (SymbolEqualityComparer.Default.Equals(receiver, bindableObject))
+					return method;
+
+				if (compatible is null
+					&& (context.Compilation.ClassifyConversion(bindableObject, receiver) is { IsImplicit: true, IsReference: true }
+						|| context.Compilation.ClassifyConversion(receiver, bindableObject) is { IsImplicit: true, IsReference: true }))
+					compatible = method;
+			}
+
+			return compatible ?? fallback;
+		}
 	}
 
 	public static bool IsValueProvider(this ITypeSymbol variableType, SourceGenContext context,

@@ -470,6 +470,9 @@ namespace Test
 		public static partial class Emphasis
 		{
 			public static int GetLevel() => 0;
+			public static bool GetLevel(string key) => false;
+			public static bool GetLevel(ref BindableObject bindable) => false;
+			public static bool GetLevel<T>(BindableObject bindable) => false;
 			public static void SetLevel(BindableObject bindable, string value) { }
 		}
 		"""));
@@ -479,6 +482,23 @@ namespace Test
 		var stub = Assert.Single(GetStubs(result));
 		Assert.Contains("GetLevel(global::Microsoft.Maui.Controls.BindableObject bindable)", stub, StringComparison.Ordinal);
 		Assert.Contains("SetLevel(global::Microsoft.Maui.Controls.BindableObject bindable,", stub, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void HandwrittenAttachedProperty_SpecializedGetterWinsOverUnrelatedOverload()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
+		public static class Emphasis
+		{
+			public static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached("Level", typeof(int), typeof(Emphasis), 0);
+			public static bool GetLevel(string key) => false;
+			public static int GetLevel(Label label) => (int)label.GetValue(LevelProperty);
+			public static void SetLevel(Label label, int value) => label.SetValue(LevelProperty, value);
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
