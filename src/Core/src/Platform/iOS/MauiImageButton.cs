@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Platform;
 
 internal sealed class MauiImageButton : UIButton
 {
+	internal const string KeepMappedGradientRadiusSwitch = "Microsoft.Maui.ImageButton.KeepMappedGradientRadius";
+	readonly bool _keepMappedGradientRadius = AppContext.TryGetSwitch(KeepMappedGradientRadiusSwitch, out var enabled) && enabled;
 	int _requestedRadius = -1;
 	bool _ownsRadius = true;
 	bool _writingButtonRadius;
@@ -59,7 +61,8 @@ internal sealed class MauiImageButton : UIButton
 		}
 
 		_requestedRadius = radius;
-		_backgroundRequestedRadius = radius;
+		if (!_keepMappedGradientRadius)
+			_backgroundRequestedRadius = radius;
 		_ownsRadius = true;
 		if (radius >= 0 && Handle != IntPtr.Zero)
 		{

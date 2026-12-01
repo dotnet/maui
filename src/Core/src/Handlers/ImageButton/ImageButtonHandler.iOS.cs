@@ -89,6 +89,9 @@ namespace Microsoft.Maui.Handlers
 		/// manages clamping as the button resizes.
 		/// Invoking a mapping returned by a custom <see cref="PropertyMapper.GetProperty"/> override
 		/// directly preserves native assignment behavior so the override can customize the radius.
+		/// Set the <c>Microsoft.Maui.ImageButton.KeepMappedGradientRadius</c> AppContext switch before creating
+		/// the button to keep a gradient's mapped radius when only the button's radius changes.
+		/// The gradient still clamps to fit its bounds.
 		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
