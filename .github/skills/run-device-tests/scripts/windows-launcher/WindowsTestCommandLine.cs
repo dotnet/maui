@@ -46,20 +46,14 @@ internal static class WindowsTestCommandLine
 		{
 			var result = new string[Math.Max(0, count - 1)];
 			// SAFETY: CommandLineToArgvW returned an array of count pointers to null-terminated UTF-16 strings, valid until LocalFree.
-			unsafe
-			{
-				for (var index = 1; index < count; index++)
-					result[index - 1] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(pointer, index * IntPtr.Size))!;
-			}
+			for (var index = 1; index < count; index++)
+				result[index - 1] = unsafe (Marshal.PtrToStringUni(Marshal.ReadIntPtr(pointer, index * IntPtr.Size)))!;
 			return result;
 		}
 		finally
 		{
 			// SAFETY: pointer is the non-null argv block allocated by CommandLineToArgvW above and is freed exactly once.
-			unsafe
-			{
-				LocalFree(pointer);
-			}
+			_ = unsafe (LocalFree(pointer));
 		}
 	}
 

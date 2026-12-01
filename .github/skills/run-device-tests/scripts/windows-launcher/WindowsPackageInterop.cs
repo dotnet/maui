@@ -36,20 +36,13 @@ namespace Microsoft.Maui.TestUtils.WindowsTesting
 			using (var process = Process.GetProcessById(processId))
 			{
 				uint length = 0;
-				int error;
 				// SAFETY: a null buffer only queries the required length; nothing is written.
-				unsafe
-				{
-					error = GetPackageFullName(process.Handle, ref length, null);
-				}
+				var error = unsafe (GetPackageFullName(process.Handle, ref length, null));
 				if (error != 122)
 					throw new System.ComponentModel.Win32Exception(error, "Could not read the activated process package identity.");
 				var name = new StringBuilder((int)length);
 				// SAFETY: the buffer capacity is the length the API just reported, so it writes at most that many characters.
-				unsafe
-				{
-					error = GetPackageFullName(process.Handle, ref length, name);
-				}
+				error = unsafe (GetPackageFullName(process.Handle, ref length, name));
 				if (error != 0)
 					throw new System.ComponentModel.Win32Exception(error);
 				return name.ToString();
@@ -61,20 +54,13 @@ namespace Microsoft.Maui.TestUtils.WindowsTesting
 			if (!OperatingSystem.IsWindows())
 				throw new PlatformNotSupportedException("Installed package lookup requires Windows.");
 			uint length = 0;
-			int error;
 			// SAFETY: a null buffer only queries the required length; nothing is written.
-			unsafe
-			{
-				error = GetPackagePathByFullName(packageFullName, ref length, null);
-			}
+			var error = unsafe (GetPackagePathByFullName(packageFullName, ref length, null));
 			if (error != 122)
 				throw new System.ComponentModel.Win32Exception(error, "Could not locate the registered package.");
 			var path = new StringBuilder((int)length);
 			// SAFETY: the buffer capacity is the length the API just reported, so it writes at most that many characters.
-			unsafe
-			{
-				error = GetPackagePathByFullName(packageFullName, ref length, path);
-			}
+			error = unsafe (GetPackagePathByFullName(packageFullName, ref length, path));
 			if (error != 0)
 				throw new System.ComponentModel.Win32Exception(error);
 			var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };

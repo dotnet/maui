@@ -638,11 +638,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
 			// and the signature matches navigationBar:shouldPopItem: (BOOL return, two object arguments).
-			unsafe
-			{
-				return SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
-					controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle);
-			}
+			return unsafe (SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
+				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle));
 		}
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
