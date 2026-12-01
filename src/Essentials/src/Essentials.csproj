@@ -2,7 +2,8 @@
   <PropertyGroup>
     <!-- Windows is excluded until Microsoft.Windows.CsWin32 generates code compatible with the
          updated memory safety rules (it currently emits unmarked extern members and redundant
-         'unsafe' modifiers, CS9389/CS9377). -->
+         'unsafe' modifiers, CS9389/CS9377). The hand-written Windows P/Invokes must be marked
+         'safe'/'unsafe' in the same change, because those modifiers only compile with the rules on. -->
     <MauiUpdatedMemorySafetyRules Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'windows'">true</MauiUpdatedMemorySafetyRules>
     <TargetFrameworks>$(_MauiDotNetTfm);$(MauiPlatforms)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludePreviousTfmsEssentials)' == 'true'">$(TargetFrameworks);$(_MauiPreviousDotNetTfm);$(MauiPreviousPlatforms)</TargetFrameworks>
