@@ -1533,6 +1533,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task VerticalGridRefreshesEstimateWhenVisibleItemsGrow()
+		{
+			SetupBuilder();
+
+			const double initialHeight = 80;
+			const double grownHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = initialHeight })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				using var firstItem = NSIndexPath.FromItemSection(0, 0);
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == initialHeight,
+					message: "The initial item height should become the estimate for unmeasured items.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var cell = Assert.IsType<TemplatedCell2>(nativeCollectionView.CellForItem(firstItem));
+					var item = Assert.IsType<Grid>(cell.PlatformHandler?.VirtualView);
+					item.HeightRequest = grownHeight;
+				});
+
+				await AssertEventually(() => nativeCollectionView.CellForItem(firstItem)?.Frame.Height == grownHeight,
+					message: "The visible cell must remeasure after growing.");
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == grownHeight,
+					message: "Growing visible items should refresh the estimate used by unmeasured items.");
+			});
+		}
+
+		[Fact]
 		public async Task VerticalGridShowsAllColumnsWhenScrollingBack()
 		{
 			SetupBuilder();

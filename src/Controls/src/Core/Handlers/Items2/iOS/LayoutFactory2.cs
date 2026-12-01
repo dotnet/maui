@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 internal static class LayoutFactory2
 {
 	const float DefaultEstimatedSize = 30f;
+	const float ItemHeightTolerance = 0.001f;
 
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
@@ -589,6 +590,7 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		bool _itemHeightInvalidationPending;
 
 		internal bool TracksItemHeight { get; set; }
 
@@ -606,27 +608,35 @@ internal static class LayoutFactory2
 		{
 			// Cells which are still at a smaller estimate than their row siblings can end up outside
 			// the visible area while scrolling back, and UIKit doesn't create them (#34538).
+			var height = preferredAttributes.Size.Height;
 			if (TracksItemHeight &&
 				preferredAttributes.RepresentedElementCategory == UICollectionElementCategory.Cell &&
-				preferredAttributes.Size.Height > DefaultEstimatedSize)
+				height > DefaultEstimatedSize &&
+				height - MeasuredItemHeight > ItemHeightTolerance &&
+				double.IsFinite((double)height))
 			{
-				var isFirstMeasure = MeasuredItemHeight == 0;
-				MeasuredItemHeight = preferredAttributes.Size.Height;
+				MeasuredItemHeight = height;
 
-				if (isFirstMeasure)
+				// The section provider only picks up the new estimate on a full invalidation.
+				// Coalesce measurements from the same pass so every subsequent invalidation
+				// sees a height at least as large as the previous one and converges.
+				if (!_itemHeightInvalidationPending)
 				{
-					// The section provider only picks up the new estimate on a full invalidation
-					DispatchQueue.MainQueue.DispatchAsync(() =>
-					{
-						if (CollectionView is not null)
-						{
-							InvalidateLayout();
-						}
-					});
+					_itemHeightInvalidationPending = true;
+					DispatchQueue.MainQueue.DispatchAsync(RefreshItemHeightEstimate);
 				}
 			}
 
 			return base.ShouldInvalidateLayout(preferredAttributes, originalAttributes);
+		}
+
+		void RefreshItemHeightEstimate()
+		{
+			_itemHeightInvalidationPending = false;
+			if (CollectionView is not null)
+			{
+				InvalidateLayout();
+			}
 		}
 
 		public override void PrepareLayout()
