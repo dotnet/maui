@@ -65,25 +65,7 @@ namespace Microsoft.Maui.Handlers
 			// This behavior deviates from the expected native macOS behavior.
 			var owner = VirtualView;
 			var controller = _pickerController = UIAlertController.Create("", "", UIAlertControllerStyle.ActionSheet);
-			var weakController = new WeakReference<UIAlertController>(controller);
-
-			// needs translation
-			// Handle picker dismissal directly in the Done action instead of using EditingDidEnd event
-			// This simplifies the cleanup logic, avoids duplicate dismiss calls, and prevents VoiceOver issues
-			// Note: EditingDidEnd event breaks VoiceOver accessibility when dismissing the picker, which is why it hasn't been used
-			controller.AddAction(UIAlertAction.Create("Done",
-								UIAlertActionStyle.Default,
-								action =>
-								{
-									if (!weakController.TryGetTarget(out var activeController) ||
-										_pickerController != activeController || VirtualView != owner)
-										return;
-
-									_pickerController = null;
-									FinishSelectItem(pickerView, uITextField);
-									ClearAlertState(owner);
-								}
-							));
+			controller.AddAction(CreateDoneAction(new(controller), new(this), new(owner), new(uITextField)));
 
 			if (controller.View is { } container && pickerView != null)
 			{
@@ -134,6 +116,32 @@ namespace Microsoft.Maui.Handlers
 				}
 			});
 		}
+
+		// Keep the native alert's callback separate from the queued presentation's strong captures.
+		static UIAlertAction CreateDoneAction(WeakReference<UIAlertController> controller, WeakReference<PickerHandler> handler,
+			WeakReference<IPicker> owner, WeakReference<MauiPicker> field) =>
+			UIAlertAction.Create("Done", UIAlertActionStyle.Default, _ =>
+			{
+				if (!handler.TryGetTarget(out var activeHandler) || !controller.TryGetTarget(out var activeController) ||
+					activeHandler._pickerController != activeController || !owner.TryGetTarget(out var activeOwner) ||
+					((IElementHandler)activeHandler).VirtualView != activeOwner || !field.TryGetTarget(out var activeField) ||
+					!ReferenceEquals(((IElementHandler)activeHandler).PlatformView, activeField))
+					return;
+
+				activeHandler._pickerController = null;
+				if (activeController.View is { } container)
+				{
+					foreach (var subview in container.Subviews)
+					{
+						if (subview is UIPickerView pickerView)
+						{
+							activeHandler.FinishSelectItem(pickerView, activeField);
+							break;
+						}
+					}
+				}
+				activeHandler.ClearAlertState(activeOwner);
+			});
 
 		static UIViewController? GetCurrentViewController(UIViewController? viewController)
 		{
