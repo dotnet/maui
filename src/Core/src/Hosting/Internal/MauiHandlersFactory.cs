@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Hosting.Internal
 					&& _cache.CollectionVersion == version && _cache.HotReloadGeneration == generation)
 					return _cache;
 
-				var cache = new HandlerCache(this, version, generation);
+				var cache = new HandlerCache(version, generation);
 				foreach (var descriptor in InternalCollection)
 				{
 					if (typeof(IElement).IsAssignableFrom(descriptor.ServiceType))
@@ -154,7 +154,7 @@ namespace Microsoft.Maui.Hosting.Internal
 				return CreateAttributeHandler(type, directHandlerType, implementationFactoryServiceProvider);
 			}
 
-			// 3. Assignable candidates: registrations, inherited attributes and content defaults.
+			// 3. Assignable candidates: registrations and inherited attributes.
 			var resolution = GetAssignableResolution(cache, type);
 			if (resolution.InheritedAttribute is ElementHandlerAttribute inheritedElementHandlerAttribute)
 			{
@@ -174,19 +174,6 @@ namespace Microsoft.Maui.Hosting.Internal
 				if (RuntimeFeature.IsHotReloadEnabled)
 					HotReload.MauiHotReloadHelper.RegisterHandlerType(assignedDescriptor, assignedHandler.GetType());
 				return assignedHandler;
-			}
-
-			// 4. Content interface defaults
-			if (resolution.ContentInterface == typeof(IContentButton))
-			{
-				return CreatePendingReplacementHandler(type, typeof(ContentButtonHandler), implementationFactoryServiceProvider)
-					?? new ContentButtonHandler();
-			}
-
-			if (resolution.ContentInterface == typeof(IContentView))
-			{
-				return CreatePendingReplacementHandler(type, typeof(ContentViewHandler), implementationFactoryServiceProvider)
-					?? new ContentViewHandler();
 			}
 
 			throw new HandlerNotFoundException($"Unable to find a {nameof(IElementHandler)} corresponding to {type}. Please register a handler for {type} using `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.AddHandler` or `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.TryAddHandler`");
@@ -228,17 +215,6 @@ namespace Microsoft.Maui.Hosting.Internal
 				return TryGetRegisteredHandlerType(serviceType, out Type? type) ? type : null;
 			}
 
-			if (resolution.ContentInterface == typeof(IContentButton))
-			{
-				return GetDefaultHandlerType(iview, typeof(ContentButtonHandler));
-			}
-
-			// ContentViewHandler is the default/fallback handler for any IContentView
-			if (resolution.ContentInterface == typeof(IContentView))
-			{
-				return GetDefaultHandlerType(iview, typeof(ContentViewHandler));
-			}
-
 			return null;
 		}
 
@@ -268,7 +244,7 @@ namespace Microsoft.Maui.Hosting.Internal
 		static AssignableResolution GetAssignableResolution(HandlerCache cache, Type viewType) =>
 			cache.AssignableResolutions.GetOrAdd(viewType, cache.AssignableResolutionFactory).Value;
 
-		AssignableResolution ResolveAssignable(Type viewType, HandlerCache cache)
+		static AssignableResolution ResolveAssignable(Type viewType, HandlerCache cache)
 		{
 			var attributes = GetElementHandlerAttributeResolution(cache, viewType);
 			var concreteServiceType = cache.RegisteredServiceTypes.ResolveConcreteHandlerServiceType(viewType);
@@ -280,46 +256,21 @@ namespace Microsoft.Maui.Hosting.Internal
 			if (attributes.Inherited is not null
 				&& (concreteServiceType is null || !attributes.InheritedDeclaringType!.IsAssignableFrom(concreteServiceType)))
 			{
-				return new(null, attributes.Inherited, null);
+				return new(null, attributes.Inherited);
 			}
 
 			return ResolveRegistrations(viewType, cache, concreteServiceType);
 		}
 
 		/// <summary>
-		/// Resolves a view type from the registrations and content interface defaults alone, ignoring an inherited
+		/// Resolves a view type from the registrations alone, ignoring an inherited
 		/// attribute. Used directly when a conditional inherited attribute declares no handler.
 		/// </summary>
-		AssignableResolution ResolveRegistrations(Type viewType, HandlerCache cache) =>
+		static AssignableResolution ResolveRegistrations(Type viewType, HandlerCache cache) =>
 			ResolveRegistrations(viewType, cache, cache.RegisteredServiceTypes.ResolveConcreteHandlerServiceType(viewType));
 
-		AssignableResolution ResolveRegistrations(Type viewType, HandlerCache cache, Type? concreteServiceType)
-		{
-			var contentInterface = typeof(IContentButton).IsAssignableFrom(viewType) ? typeof(IContentButton)
-				: typeof(IContentView).IsAssignableFrom(viewType) ? typeof(IContentView)
-				: null;
-
-			if (concreteServiceType is not null)
-			{
-				return new(concreteServiceType, null, contentInterface);
-			}
-
-			// Controls used to register IContentButton and IContentView handlers as interface defaults.
-			// Let the applicable default compete with the registered interfaces as if it were still
-			// registered, so it outranks more general registrations such as IView and IButton.
-			var defaultContentInterface = contentInterface is not null
-				&& InternalCollection is IElementHandlerDefaultsCollection { ElementHandlerDefaultsEnabled: true }
-				&& !cache.RegisteredServiceTypes.Contains(contentInterface)
-					? contentInterface
-					: null;
-			var interfaceServiceType = cache.RegisteredServiceTypes.ResolveInterfaceHandlerServiceType(viewType, defaultContentInterface);
-			if (interfaceServiceType is not null && interfaceServiceType == defaultContentInterface)
-			{
-				return new(null, null, contentInterface);
-			}
-
-			return new(interfaceServiceType, null, contentInterface);
-		}
+		static AssignableResolution ResolveRegistrations(Type viewType, HandlerCache cache, Type? concreteServiceType) =>
+			new(concreteServiceType ?? cache.RegisteredServiceTypes.ResolveInterfaceHandlerServiceType(viewType), null);
 
 		private bool TryGetRegisteredHandlerType(Type serviceType, [NotNullWhen(returnValue: true), DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] out Type? handlerType)
 		{
@@ -421,23 +372,20 @@ namespace Microsoft.Maui.Hosting.Internal
 		/// <summary>
 		/// The assignable handler source selected for a view type without an exact registration or a
 		/// directly declared attribute. At most one of <see cref="ServiceType"/> and
-		/// <see cref="InheritedAttribute"/> is set. <see cref="ContentInterface"/> is the content
-		/// interface the view implements; its default handler is used when neither of the others
-		/// produces a handler.
+		/// <see cref="InheritedAttribute"/> is set.
 		/// </summary>
 		private readonly record struct AssignableResolution(
 			Type? ServiceType,
-			ElementHandlerAttribute? InheritedAttribute,
-			Type? ContentInterface);
+			ElementHandlerAttribute? InheritedAttribute);
 
 		sealed class HandlerCache
 		{
-			public HandlerCache(MauiHandlersFactory owner, long? collectionVersion, long hotReloadGeneration)
+			public HandlerCache(long? collectionVersion, long hotReloadGeneration)
 			{
 				CollectionVersion = collectionVersion;
 				HotReloadGeneration = hotReloadGeneration;
 				AssignableResolutionFactory = viewType => new Lazy<AssignableResolution>(
-					() => owner.ResolveAssignable(viewType, this));
+					() => ResolveAssignable(viewType, this));
 			}
 
 			public long? CollectionVersion { get; }

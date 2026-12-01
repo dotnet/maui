@@ -57,6 +57,12 @@ namespace Microsoft.Maui.Hosting
 			{
 				ElementHandlerDefaultsEnabled = elementHandlerDefaultsEnabled;
 
+				// With the Controls defaults enabled, the content defaults behave like built-in registrations: an
+				// app's AddHandler replaces them and its TryAddHandler keeps them. Otherwise the app's own
+				// registrations take precedence and the defaults only fill in what is missing.
+				if (elementHandlerDefaultsEnabled)
+					AddContentHandlerDefaults();
+
 				if (registrationActions != null)
 				{
 					foreach (var effectRegistration in registrationActions)
@@ -64,11 +70,23 @@ namespace Microsoft.Maui.Hosting
 						effectRegistration.AddRegistration(this);
 					}
 				}
+
+				if (!elementHandlerDefaultsEnabled)
+					AddContentHandlerDefaults();
+
 				if (RuntimeFeature.IsHotReloadEnabled)
 					HotReload.MauiHotReloadHelper.RegisterHandlers(this);
 			}
 
 			public bool ElementHandlerDefaultsEnabled { get; }
+
+			// IContentButton and IContentView are interfaces, so their default handlers cannot be declared with
+			// [ElementHandler] and remain ordinary interface registrations.
+			void AddContentHandlerDefaults()
+			{
+				this.TryAddHandler<IContentButton, ContentButtonHandler>();
+				this.TryAddHandler<IContentView, ContentViewHandler>();
+			}
 		}
 	}
 

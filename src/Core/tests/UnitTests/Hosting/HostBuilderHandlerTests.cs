@@ -964,6 +964,52 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
+		public void UnregisteredContentInterfaceImplementersResolveDefaultHandlers()
+		{
+			var contentButtonType = Substitute.For<IContentButton>().GetType();
+			var contentViewType = Substitute.For<IContentView>().GetType();
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IButton, ButtonHandlerStub>())
+				.Build();
+			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.IsType<ContentButtonHandler>(factory.GetHandler(contentButtonType));
+			Assert.Same(typeof(ContentButtonHandler), factory.GetHandlerType(contentButtonType));
+			Assert.IsType<ContentViewHandler>(factory.GetHandler(contentViewType));
+			Assert.Same(typeof(ContentViewHandler), factory.GetHandlerType(contentViewType));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AppContentInterfaceRegistrationsReplaceDefaults(bool tryAdd)
+		{
+			var contentButtonType = Substitute.For<IContentButton>().GetType();
+			var contentViewType = Substitute.For<IContentView>().GetType();
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers =>
+				{
+					if (tryAdd)
+					{
+						handlers.TryAddHandler<IContentButton, AlternateViewHandlerStub>();
+						handlers.TryAddHandler<IContentView, ViewHandlerStub>();
+					}
+					else
+					{
+						handlers.AddHandler<IContentButton, AlternateViewHandlerStub>();
+						handlers.AddHandler<IContentView, ViewHandlerStub>();
+					}
+				})
+				.Build();
+			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.IsType<AlternateViewHandlerStub>(factory.GetHandler(contentButtonType));
+			Assert.Same(typeof(AlternateViewHandlerStub), factory.GetHandlerType(contentButtonType));
+			Assert.IsType<ViewHandlerStub>(factory.GetHandler(contentViewType));
+			Assert.Same(typeof(ViewHandlerStub), factory.GetHandlerType(contentViewType));
+		}
+
+		[Fact]
 		public void HotReloadReplacesContentViewDefaultHandler()
 		{
 			var contentViewType = Substitute.For<IContentView>().GetType();
@@ -1008,7 +1054,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		[Fact]
 		public void UnrelatedInterfaceRegistrationsRemainAmbiguous()
 		{
-			var contentButtonType = Substitute.For<IContentButton>().GetType();
+			var viewType = Substitute.For<IButton, IContentView>().GetType();
 			using var app = MauiApp.CreateBuilder()
 				.ConfigureMauiHandlers(handlers =>
 				{
@@ -1018,7 +1064,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 				.Build();
 			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
 
-			Assert.Throws<InvalidOperationException>(() => factory.GetHandlerType(contentButtonType));
+			Assert.Throws<InvalidOperationException>(() => factory.GetHandlerType(viewType));
 		}
 
 		[Fact]
