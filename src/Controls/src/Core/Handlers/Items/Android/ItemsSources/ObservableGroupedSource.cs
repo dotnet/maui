@@ -360,8 +360,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count);
+			_groups.Clear();
+			for (int n = 0; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable group && group is not string)
+					_groups.Add(ReuseOrCreateGroupSource(snapshots, group));
+			}
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+			DisposeUnusedGroupSnapshots(snapshots);
+		}
+
+		Dictionary<IEnumerable, Queue<ObservableItemsSource>> CaptureGroupSnapshots(int index, int count)
+		{
 			var snapshots = new Dictionary<IEnumerable, Queue<ObservableItemsSource>>(ReferenceEqualityComparer.Instance);
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = index; n < index + count; n++)
 			{
 				var source = _groups[n];
 				if (source is ObservableItemsSource observable && observable.OriginalCollection is { } group)
@@ -376,19 +389,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			_groups.Clear();
-			for (int n = 0; n < _groupSource.Count; n++)
-			{
-				if (_groupSource[n] is IEnumerable group && group is not string)
-				{
-					if (snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source))
-						_groups.Add(source);
-					else
-						_groups.Add(CreateGroupSource(group));
-				}
-			}
-			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+			return snapshots;
+		}
 
+		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group)
+			=> snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source)
+				? source : CreateGroupSource(group);
+
+		static void DisposeUnusedGroupSnapshots(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots)
+		{
 			foreach (var remaining in snapshots.Values)
 			{
 				while (remaining.TryDequeue(out var source))
@@ -503,8 +512,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0)
 				{
 					// Keep surviving group snapshots so queued child changes are applied in order.
-					RemoveGroups(args.OldStartingIndex, args.OldItems.Count);
-					InsertGroups(args.NewStartingIndex, args.NewItems);
+					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems);
 					_notifier.NotifyDataSetChanged();
 					return;
 				}
@@ -521,8 +529,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
 			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
 			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
-			RemoveGroups(oldStartIndex, groupCount);
-			var newItemCount = InsertGroups(newStartIndex, args.NewItems);
+			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems);
 			if (newItemCount != oldItemCount)
 			{
 				_notifier.NotifyDataSetChanged();
@@ -535,6 +542,47 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount);
 			}
+		}
+
+		int ReplaceGroups(int oldIndex, int oldCount, int newIndex, IList newGroups)
+		{
+			if (_groupSource is not MarshalingObservableCollection)
+			{
+				RemoveGroups(oldIndex, oldCount);
+				return InsertGroups(newIndex, newGroups);
+			}
+
+			// Match only within the replaced range and consume each old snapshot at most once.
+			if (oldCount == 1 && newGroups.Count == 1)
+			{
+				if (_groups[oldIndex] is ObservableItemsSource single &&
+					ReferenceEquals(single.OriginalCollection, newGroups[0]))
+				{
+					if (oldIndex != newIndex)
+					{
+						_groups.RemoveAt(oldIndex);
+						_groups.Insert(newIndex, single);
+					}
+					return single.Count;
+				}
+
+				RemoveGroups(oldIndex, oldCount);
+				return InsertGroups(newIndex, newGroups);
+			}
+
+			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount);
+			_groups.RemoveRange(oldIndex, oldCount);
+			var sources = new IItemsViewSource[newGroups.Count];
+			var itemCount = 0;
+			for (int n = 0; n < sources.Length; n++)
+			{
+				sources[n] = ReuseOrCreateGroupSource(snapshots, (IEnumerable)newGroups[n]);
+				itemCount += sources[n].Count;
+			}
+			_groups.InsertRange(newIndex, sources);
+
+			DisposeUnusedGroupSnapshots(snapshots);
+			return itemCount;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)

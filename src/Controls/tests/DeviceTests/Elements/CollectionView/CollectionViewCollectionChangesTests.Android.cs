@@ -1307,6 +1307,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RootReplacementRetainsQueuedChangesToReusedChild(bool grow)
+		{
+			var group = new ObservableCollection<string> { "a" };
+			var tail = new ObservableCollection<string> { "b" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group, tail);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var retained = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recyclerView, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						if (grow)
+							groups.ReplaceRange(0, 1, new ObservableCollection<string> { "p" }, group);
+						else
+							groups[0] = group;
+						group.Add("x");
+						Assert.Empty(observer.Events);
+					});
+					recyclerView.SetLayoutManager(manager);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					await DispatchBarrier(view);
+
+					Assert.Equal(grow ? new[] { "reset|p,a,b", "insert:2:1|p,a,x,b" } :
+						new[] { "change:0:1|a,b", "insert:1:1|a,x,b" }, observer.Events);
+					Assert.Same(retained, source.GetGroupItemsViewSource(grow ? 1 : 0));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{
