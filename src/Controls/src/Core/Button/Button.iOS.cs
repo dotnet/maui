@@ -225,7 +225,7 @@ namespace Microsoft.Maui.Controls
 				if (button.Handler is ButtonHandler handler)
 				{
 					NSDirectionalEdgeInsets? insets = null;
-					if (imageGroup && HasExplicitTextAlignment)
+					if (hasTitle && HasExplicitTextAlignment)
 					{
 						var configuredPadding = button.Padding.IsNaN ? ButtonHandler.DefaultPadding : button.Padding;
 						var rtl = platformButton.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;

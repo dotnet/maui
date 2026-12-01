@@ -277,6 +277,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ConfiguredTitlePaddingSurvivesImageRemoval()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Button, ConfiguredAlignmentButtonHandler>()));
+			var button = new Button { Text = "Title", Padding = new Thickness(40), BorderWidth = 2 };
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.Bounds.Width > 0);
+				var bounds = new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height);
+				var layout = (ICrossPlatformLayout)button;
+				layout.CrossPlatformArrange(bounds);
+				var nativeInsets = platform.Configuration.ContentInsets;
+				var alignedInsets = new NSDirectionalEdgeInsets(42, 42, 42, 42);
+				Assert.NotEqual(alignedInsets, nativeInsets);
+
+				button.VerticalTextAlignment = TextAlignment.Start;
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(alignedInsets, platform.Configuration.ContentInsets);
+
+				button.ImageSource = "red.png";
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(alignedInsets, platform.Configuration.ContentInsets);
+
+				button.Text = null;
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(nativeInsets, platform.Configuration.ContentInsets);
+
+				button.Text = "Title";
+				button.ImageSource = null;
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is null);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(alignedInsets, platform.Configuration.ContentInsets);
+
+				button.ClearValue(Button.VerticalTextAlignmentProperty);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(nativeInsets, platform.Configuration.ContentInsets);
+			});
+		}
+
 		[Theory]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Left, false)]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Right, false)]
