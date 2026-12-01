@@ -313,10 +313,7 @@ namespace Microsoft.Maui.Storage
 				extension);
 
 			// create a temporary file
-			var hasPermission = Permissions.IsDeclaredInManifest(global::Android.Manifest.Permission.WriteExternalStorage);
-			var root = hasPermission
-				? Application.Context.ExternalCacheDir
-				: Application.Context.CacheDir;
+			var root = FileProvider.GetTemporaryRootDirectory();
 			var tmpFile = GetTemporaryFile(root, filename);
 
 			// copy to the destination
@@ -452,14 +449,7 @@ namespace Microsoft.Maui.Storage
 				sharedFile = tmpFile;
 			}
 
-			// create the uri, if N use file provider
-			if (OperatingSystem.IsAndroidVersionAtLeast(24))
-			{
-				return FileProvider.GetUriForFile(sharedFile);
-			}
-
-			// use the shared file path created
-			return AndroidUri.FromFile(sharedFile);
+			return FileProvider.GetUriForFile(sharedFile);
 		}
 	}
 }

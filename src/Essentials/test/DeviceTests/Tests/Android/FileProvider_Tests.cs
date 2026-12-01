@@ -89,6 +89,25 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		[Fact]
 		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
+		public void Default_Location_Copies_Private_File_To_Internal_Cache()
+		{
+			Assert.Equal(FileProviderLocation.Internal, FileProvider.TemporaryLocation);
+
+			var file = CreateFile(FileSystem.AppDataDirectory);
+			Assert.False(FileProvider.IsFileInPublicLocation(file));
+
+			var shareableUri = FileSystemUtils.GetShareableFileUri(new ReadOnlyFile(file));
+
+			Assert.Equal("content", shareableUri.Scheme);
+			Assert.Equal("internal_cache", shareableUri.PathSegments[0]);
+
+			var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
+				.Replace("internal_cache", Platform.AppContext.CacheDir.AbsolutePath, StringComparison.Ordinal);
+			Assert.True(File.Exists(realPath));
+		}
+
+		[Fact]
+		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
 		public void No_Media_Fails_Get_External_Cache_Shareable_Uri()
 		{
 			// Always fail to simulate unmounted media
@@ -246,7 +265,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			finally
 			{
 				// reset the location
-				FileProvider.TemporaryLocation = FileProviderLocation.PreferExternal;
+				FileProvider.TemporaryLocation = FileProviderLocation.Internal;
 			}
 		}
 	}
