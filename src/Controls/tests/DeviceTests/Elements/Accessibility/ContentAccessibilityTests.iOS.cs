@@ -246,6 +246,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task DescendantChangePreservesAppSemanticsMapperRole()
+	{
+		var button = new Button { Text = "Child action" };
+		var layout = new VerticalStackLayout { Children = { button } };
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CustomRoleContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			button.Opacity = 0;
+			button.Opacity = 1;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class CustomRoleContentViewHandler : ContentViewHandler
+	{
+		public CustomRoleContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				handler.PlatformView.IsAccessibilityElement = true;
+				handler.PlatformView.ShouldGroupAccessibilityChildren = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task ReplacementSemanticsMapperDoesNotSuppressExplicitAccessibilityRole()
 	{
 		var view = new ContentView { Content = new Button { Text = "Child action" } };

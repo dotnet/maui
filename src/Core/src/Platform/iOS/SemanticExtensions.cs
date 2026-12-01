@@ -243,15 +243,31 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RefreshAncestorContentRoles(UIView platformView)
 		{
-			// Refresh inside-out so each ancestor sees updated descendant roles.
+			if (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper)
+				return;
+
+			// Run the effective mapper inside-out, including app appends, before visiting the next host.
 			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
 			{
 				if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
 					&& saved.TryGetContent(out var view)
-					&& ReferenceEquals(view.Handler?.PlatformView, ancestor)
-					&& ReferenceEquals(view.Handler?.VirtualView, view))
+					&& view.Handler is IViewHandler handler
+					&& ReferenceEquals(handler.PlatformView, ancestor)
+					&& ReferenceEquals(handler.VirtualView, view))
 				{
-					ApplyContentRole(ancestor, view, saved);
+					// The active walk will continue past this host after its mapper finishes.
+					if (saved.IsRefreshingMapper)
+						return;
+
+					saved.IsRefreshingMapper = true;
+					try
+					{
+						handler.UpdateValue(nameof(IView.Semantics));
+					}
+					finally
+					{
+						saved.IsRefreshingMapper = false;
+					}
 				}
 			}
 		}
@@ -340,6 +356,7 @@ namespace Microsoft.Maui.Platform
 			public bool IsHeading { get; } = (platformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0;
 
 			public bool HasSemanticHeading { get; private set; }
+			public bool IsRefreshingMapper { get; set; }
 
 			public void SetContent(IContentView view, bool isHeading)
 			{
