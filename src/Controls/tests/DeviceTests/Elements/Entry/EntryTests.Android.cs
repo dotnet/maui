@@ -4,8 +4,10 @@ using AndroidX.AppCompat.Widget;
 using Google.Android.Material.TextField;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -351,6 +353,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformEntry.InputType.HasFlag(global::Android.Text.InputTypes.ClassText));
 				Assert.True(platformEntry.InputType.HasFlag(global::Android.Text.InputTypes.TextVariationUri));
 				Assert.False(platformEntry.InputType.HasFlag(global::Android.Text.InputTypes.TextVariationPassword));
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.Entry)]
+		public async Task VerticalFocusSearchReachesAnEntryThatSpansColumns()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Layout, LayoutHandler>();
+					handlers.AddHandler<Button, ButtonHandler>();
+					handlers.AddHandler<Entry, EntryHandler>();
+				});
+			});
+
+			var entry = new Entry();
+			var entryBelow = new Entry();
+			var button = new Button { Text = "Button" };
+			var grid = new Grid
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition(), new ColumnDefinition() },
+				RowDefinitions = { new RowDefinition(), new RowDefinition(), new RowDefinition() },
+			};
+			grid.Add(entry, 1, 0);
+			grid.Add(entryBelow, 0, 1);
+			grid.SetColumnSpan(entryBelow, 2);
+			grid.Add(button, 2, 1);
+
+			await AttachAndRun(grid, async _ =>
+			{
+				var editText = GetPlatformControl((EntryHandler)entry.Handler);
+				var editTextBelow = GetPlatformControl((EntryHandler)entryBelow.Handler);
+				await AssertEventually(() => editText.Height > 0 && editTextBelow.Height > 0);
+
+				// A Button can't take the focus in touch mode otherwise
+				((ButtonHandler)button.Handler).PlatformView.FocusableInTouchMode = true;
+
+				Assert.Same(editTextBelow, editText.FocusSearch(global::Android.Views.FocusSearchDirection.Down));
+				Assert.Same(editText, editTextBelow.FocusSearch(global::Android.Views.FocusSearchDirection.Up));
 			});
 		}
 	}
