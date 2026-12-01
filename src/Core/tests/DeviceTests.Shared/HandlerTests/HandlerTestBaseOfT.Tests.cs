@@ -261,9 +261,36 @@ namespace Microsoft.Maui.DeviceTests
 						handler.UpdateValue(nameof(IView.Clip));
 						await Task.Delay(10);
 						await view.AssertHasContainer(true);
+#if IOS || MACCATALYST
+						var platformHandler = (IPlatformViewHandler)handler;
+						var container = platformHandler.ContainerView;
+						var retainsContainer = container?.GetType() == typeof(Platform.WrapperView);
+#endif
 						view.Clip = null;
 						handler.UpdateValue(nameof(IView.Clip));
 						await Task.Delay(10);
+#if IOS || MACCATALYST
+						if (retainsContainer)
+						{
+							// A stock WrapperView is kept once created to avoid expensive
+							// reparenting when Clip toggles; it must become inert.
+							await view.AssertHasContainer(true);
+							Assert.Same(container, platformHandler.ContainerView);
+							var wrapper = (Platform.WrapperView)container!;
+							Assert.Null(wrapper.Clip);
+							Assert.Null(platformHandler.PlatformView!.Layer.Mask);
+
+							view.Clip = new EllipseGeometryStub(new Graphics.Point(50, 50), 50, 50);
+							handler.UpdateValue(nameof(IView.Clip));
+							await Task.Delay(10);
+							Assert.Same(container, platformHandler.ContainerView);
+							Assert.NotNull(wrapper.Clip);
+
+							handler.HasContainer = false;
+							await view.AssertHasContainer(false);
+							return;
+						}
+#endif
 						await view.AssertHasContainer(false);
 					});
 
