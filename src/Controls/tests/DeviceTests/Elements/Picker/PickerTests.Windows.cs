@@ -538,6 +538,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task WindowsClearButtonsPreserveTemplateCanvasBindings()
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
+				await AssertEventually(() => native.IsLoaded);
+				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load("""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					                 TargetType="ComboBox">
+					    <Canvas>
+					        <ContentPresenter x:Name="ContentPresenter"
+					                          Canvas.Left="{Binding SelectedIndex}" Canvas.Top="{Binding SelectedIndex}"
+					                          Canvas.ZIndex="{Binding SelectedIndex}" />
+					        <Popup x:Name="Popup">
+					            <Border x:Name="PopupBorder">
+					                <ScrollViewer x:Name="ScrollViewer">
+					                    <ItemsPresenter />
+					                </ScrollViewer>
+					            </Border>
+					        </Popup>
+					    </Canvas>
+					</ControlTemplate>
+					""");
+				var source = new ComboBox { ItemsSource = new[] { "Zero", "One", "Two" }, SelectedIndex = 2 };
+				native.DataContext = source;
+				native.ApplyTemplate();
+				var presenter = native.GetDescendantByName<ContentPresenter>("ContentPresenter");
+				var canvas = Assert.IsType<Canvas>(VisualTreeHelper.GetParent(presenter));
+				await AssertEventually(() => GetPlacement(presenter) == (2d, 2d, 2));
+
+				picker.IsClearButtonVisible = true;
+				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
+				Assert.Same(canvas, VisualTreeHelper.GetParent(host));
+				Assert.Equal((2d, 2d, 2), GetPlacement(host));
+				Assert.NotNull(presenter.GetBindingExpression(Canvas.LeftProperty));
+
+				source.SelectedIndex = 1;
+				await AssertEventually(() => GetPlacement(host) == (1d, 1d, 1));
+
+				picker.IsClearButtonVisible = false;
+				Assert.Same(canvas, VisualTreeHelper.GetParent(presenter));
+				Assert.NotNull(presenter.GetBindingExpression(Canvas.LeftProperty));
+				source.SelectedIndex = 2;
+				await AssertEventually(() => GetPlacement(presenter) == (2d, 2d, 2));
+				Assert.Equal((1d, 1d, 1), GetPlacement(host));
+
+				static (double Left, double Top, int ZIndex) GetPlacement(UI.Xaml.FrameworkElement element) =>
+					(Canvas.GetLeft(element), Canvas.GetTop(element), Canvas.GetZIndex(element));
+			});
+		}
+
+		[Fact]
 		public async Task WindowsClearButtonsAreRecreatedWhenTemplateChanges()
 		{
 			var picker = new Picker

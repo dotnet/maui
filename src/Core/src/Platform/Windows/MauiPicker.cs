@@ -16,11 +16,14 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly DependencyProperty[] s_selectionPlacementProperties =
 			[Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty];
+		static readonly DependencyProperty[] s_canvasPlacementProperties =
+			[Canvas.LeftProperty, Canvas.TopProperty, Canvas.ZIndexProperty];
 
 		Panel? _selectionParent;
 		Grid? _selectionHost;
 		Border? _selectionSlot;
 		ContentPresenter? _selectionPresenter;
+		DependencyProperty[]? _selectionPlacementProperties;
 		long[]? _selectionPlacementTokens;
 		Border? _popupBorder;
 		Border? _popupSlot;
@@ -216,15 +219,22 @@ namespace Microsoft.Maui.Platform
 			selectionChildren.Add(selectionSlot);
 			Grid.SetColumn(clearButton, 1);
 			selectionChildren.Add(clearButton);
-			if (parent is Grid)
+			var placementProperties = parent switch
+			{
+				Grid => s_selectionPlacementProperties,
+				Canvas => s_canvasPlacementProperties,
+				_ => null
+			};
+			if (placementProperties is not null)
 			{
 				void UpdatePlacement(DependencyObject sender, DependencyProperty property) =>
 					selectionHost.SetValue(property, sender.GetValue(property));
 
-				_selectionPlacementTokens = new long[s_selectionPlacementProperties.Length];
-				for (int i = 0; i < s_selectionPlacementProperties.Length; i++)
+				_selectionPlacementProperties = placementProperties;
+				_selectionPlacementTokens = new long[placementProperties.Length];
+				for (int i = 0; i < placementProperties.Length; i++)
 				{
-					var property = s_selectionPlacementProperties[i];
+					var property = placementProperties[i];
 					_selectionPlacementTokens[i] = presenter.RegisterPropertyChangedCallback(property, UpdatePlacement);
 					UpdatePlacement(presenter, property);
 				}
@@ -297,10 +307,10 @@ namespace Microsoft.Maui.Platform
 
 			if (_selectionParent is not null && _selectionHost is not null && _selectionSlot is not null && _selectionPresenter is not null)
 			{
-				if (_selectionPlacementTokens is not null)
+				if (_selectionPlacementProperties is not null && _selectionPlacementTokens is not null)
 				{
-					for (int i = 0; i < s_selectionPlacementProperties.Length; i++)
-						_selectionPresenter.UnregisterPropertyChangedCallback(s_selectionPlacementProperties[i], _selectionPlacementTokens[i]);
+					for (int i = 0; i < _selectionPlacementProperties.Length; i++)
+						_selectionPresenter.UnregisterPropertyChangedCallback(_selectionPlacementProperties[i], _selectionPlacementTokens[i]);
 				}
 
 				var children = GetChildren(_selectionParent);
@@ -322,6 +332,7 @@ namespace Microsoft.Maui.Platform
 			_selectionHost = null;
 			_selectionSlot = null;
 			_selectionPresenter = null;
+			_selectionPlacementProperties = null;
 			_selectionPlacementTokens = null;
 			_popupBorder = null;
 			_popupSlot = null;
