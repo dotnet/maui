@@ -820,6 +820,82 @@ namespace Microsoft.Maui.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void LiveRemapCapturesPreserveOverriddenSetPropertyCoreTransformations(bool publicRead)
+		{
+			var log = string.Empty;
+			const string key = nameof(IView.Background);
+			var ancestor = CreateMapper(() => log += "A;");
+			var parent = new GuardingPropertyMapper { Chained = new IPropertyMapper[] { ancestor } };
+			parent.ModifyMappingForControls<IView, IViewHandler>(key, (handler, view, previous) =>
+			{
+				log += "controls;";
+				previous?.Invoke(handler, view);
+			}, keepInheritedMappingLive: true);
+
+			var descendant = new PropertyMapper<IView, IViewHandler>(parent);
+			var saved = publicRead ? parent.GetProperty(key) : null;
+			if (!publicRead)
+				descendant.AppendToMapping(key, (_, _) => log += "child;");
+			ancestor.AppendToMapping(key, (_, _) => log += "B;");
+			var button = new Button();
+
+			void InvokeCapture()
+			{
+				if (publicRead)
+					saved!(null!, button);
+				else
+					descendant.UpdateProperty(null, button, key);
+			}
+
+			parent.Enabled = false;
+			parent.UpdateProperty(null, button, key);
+			InvokeCapture();
+			Assert.Equal(publicRead ? "" : "child;", log);
+
+			parent.Enabled = true;
+			log = string.Empty;
+			InvokeCapture();
+			Assert.Equal(publicRead ? "controls;A;" : "controls;A;child;", log);
+
+			log = string.Empty;
+			parent.UpdateProperty(null, button, key);
+			Assert.Equal("controls;A;B;", log);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PublicLiveRemapCaptureKeepsOriginalChainAndObservesLaterFrameworkRemaps(bool typed)
+		{
+			var log = string.Empty;
+			const string key = nameof(IView.Background);
+			var firstParent = CreateMapper(() => log += "first;");
+			var secondParent = CreateMapper(() => log += "second;");
+			var mapper = new PropertyMapper<IView, IViewHandler>(firstParent);
+			mapper.ModifyMappingForControls<IView, IViewHandler>(key,
+				(handler, view, previous) => previous?.Invoke(handler, view), keepInheritedMappingLive: true);
+			var typedMapping = typed ? mapper[key] : null;
+			var untypedMapping = typed ? null : mapper.GetProperty(key);
+
+			mapper.Chained = new IPropertyMapper[] { secondParent };
+			mapper.ModifyMappingForControls<IView, IViewHandler>(key, (handler, view, previous) =>
+			{
+				log += "remap;";
+				previous?.Invoke(handler, view);
+			});
+			// A later remap of the original parent is visible through the saved chain.
+			firstParent.ReplaceMappingForControls<IView, IViewHandler>(key, (_, _) => log += "original remap;");
+			var button = new Button();
+			if (typed)
+				typedMapping!(null!, button);
+			else
+				untypedMapping!(null!, button);
+			Assert.Equal("remap;original remap;", log);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void DirectReplacementAppliesOverriddenSetPropertyCoreTransformationOnce(bool sealMapper)
 		{
 			var log = string.Empty;

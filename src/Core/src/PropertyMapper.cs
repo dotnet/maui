@@ -213,10 +213,13 @@ namespace Microsoft.Maui
 			return current;
 		}
 
+		internal static bool IsCapturedMapping(Action<IElementHandler, IElement> mapping) =>
+			mapping.Target is InheritedCapture;
+
 		Action<IElementHandler, IElement>? GetInheritedPropertyAsOf(string key, long sequence, IPropertyMapper[]? chained)
 		{
 			if (_mappingCustomizations.TryGetValue(key, out var mappingCustomization)
-				&& mappingCustomization.TryGetMappingAsOf(sequence, out var mapping))
+				&& mappingCustomization.TryGetMappingAsOf(sequence, out var mapping, chained, hasCapturedChain: true))
 			{
 				return mapping;
 			}
@@ -402,6 +405,10 @@ namespace Microsoft.Maui
 			// customizations register new mappings, so a caller can wrap the returned one without recursion.
 			if (_mapper.TryGetValue(key, out var action))
 			{
+				if (t_directResolution == 0 && _mappingCustomizations.TryGetValue(key, out var customization)
+					&& customization.HasLiveInheritedMapping)
+					return CaptureInheritedProperty(key);
+
 				return action;
 			}
 
@@ -593,6 +600,9 @@ namespace Microsoft.Maui
 		/// </remarks>
 		sealed class MappingCustomization
 		{
+			[ThreadStatic]
+			static CapturedFrameworkMapping? t_capturedFrameworkMapping;
+
 			readonly PropertyMapper _owner;
 			readonly string _key;
 			readonly Action<IElementHandler, IElement>? _localMapping;
@@ -625,6 +635,8 @@ namespace Microsoft.Maui
 			/// change the mapping the recorded customizations build on.
 			/// </summary>
 			public IPropertyMapper[]? Chained { get; private set; }
+
+			public bool HasLiveInheritedMapping => _keepInheritedMappingLive && !_hasLocalMapping && _customizations.Count == 0;
 
 			public void AddCustomization(
 				long sequence,
@@ -663,7 +675,9 @@ namespace Microsoft.Maui
 			public void Register(bool transformed = false)
 			{
 				var index = _customizations.Count;
-				Action<IElementHandler, IElement> mapping = (handler, view) => GetMappingAt(index)?.Invoke(handler, view);
+				Action<IElementHandler, IElement> mapping = HasLiveInheritedMapping
+					? InvokeFrameworkMapping
+					: (handler, view) => GetMappingAt(index)?.Invoke(handler, view);
 				if (transformed)
 					_owner.StoreMapping(_key, mapping);
 				else
@@ -675,11 +689,33 @@ namespace Microsoft.Maui
 				_registeredMappings[index] = _owner._mapper.TryGetValue(_key, out var registered) ? registered : null;
 			}
 
+			void InvokeFrameworkMapping(IElementHandler handler, IElement view)
+			{
+				var capture = t_capturedFrameworkMapping;
+				if (capture is null || !ReferenceEquals(capture.Owner, this))
+				{
+					GetMappingAt(0)?.Invoke(handler, view);
+					return;
+				}
+
+				// Nested updates from the composed callback must resolve normally.
+				t_capturedFrameworkMapping = null;
+				try
+				{
+					capture.Mapping?.Invoke(handler, view);
+				}
+				finally
+				{
+					t_capturedFrameworkMapping = capture;
+				}
+			}
+
 			/// <summary>
 			/// Gets the mapping as it was after the app customizations recorded up to <paramref name="sequence"/>.
 			/// Returns <see langword="false"/> when the key was still inherited unchanged at that point.
 			/// </summary>
-			public bool TryGetMappingAsOf(long sequence, out Action<IElementHandler, IElement>? mapping)
+			public bool TryGetMappingAsOf(long sequence, out Action<IElementHandler, IElement>? mapping,
+				IPropertyMapper[]? capturedChain = null, bool hasCapturedChain = false)
 			{
 				var count = 0;
 				while (count < _sequences.Count && _sequences[count] <= sequence)
@@ -694,17 +730,40 @@ namespace Microsoft.Maui
 				if (count == 0 && _keepInheritedMappingLive && !_hasLocalMapping)
 				{
 					// A descendant's capture must not inherit the live delegate registered for direct updates.
-					var chained = _customizations.Count == 0 ? _owner.Chained : Chained;
+					var chained = hasCapturedChain ? capturedChain
+						: _customizations.Count == 0 ? _owner.Chained : Chained;
 					mapping = GetChainedPropertyAsOf(chained, _key, sequence);
 					var modificationCount = _frameworkModifications.Count;
 					for (var i = 0; i < modificationCount; i++)
 						mapping = _frameworkModifications[i](mapping);
+					if (_registeredMappings.Count != 0 && _registeredMappings[0] is { } registered)
+						mapping = new CapturedFrameworkMapping(this, mapping).Wrap(registered);
 					return true;
 				}
 
 				mapping = (count < _registeredMappings.Count ? _registeredMappings[count] : null)
 					?? GetMappingAt(count);
 				return true;
+			}
+
+			sealed class CapturedFrameworkMapping(MappingCustomization owner, Action<IElementHandler, IElement>? mapping)
+			{
+				public MappingCustomization Owner => owner;
+				public Action<IElementHandler, IElement>? Mapping => mapping;
+
+				public Action<IElementHandler, IElement> Wrap(Action<IElementHandler, IElement> registered) => (handler, view) =>
+				{
+					var previous = t_capturedFrameworkMapping;
+					t_capturedFrameworkMapping = this;
+					try
+					{
+						registered(handler, view);
+					}
+					finally
+					{
+						t_capturedFrameworkMapping = previous;
+					}
+				};
 			}
 
 			Action<IElementHandler, IElement>? GetMappingAt(int index)
@@ -1041,9 +1100,8 @@ namespace Microsoft.Maui
 			{
 				var mapping = GetProperty(key) ?? throw new IndexOutOfRangeException($"Unable to find mapping for '{nameof(key)}'.");
 
-				// An inherited mapping is used as GetProperty reports it: bound to this mapper when it is sealed, or the
-				// chained mapping itself, which a replacement of the key on this mapper never changes.
-				if (!_mapper.ContainsKey(key))
+				// Inherited and already-captured mappings carry their own lookup state.
+				if (!_mapper.ContainsKey(key) || IsCapturedMapping(mapping))
 					return new Action<TViewHandler, TVirtualView>((h, v) => mapping(h, v));
 
 				// Resolve a local mapping on invocation, as it was after the app customizations recorded so far. A
