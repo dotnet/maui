@@ -130,6 +130,8 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 
 	[Theory]
 	[InlineData("PolymorphicChild.Name")]
+	[InlineData("Items[0].Name")]
+	[InlineData("Map[missing].Name")]
 	public void PropertyElementReferenceRetainsRuntimeLookupForUnsafePaths(string path)
 	{
 		var generated = Generate($"""
@@ -422,8 +424,18 @@ public partial class TestPage : ContentPage
 	public string Text => "Page";
 	public SealedSettings? Child => null;
 	public Settings PolymorphicChild => HiddenSettings.Instance;
+	public SealedItems Items { get; } = new();
+	public SealedMap Map { get; } = new();
 	public string @class { get; set; } = "";
 	public string this[string key] { get => key; set { } }
+}
+
+public sealed class SealedItems : System.Collections.ObjectModel.ObservableCollection<SealedSettings>
+{
+}
+
+public sealed class SealedMap : System.Collections.Generic.Dictionary<string, SealedSettings>
+{
 }
 
 public class Settings

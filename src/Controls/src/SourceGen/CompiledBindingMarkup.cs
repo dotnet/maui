@@ -617,6 +617,13 @@ internal struct CompiledBindingMarkup
 		if (!_preserveRuntimePathSemantics || parts.Count == 0)
 			return true;
 
+		// Subscriptions read intermediate indexers outside the getter's exception handling.
+		var previous = parts[parts.Count - 1];
+		if (previous is ConditionalAccess { Part: var inner })
+			previous = inner;
+		if (previous is IndexAccess)
+			return false;
+
 		// Reflection can select a member hidden by a subtype of an intermediate receiver.
 		return receiverType.IsSealed || receiverType.IsValueType || receiverType is IArrayTypeSymbol;
 	}
