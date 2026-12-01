@@ -282,6 +282,28 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(UIColor.Blue, button.TintColor);
 		});
 
+		[Fact]
+		public Task ClearButtonReusesImageUntilTheColorOrSourceChanges() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0, IsClearButtonVisible = true, TextColor = Colors.Red };
+			var handler = CreateHandler<PickerHandler>(picker);
+			var button = GetNativeClearButton(handler.PlatformView);
+			button.SetImage(UIImage.GetSystemImage("xmark.circle.fill"), UIControlState.Highlighted);
+			picker.SelectedIndex = 1;
+			var first = Assert.IsAssignableFrom<UIImage>(button.ImageForState(UIControlState.Normal));
+
+			picker.SelectedIndex = 0;
+			Assert.Equal(first.Handle, button.ImageForState(UIControlState.Normal)?.Handle);
+
+			picker.TextColor = Colors.Green;
+			var second = Assert.IsAssignableFrom<UIImage>(button.ImageForState(UIControlState.Normal));
+			Assert.NotEqual(first.Handle, second.Handle);
+
+			button.SetImage(UIImage.GetSystemImage("xmark.square.fill"), UIControlState.Highlighted);
+			picker.SelectedIndex = 1;
+			Assert.NotEqual(second.Handle, button.ImageForState(UIControlState.Normal)?.Handle);
+		});
+
 		static UIButton GetNativeClearButton(MauiPicker native)
 		{
 			using var key = new NSString("clearButton");
