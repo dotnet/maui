@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -33,10 +34,12 @@ namespace Microsoft.Maui.Controls
 		IList<TriggerBase> _triggers;
 
 		// Fields for lazy/trimmable styles
+		readonly string _assemblyQualifiedTargetTypeName;
 		readonly object _initializerLock = new();
 		List<(BindableObject Target, SetterSpecificity Specificity)> _targetsAppliedDuringInitialization;
 		bool _isInitialized;
 		bool _settersReplacedBeforeInitialization;
+		Type _targetType;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Style"/> class.
@@ -44,7 +47,20 @@ namespace Microsoft.Maui.Controls
 		/// <param name="targetType">The type to which the style applies.</param>
 		public Style([System.ComponentModel.TypeConverter(typeof(TypeTypeConverter))][Parameter("TargetType")] Type targetType)
 		{
-			TargetType = targetType ?? throw new ArgumentNullException(nameof(targetType));
+			_targetType = targetType ?? throw new ArgumentNullException(nameof(targetType));
+			Setters = new List<Setter>();
+		}
+
+		/// <summary>
+		/// Creates a style that refers to its target type by name, so that the target type can be trimmed
+		/// when the app never uses it. <see cref="TargetType"/> returns <see langword="null"/> in that case.
+		/// This constructor is intended for source generator use only.
+		/// </summary>
+		/// <param name="assemblyQualifiedTargetTypeName">The assembly-qualified type name of the target type.</param>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public Style(string assemblyQualifiedTargetTypeName)
+		{
+			_assemblyQualifiedTargetTypeName = assemblyQualifiedTargetTypeName ?? throw new ArgumentNullException(nameof(assemblyQualifiedTargetTypeName));
 			Setters = new List<Setter>();
 		}
 
@@ -210,7 +226,7 @@ namespace Microsoft.Maui.Controls
 
 		void LogTargetTypeMismatch(BindableObject bindable)
 		{
-			var message = $"Style TargetType {TargetType.FullName} is not compatible with element target type {bindable.GetType()}. The style is not applied.";
+			var message = $"Style TargetType {TargetTypeFullName} is not compatible with element target type {bindable.GetType()}. The style is not applied.";
 			var logger = bindable is Element element
 				? element.CreateLogger<Style>()
 				: Application.Current?.FindMauiContext()?.CreateLogger<Style>();
@@ -308,7 +324,41 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the type to which this style applies.
 		/// </summary>
-		public Type TargetType { get; }
+		public Type TargetType => _targetType ??= ResolveTargetType();
+
+		/// <summary>
+		/// Attempts to resolve the target type from the assembly-qualified name.
+		/// Returns null if the type was trimmed away.
+		/// </summary>
+		[UnconditionalSuppressMessage("Trimming", "IL2057:Unrecognized value passed to the parameter 'typeName' of method 'System.Type.GetType(String, Boolean)'",
+			Justification = "Lazy styles intentionally allow target types to be trimmed. When a type is trimmed, TargetType returns null and the style is skipped at runtime. This enables the trimmer to remove unused styles.")]
+		private Type ResolveTargetType()
+		{
+			Debug.Assert(_assemblyQualifiedTargetTypeName is not null, "Either _targetType or _assemblyQualifiedTargetTypeName must be set");
+			return Type.GetType(_assemblyQualifiedTargetTypeName, throwOnError: false);
+		}
+
+		/// <summary>
+		/// Gets the full name of the target type (namespace-qualified, without assembly).
+		/// </summary>
+		internal string TargetTypeFullName
+		{
+			get
+			{
+				// If we have the type already, use it (FullName may be null for special/generic types)
+				if (_targetType?.FullName is not null)
+					return _targetType.FullName;
+
+				// Extract FullName from AQN: "Namespace.TypeName, AssemblyName, ..."
+				// FullName is everything before the first comma
+				Debug.Assert(_assemblyQualifiedTargetTypeName is not null, "Either _targetType or _assemblyQualifiedTargetTypeName must be set");
+
+				var commaIndex = _assemblyQualifiedTargetTypeName.IndexOf(",", StringComparison.Ordinal);
+				return commaIndex > 0
+					? _assemblyQualifiedTargetTypeName.Substring(0, commaIndex)
+					: _assemblyQualifiedTargetTypeName;
+			}
+		}
 
 		void IStyle.UnApply(BindableObject bindable)
 		{
@@ -329,16 +379,19 @@ namespace Microsoft.Maui.Controls
 
 		internal bool CanBeAppliedTo(Type targetType)
 		{
-			if (TargetType == targetType)
+			// Use FullName comparison to avoid resolving the type (which may have been trimmed)
+			if (targetType.FullName is not null && TargetTypeFullName == targetType.FullName)
 				return true;
 			if (!ApplyToDerivedTypes)
 				return false;
-			do
+			while (targetType != typeof(Element))
 			{
 				targetType = targetType.BaseType;
-				if (TargetType == targetType)
+				if (targetType is null)
+					return false;
+				if (targetType.FullName is not null && TargetTypeFullName == targetType.FullName)
 					return true;
-			} while (targetType != typeof(Element));
+			}
 			return false;
 		}
 
@@ -456,7 +509,23 @@ namespace Microsoft.Maui.Controls
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
 
+		/// <summary>
+		/// Validates that BasedOn.TargetType is compatible with this style's TargetType.
+		/// Returns true if validation passes or cannot be performed (types trimmed).
+		/// </summary>
 		bool ValidateBasedOn(Style value)
-			=> value is null || value.TargetType.IsAssignableFrom(TargetType);
+		{
+			if (value is null)
+				return true;
+
+			// If either type was trimmed, we can't validate - allow it and let runtime handle it
+			var basedOnTargetType = value.TargetType;
+			var thisTargetType = TargetType;
+
+			if (basedOnTargetType is null || thisTargetType is null)
+				return true;
+
+			return basedOnTargetType.IsAssignableFrom(thisTargetType);
+		}
 	}
 }
