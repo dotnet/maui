@@ -39,6 +39,18 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 			Assert.Equal("ReportX", field.Text);
 		}, maxLength: 7);
 
+#if MACCATALYST
+	[Fact]
+	public Task PromptDoesNotReselectTextAfterPresentation() =>
+		WithPrompt(new PromptTextSelection(0, 6), field =>
+		{
+			field.InsertText("X");
+			Assert.Equal("X.pdf", field.Text);
+			field.InsertText("Y");
+			Assert.Equal("XY.pdf", field.Text);
+		});
+#endif
+
 #if IOS
 	[Fact]
 	public Task PromptDoesNotReselectEditedTextOnRefocus() =>
@@ -75,7 +87,8 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 					while (controller?.PresentedViewController is not null)
 						controller = controller.PresentedViewController;
 					alert = controller as UIAlertController;
-					return alert?.TextFields?.SingleOrDefault()?.IsFirstResponder == true && observer.Save is not null;
+					return alert is { IsBeingPresented: false } &&
+						alert.TextFields?.SingleOrDefault()?.IsFirstResponder == true && observer.Save is not null;
 				}, timeout: 5000, message: "The native prompt did not finish opening.");
 
 				var field = Assert.Single(alert.TextFields);
