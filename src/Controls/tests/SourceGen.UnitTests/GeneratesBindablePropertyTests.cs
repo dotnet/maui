@@ -747,6 +747,22 @@ namespace Test
 	}
 
 	[Fact]
+	public void ExplicitNullAccessibilityMap_IsTreatedAsEmpty()
+	{
+		var library = MarkerAndLibraryAttributes.Replace("AccessibilityValues = [\"public\"]", "AccessibilityValues = null", StringComparison.Ordinal);
+		var hosts = HostsWith("""
+			[Acme.UnmappedVisibilityAttached<int>("Level", FieldVisibility = Acme.Visibility.Everywhere)]
+			public static partial class Emphasis;
+			""");
+		var (result, _) = RunGenerator(Page("<Label Text=\"plain\" />"), $"{library}\n{hosts}", assertNoCompilationErrors: false);
+
+		Assert.Single(result.Diagnostics, static d => d.Id == "MAUIX2026");
+		var stub = Assert.Single(GetStubs(result));
+		Assert.DoesNotContain("LevelProperty", stub, StringComparison.Ordinal);
+		Assert.Contains("GetLevel(", stub, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void AccessibilityEnumOfAnyVocabulary_IsMappedByTheLibrary()
 	{
 		const string xaml = "<VerticalStackLayout><Label local:Emphasis.Level=\"3\" /></VerticalStackLayout>";
