@@ -283,7 +283,7 @@
       <MauiEnableXamlCBindingWithSourceCompilation Condition="'$(MauiEnableXamlCBindingWithSourceCompilation)' == ''">true</MauiEnableXamlCBindingWithSourceCompilation>
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == '' and '@(MauiCss->Count())' == '0'">false</MauiCssEnabled>
       <UseMaterial3 Condition="'$(UseMaterial3)' == ''">false</UseMaterial3>
-      <MauiCssEnabled Condition="'$(MauiCssEnabled)' == ''">false</MauiCssEnabled>
+      <MauiCssEnabled Condition="'$(MauiCssEnabled)' == ''">true</MauiCssEnabled>
       <MauiNamescopesSupported Condition="'$(MauiNamescopesSupported)' == ''">true</MauiNamescopesSupported>
       <UseWindowsCollectionView2Handler Condition="'$(UseWindowsCollectionView2Handler)' == ''">true</UseWindowsCollectionView2Handler>
       <UseiOSShellHandler Condition="'$(UseiOSShellHandler)' == ''">false</UseiOSShellHandler>

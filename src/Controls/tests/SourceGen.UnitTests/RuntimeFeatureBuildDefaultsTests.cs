@@ -13,13 +13,15 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class RuntimeFeatureBuildDefaultsTests
 {
 	[Theory]
-	[InlineData("false", "partial", "", "", null, null)]
-	[InlineData("false", "partial", "", "true", null, null)]
-	[InlineData("true", "", "", "", "false", "false")]
-	[InlineData("", "full", "", "", "false", "false")]
-	[InlineData("", "full", "true", "true", "true", "true")]
-	[InlineData("true", "", "false", "true", "false", "true")]
-	public async Task CssAndDiagnosticsRespectBuildDefaults(string publishAot, string trimMode, string css, string diagnostics, string? expectedCss, string? expectedDiagnostics)
+	[InlineData("false", "partial", true, "", "", null, null)]
+	[InlineData("false", "partial", true, "", "true", null, null)]
+	[InlineData("true", "", false, "", "", "false", "false")]
+	[InlineData("true", "", true, "", "", "true", "false")]
+	[InlineData("", "full", false, "", "", "false", "false")]
+	[InlineData("", "full", true, "", "", "true", "false")]
+	[InlineData("", "full", false, "true", "true", "true", "true")]
+	[InlineData("true", "", true, "false", "true", "false", "true")]
+	public async Task CssAndDiagnosticsRespectBuildDefaults(string publishAot, string trimMode, bool hasCss, string css, string diagnostics, string? expectedCss, string? expectedDiagnostics)
 	{
 		var directory = Path.Combine(Path.GetTempPath(), $"maui-feature-defaults-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directory);
@@ -37,7 +39,7 @@ public class RuntimeFeatureBuildDefaultsTests
 				    <EnableDiagnostics>{diagnostics}</EnableDiagnostics>
 				  </PropertyGroup>
 				  <ItemGroup>
-				    <MauiCss Include="styles.css" />
+				    <MauiCss Include="styles.css" Condition="'{hasCss}' == 'True'" />
 				  </ItemGroup>
 				</Project>
 				""", TestContext.Current.CancellationToken);
