@@ -36,14 +36,19 @@ namespace Microsoft.Maui.Controls.Platform
 
 		static UWPPoint AdjustToMakeVisibleVertical(UWPPoint point, UWPSize itemSize, ScrollViewer scrollViewer, double headerHeight)
 		{
-			if (point.Y > scrollViewer.VerticalOffset + headerHeight
-				&& point.Y + itemSize.Height > scrollViewer.VerticalOffset + scrollViewer.ViewportHeight)
+			var viewportStart = scrollViewer.VerticalOffset + headerHeight;
+			var viewportEnd = scrollViewer.VerticalOffset + scrollViewer.ViewportHeight;
+			var lastVisibleStart = viewportEnd - itemSize.Height;
+
+			// Preserve the legacy alignment of oversized items already intersecting the viewport.
+			if (point.Y > viewportEnd
+				|| (itemSize.Height <= scrollViewer.ViewportHeight - headerHeight
+					&& point.Y > viewportStart && point.Y > lastVisibleStart))
 			{
 				return AdjustToEndVertical(point, itemSize, scrollViewer);
 			}
 
-			if (point.Y >= scrollViewer.VerticalOffset + headerHeight
-				&& point.Y <= (scrollViewer.VerticalOffset + scrollViewer.ViewportHeight - itemSize.Height))
+			if (point.Y >= viewportStart && point.Y <= lastVisibleStart)
 			{
 				// The target is already in the viewport and not hidden behind the sticky header
 				return new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
@@ -55,14 +60,18 @@ namespace Microsoft.Maui.Controls.Platform
 
 		static UWPPoint AdjustToMakeVisibleHorizontal(UWPPoint point, UWPSize itemSize, ScrollViewer scrollViewer)
 		{
-			if (point.X > scrollViewer.HorizontalOffset
-				&& point.X + itemSize.Width > scrollViewer.HorizontalOffset + scrollViewer.ViewportWidth)
+			var viewportStart = scrollViewer.HorizontalOffset;
+			var viewportEnd = viewportStart + scrollViewer.ViewportWidth;
+			var lastVisibleStart = viewportEnd - itemSize.Width;
+
+			if (point.X > viewportEnd
+				|| (itemSize.Width <= scrollViewer.ViewportWidth
+					&& point.X > viewportStart && point.X > lastVisibleStart))
 			{
 				return AdjustToEndHorizontal(point, itemSize, scrollViewer);
 			}
 
-			if (point.X >= scrollViewer.HorizontalOffset
-				&& point.X <= (scrollViewer.HorizontalOffset + scrollViewer.ViewportWidth - itemSize.Width))
+			if (point.X >= viewportStart && point.X <= lastVisibleStart)
 			{
 				// The target is already in the viewport, no reason to scroll at all
 				return new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);

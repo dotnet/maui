@@ -1041,6 +1041,75 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true)]
+		public async Task MakeVisibleAlignsLeadingEdgeOfOversizedItemInViewport(ItemsLayoutOrientation orientation, bool grouped)
+		{
+			SetupBuilder();
+
+			var vertical = orientation == ItemsLayoutOrientation.Vertical;
+			var items = new[] { 40d, grouped ? 170d : 300d, 200d };
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 200,
+				ItemsLayout = new LinearItemsLayout(orientation),
+				IsGrouped = grouped,
+				ItemsSource = grouped ? (System.Collections.IEnumerable)new[] { items } : items,
+				GroupHeaderTemplate = grouped ? new Controls.DataTemplate(() => new Label { HeightRequest = 60 }) : null,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40, WidthRequest = 40 };
+					label.SetBinding(vertical ? VisualElement.HeightRequestProperty : VisualElement.WidthRequestProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = handler.PlatformView;
+				var scrollViewer = list.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scrollViewer);
+				double GetOffset() => vertical ? scrollViewer.VerticalOffset : scrollViewer.HorizontalOffset;
+				double GetViewportLength() => vertical ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
+				double GetLeading(FrameworkElement container, UIElement content)
+				{
+					var point = container.TransformToVisual(content).TransformPoint(default);
+					return (vertical ? point.Y : point.X) - GetOffset();
+				}
+				double GetHeaderHeight(FrameworkElement container) =>
+					grouped && list.GroupHeaderContainerFromItemContainer(container) is UI.Xaml.Controls.ListViewHeaderItem header
+						? header.ActualHeight : 0;
+
+				await AssertEventually(() =>
+				{
+					if (!list.IsLoaded || list.ContainerFromIndex(1) is not FrameworkElement { IsLoaded: true } container ||
+						scrollViewer.Content is not UIElement content)
+						return false;
+
+					var leading = GetLeading(container, content);
+					var headerHeight = GetHeaderHeight(container);
+					var viewport = GetViewportLength();
+					var length = vertical ? container.DesiredSize.Height : container.DesiredSize.Width;
+					return (!grouped || (headerHeight > 0 && length < viewport)) &&
+						leading > headerHeight + 1 && leading < viewport - 1 &&
+						length > viewport - headerHeight + 1;
+				}, timeout: 5000, message: "The oversized target must start inside the usable viewport.");
+
+				var target = Assert.IsAssignableFrom<FrameworkElement>(list.ContainerFromIndex(1));
+				var item = list.ItemFromContainer(target);
+				Assert.NotNull(list.ContainerFromItem(item));
+				await ScrollHelpers.AnimateToItemAsync(list, item, ScrollToPosition.MakeVisible)
+					.WaitAsync(TimeSpan.FromSeconds(5));
+
+				var aligned = Assert.IsAssignableFrom<FrameworkElement>(list.ContainerFromIndex(1));
+				var alignedContent = Assert.IsAssignableFrom<UIElement>(scrollViewer.Content);
+				Assert.InRange(Math.Abs(GetLeading(aligned, alignedContent) - GetHeaderHeight(aligned)), 0, 1);
+			});
+		}
+
 		[Theory(DisplayName = "Grid CollectionView Scrolled reports source item indexes after containers are recycled")]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
