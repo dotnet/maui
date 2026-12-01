@@ -31,9 +31,21 @@ namespace Microsoft.Maui.Controls.Maps
 		public static readonly BindableProperty ClusteringIdentifierProperty = BindableProperty.Create(nameof(ClusteringIdentifier), typeof(string), typeof(Pin), DefaultClusteringIdentifier);
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(Pin), default(ImageSource));
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(Pin), default(ImageSource),
+			propertyChanging: (b, o, n) => ((Pin)b).OnImageSourceChanging((ImageSource?)o),
+			propertyChanged: (b, o, n) => ((Pin)b).OnImageSourceChanged((ImageSource?)n));
 
 		private object? _markerId;
+
+		protected override void OnBindingContextChanged()
+		{
+			if (ImageSource is not null)
+			{
+				SetInheritedBindingContext(ImageSource, BindingContext);
+			}
+
+			base.OnBindingContextChanged();
+		}
 
 		/// <inheritdoc />
 		public string Address
@@ -98,6 +110,35 @@ namespace Microsoft.Maui.Controls.Maps
 		{
 			get { return (ImageSource?)GetValue(ImageSourceProperty); }
 			set { SetValue(ImageSourceProperty, value); }
+		}
+
+		void OnImageSourceChanging(ImageSource? oldSource)
+		{
+			if (oldSource is null)
+			{
+				return;
+			}
+
+			oldSource.SourceChanged -= OnImageSourceSourceChanged;
+			oldSource.Parent = null;
+			SetInheritedBindingContext(oldSource, null);
+		}
+
+		void OnImageSourceChanged(ImageSource? newSource)
+		{
+			if (newSource is null)
+			{
+				return;
+			}
+
+			newSource.SourceChanged += OnImageSourceSourceChanged;
+			newSource.Parent = this;
+			SetInheritedBindingContext(newSource, BindingContext);
+		}
+
+		void OnImageSourceSourceChanged(object? sender, EventArgs e)
+		{
+			OnPropertyChanged(nameof(ImageSource));
 		}
 
 		/// <summary>
