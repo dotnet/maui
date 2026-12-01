@@ -178,6 +178,19 @@ namespace Microsoft.Maui.Handlers
 			if (elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
 
+			// A reused editor can still be first responder without raising another editing-start event.
+			if (elementHandler.IsReconnectingHandler() && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+				!searchBar.IsFocused && handler.QueryEditor is { IsFirstResponder: true })
+			{
+				searchBar.IsFocused = true;
+
+				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, searchBar))
+				{
+					return;
+				}
+			}
+
 			platformView.UpdateClearButtonMode(
 				(searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility);
 			var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);

@@ -324,30 +324,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReusedHandlerTracksTheCurrentSearchBarVisibility()
+		[Theory]
+		[InlineData(ClearButtonVisibility.WhileEditing, true, UITextFieldViewMode.WhileEditing)]
+		[InlineData(ClearButtonVisibility.Never, false, UITextFieldViewMode.Never)]
+		public async Task ReusedHandlerTracksTheCurrentSearchBarVisibility(
+			ClearButtonVisibility visibility, bool showsCancelButton, UITextFieldViewMode clearButtonMode)
 		{
 			var original = new SearchBarVisibilityStub { Text = "original" };
-			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.Never };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = visibility };
 
 			await AttachAndRun(original, handler =>
 			{
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
 				handler.SetVirtualView(replacement);
-				Assert.True(handler.QueryEditor.ResignFirstResponder());
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
-				Assert.False(handler.PlatformView.ShowsCancelButton);
+				Assert.True(editor.IsFirstResponder);
+				Assert.True(replacement.IsFocused);
+				Assert.Equal(showsCancelButton, handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(clearButtonMode, editor.ClearButtonMode);
+#if MACCATALYST
+				Assert.Equal(!showsCancelButton, Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
 
-				handler.QueryEditor.Text = "typed";
-				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				editor.Text = "typed";
+				editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
 				Assert.Equal("typed", replacement.Text);
 				Assert.Equal("original", original.Text);
-				Assert.False(handler.PlatformView.ShowsCancelButton);
-				Assert.Equal(UITextFieldViewMode.Never, handler.QueryEditor.ClearButtonMode);
+				Assert.Equal(showsCancelButton, handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(clearButtonMode, editor.ClearButtonMode);
 
 				replacement.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
 				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				Assert.True(handler.PlatformView.ShowsCancelButton);
+
+				Assert.True(editor.ResignFirstResponder());
+				Assert.False(replacement.IsFocused);
+				Assert.False(handler.PlatformView.ShowsCancelButton);
 			});
 		}
 
