@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Handlers
 		bool _horizontalTextAlignmentSet;
 		bool _verticalTextAlignmentSet;
 		bool _textHorizontalAlignmentSet;
+		bool _refreshingAlignmentContent;
 
 		protected override Button CreatePlatformView() => new MauiButton();
 
@@ -228,8 +229,21 @@ namespace Microsoft.Maui.Handlers
 			RestoreHorizontalTextAlignment(platformView);
 			RestoreVerticalTextAlignment(platformView);
 			FindAlignmentContent(platformView);
-			UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
-			UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
+			// Only MAUI's default content needs alignment replay. Custom content owns its layout.
+			if (_alignmentTextBlock is null || _refreshingAlignmentContent)
+				return;
+
+			_refreshingAlignmentContent = true;
+			try
+			{
+				UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
+				if (_alignmentTextBlock is not null)
+					UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
+			}
+			finally
+			{
+				_refreshingAlignmentContent = false;
+			}
 		}
 
 		void OnAlignmentFlowDirectionChanged(DependencyObject sender, DependencyProperty property)

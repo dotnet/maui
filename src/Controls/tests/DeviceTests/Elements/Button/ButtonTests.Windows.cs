@@ -543,6 +543,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(nameof(Controls.Button.HorizontalTextAlignment))]
+		[InlineData(nameof(Controls.Button.VerticalTextAlignment))]
+		public async Task AlignmentMapperCanReplaceNativeContentWithoutReentry(string key)
+		{
+			var mapper = new PropertyMapper<Controls.Button, IButtonHandler>(ButtonHandler.Mapper);
+			Microsoft.UI.Xaml.Controls.Grid? replacement = null;
+			var calls = 0;
+			mapper.AppendToMapping(key, (handler, button) =>
+			{
+				if (replacement is null)
+					return;
+
+				Assert.Equal(1, ++calls);
+				handler.PlatformView.Content = replacement;
+			});
+			var button = new Controls.Button { Text = "Title" };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = new ButtonHandler(mapper);
+				InitializeViewHandler(button, handler);
+				replacement = new Microsoft.UI.Xaml.Controls.Grid();
+				handler.UpdateValue(key);
+				Assert.Equal(1, calls);
+				Assert.Same(replacement, handler.PlatformView.Content);
+			});
+		}
+
 		class ReplacingContentLayoutButtonHandler : ButtonHandler
 		{
 			public ReplacingContentLayoutButtonHandler() : base(CreateMapper())
