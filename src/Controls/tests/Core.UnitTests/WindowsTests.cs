@@ -887,6 +887,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<ObjectDisposedException>(() => scope.ServiceProvider.GetService<TestScopedService>());
 		}
 
+		[Fact]
+		public void DestroyingDisconnectsPageHandlersBeforeDisposingTheScope()
+		{
+			var scope = new ServiceCollection().BuildServiceProvider().CreateScope();
+			var mauiContext = new MauiContext(scope.ServiceProvider);
+			mauiContext.SetWindowScope(scope);
+
+			var label = new Label { Handler = new HandlerStub() };
+			var page = new ContentPage { Content = label, Handler = new HandlerStub() };
+			var window = new TestWindow(page);
+			var handler = new WindowHandlerStub();
+			handler.SetMauiContext(mauiContext);
+			window.Handler = handler;
+
+			bool scopeAliveWhenDisconnected = false;
+			label.HandlerChanged += (_, _) => scopeAliveWhenDisconnected = !mauiContext.IsWindowScopeDisposed;
+
+			((IWindow)window).Destroying();
+
+			Assert.Null(page.Handler);
+			Assert.Null(label.Handler);
+			Assert.True(scopeAliveWhenDisconnected);
+			Assert.True(mauiContext.IsWindowScopeDisposed);
+		}
+
 		class ViewModel
 		{
 			public bool IsWindowActive

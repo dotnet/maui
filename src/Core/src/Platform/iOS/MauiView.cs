@@ -79,6 +79,9 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal SafeAreaPadding CellSafeAreaOverride { get; set; } = SafeAreaPadding.Empty;
 
+		// The insets CrossPlatformArrange takes off this view's bounds before arranging its children
+		internal SafeAreaPadding ArrangeSafeArea => _appliesSafeAreaAdjustments ? _safeArea : CellSafeAreaOverride;
+
 		/// <summary>
 		/// Computes and applies per-cell safe area insets for a CollectionView cell.
 		/// Called from TemplatedCell/TemplatedCell2 LayoutSubviews before Arrange.
@@ -687,6 +690,13 @@ namespace Microsoft.Maui.Platform
 			if (IsMeasureValid(widthConstraint, heightConstraint) && _lastMeasuredSize is { } crossPlatformSize)
 			{
 				return crossPlatformSize.ToCGSize();
+			}
+
+			if (!HasBeenMeasured())
+			{
+				// Our last layout pass may have arranged children with stale sizes (e.g. a size request set in SizeChanged
+				// during an ancestor's arrange), and an unchanged frame won't trigger another one.
+				SetNeedsLayout();
 			}
 
 			crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);

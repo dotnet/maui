@@ -76,7 +76,6 @@ namespace Microsoft.Maui.Controls
 			};
 			s_tweeners[id] = animation;
 			animation.AnimationManagerDisposed = () => s_tweeners.TryRemove(id, out _);
-			animation.Commit(animationManager);
 
 			animation.Finished += () =>
 			{
@@ -84,14 +83,20 @@ namespace Microsoft.Maui.Controls
 				animation.Finished = null;
 				animation.AnimationManagerDisposed = null;
 			};
+			animation.Commit(animationManager);
 			return id;
 		}
 
 		public static int Insert(this IAnimationManager animationManager, Func<long, bool> step)
 		{
+			animationManager.Insert(step, out var key);
+			return key;
+		}
+
+		internal static void Insert(this IAnimationManager animationManager, Func<long, bool> step, out int key)
+		{
 			var id = Interlocked.Increment(ref s_currentTweener);
-			Animation animation = null;
-			animation = new TweenerAnimation(step)
+			var animation = new TweenerAnimation(step)
 			{
 				Name = $"{id}",
 				Easing = Easing.Linear,
@@ -106,9 +111,9 @@ namespace Microsoft.Maui.Controls
 				animation.AnimationManagerDisposed = null;
 			};
 
-			// Commit can start the ticker and finish the animation synchronously.
+			// Commit can tick synchronously and start another iteration before it returns.
+			key = id;
 			animation.Commit(animationManager);
-			return id;
 		}
 
 		public static void Remove(this IAnimationManager animationManager, int tickerId)
@@ -377,9 +382,9 @@ namespace Microsoft.Maui.Controls
 
 				owner?.BatchCommit();
 
-				if (repeat)
+				if (repeat && s_animations.TryGetValue(tweener.Handle, out var current) && ReferenceEquals(info, current))
 				{
-					tweener.Start();
+					tweener.StartNextIteration();
 				}
 			}
 		}
