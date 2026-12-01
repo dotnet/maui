@@ -35,17 +35,31 @@ namespace Microsoft.Maui.Controls
 
 			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(TextTransform), MapText);
 			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(Button.LineBreakMode), MapLineBreakMode);
-			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(HorizontalTextAlignment), (handler, button) =>
+			RemapTextAlignment(ButtonHandler.Mapper);
+		}
+
+		internal static void RemapTextAlignment(IPropertyMapper<IButton, IButtonHandler> mapper)
+		{
+			mapper.ModifyMappingForControls<Button, IButtonHandler>(nameof(HorizontalTextAlignment), (handler, button, previous) =>
 			{
 				if (handler is ButtonHandler buttonHandler)
 					MapHorizontalTextAlignment(buttonHandler, button);
+
+				if (handler is not ButtonHandler || !button.HasTextAlignment(HorizontalTextAlignmentProperty))
+					previous?.Invoke(handler, button);
 			});
-			ButtonHandler.Mapper.ReplaceMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), (handler, button) =>
+			mapper.ModifyMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), (handler, button, previous) =>
 			{
 				if (handler is ButtonHandler buttonHandler)
 					MapVerticalTextAlignment(buttonHandler, button);
+
+				if (handler is not ButtonHandler || !button.HasTextAlignment(VerticalTextAlignmentProperty))
+					previous?.Invoke(handler, button);
 			});
 		}
+
+		bool HasTextAlignment(BindableProperty property) =>
+			!string.IsNullOrEmpty(Text) && IsSetExplicitly(property);
 
 		/// <summary>Maps the horizontal text alignment without changing the vertical text alignment.</summary>
 		/// <param name="handler">The built-in button handler or a subclass.</param>
@@ -57,7 +71,7 @@ namespace Microsoft.Maui.Controls
 #endif
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			handler.UpdateHorizontalTextAlignment(
-				!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(HorizontalTextAlignmentProperty)
+				button.HasTextAlignment(HorizontalTextAlignmentProperty)
 					? button.HorizontalTextAlignment : null);
 #endif
 		}
@@ -69,7 +83,7 @@ namespace Microsoft.Maui.Controls
 		{
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			handler.UpdateVerticalTextAlignment(
-				!string.IsNullOrEmpty(button.Text) && button.IsSetExplicitly(VerticalTextAlignmentProperty)
+				button.HasTextAlignment(VerticalTextAlignmentProperty)
 					? button.VerticalTextAlignment : null);
 #endif
 		}

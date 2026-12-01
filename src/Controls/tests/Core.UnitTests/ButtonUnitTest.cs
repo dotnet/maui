@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Maui.Handlers;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
 
@@ -7,6 +8,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class ButtonUnitTest : VisualElementCommandSourceTests<Button>
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void UnsetTextAlignmentKeepsInheritedMapping(bool horizontal)
+		{
+			var property = horizontal ? Button.HorizontalTextAlignmentProperty : Button.VerticalTextAlignmentProperty;
+			var other = horizontal ? Button.VerticalTextAlignmentProperty : Button.HorizontalTextAlignmentProperty;
+			var calls = 0;
+			var otherCalls = 0;
+			var textMapper = new PropertyMapper<ITextButton, IButtonHandler>();
+			var viewMapper = new PropertyMapper<IView, IViewHandler>();
+			textMapper.AppendToMapping(property.PropertyName, (handler, button) => calls++);
+			viewMapper.AppendToMapping(other.PropertyName, (handler, button) => otherCalls++);
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(textMapper, viewMapper).WithFrameworkMappingsSealed();
+			Button.RemapTextAlignment(mapper);
+
+			var button = new Button { Text = "Title" };
+			button.Handler = new ButtonHandlerStub(mapper);
+			Assert.True(calls > 0);
+			Assert.True(otherCalls > 0);
+			calls = otherCalls = 0;
+			button.SetValue(property, TextAlignment.Center);
+			button.Handler.UpdateValue(property.PropertyName);
+			button.Handler.UpdateValue(other.PropertyName);
+			Assert.Equal(0, calls);
+			Assert.True(otherCalls > 0);
+			button.ClearValue(property);
+			Assert.True(calls > 0);
+		}
+
+		class ButtonHandlerStub : ButtonHandler
+		{
+			public ButtonHandlerStub(IPropertyMapper mapper) : base(mapper)
+			{
+			}
+
+			protected override object CreatePlatformView() => new object();
+		}
+
 		[Fact]
 		public void TextAlignmentDefaultsAreNotExplicit()
 		{

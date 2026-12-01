@@ -204,8 +204,10 @@ namespace Microsoft.Maui.Controls
 			nfloat? justifiedTitleWidth = null;
 
 			var image = platformButton.CurrentImage;
-			button.Handler?.UpdateValue(nameof(HorizontalTextAlignment));
-			button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
+			if (HasTextAlignment(HorizontalTextAlignmentProperty))
+				button.Handler?.UpdateValue(nameof(HorizontalTextAlignment));
+			if (HasTextAlignment(VerticalTextAlignmentProperty))
+				button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
 
 			bool hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
 			bool imageGroup = image is not null && hasTitle;
