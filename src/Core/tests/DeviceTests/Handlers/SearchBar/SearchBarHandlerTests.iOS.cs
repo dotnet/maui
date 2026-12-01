@@ -8,6 +8,7 @@ using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -424,6 +425,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 #endif
+
+		[Fact]
+		public async Task HidingCancelButtonSuppressesQueuedColorOverlay()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			const nint overlayTag = unchecked((nint)0x53424343);
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				platformView.LayoutIfNeeded();
+				Assert.True(platformView.ShowsCancelButton);
+				searchBar.CancelButtonColor = Colors.Red;
+				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+				// UIKit may remove its button immediately. Leave a laid-out candidate so
+				// the queued work still has a target if it ignores the hidden state.
+				using (var button = new UIButton(new CoreGraphics.CGRect(0, 0, 24, 24)))
+				using (var icon = new UIImageView(new CoreGraphics.CGRect(0, 0, 16, 16)))
+				{
+					button.AddSubview(icon);
+					platformView.AddSubview(button);
+					await DrainSearchBarMainQueue();
+					Assert.Null(platformView.ViewWithTag(overlayTag));
+					button.RemoveFromSuperview();
+				}
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				await AssertEventually(() => platformView.ViewWithTag(overlayTag) is UIImageView);
+			});
+		}
+
+		static async Task DrainSearchBarMainQueue()
+		{
+			var dispatched = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => dispatched.SetResult(true));
+			await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
 
 		[Fact(DisplayName = "Horizontal TextAlignment Updates Correctly")]
 		public async Task HorizontalTextAlignmentInitializesCorrectly()
