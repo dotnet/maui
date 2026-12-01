@@ -6,36 +6,77 @@ namespace Microsoft.Maui.Handlers;
 
 public partial class PickerHandler
 {
+	const string IsInAccessibleTreeKey = "IsInAccessibleTree";
+
 	PickerMenuButton? _menuButton;
 	int _menuVersion;
 	int _menuPresentation;
 	bool _isMenuOpen;
+	bool _openMenuOnAttachment;
+	bool _fieldAccessibilityMembership;
 
 	public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
 	{
-		if (handler is not PickerHandler pickerHandler)
+		if (handler is not PickerHandler pickerHandler || ((IElementHandler)handler).PlatformView is not MauiPicker platformView)
 			return;
 
-		pickerHandler.RemoveMenuButton(handler.PlatformView);
-		handler.PlatformView.ResignFirstResponder();
+		var mode = picker.PresentationMode;
+		bool IsCurrent() => ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) &&
+			ReferenceEquals(((IElementHandler)handler).VirtualView, picker) &&
+			picker.PresentationMode == mode && pickerHandler._menuButton is null;
+
+		pickerHandler.RemoveMenuButton(platformView);
+		if (!IsCurrent())
+			return;
+
+		platformView.ResignFirstResponder();
+		if (!IsCurrent())
+			return;
 #if MACCATALYST
 		pickerHandler.DismissPicker();
+		if (!IsCurrent())
+			return;
 #endif
-		if (picker.PresentationMode == PickerPresentationMode.Menu)
+		if (mode == PickerPresentationMode.Menu)
 		{
 			// Retain MauiPicker's text styling and handler contract; the button owns menu interaction.
 			var button = new PickerMenuButton(pickerHandler)
 			{
-				Frame = handler.PlatformView.Bounds,
+				Frame = platformView.Bounds,
 				AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
 				ShowsMenuAsPrimaryAction = true,
 				Enabled = picker.IsEnabled,
-				AccessibilityIdentifier = handler.PlatformView.AccessibilityIdentifier
+				AccessibilityIdentifier = platformView.AccessibilityIdentifier
 			};
 			pickerHandler._menuButton = button;
-			handler.PlatformView.IsAccessibilityElement = false;
-			handler.PlatformView.AddSubview(button);
+			pickerHandler._proxy.AttachMenuEditingGuard(platformView);
+			pickerHandler._fieldAccessibilityMembership = platformView.IsAccessibilityElement;
+			platformView.IsAccessibilityElement = false;
+			platformView.AddSubview(button);
 			pickerHandler.UpdateMenu();
+			pickerHandler.UpdateValue(IsInAccessibleTreeKey);
+		}
+	}
+
+	internal static void MapMenuIsInAccessibleTree(IPickerHandler handler, IPicker picker)
+	{
+		if (((IElementHandler)handler).PlatformView is not MauiPicker field)
+			return;
+
+		if (handler is not PickerHandler { _menuButton: { } button } pickerHandler)
+		{
+			DefaultMapper.UpdateChainedProperty(IsInAccessibleTreeKey, handler, picker);
+			return;
+		}
+
+		// Transfer the inherited mapping to the interactive button, not its containing field.
+		field.IsAccessibilityElement = true;
+		DefaultMapper.UpdateChainedProperty(IsInAccessibleTreeKey, handler, picker);
+		if (pickerHandler._menuButton == button && ((IElementHandler)handler).PlatformView == field)
+		{
+			button.IsAccessibilityElement = field.IsAccessibilityElement;
+			pickerHandler._fieldAccessibilityMembership = field.IsAccessibilityElement;
+			field.IsAccessibilityElement = false;
 		}
 	}
 
@@ -84,7 +125,12 @@ public partial class PickerHandler
 
 		if (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 		{
-			_menuButton?.PerformPrimaryAction();
+			if (_menuButton is not { } button)
+				return false;
+
+			_openMenuOnAttachment = button.Window is null;
+			if (!_openMenuOnAttachment)
+				button.PerformPrimaryAction();
 			return true;
 		}
 
@@ -95,13 +141,18 @@ public partial class PickerHandler
 
 	void DismissMenu()
 	{
+		bool wasPending = _openMenuOnAttachment;
+		_openMenuOnAttachment = false;
 		_menuPresentation++;
 		_isMenuOpen = false;
 		_menuButton?.ContextMenuInteraction?.DismissMenu();
+		if (wasPending && ((IElementHandler)this).VirtualView is IPicker { IsOpen: true } picker)
+			picker.IsOpen = false;
 	}
 
 	void RemoveMenuButton(MauiPicker platformView)
 	{
+		_openMenuOnAttachment = false;
 		_menuVersion++;
 		if (_menuButton is not { } button)
 			return;
@@ -112,11 +163,12 @@ public partial class PickerHandler
 		button.Menu = null;
 		button.RemoveFromSuperview();
 		button.Dispose();
-		platformView.IsAccessibilityElement = true;
-		if (VirtualView is { } picker)
+		_proxy.DetachMenuEditingGuard(platformView);
+		platformView.IsAccessibilityElement = _fieldAccessibilityMembership;
+		if (((IElementHandler)this).VirtualView is IPicker picker)
 		{
 			picker.IsFocused = false;
-			if (_menuButton is null && VirtualView == picker)
+			if (_menuButton is null && ((IElementHandler)this).VirtualView == picker)
 				picker.IsOpen = false;
 		}
 	}
@@ -174,6 +226,29 @@ public partial class PickerHandler
 
 		internal PickerMenuButton(PickerHandler handler) =>
 			_handler = new(handler);
+
+		public override void MovedToWindow()
+		{
+			base.MovedToWindow();
+			if (Window is null || !_handler.TryGetTarget(out var handler) ||
+				handler._menuButton != this || !handler._openMenuOnAttachment)
+				return;
+
+			// Let UIKit finish attaching the button before asking it to present.
+			var weakButton = new WeakReference<PickerMenuButton>(this);
+			BeginInvokeOnMainThread(() =>
+			{
+				if (!weakButton.TryGetTarget(out var button) || !button._handler.TryGetTarget(out var handler) ||
+					handler._menuButton != button || !handler._openMenuOnAttachment || button.Window is null)
+					return;
+
+				handler._openMenuOnAttachment = false;
+				if (button.Enabled)
+					handler.TryOpenMenu();
+				else if (((IElementHandler)handler).VirtualView is IPicker picker)
+					picker.IsOpen = false;
+			});
+		}
 
 		public override void WillDisplayMenu(UIContextMenuInteraction interaction, UIContextMenuConfiguration configuration, IUIContextMenuInteractionAnimating? animator)
 		{

@@ -13,6 +13,65 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task OpenMenuCanDisconnect(bool changeMode) => InvokeOnMainThreadAsync(async () =>
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = true };
+			IViewHandler handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				await ((UIView)handler.PlatformView).AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					if (changeMode)
+					{
+						picker.Closed += (_, _) => handler.DisconnectHandler();
+						picker.PresentationMode = PickerPresentationMode.Default;
+					}
+					else
+					{
+						handler.DisconnectHandler();
+					}
+					Assert.Null(handler.PlatformView);
+					Assert.False(picker.IsOpen);
+					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task MenuReflectsAccessibleTreeMembership() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" } };
+			AutomationProperties.SetIsInAccessibleTree(picker, false);
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				var button = Assert.Single(field.Subviews.OfType<UIButton>());
+				Assert.False(button.IsAccessibilityElement);
+				AutomationProperties.SetIsInAccessibleTree(picker, true);
+				Assert.True(button.IsAccessibilityElement);
+				Assert.False(field.IsAccessibilityElement);
+				AutomationProperties.SetIsInAccessibleTree(picker, false);
+				picker.PresentationMode = PickerPresentationMode.Default;
+				Assert.False(field.IsAccessibilityElement);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
 		[Fact]
 		public Task DefaultFocusHonorsFocusChangeRequested() => InvokeOnMainThreadAsync(() =>
 		{

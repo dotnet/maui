@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Handlers
 
 #if MACCATALYST
 		UIAlertController? _pickerController;
+		int _defaultOpenGeneration;
 #endif
 
 #if !MACCATALYST
@@ -99,8 +100,8 @@ namespace Microsoft.Maui.Handlers
 
 			platformWindow.BeginInvokeOnMainThread(() =>
 			{
-				if (_pickerController != controller || VirtualView != owner || PlatformView != uITextField ||
-					owner.PresentationMode == PickerPresentationMode.Menu || !owner.IsOpen)
+				if (_pickerController != controller || VirtualView != owner || ((IElementHandler)this).PlatformView != uITextField ||
+					owner.PresentationMode == PickerPresentationMode.Menu)
 					return;
 
 				var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
@@ -223,6 +224,9 @@ namespace Microsoft.Maui.Handlers
 #if MACCATALYST
 		static async Task DismissAlertAsync(IPickerHandler handler)
 		{
+			if (handler is PickerHandler defaultHandler)
+				defaultHandler._defaultOpenGeneration++;
+
 			if (handler is PickerHandler pickerHandler && 
 				pickerHandler._pickerController is { } controller)
 			{
@@ -252,11 +256,12 @@ namespace Microsoft.Maui.Handlers
 
 		void ClearAlertState(IPicker? owner)
 		{
-			if (owner is null || VirtualView != owner || owner.PresentationMode != PickerPresentationMode.Default || _pickerController is not null)
+			if (owner is null || ((IElementHandler)this).VirtualView != owner ||
+				owner.PresentationMode != PickerPresentationMode.Default || _pickerController is not null)
 				return;
 
 			owner.IsFocused = false;
-			if (VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default && _pickerController is null)
+			if (((IElementHandler)this).VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default && _pickerController is null)
 				owner.IsOpen = false;
 		}
 #endif
@@ -309,6 +314,9 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapIsOpen(IPickerHandler handler, IPicker picker)
 		{
+			if (((IElementHandler)handler).PlatformView is not MauiPicker platformView)
+				return;
+
 			if (handler is PickerHandler { _menuButton: not null } pickerHandler)
 			{
 				if (picker.IsOpen && picker.IsEnabled && picker.GetCount() > 0)
@@ -323,19 +331,29 @@ namespace Microsoft.Maui.Handlers
 				}
 				return;
 			}
-			handler.PlatformView?.UpdateIsOpen(picker);
+#if MACCATALYST
+			if (!picker.IsOpen && handler is PickerHandler defaultHandler)
+			{
+				defaultHandler.DismissPicker();
+				if (((IElementHandler)handler).PlatformView != platformView || handler.VirtualView != picker || defaultHandler._menuButton is not null)
+					return;
+			}
+#endif
+			platformView.UpdateIsOpen(picker);
 		}
 
 		void UpdatePickerFromPickerSource(PickerSource? pickerSource)
 		{
-			if (VirtualView == null || PlatformView == null || pickerSource == null)
+			var elementHandler = (IElementHandler)this;
+			if (elementHandler.VirtualView is not IPicker picker || elementHandler.PlatformView is not MauiPicker field || pickerSource is null)
 				return;
 
-			PlatformView.Text = VirtualView.GetItem(pickerSource.SelectedIndex);
+			field.Text = picker.GetItem(pickerSource.SelectedIndex);
 
-			VirtualView.SelectedIndex = pickerSource.SelectedIndex;
+			picker.SelectedIndex = pickerSource.SelectedIndex;
 			// Re-apply kern: plain Text assignment above clears iOS kern attributes.
-			PlatformView.UpdateCharacterSpacing(VirtualView);
+			if (elementHandler.PlatformView == field && elementHandler.VirtualView == picker)
+				field.UpdateCharacterSpacing(picker);
 		}
 
 		void UpdatePickerSelectedIndex(UIPickerView? pickerView, int formsIndex)
@@ -388,6 +406,7 @@ namespace Microsoft.Maui.Handlers
 		void DismissPicker()
 		{
 #if MACCATALYST
+			_defaultOpenGeneration++;
 			// On MacCatalyst, dismiss the UIAlertController and clean up the tap gesture directly,
 			// since ResignFirstResponder is not called here and OnEnded will not fire.
 			if (_pickerController is { } controller)
@@ -399,7 +418,7 @@ namespace Microsoft.Maui.Handlers
 				if (owner?.PresentationMode == PickerPresentationMode.Menu)
 				{
 					owner.IsFocused = false;
-					if (VirtualView == owner && _menuButton is null)
+					if (((IElementHandler)this).VirtualView == owner && _menuButton is null)
 						owner.IsOpen = false;
 				}
 				else
@@ -442,7 +461,6 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin += OnStarted;
 				platformView.EditingDidEnd += OnEnded;
 				platformView.EditingChanged += OnEditing;
-				platformView.ShouldBeginEditing += OnShouldBeginEditing;
 			}
 
 			public void Disconnect(MauiPicker platformView)
@@ -451,10 +469,15 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin -= OnStarted;
 				platformView.EditingDidEnd -= OnEnded;
 				platformView.EditingChanged -= OnEditing;
-				platformView.ShouldBeginEditing -= OnShouldBeginEditing;
 			}
 
-			bool OnShouldBeginEditing(UITextField textField) => Handler?._menuButton is null;
+			public void AttachMenuEditingGuard(MauiPicker platformView) =>
+				platformView.ShouldBeginEditing += RejectMenuFieldEditing;
+
+			public void DetachMenuEditingGuard(MauiPicker platformView) =>
+				platformView.ShouldBeginEditing -= RejectMenuFieldEditing;
+
+			static bool RejectMenuFieldEditing(UITextField textField) => false;
 
 #if !MACCATALYST
 			public void OnDone()
@@ -468,24 +491,34 @@ namespace Microsoft.Maui.Handlers
 
 			void OnStarted(object? sender, EventArgs eventArgs)
 			{
-				if (VirtualView is IPicker virtualView)
-					virtualView.IsFocused = virtualView.IsOpen = true;
-
-				// Notify VoiceOver that the picker popup has appeared
-				if (sender is MauiPicker platformView && platformView.InputView is not null)
-				{
-					platformView.PostAccessibilityFocusNotification(platformView.InputView);
-				}
-#if MACCATALYST
-				if (Handler is not PickerHandler handler || VirtualView is not { IsOpen: true } owner ||
-					owner.PresentationMode == PickerPresentationMode.Menu || handler.VirtualView != owner ||
-					handler.PlatformView != sender)
+				if (Handler is not PickerHandler handler || VirtualView is not IPicker owner ||
+					sender is not MauiPicker platformView)
 					return;
 
-				int selectedIndex = handler.VirtualView?.SelectedIndex ?? 0;
-				handler.DisplayAlert(handler.PlatformView, selectedIndex);
+#if MACCATALYST
+				int generation = ++handler._defaultOpenGeneration;
 #endif
-				Handler?.SetupTouchDismissGesture();
+				bool IsCurrent() => ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) &&
+					ReferenceEquals(handler.VirtualView, owner) && owner.PresentationMode != PickerPresentationMode.Menu
+#if MACCATALYST
+					&& handler._defaultOpenGeneration == generation
+#endif
+					;
+
+				owner.IsOpen = true;
+				if (!IsCurrent())
+					return;
+
+				owner.IsFocused = true;
+				if (!IsCurrent())
+					return;
+
+				if (platformView.InputView is not null)
+					platformView.PostAccessibilityFocusNotification(platformView.InputView);
+#if MACCATALYST
+				handler.DisplayAlert(platformView, owner.SelectedIndex);
+#endif
+				handler.SetupTouchDismissGesture();
 			}
 
 			void OnEnded(object? sender, EventArgs eventArgs)

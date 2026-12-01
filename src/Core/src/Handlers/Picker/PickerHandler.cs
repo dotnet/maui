@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
 			[nameof(IView.Semantics)] = MapMenuSemantics,
 			[nameof(IView.AutomationId)] = MapMenuAutomationId,
+			[IsInAccessibleTreeKey] = MapMenuIsInAccessibleTree,
 #endif
 			[nameof(IPicker.CharacterSpacing)] = MapCharacterSpacing,
 			[nameof(IPicker.Font)] = MapFont,

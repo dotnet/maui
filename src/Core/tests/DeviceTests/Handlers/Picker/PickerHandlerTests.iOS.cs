@@ -12,6 +12,103 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public Task WrappedCommandMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
+		{
+			var original = PickerHandler.CommandMapper;
+			PickerHandler.CommandMapper = new CommandMapper<IPicker, IPickerHandler>(original);
+			PickerHandler? handler = null;
+			try
+			{
+				handler = CreateHandler(new PickerStub { Items = new[] { "One" } });
+				handler.Invoke(nameof(IPicker.Focus), new FocusRequest());
+				handler.Invoke(nameof(IPicker.Unfocus), null);
+			}
+			finally
+			{
+				PickerHandler.CommandMapper = original;
+				((IElementHandler?)handler)?.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task DefaultEditingVetoSurvivesMenuRoundTrip() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new PickerStub { Items = new[] { "One" } };
+			var handler = new EditingVetoPickerHandler();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				Assert.False(field.ShouldBeginEditing(field));
+				picker.PresentationMode = PickerPresentationMode.Menu;
+				handler.UpdateValue(nameof(IPicker.PresentationMode));
+				picker.PresentationMode = PickerPresentationMode.Default;
+				handler.UpdateValue(nameof(IPicker.PresentationMode));
+				Assert.False(field.ShouldBeginEditing(field));
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class EditingVetoPickerHandler : PickerHandler
+		{
+			protected override MauiPicker CreatePlatformView()
+			{
+				var field = base.CreatePlatformView();
+				field.ShouldBeginEditing = _ => false;
+				return field;
+			}
+		}
+
+#if MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DefaultPresentationWithoutIsOpenStorage(bool switchMode) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new LegacyPickerStub { Items = new[] { "One" } };
+			var handler = CreateHandler(picker);
+			var field = handler.PlatformView;
+			try
+			{
+				await field.AttachAndRun(async () =>
+				{
+					var presenter = field.Window.RootViewController;
+					while (presenter.PresentedViewController is { } presented)
+						presenter = presented;
+
+					handler.Invoke(nameof(IPicker.Focus), new FocusRequest());
+					if (switchMode)
+					{
+						picker.PresentationMode = PickerPresentationMode.Menu;
+						handler.UpdateValue(nameof(IPicker.PresentationMode));
+						await Task.Yield();
+						Assert.Null(presenter.PresentedViewController);
+					}
+					else
+					{
+						await AssertHelpers.AssertEventually(() => presenter.PresentedViewController is UIAlertController);
+						handler.Invoke(nameof(IPicker.Unfocus), null);
+						await AssertHelpers.AssertEventually(() => presenter.PresentedViewController is null);
+					}
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class LegacyPickerStub : PickerStub, IPicker
+		{
+			bool IPicker.IsOpen { get => false; set { } }
+		}
+#endif
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
