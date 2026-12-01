@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
