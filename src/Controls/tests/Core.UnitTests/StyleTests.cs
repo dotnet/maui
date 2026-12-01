@@ -1160,6 +1160,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NearbyStyleClassShadowsApplicationReplacementBeforeCreatingWindow()
+		{
+			var app = new MockApplication();
+			Application.Current = app;
+			app.Resources = CreateResources(Colors.Blue);
+
+			var span = new Span { StyleClass = new[] { "accent" } };
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+			var page = new ContentPage
+			{
+				Content = label,
+				Resources = CreateResources(Colors.Green)
+			};
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource subscription.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Empty(app.Windows);
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(Colors.Green, span.TextColor);
+
+			app.Resources = CreateResources(Colors.Red);
+
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(Colors.Green, span.TextColor);
+
+			static ResourceDictionary CreateResources(Color color) => new ResourceDictionary
+			{
+				new Style(typeof(Label))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+				},
+				new Style(typeof(Span))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Span.TextColorProperty, Value = color } }
+				}
+			};
+		}
+
+		[Fact]
 		public void ReplacingExplicitStyleBaseResourceWithComposedClassesUpdatesExplicitStyle()
 		{
 			var label = new Label { StyleClass = new[] { "large", "bold" } };
