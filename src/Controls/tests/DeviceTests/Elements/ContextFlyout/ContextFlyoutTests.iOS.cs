@@ -1299,6 +1299,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				Assert.True(inner.Remove(old));
 				inner.Add(new MenuFlyoutItem { Text = "New" });
+				inner.Text = "Updated inner";
 				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
 				using var config = interaction.GetConfigurationForMenu();
 				Assert.NotNull(config);
@@ -1306,6 +1307,7 @@ namespace Microsoft.Maui.DeviceTests
 				var menu = Assert.IsType<UIMenu>(Assert.Single(root.Children));
 				if (!prematerialize)
 					menu = Assert.IsType<UIMenu>(Assert.Single(menu.Children));
+				Assert.Equal("Updated inner", menu.Title);
 				Assert.Equal("New", Assert.IsType<UIAction>(Assert.Single(menu.Children)).Title);
 				Assert.Same(original, inner.Handler);
 				GC.KeepAlive(old);

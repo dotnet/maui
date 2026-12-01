@@ -23,9 +23,8 @@ namespace Microsoft.Maui.Handlers
 					bool descendantChanged = RefreshContextChildren(submenu, context);
 					if (item.Handler is MenuFlyoutSubItemHandler handler)
 					{
-						if (!handler._contextMenu)
+						if (handler.RefreshContextMetadata())
 						{
-							handler.RefreshContextMetadata();
 							changed = true;
 						}
 						else if (handler._childrenChanged || descendantChanged)
@@ -45,13 +44,13 @@ namespace Microsoft.Maui.Handlers
 			return changed;
 		}
 
-		internal void RefreshContextMetadata()
+		internal bool RefreshContextMetadata()
 		{
 			var view = VirtualView;
 			bool wasContextMenu = _contextMenu;
 			if (!IsInContextFlyout() || (wasContextMenu && view.Source is null && !_contextHasSource &&
 				string.Equals(_contextText, view.Text, StringComparison.Ordinal)))
-				return;
+				return false;
 
 			// A source can mutate in place. Rebuild the immutable menu at presentation time,
 			// without detaching the managed handler.
@@ -60,6 +59,7 @@ namespace Microsoft.Maui.Handlers
 			using var previous = wasContextMenu ? PlatformView : null;
 			PlatformView = replacement;
 			_mapper.UpdateProperties(this, view);
+			return true;
 		}
 
 		bool IsInContextFlyout()
