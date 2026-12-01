@@ -15,13 +15,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	using StackLayout = Microsoft.Maui.Controls.Compatibility.StackLayout;
 
+	[CollectionDefinition("Compiled binding compatibility switches", DisableParallelization = true)]
+	public class CompiledBindingCompatibilitySwitchCollection;
+
 	/// <summary>
 	/// Behavioral contracts of <see cref="TypedBinding{TSource, TProperty}"/> subscriptions.
 	/// Every scenario describes its path once and runs against each way of constructing a typed binding,
 	/// so the constructors cannot drift apart.
 	/// </summary>
+	[Collection("Compiled binding compatibility switches")]
 	public class TypedBindingCompatibilityTests : BaseTestFixture
 	{
+		const string DisableSharingSwitch = "Microsoft.Maui.Controls.DisableCompiledBindingPropertyChangedHandlerSharing";
+
 		public TypedBindingCompatibilityTests()
 		{
 			ApplicationExtensions.CreateAndSetMockApplication();
@@ -935,6 +941,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// of them added the shared handler, so a handler that other code adds between the second and the third runs after them.
 		[Theory, MemberData(nameof(Shapes))]
 		public void BindingsThatShareAHandlerAreNotifiedInOrderAtItsPosition(Shape shape)
+			=> VerifyNotificationOrder(shape, sharingDisabled: false);
+
+		[Theory, MemberData(nameof(Shapes))]
+		public void DisablingHandlerSharingRestoresEventRegistrationOrder(Shape shape)
+		{
+			using var _ = DisableHandlerSharing();
+			VerifyNotificationOrder(shape, sharingDisabled: true);
+		}
+
+		static IDisposable DisableHandlerSharing()
+		{
+			AppContext.TryGetSwitch(DisableSharingSwitch, out var previous);
+			AppContext.SetSwitch(DisableSharingSwitch, true);
+			return new RestoreSharingSwitch(previous);
+		}
+
+		sealed class RestoreSharingSwitch(bool previous) : IDisposable
+		{
+			public void Dispose() => AppContext.SetSwitch(DisableSharingSwitch, previous);
+		}
+
+		static void VerifyNotificationOrder(Shape shape, bool sharingDisabled)
 		{
 			var vm = new Node { Name = "before" };
 			var order = new List<string>();
@@ -951,8 +979,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			order.Clear();
 			vm.Name = "after";
 
-			Assert.Equal(
-				new[] { "handler added before", "first", "handler added after the first binding", "second", "third", "handler added after the second binding" },
+			Assert.Equal(sharingDisabled
+				? new[] { "handler added before", "first", "handler added after the first binding", "second", "handler added after the second binding", "third" }
+				: new[] { "handler added before", "first", "handler added after the first binding", "second", "third", "handler added after the second binding" },
 				order);
 			Assert.All(new[] { first, second, third }, target => Assert.Equal("after", target.GetValue(TextProperty)));
 		}

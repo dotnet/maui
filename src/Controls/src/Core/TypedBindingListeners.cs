@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Controls.Internals
 	/// them alone, because the later walk read the objects of the path after it. The subscriptions don't change while an
 	/// event accessor runs, because its user code can't tell which of the registrations of a handler it is changing: an
 	/// apply or unapply during an accessor is deferred, and <see cref="Settle"/> completes it once the accessor returns.
-	/// Listeners of typed bindings that observe the same object share a handler on it, a <see cref="SharedSubscription"/>.
+	/// By default, listeners of typed bindings that observe the same object can share a handler on it.
 	/// </remarks>
 	internal sealed class TypedBindingSubscriptions
 	{
@@ -75,8 +75,11 @@ namespace Microsoft.Maui.Controls.Internals
 		// this bound in practice: the binding then stops following the path and reports it, instead of blocking the thread.
 		const int MaxDeferredUpdates = 100_000;
 
+		const string DisablePropertyChangedHandlerSharingSwitch = "Microsoft.Maui.Controls.DisableCompiledBindingPropertyChangedHandlerSharing";
+
 		readonly WeakReference<TypedBindingSubscriptions> _owner;
 		readonly Action _notify;
+		readonly bool _disableHandlerSharing;
 		Listener?[] _listeners;
 
 		// The boxed value types that the listeners are registered on, by position. Nothing else references a box, but its
@@ -108,6 +111,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		public TypedBindingSubscriptions(int capacity, Action notify)
 		{
+			_disableHandlerSharing = AppContext.TryGetSwitch(DisablePropertyChangedHandlerSharingSwitch, out var disabled) && disabled;
 			_owner = new WeakReference<TypedBindingSubscriptions>(this);
 			_notify = notify;
 			_listeners = capacity > 0 ? new Listener?[capacity] : Array.Empty<Listener?>();
@@ -330,7 +334,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_accessors++;
 			try
 			{
-				listener.Attach(source, propertyName);
+				listener.Attach(source, propertyName, _disableHandlerSharing);
 			}
 			catch (Exception ex)
 			{
@@ -478,22 +482,15 @@ namespace Microsoft.Maui.Controls.Internals
 					_mode = Share;
 			}
 
-			public void Attach(INotifyPropertyChanged source, string propertyName)
+			public void Attach(INotifyPropertyChanged source, string propertyName, bool disableHandlerSharing)
 			{
 				PropertyName = propertyName;
 				_state = Adding;
 				try
 				{
 					// Every walk boxes a value type again, so its listener can't find it.
-					if (_mode == Alone || source is ValueType)
-					{
-						if (_source is null)
-							_source = new WeakReference<INotifyPropertyChanged>(source);
-						else
-							_source.SetTarget(source);
-
-						source.PropertyChanged += _handler ??= OnPropertyChanged;
-					}
+					if (disableHandlerSharing || _mode == Alone || source is ValueType)
+						AddOwnHandler(source);
 					else
 					{
 						SharedSubscription.Attach(source, this, _mode == Share);
