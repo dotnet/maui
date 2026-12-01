@@ -341,18 +341,9 @@ namespace Microsoft.Maui.Controls
 				if (mutation == AnimationMutation.Remove)
 				{
 					context.Values.Remove(SetterSpecificity.Animation);
-					if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
-					{
-						var fallback = context.Values.GetSpecificityAndValue();
-						newValue = coerceValue(this, fallback.Value);
-						context.Values.SetValue(fallback.Key, newValue);
-					}
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
 				{
-					if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
-						newValue = coerceValue(this, newValue);
-
 					context.Values.SetValue(SetterSpecificity.Animation, newValue);
 				}
 				else
@@ -378,7 +369,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s?.CanApply == true)
+						if (s != null)
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
 					}
 

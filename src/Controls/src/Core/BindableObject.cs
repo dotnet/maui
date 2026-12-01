@@ -143,29 +143,14 @@ namespace Microsoft.Maui.Controls
 			var changed = !IsSameValue(property, original.Value, newValue);
 			if (changed)
 			{
-				var beforeCallbacks = property.CoerceValueAfterPropertyChanging ? bpcontext.Values.GetValue() : null;
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
 				NotifyPropertyChanging(property);
-				if (property.CoerceValueAfterPropertyChanging &&
-					!IsSameValue(property, beforeCallbacks, bpcontext.Values.GetValue()))
-				{
-					// A reentrant setter may already have published a transition.
-					original = bpcontext.Values.GetSpecificityAndValue();
-				}
 			}
 
 			bpcontext.Values.Remove(specificity);
 
-			if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
-			{
-				// Reentrant callbacks may have changed the fallback since it was captured.
-				var fallback = bpcontext.Values.GetSpecificityAndValue();
-				newValue = coerceValue(this, fallback.Value);
-				bpcontext.Values.SetValue(fallback.Key, newValue);
-				changed = !IsSameValue(property, original.Value, newValue);
-			}
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
-			else if (property.CoerceValue != null)
+			if (property.CoerceValue != null)
 				property.CoerceValue(this, newValue);
 
 			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
@@ -759,7 +744,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s?.CanApply == true)
+						if (s != null)
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
 					}
 
@@ -776,15 +761,6 @@ namespace Microsoft.Maui.Controls
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
-			if (specificity == SetterSpecificity.Animation)
-			{
-				// This replaces a displayed frame; it must not start a hold or restore a released frame.
-				if (originalSpecificity == SetterSpecificity.Animation && context.AnimationOwner is { } owner &&
-					!IsSameValue(property, value, original))
-					RaiseAnimationChange(context, original, value, AnimationMutation.Store, owner);
-				return;
-			}
-
 			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
 			bool holdLostToHandler = false;
 
@@ -798,7 +774,7 @@ namespace Microsoft.Maui.Controls
 				holdLostToHandler = true;
 			}
 
-			if (originalSpecificity == SetterSpecificity.Animation)
+			if (originalSpecificity == SetterSpecificity.Animation && specificity != SetterSpecificity.Animation)
 			{
 				if (specificity != SetterSpecificity.FromHandler)
 				{
@@ -875,13 +851,6 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
-			// Only opted-in properties recheck constraints changed by reentrant callbacks.
-			if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
-			{
-				value = coerceValue(this, value);
-				sameValue = ReferenceEquals(context.Property, BindingContextProperty) ? ReferenceEquals(value, original) : Equals(value, original);
-			}
-
 			context.Values.SetValue(specificity, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
@@ -896,7 +865,8 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				// Animated values are presentation only: they never reach a binding source.
+				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -1195,14 +1165,6 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
-			readonly Microsoft.Maui.Controls.Animations.IAnimationHoldOwner _animationOwner;
-			readonly object _animationValue;
-
-			// A delayed replacement only applies to the frame that was visible when it was queued.
-			public bool CanApply => Specificity != SetterSpecificity.Animation ||
-				(_animationOwner is not null && ReferenceEquals(_animationOwner, Context.AnimationOwner) &&
-					Context.Values.GetSpecificity() == SetterSpecificity.Animation &&
-					ReferenceEquals(_animationValue, Context.Values.GetValue()));
 
 			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
 			{
@@ -1212,11 +1174,6 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
-				if (specificity == SetterSpecificity.Animation)
-				{
-					_animationOwner = context.AnimationOwner;
-					_animationValue = context.Values.GetValue();
-				}
 			}
 		}
 	}

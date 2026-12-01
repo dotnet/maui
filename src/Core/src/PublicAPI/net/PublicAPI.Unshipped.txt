@@ -54,8 +54,22 @@ Microsoft.Maui.ImageLoadingOptions.RetryDelay.get -> System.TimeSpan
 Microsoft.Maui.ImageLoadingOptions.RetryDelay.set -> void
 static Microsoft.Maui.Handlers.ImageHandler.MapReload(Microsoft.Maui.Handlers.IImageHandler! handler, Microsoft.Maui.IImage! image, object? args) -> void
 static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImageLoading(this Microsoft.Maui.Hosting.MauiAppBuilder! builder, System.Action<Microsoft.Maui.ImageLoadingOptions!>! configureDelegate) -> Microsoft.Maui.Hosting.MauiAppBuilder!
-Microsoft.Maui.ICheckBox2
-Microsoft.Maui.ICheckBox2.IsChecked.get -> bool?
-Microsoft.Maui.ICheckBox2.IsChecked.set -> void
-Microsoft.Maui.ICheckBox2.IsThreeState.get -> bool
-static Microsoft.Maui.Handlers.CheckBoxHandler.MapIsThreeState(Microsoft.Maui.Handlers.ICheckBoxHandler! handler, Microsoft.Maui.ICheckBox! check) -> void
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> object!
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.VirtualView.get -> Microsoft.Maui.ITriStateCheckbox!
+Microsoft.Maui.Handlers.TriStateCheckboxHandler
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler() -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper, Microsoft.Maui.CommandMapper? commandMapper) -> void
+Microsoft.Maui.ITriStateCheckbox
+Microsoft.Maui.ITriStateCheckbox.Foreground.get -> Microsoft.Maui.Graphics.Paint?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.get -> bool?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.set -> void
+Microsoft.Maui.ITriStateCheckbox.TriState.get -> bool
+Microsoft.Maui.ITriStateCheckbox.TriState.set -> void
+Microsoft.Maui.ITriStateCheckbox.Toggle() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.CreatePlatformView() -> object!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapForeground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapIsChecked(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!

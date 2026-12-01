@@ -156,6 +156,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{ typeof(ContentButton), typeof(ContentButtonHandler) },
 			{ typeof(IContentButton), typeof(ContentButtonHandler) },
 			{ typeof(CheckBox), typeof(CheckBoxHandler) },
+			{ typeof(TriStateCheckbox), typeof(TriStateCheckboxHandler) },
 			{ typeof(ContentPage), typeof(PageHandler) },
 			{ typeof(ContentView), typeof(ContentViewHandler) },
 			{ typeof(DatePicker), typeof(DatePickerHandler) },

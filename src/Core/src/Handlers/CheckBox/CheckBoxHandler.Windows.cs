@@ -8,17 +8,14 @@ namespace Microsoft.Maui.Handlers
 	{
 		protected override CheckBox CreatePlatformView()
 		{
-			var checkBox = new CheckBox
-			{
-				IsThreeState = false
-			};
+			var checkBox = new CheckBox();
 
 			AdjustCheckBoxForNoText(checkBox);
 
 			return checkBox;
 		}
 
-		static void AdjustCheckBoxForNoText(CheckBox checkBox)
+		internal static void AdjustCheckBoxForNoText(CheckBox checkBox)
 		{
 			checkBox.MinWidth = 0;
 			checkBox.MinHeight = 0;
@@ -54,7 +51,6 @@ namespace Microsoft.Maui.Handlers
 
 			platformView.Checked += OnChecked;
 			platformView.Unchecked += OnChecked;
-			platformView.Indeterminate += OnChecked;
 		}
 
 		protected override void DisconnectHandler(CheckBox platformView)
@@ -63,20 +59,11 @@ namespace Microsoft.Maui.Handlers
 
 			platformView.Checked -= OnChecked;
 			platformView.Unchecked -= OnChecked;
-			platformView.Indeterminate -= OnChecked;
 		}
 
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
 		{
 			handler.PlatformView?.UpdateIsChecked(check);
-		}
-
-		public static partial void MapIsThreeState(ICheckBoxHandler handler, ICheckBox check)
-		{
-			if (handler.PlatformView is { } platformView)
-			{
-				platformView.IsThreeState = check is ICheckBox2 { IsThreeState: true };
-			}
 		}
 
 		public static partial void MapForeground(ICheckBoxHandler handler, ICheckBox check)
@@ -87,9 +74,7 @@ namespace Microsoft.Maui.Handlers
 		void OnChecked(object sender, RoutedEventArgs e)
 		{
 			if (sender is CheckBox platformView && VirtualView != null)
-			{
-				SetCheckedState(VirtualView, platformView.IsChecked);
-			}
+				VirtualView.IsChecked = platformView.IsChecked == true;
 		}
 
 		internal override bool PreventGestureBubbling => true;

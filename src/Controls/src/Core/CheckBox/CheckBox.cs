@@ -11,13 +11,13 @@ namespace Microsoft.Maui.Controls
 	/// Represents a control that a user can select or clear.
 	/// </summary>
 	/// <remarks>
-	/// A <see cref="CheckBox"/> can be checked, unchecked, or indeterminate.
-	/// Application code and user interaction can set indeterminate when <see cref="IsThreeState"/> is true.
+	/// A <see cref="CheckBox"/> is a type of button that can either be checked or not. 
+	/// When a user taps a checkbox, it toggles between checked and unchecked states.
 	/// Use the <see cref="IsChecked"/> property to determine or set the state.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(CheckBoxHandler))]
-	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox2, ICommandElement
+	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox, ICommandElement
 	{
 		readonly Lazy<PlatformConfigurationRegistry<CheckBox>> _platformConfigurationRegistry;
 		
@@ -27,75 +27,24 @@ namespace Microsoft.Maui.Controls
 		/// <value>The string "IsChecked".</value>
 		public const string IsCheckedVisualState = "IsChecked";
 
-		/// <summary>
-		/// The visual state name for the indeterminate state of the <see cref="CheckBox"/>.
-		/// </summary>
-		/// <value>The string "IsIndeterminate".</value>
-		public const string IsIndeterminateVisualState = "IsIndeterminate";
-
 		/// <summary>Bindable property for <see cref="IsChecked"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty IsCheckedProperty =
-			BindableProperty.Create(nameof(IsChecked), typeof(bool?), typeof(CheckBox), BooleanBoxes.FalseBox,
+			BindableProperty.Create(nameof(IsChecked), typeof(bool), typeof(CheckBox), BooleanBoxes.FalseBox,
 				propertyChanged: (bindable, oldValue, newValue) =>
 				{
-					if (bindable is not CheckBox checkBox || Equals(oldValue, newValue))
+					if (bindable is not CheckBox checkBox)
 					{
 						return;
 					}
 
 					checkBox.Handler?.UpdateValue(nameof(ICheckBox.Foreground));
-					checkBox.CheckedChanged?.Invoke(bindable, new CheckedChangedEventArgs((bool?)newValue));
+					checkBox.CheckedChanged?.Invoke(bindable, new CheckedChangedEventArgs((bool)newValue));
 					if (checkBox.Command?.CanExecute(checkBox.CommandParameter) == true)
 					{
 						checkBox.Command.Execute(checkBox.CommandParameter);
 					}
 
 					checkBox.ChangeVisualState();
-				}, defaultBindingMode: BindingMode.TwoWay,
-				coerceValue: (bindable, value) =>
-					!((CheckBox)bindable).IsThreeState && value is null ? BooleanBoxes.FalseBox : value);
-
-		/// <summary>Bindable property for <see cref="IsThreeState"/>.</summary>
-		public static readonly BindableProperty IsThreeStateProperty =
-			BindableProperty.Create(nameof(IsThreeState), typeof(bool), typeof(CheckBox), BooleanBoxes.FalseBox,
-				propertyChanged: (bindable, oldValue, newValue) =>
-				{
-					var checkBox = (CheckBox)bindable;
-					if (!(bool)newValue && checkBox.GetContext(IsCheckedProperty) is { } context)
-					{
-						// Normalize queued values when disabling, preserving their order and specificity.
-						if (context.DelayedSetters is { } delayedSetters)
-						{
-							var count = delayedSetters.Count;
-							for (var i = 0; i < count; i++)
-							{
-								var setter = delayedSetters.Dequeue();
-								delayedSetters.Enqueue(setter.Value is null
-									? new SetValueArgs(setter.Property, setter.Context, BooleanBoxes.FalseBox,
-										setter.CurrentlyApplying, setter.Attributes, setter.Specificity)
-									: setter);
-							}
-						}
-
-						// Clear hidden mixed values too, so clearing a higher-priority setter cannot restore null.
-						for (var i = 0; i < context.Values.Count - 1; i++)
-						{
-							if (context.Values.GetValueAt(i) is null)
-							{
-								context.Values[context.Values.GetSpecificityAt(i)] = BooleanBoxes.FalseBox;
-							}
-						}
-
-						var specificity = context.Values.GetSpecificity();
-						// During release (or a handler takeover), the outgoing frame is still visible
-						// to PropertyChanging but no longer belongs to a run.
-						if (checkBox.IsChecked is null &&
-							(specificity != SetterSpecificity.Animation || context.AnimationOwner is not null))
-						{
-							checkBox.SetValueCore(IsCheckedProperty, BooleanBoxes.FalseBox, SetValueFlags.None,
-								SetValuePrivateFlags.Default, specificity);
-						}
-					}
 				}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for the <see cref="Command"/> property.</summary>
@@ -105,7 +54,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(CheckBox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>
-		/// Gets or sets the command executed whenever the checked state changes, including indeterminate. This is a bindable property.
+		/// Gets or sets the command that is executed when the CheckBox is checked or unchecked. This is a bindable property.
 		/// </summary>
 		public ICommand Command
 		{
@@ -145,35 +94,18 @@ namespace Microsoft.Maui.Controls
 		/// Gets or sets a value indicating whether the <see cref="CheckBox"/> is checked.
 		/// This is a bindable property.
 		/// </summary>
-		/// <value>True if checked, false if unchecked, or null if indeterminate. The default is false.</value>
-		/// <remarks>When <see cref="IsThreeState"/> is false, assigning null sets the value to false.</remarks>
-		public bool? IsChecked
+		/// <value><see langword="true"/> if the checkbox is checked; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
+		public bool IsChecked
 		{
-			get => (bool?)GetValue(IsCheckedProperty);
+			get => (bool)GetValue(IsCheckedProperty);
 			set => SetValue(IsCheckedProperty, BooleanBoxes.Box(value));
-		}
-
-		/// <summary>
-		/// Gets or sets whether application code and user interaction can set the indeterminate state.
-		/// This is a bindable property.
-		/// </summary>
-		/// <remarks>
-		/// The default is false. When true, user interaction cycles from unchecked to checked
-		/// to indeterminate, then back to unchecked. Otherwise, user interaction remains binary.
-		/// Disabling three-state support resets an indeterminate <see cref="IsChecked"/> value to false.
-		/// </remarks>
-		public bool IsThreeState
-		{
-			get => (bool)GetValue(IsThreeStateProperty);
-			set => SetValue(IsThreeStateProperty, BooleanBoxes.Box(value));
 		}
 
 		protected internal override void ChangeVisualState()
 		{
-			if (IsEnabled && IsChecked != false)
+			if (IsEnabled && IsChecked)
 			{
-				string stateName = IsChecked == true ? IsCheckedVisualState : IsIndeterminateVisualState;
-				bool isStateAvailable = false;
+				bool isCheckedStateAvailable = false;
 				var visualStates = VisualStateManager.GetVisualStateGroups(this);
 				foreach (var group in visualStates)
 				{
@@ -184,9 +116,9 @@ namespace Microsoft.Maui.Controls
 
 					foreach (var state in group.States)
 					{
-						if (state.Name == stateName)
+						if (state.Name is IsCheckedVisualState)
 						{
-							isStateAvailable = true;
+							isCheckedStateAvailable = true;
 							break;
 						}
 					}
@@ -194,9 +126,9 @@ namespace Microsoft.Maui.Controls
 					break;
 				}
 
-				if (isStateAvailable)
+				if (isCheckedStateAvailable)
 				{
-					VisualStateManager.GoToState(this, stateName);
+					VisualStateManager.GoToState(this, IsCheckedVisualState);
 				}
 				else
 				{
@@ -242,17 +174,9 @@ namespace Microsoft.Maui.Controls
 
 		bool ICheckBox.IsChecked
 		{
-			get => IsChecked == true;
-			set => SetValue(IsCheckedProperty, BooleanBoxes.Box(value), SetterSpecificity.FromHandler);
-		}
-
-		bool? ICheckBox2.IsChecked
-		{
 			get => IsChecked;
 			set => SetValue(IsCheckedProperty, BooleanBoxes.Box(value), SetterSpecificity.FromHandler);
 		}
-
-		bool ICheckBox2.IsThreeState => IsThreeState;
 
 		ICommand ICommandElement.Command => Command;
 
@@ -262,17 +186,11 @@ namespace Microsoft.Maui.Controls
 
 		private protected override string GetDebuggerDisplay()
 		{
-			return $"{base.GetDebuggerDisplay()}, IsChecked = {IsChecked?.ToString() ?? "Indeterminate"}";
+			return $"{base.GetDebuggerDisplay()}, IsChecked = {IsChecked}";
 		}
 
 		internal override bool TrySetValue(string text)
 		{
-			if (string.Equals(text, "Indeterminate", StringComparison.OrdinalIgnoreCase))
-			{
-				IsChecked = null;
-				return true;
-			}
-
 			if (bool.TryParse(text, out bool result))
 			{
 				IsChecked = result;
