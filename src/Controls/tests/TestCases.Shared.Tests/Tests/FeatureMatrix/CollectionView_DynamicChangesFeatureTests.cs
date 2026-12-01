@@ -155,11 +155,13 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 6)]
 	public void ValidateDynamicGroupFooterTemplateCanBeCleared()
 	{
+		const string defaultFooterLabel = "GroupFooterTemplateLabel";
 		ApplyOptions("ItemsSourceGroupedList", "IsGroupedTrue", "GroupFooterTemplateGrid");
-		App.WaitForElement("Default GroupFooterTemplate");
+		App.WaitForElement(defaultFooterLabel);
 
 		ApplyOptions("ItemsSourceGroupedList", "IsGroupedTrue", "GroupFooterTemplateGrid", "GroupFooterTemplateNone");
 		App.WaitForElement("Apple");
+		App.WaitForNoElement(defaultFooterLabel);
 		WaitForNoText("GroupFooterTemplate1");
 
 		WaitAndTap("GroupFooterTemplateButton");
