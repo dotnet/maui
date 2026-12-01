@@ -167,21 +167,81 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		[Fact]
-		public Task MaterialSwitchHandlerPreservesNativeTrackTintOnIsOnOnlyChange() =>
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task MaterialSwitchHandlerPreservesTrackColorAfterWrappingMapping(bool initiallyOn, bool stateSpecificColor) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var view = new SwitchStub();
-				var handler = CreateMaterialSwitchHandler(view);
-				var platformView = (MaterialSwitch)handler.PlatformView;
-				var customColor = ContrastingTrackColor(platformView, isOn: true).ToPlatform();
-				using var appTint = global::Android.Content.Res.ColorStateList.ValueOf(customColor);
-				platformView.TrackTintList = appTint;
+				const string key = nameof(ISwitch.TrackColor);
+				var originalMapper = SwitchHandler2.Mapper;
+				var mapper = new PropertyMapper<ISwitch, SwitchHandler2>(originalMapper);
+				using var themedView = CreateMaterialSwitch(MauiContext.Context!);
+				var customColor = ContrastingTrackColor(themedView, !initiallyOn);
+				SwitchStub view = stateSpecificColor
+					? new StateTrackColorSwitchStub { IsOn = initiallyOn, OnColor = customColor }
+					: new SwitchStub { IsOn = initiallyOn, TrackColor = customColor };
+				var argb = customColor.ToPlatform().ToArgb();
+				var trackColorCalls = 0;
+				try
+				{
+					SwitchHandler2.Mapper = mapper;
+					var handler = CreateMaterialSwitchHandler(view);
+					var platformView = (MaterialSwitch)handler.PlatformView;
+					Assert.True(handler.UsesDefaultTrackColorMapping);
+					Assert.Equal(initiallyOn, platformView.Checked);
+					Assert.Equal(argb, GetTrackTint(platformView, initiallyOn));
+					Assert.NotEqual(argb, GetTrackTint(platformView, !initiallyOn));
 
-				view.IsOn = true;
+					if (stateSpecificColor)
+						mapper.ModifyMapping(key, (_, _, _) => trackColorCalls++);
+					else
+						mapper.AppendToMapping(key, (_, _) => trackColorCalls++);
+					Assert.False(handler.UsesDefaultTrackColorMapping);
+					view.IsOn = !initiallyOn;
 
-				Assert.True(platformView.Checked);
-				Assert.Equal(customColor.ToArgb(), GetTrackTint(platformView, isOn: true));
+					Assert.Equal(!initiallyOn, platformView.Checked);
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn, enabled: false));
+					Assert.Equal(0, trackColorCalls);
+				}
+				finally
+				{
+					SwitchHandler2.Mapper = originalMapper;
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MaterialSwitchHandlerPreservesNativeTrackTintOnIsOnOnlyChange(bool wrapTrackColorMapping) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = SwitchHandler2.Mapper;
+				var mapper = new PropertyMapper<ISwitch, SwitchHandler2>(originalMapper);
+				try
+				{
+					SwitchHandler2.Mapper = mapper;
+					var view = new SwitchStub();
+					var handler = CreateMaterialSwitchHandler(view);
+					var platformView = (MaterialSwitch)handler.PlatformView;
+					var customColor = ContrastingTrackColor(platformView, isOn: true).ToPlatform();
+					using var appTint = global::Android.Content.Res.ColorStateList.ValueOf(customColor);
+					platformView.TrackTintList = appTint;
+					if (wrapTrackColorMapping)
+						mapper.AppendToMapping(nameof(ISwitch.TrackColor), (_, _) => { });
+
+					view.IsOn = true;
+
+					Assert.True(platformView.Checked);
+					Assert.Same(appTint, platformView.TrackTintList);
+					Assert.Equal(customColor.ToArgb(), GetTrackTint(platformView, isOn: true));
+				}
+				finally
+				{
+					SwitchHandler2.Mapper = originalMapper;
+				}
 			});
 
 		[Theory]

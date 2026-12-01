@@ -27,6 +27,8 @@ namespace Microsoft.Maui.Platform
 			public ColorStateList? ThemeTint { get; } = themeTint;
 			public ColorStateList? LastAppliedTint { get; set; } = themeTint;
 			public bool LastMappedIsOn { get; set; } = isOn;
+			public bool UsesStatefulTint { get; set; }
+			public AColor? LastMappedColor { get; set; }
 		}
 
 		// Tracks SwitchCompat instances that have had a custom ThumbColor applied, so the
@@ -55,14 +57,25 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void PrepareTrackTintForToggle(this MSwitch materialSwitch, ISwitch view)
+		internal static void PrepareTrackTintForToggle(this MSwitch materialSwitch, ISwitch view, bool useStatefulTint)
 		{
 			// Prepare only the framework-owned tint. The regular TrackColor notification
 			// still dispatches app mappings, and a native tint supplied by an app is left alone.
 			if (_trackTintStateCache.TryGetValue(materialSwitch, out var tintState) &&
+				tintState.UsesStatefulTint &&
 				tintState.LastMappedIsOn != view.IsOn &&
 				ReferenceEquals(materialSwitch.TrackTintList, tintState.LastAppliedTint))
-				UpdateTrackTint(materialSwitch, view, tintState);
+			{
+				if (useStatefulTint)
+				{
+					UpdateTrackTint(materialSwitch, view, tintState);
+				}
+				else
+				{
+					// A late wrapper may skip the update. Keep the last mapped color, not the incoming state's color.
+					SetSolidTrackTint(materialSwitch, tintState, tintState.LastMappedColor);
+				}
+			}
 		}
 
 		// Custom mappings may not run again when only IsOn changes.
@@ -81,15 +94,18 @@ namespace Microsoft.Maui.Platform
 			// so changing Checked alone doesn't change the color the mapper chose.
 			if (!useStatefulTint)
 			{
-				var trackColor = view.TrackColor;
 				tintState.LastMappedIsOn = view.IsOn;
-				SetTrackTint(materialSwitch, tintState, trackColor is null
-					? tintState.ThemeTint
-					: ColorStateList.ValueOf(trackColor.ToPlatform()));
+				SetSolidTrackTint(materialSwitch, tintState, view.TrackColor?.ToPlatform());
 				return;
 			}
 
 			UpdateTrackTint(materialSwitch, view, tintState);
+		}
+
+		static void SetSolidTrackTint(MSwitch materialSwitch, TrackTintState tintState, AColor? color)
+		{
+			tintState.UsesStatefulTint = false;
+			SetTrackTint(materialSwitch, tintState, color is { } value ? ColorStateList.ValueOf(value) : tintState.ThemeTint);
 		}
 
 		static void UpdateTrackTint(MSwitch materialSwitch, ISwitch view, TrackTintState tintState)
@@ -98,14 +114,16 @@ namespace Microsoft.Maui.Platform
 			var isOn = view.IsOn;
 			var wasOn = tintState.LastMappedIsOn;
 			tintState.LastMappedIsOn = isOn;
+			tintState.UsesStatefulTint = true;
+			tintState.LastMappedColor = view.TrackColor?.ToPlatform();
+			var customTint = tintState.LastMappedColor?.ToArgb();
 			if (defaultTrackTintList is null)
 			{
-				SetTrackTint(materialSwitch, tintState, view.TrackColor?.ToDefaultColorStateList());
+				SetTrackTint(materialSwitch, tintState, customTint is { } value ? ColorStateListExtensions.CreateDefault(value) : null);
 				return;
 			}
 
 			var currentTint = materialSwitch.TrackTintList ?? defaultTrackTintList;
-			var customTint = view.TrackColor?.ToPlatform().ToArgb();
 			var fallback = new AColor(defaultTrackTintList.DefaultColor);
 			var defaultOff = defaultTrackTintList.GetColorForState(s_enabledUnchecked, fallback);
 			var currentOff = currentTint.GetColorForState(s_enabledUnchecked, new AColor(defaultOff));
