@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>Microsoft.Maui.Essentials.UnitTests</AssemblyName>
     <Configurations>Debug;Release</Configurations>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)'=='Debug' ">
@@ -19,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\Essentials\src\Essentials.csproj" />
+    <Compile Include="..\..\src\Email\EmailHelper.windows.cs" Link="EmailHelper.windows.cs" />
   </ItemGroup>
 
 </Project>
