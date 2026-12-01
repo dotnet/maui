@@ -193,6 +193,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ObjectApiAcceptsAssignableReferenceWithoutConversion()
+		{
+			var property = BindableProperty<IReadOnlyList<string>>.Create("Items", typeof(Target));
+			var target = new Target();
+			var items = new[] { "item" };
+
+			target.SetValue((BindableProperty)property, items);
+
+			Assert.Same(items, target.GetValue(property));
+			Assert.Same(items, target.GetValue((BindableProperty)property));
+		}
+
+		[Fact]
 		public void BindingConvertsSourceValue()
 		{
 			var target = new Target { BindingContext = new Source { Number = 4 } };
