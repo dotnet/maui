@@ -21,14 +21,14 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(IMenuFlyoutSubItem.Text)] = MapText,
 			[nameof(IMenuFlyoutItem.KeyboardAccelerators)] = MapKeyboardAccelerators,
+			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 			[nameof(IMenuElement.Source)] = MapSource,
 #endif
 #if MACCATALYST || IOS
+			// IsEnabled replaces native attributes before app Source mappings customize them.
+			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 			[nameof(IMenuElement.Text)] = MapContextText,
 			[nameof(IMenuElement.Source)] = MapContextSource,
-#endif
-#if MACCATALYST || IOS || WINDOWS
-			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 #endif
 		};
 

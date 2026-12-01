@@ -967,6 +967,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeContextMenuKeepsAttributesFromSourceMapping()
+		{
+			var originalMapper = MenuFlyoutItemHandler.Mapper;
+			var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+			mapper.AppendToMapping(nameof(IMenuElement.Source), (handler, _) =>
+				Assert.IsType<UIAction>(handler.PlatformView).Attributes |= UIMenuElementAttributes.Destructive);
+			MenuFlyoutItemHandler.Mapper = mapper;
+			try
+			{
+				SetupBuilder();
+				var label = CreateContextFlyoutTarget();
+				var flyout = new MenuFlyout { new MenuFlyoutItem { Text = "Delete", IsEnabled = false } };
+				FlyoutBase.SetContextFlyout(label, flyout);
+				await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+				{
+					var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+					using var config = interaction.GetConfigurationForMenu();
+					Assert.NotNull(config);
+					var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+					var action = Assert.IsType<UIAction>(Assert.Single(root.Children));
+					Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+					Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Destructive));
+				});
+			}
+			finally
+			{
+				MenuFlyoutItemHandler.Mapper = originalMapper;
+			}
+		}
+
+		[Fact]
 		public async Task FirstNativeContextMenuKeepsPrematerializedItemHandler()
 		{
 			SetupBuilder();
