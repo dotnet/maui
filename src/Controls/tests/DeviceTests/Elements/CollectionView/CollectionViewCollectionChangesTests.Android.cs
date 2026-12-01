@@ -1258,6 +1258,11 @@ namespace Microsoft.Maui.DeviceTests
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset,
 				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
 
+		[Fact]
+		public Task ExplicitScrollToQueuedAppendWinsOverKeepItemsInView() =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
+				(view, appended) => view.ScrollTo(appended, position: ScrollToPosition.Start, animate: false), reachesAppend: true);
+
 		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll, bool reachesAppend)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
