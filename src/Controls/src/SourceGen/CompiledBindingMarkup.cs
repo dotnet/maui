@@ -57,11 +57,11 @@ internal struct CompiledBindingMarkup
 			// MultiBinding uses its effective mode as the default of each proxy property.
 			if (multiBinding.Properties.TryGetValue("Mode", out var modeNode))
 			{
-				switch (modeNode)
+				switch (modeNode is ValueNode { Value: string literalMode } ? literalMode.Trim() : null)
 				{
-					case ValueNode { Value: string mode and ("TwoWay" or "OneWayToSource") }:
+					case string mode and ("TwoWay" or "OneWayToSource"):
 						return $"{mode} (inherited from MultiBinding)";
-					case ValueNode { Value: "Default" }:
+					case "Default":
 						break;
 					default:
 						return null;
@@ -219,8 +219,9 @@ internal struct CompiledBindingMarkup
 		bool isOneTime = false;
 		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
 		{
-			if (modeNode is ValueNode { Value: string mode })
+			if (modeNode is ValueNode { Value: string literalMode })
 			{
+				var mode = literalMode.Trim();
 				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{

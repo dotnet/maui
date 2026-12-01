@@ -604,11 +604,16 @@ $"""
 		Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
 	}
 
-	[Fact]
-	public void BindingToSourceWithoutPublicSetter_ReportsDiagnosticForPropertyElement()
+	[Theory]
+	[InlineData("", "TwoWay (default for Slider.Value)")]
+	[InlineData(" Mode=\" TwoWay \"", "TwoWay")]
+	[InlineData(" Mode=\" OneWayToSource \"", "OneWayToSource")]
+	[InlineData(" Mode=\" Default \"", "TwoWay (default for Slider.Value)")]
+	[InlineData(" Mode=\" OneWay \"", null)]
+	public void BindingToSourceWithoutPublicSetter_ReportsDiagnosticForPropertyElement(string modeAttribute, string? expectedMode)
 	{
 		var xaml =
-"""
+$$"""
 <?xml version="1.0" encoding="UTF-8"?>
 <ContentPage
 	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -618,7 +623,7 @@ $"""
 	x:DataType="test:ViewModel">
 	<Slider>
 		<Slider.Value>
-			<Binding Path="Progress" />
+			<Binding Path="Progress"{{modeAttribute}} />
 		</Slider.Value>
 	</Slider>
 </ContentPage>
@@ -626,10 +631,13 @@ $"""
 
 		var compilation = CreateMauiCompilation()
 			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: TestContext.Current.CancellationToken));
-		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml), assertNoCompilationErrors: false);
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 
-		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046");
-		Assert.Contains("TwoWay (default for Slider.Value)", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		if (expectedMode is not null)
+			Assert.Contains($"the {expectedMode} binding", Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046").GetMessage(), StringComparison.Ordinal);
+		else
+			Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2046");
 	}
 
 	[Fact]
@@ -675,6 +683,10 @@ public class CustomView : View
 	[InlineData("Entry", "", " Mode=\"Default\"", true, "TwoWay (default for Entry.Text)")]
 	[InlineData("Entry", " Mode=\"OneWay\"", "", false, null)]
 	[InlineData("Label", " Mode=\"TwoWay\"", " Mode=\"OneWay\"", true, null)]
+	[InlineData("Label", " Mode=\" TwoWay \"", " Mode=\" Default \"", false, "TwoWay (inherited from MultiBinding)")]
+	[InlineData("Label", " Mode=\" OneWayToSource \"", "", false, "OneWayToSource (inherited from MultiBinding)")]
+	[InlineData("Entry", " Mode=\" Default \"", "", false, "TwoWay (default for Entry.Text)")]
+	[InlineData("Entry", " Mode=\" OneWay \"", "", false, null)]
 	public void BindingToSourceWithoutPublicSetter_MultiBindingUsesEffectiveMode(
 		string target, string outerMode, string childMode, bool explicitCollection, string? expectedMode)
 	{
