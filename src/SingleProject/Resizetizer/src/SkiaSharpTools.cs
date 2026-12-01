@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Resizetizer
 
 		public FileRetryPolicy RetryPolicy { get; set; } = FileRetryPolicy.Default;
 
-		public void Resize(DpiPath dpi, string destination, double additionalScale = 1.0, bool dpiSizeIsAbsolute = false)
+		public void Resize(DpiPath dpi, string destination, double additionalScale = 1.0, bool dpiSizeIsAbsolute = false, bool losslessWebP = false)
 		{
 			var sw = new Stopwatch();
 			sw.Start();
@@ -95,7 +95,15 @@ namespace Microsoft.Maui.Resizetizer
 			using (var tempBitmap = new SKBitmap(canvasSize.Width, canvasSize.Height))
 			{
 				Draw(tempBitmap, additionalScale, originalSize, scale, scaledSize);
-				Save(destination, tempBitmap);
+				if (losslessWebP)
+				{
+					var webp = EncodeLosslessWebP(tempBitmap);
+					Save(destination, stream => stream.Write(webp, 0, webp.Length));
+				}
+				else
+				{
+					Save(destination, stream => tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100));
+				}
 			}
 
 			sw.Stop();
@@ -172,7 +180,47 @@ namespace Microsoft.Maui.Resizetizer
 			DrawUnscaled(canvas, scale);
 		}
 
-		void Save(string destination, SKBitmap tempBitmap)
+		// The managed encoder needs tens of bytes of working memory per pixel, so very large images use
+		// SkiaSharp's faster (but less effective) lossless WebP encoder instead.
+		internal const int MaxManagedWebPPixels = 2048 * 2048;
+
+		internal static byte[] EncodeLosslessWebP(SKBitmap bitmap)
+		{
+			using var source = bitmap.PeekPixels();
+			var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+			var pixels = new uint[info.Width * info.Height];
+			var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+			try
+			{
+				if (!source.ReadPixels(info, handle.AddrOfPinnedObject(), info.RowBytes, 0, 0))
+					throw new InvalidOperationException("Unable to read the image pixels.");
+
+				if ((long)info.Width * info.Height > MaxManagedWebPPixels)
+				{
+					using var pixmap = new SKPixmap(info, handle.AddrOfPinnedObject());
+					using var data = pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 100));
+					return data.ToArray();
+				}
+			}
+			finally
+			{
+				handle.Free();
+			}
+
+			// On little-endian platforms, BGRA bytes read as 0xAARRGGBB values.
+			if (!BitConverter.IsLittleEndian)
+			{
+				for (var i = 0; i < pixels.Length; i++)
+				{
+					var p = pixels[i];
+					pixels[i] = (p >> 24) | ((p >> 8) & 0xff00) | ((p << 8) & 0xff0000) | (p << 24);
+				}
+			}
+
+			return WebPLosslessEncoder.Encode(pixels, info.Width, info.Height);
+		}
+
+		void Save(string destination, Action<Stream> write)
 		{
 			int attempt = 0;
 			AbsolutePath file = new(destination);
@@ -183,7 +231,7 @@ namespace Microsoft.Maui.Resizetizer
 				try
 				{
 					using var stream = File.Create(file);
-					tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+					write(stream);
 					return;
 				}
 				catch (Exception ex)

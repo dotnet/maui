@@ -27,6 +27,11 @@ namespace Microsoft.Maui.Resizetizer
 
 		public string InputsFile { get; set; }
 
+		/// <summary>
+		/// Gets or sets whether Android images that are rasterized to PNG are written as lossless WebP instead.
+		/// </summary>
+		public bool UseLosslessWebP { get; set; }
+
 		public ITaskItem[] Images { get; set; }
 
 		[Output]
@@ -251,7 +256,7 @@ namespace Microsoft.Maui.Resizetizer
 
 		void ProcessImageResize(ResizeImageInfo img, DpiPath[] dpis, ConcurrentBag<ResizedImageInfo> resizedImages)
 		{
-			var resizer = new Resizer(img, intermediateOutputPath, this) { RetryPolicy = retryPolicy };
+			var resizer = new Resizer(img, intermediateOutputPath, this) { RetryPolicy = retryPolicy, UseLosslessWebP = ShouldUseLosslessWebP };
 
 			foreach (var dpi in dpis)
 			{
@@ -266,7 +271,7 @@ namespace Microsoft.Maui.Resizetizer
 
 		void ProcessImageCopy(ResizeImageInfo img, DpiPath originalScaleDpi, ConcurrentBag<ResizedImageInfo> resizedImages)
 		{
-			var resizer = new Resizer(img, intermediateOutputPath, this) { RetryPolicy = retryPolicy };
+			var resizer = new Resizer(img, intermediateOutputPath, this) { RetryPolicy = retryPolicy, UseLosslessWebP = ShouldUseLosslessWebP };
 
 			LogDebugMessage($"Copying {img.Filename}");
 
@@ -275,6 +280,9 @@ namespace Microsoft.Maui.Resizetizer
 
 			LogDebugMessage($"Copied {img.Filename}");
 		}
+
+		bool ShouldUseLosslessWebP =>
+			UseLosslessWebP && string.Equals(PlatformType, "android", StringComparison.OrdinalIgnoreCase);
 
 		void ILogger.Log(string message)
 		{
