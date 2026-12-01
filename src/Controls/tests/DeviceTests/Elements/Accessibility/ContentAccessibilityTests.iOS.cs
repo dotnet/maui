@@ -246,6 +246,31 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AccessibilityActivateCallbackRespectsBorderExclusion()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var tap = new TapGestureRecognizer();
+		int taps = 0;
+		tap.Tapped += (_, _) => taps++;
+		border.GestureRecognizers.Add(tap);
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AutomationProperties.SetIsInAccessibleTree(border, false);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(0, taps);
+
+			border.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(1, taps);
+		});
+	}
+
+	[Fact]
 	public async Task DescendantChangePreservesAppSemanticsMapperRole()
 	{
 		var button = new Button { Text = "Child action" };
