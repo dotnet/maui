@@ -234,7 +234,7 @@ static class GeneratedBindablePropertyDeclarations
 		return target switch
 		{
 			INamedTypeSymbol host when contract.IsAttached => CreateStub(host, attribute, contract, reporter, semanticModel.Compilation),
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor when contract.IsAttached => CreateStub(constructor.ContainingType, attribute, contract, reporter, semanticModel.Compilation),
+			IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } constructor when contract.IsAttached => CreateStub(constructor.ContainingType, attribute, contract, reporter, semanticModel.Compilation),
 			IPropertySymbol property when !contract.IsAttached => CreateStub(property.ContainingType, attribute, contract, reporter, semanticModel.Compilation, property),
 			_ => null,
 		};

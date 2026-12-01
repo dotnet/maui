@@ -1097,6 +1097,28 @@ namespace Test
 	}
 
 	[Fact]
+	public void AttachedProperty_AttributeOnStaticConstructor_IsResolved()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes(
+"""
+<VerticalStackLayout>
+    <Label local:Emphasis.Level="3" />
+    <Label local:Emphasis.Level="{Binding Number}" />
+</VerticalStackLayout>
+""", HostsWith("""
+	public static partial class Emphasis
+	{
+		[Acme.Attached<int>("Level")]
+		static Emphasis() { }
+	}
+"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+		Assert.Contains("SetBinding(global::Test.Emphasis.LevelProperty,", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void AttachedProperty_AttributeOnPrimaryConstructor_IsResolved()
 	{
 		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
