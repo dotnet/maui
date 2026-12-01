@@ -418,7 +418,9 @@ internal class KnownMarkups
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
 			// 4. An omitted or explicitly null source uses the binding context at runtime and
-			//    can use inherited x:DataType. Other unresolved sources need binding-local x:DataType.
+			//    can use inherited x:DataType. Other unresolved explicit sources (such as
+			//    {StaticResource}, {x:Static}, or a literal) need binding-local x:DataType;
+			//    otherwise fall back to a string-based Binding.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
