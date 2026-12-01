@@ -11,7 +11,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		public override string Issue => "OnNavigating wrong target when tapping the same tab";
 
 		[Test]
-		[Category(UITestCategories.Navigation)]
+		[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 		public void NavigatingEventFired()
 		{
 			App.WaitForElement("HomePageButton");
@@ -20,6 +20,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.TapTab("Home"); // Tapping already selected tab triggers OnNavigating, which cancels pop-to-root
 			App.WaitForElement("DetailsPageLabel");
 			App.WaitForNoElement("HomePageLabel");
+			Assert.That(App.WaitForElement("CanceledReselection").GetText(), Is.EqualTo("1: //HomeRoot/CancelDetail -> //HomeRoot"));
 		}
 	}
 }
