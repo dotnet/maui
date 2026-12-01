@@ -150,41 +150,84 @@ namespace Microsoft.Maui.DeviceTests
 
 			if (material)
 			{
-				var handler = await CreateHandlerAsync<PickerHandler2>(picker);
-				await InvokeOnMainThreadAsync(() => AssertClearButton(picker, handler.PlatformView.Picker, rtl));
+				_ = await CreateHandlerAsync<PickerHandler2>(picker);
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker,
+					handler => AssertClearButton(picker, handler.PlatformView.Picker, rtl));
 			}
 			else
 			{
-				var handler = await CreateHandlerAsync<PickerHandler>(picker);
-				await InvokeOnMainThreadAsync(() => AssertClearButton(picker, handler.PlatformView, rtl));
+				_ = await CreateHandlerAsync<PickerHandler>(picker);
+				await CreateHandlerAndAddToWindow<PickerHandler>(picker,
+					handler => AssertClearButton(picker, handler.PlatformView, rtl));
 			}
 		}
 
-		static void AssertClearButton(Picker picker, AppCompatEditText platformPicker, bool rtl)
+		static async Task AssertClearButton(Picker picker, AppCompatEditText platformPicker, bool rtl)
 		{
 			platformPicker.LayoutDirection = rtl ? LayoutDirection.Rtl : LayoutDirection.Ltr;
 			platformPicker.Layout(0, 0, 400, 100);
 			Assert.NotNull(platformPicker.GetCompoundDrawablesRelative()[2]);
-			var clicks = 0;
-			platformPicker.Click += (_, _) => clicks++;
 			var x = rtl ? 1 : platformPicker.Width - 1;
-			using var down = MotionEvent.Obtain(0, 0, MotionEventActions.Down, x, 50, 0);
-			using var up = MotionEvent.Obtain(0, 1, MotionEventActions.Up, x, 50, 0);
+			// Add after attachment to exercise the listener order from the regression.
+			picker.GestureRecognizers.Add(new PointerGestureRecognizer());
+			var opened = 0;
+			picker.Opened += (_, _) => opened++;
+			long downTime = 0;
 
-			platformPicker.DispatchTouchEvent(down);
-			platformPicker.DispatchTouchEvent(up);
+			SendTouch(MotionEventActions.Down, x);
+			SendTouch(MotionEventActions.Cancel, x);
+			Assert.Equal(1, picker.SelectedIndex);
+			SendTouch(MotionEventActions.Down, x);
+			// Leave the native view and return before UP: neither a clear nor a click
+			// should be produced, even though DOWN and UP have identical coordinates.
+			SendTouch(MotionEventActions.Move, x, -platformPicker.Height);
+			SendTouch(MotionEventActions.Up, x);
+			Assert.Equal(1, picker.SelectedIndex);
 
+			SendTap(x);
 			Assert.Equal(-1, picker.SelectedIndex);
 			Assert.Null(picker.SelectedItem);
 			Assert.False(picker.IsOpen);
-			Assert.Equal(0, clicks);
 			Assert.Null(platformPicker.GetCompoundDrawablesRelative()[2]);
 
 			picker.SelectedIndex = 0;
 			Assert.NotNull(platformPicker.GetCompoundDrawablesRelative()[2]);
-			picker.IsClearButtonVisible = false;
-			Assert.Null(platformPicker.GetCompoundDrawablesRelative()[2]);
-			Assert.Equal(0, picker.SelectedIndex);
+			try
+			{
+				SendTap(platformPicker.Width / 2);
+				await AssertHelpers.AssertEventually(() => picker.IsOpen);
+				Assert.Equal(1, opened);
+				Assert.Equal(0, picker.SelectedIndex);
+				picker.IsOpen = false;
+				await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+
+				picker.GestureRecognizers.Clear();
+				picker.IsClearButtonVisible = false;
+				Assert.Null(platformPicker.GetCompoundDrawablesRelative()[2]);
+				SendTap(platformPicker.Width / 2);
+				await AssertHelpers.AssertEventually(() => picker.IsOpen);
+				Assert.Equal(2, opened);
+				Assert.Equal(0, picker.SelectedIndex);
+			}
+			finally
+			{
+				picker.IsOpen = false;
+			}
+
+			void SendTap(float touchX)
+			{
+				SendTouch(MotionEventActions.Down, touchX);
+				SendTouch(MotionEventActions.Up, touchX);
+			}
+
+			void SendTouch(MotionEventActions action, float touchX, float touchY = 50)
+			{
+				var now = Android.OS.SystemClock.UptimeMillis();
+				if (action == MotionEventActions.Down)
+					downTime = now;
+				using var motion = MotionEvent.Obtain(downTime, now, action, touchX, touchY, 0);
+				platformPicker.DispatchTouchEvent(motion);
+			}
 		}
 
 		[Fact]
