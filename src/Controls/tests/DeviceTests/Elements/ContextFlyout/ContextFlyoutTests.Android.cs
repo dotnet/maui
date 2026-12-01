@@ -281,6 +281,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+#pragma warning disable CS0618 // Frame remains supported through its compatibility renderer.
+		public async Task ProgrammaticPopupClosesWhenFrameRendererDisconnects()
+		{
+			SetupBuilder(handlers => handlers.AddHandler<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>());
+			var frame = new Frame { WidthRequest = 150, HeightRequest = 50 };
+			FlyoutBase.SetContextFlyout(frame, new MenuFlyout { new MenuFlyoutItem { Text = "Action" } });
+			await CreateHandlerAndAddToWindow<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame, async renderer =>
+			{
+				AView target = renderer;
+				try
+				{
+					FlyoutBase.ShowContextFlyout(frame);
+					using var popupHelper = GetPopupHelper(GetProgrammaticPopup(target));
+					await AssertEventually(() => IsPopupHelperShowing(popupHelper));
+
+					((IElementHandler)renderer).DisconnectHandler();
+
+					Assert.True(target.IsAttachedToWindow);
+					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+					await AssertEventually(() => !IsPopupHelperShowing(popupHelper));
+				}
+				finally
+				{
+					MauiContextMenu.Remove(target);
+				}
+			});
+		}
+#pragma warning restore CS0618
+
 		class ContextFlyoutRendererTarget : View
 		{
 		}
