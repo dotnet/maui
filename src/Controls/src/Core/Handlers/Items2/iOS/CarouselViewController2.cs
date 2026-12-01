@@ -769,7 +769,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void UpdateLoop()
 		{
-			if (token.IsCancellationRequested || !InitialPositionSet)
+			if (!InitialPositionSet)
 			{
 				return;
 			}
@@ -1030,7 +1030,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						MainThread.BeginInvokeOnMainThread(() =>
 						{
 							// Re-validate state after the delay to avoid operating on stale or disposed views
-							if (!InitialPositionSet)
+							if (token.IsCancellationRequested || !InitialPositionSet)
 							{
 								return;
 							}
