@@ -547,4 +547,111 @@ public class User
 		Assert.NotNull(diagnostic);
 		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
 	}
+
+	// https://github.com/dotnet/maui/issues/26649
+	[Theory]
+	[InlineData("SomeText", "TwoWay", true)]
+	[InlineData("SomeText", "OneWayToSource", true)]
+	[InlineData("ReadOnlyText", "TwoWay", true)]
+	[InlineData("InitText", "TwoWay", true)]
+	[InlineData("User.Name", "TwoWay", true)]
+	[InlineData("SomeText", "OneWay", false)]
+	[InlineData("SomeText", "OneTime", false)]
+	[InlineData("SomeText", "Default", false)]
+	[InlineData("SomeText", null, false)]
+	[InlineData("WritableText", "TwoWay", false)]
+	[InlineData(".", "TwoWay", false)]
+	[InlineData("User.Email", "OneWayToSource", false)]
+	public void BindingToSourceWithoutPublicSetter_ReportsDiagnostic(string path, string? mode, bool expectDiagnostic)
+	{
+		var modeAttribute = mode is null ? "" : $", Mode={mode}";
+		var xaml =
+$"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:ViewModel">
+	<Editor Text="{"{"}Binding {path}{modeAttribute}{"}"}" />
+</ContentPage>
+""";
+
+		var csharp =
+"""
+namespace Test;
+
+public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
+
+public class ViewModel
+{
+	public string SomeText { get; private set; } = string.Empty;
+	public string ReadOnlyText => string.Empty;
+	public string InitText { get; init; } = string.Empty;
+	public string WritableText { get; set; } = string.Empty;
+	public User User { get; } = new User();
+}
+
+public class User
+{
+	public string Name { get; internal set; } = string.Empty;
+	public string Email { get; set; } = string.Empty;
+}
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(csharp, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml), assertNoCompilationErrors: false);
+
+		var diagnostics = result.Diagnostics.Where(d => d.Id == "MAUIG2046").ToArray();
+		if (!expectDiagnostic)
+		{
+			Assert.Empty(diagnostics);
+			return;
+		}
+
+		var diagnostic = Assert.Single(diagnostics);
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		var message = diagnostic.GetMessage();
+		Assert.Contains(path, message, StringComparison.Ordinal);
+		Assert.Contains("Test.ViewModel", message, StringComparison.Ordinal);
+		Assert.Contains(mode!, message, StringComparison.Ordinal);
+		Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
+	}
+
+	[Fact]
+	public void BindingToSourceWithoutPublicSetter_RespectsNoWarn()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:ViewModel">
+	<Editor Text="{Binding SomeText, Mode=TwoWay}" />
+</ContentPage>
+""";
+
+		var csharp =
+"""
+namespace Test;
+
+public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
+
+public class ViewModel
+{
+	public string SomeText { get; private set; } = string.Empty;
+}
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(csharp, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml, NoWarn: "MAUIG2046"), assertNoCompilationErrors: false);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2046");
+	}
 }

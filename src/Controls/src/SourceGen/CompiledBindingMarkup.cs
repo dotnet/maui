@@ -122,6 +122,13 @@ internal struct CompiledBindingMarkup
 					"OneTime" => false,
 					_ => true, // unknown mode, be safe and generate the setter
 				};
+
+				// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
+				var trimmedPath = _path.Trim('.', ' ');
+				if (!binding.SetterOptions.IsWritable && trimmedPath.Length > 0 && mode is "TwoWay" or "OneWayToSource")
+				{
+					_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingSourceNotWritable, GetLocation(_node), trimmedPath, sourceType.ToFQDisplayString(), mode));
+				}
 			}
 			else
 			{
