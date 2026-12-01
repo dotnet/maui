@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -43,6 +44,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
+	ItemActivationOverride _itemInvokedOverride;
 	Action<int>? _containerPreparedHandler;
 	UI.Xaml.Input.KeyEventHandler? _keyDownHandler;
 
@@ -109,7 +111,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
-		handler.UpdateItemInvokedEnabled();
 		handler.UpdatePlatformSelection();
 		handler.UpdateMultiSelectContentMargin();
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
@@ -128,7 +129,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is null || ItemsView is null)
 			return;
 
-		PlatformView.IsItemInvokedEnabled = ItemsView.IsItemTapEnabled;
+		_itemInvokedOverride.Update(PlatformView, WItemsView.IsItemInvokedEnabledProperty, ItemsView.IsItemTapEnabled);
 	}
 
 	// The rows shown by the platform view, indexed like its item containers (see UpdatePlatformSelection)
@@ -447,6 +448,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		platformView.SelectionChanged -= PlatformSelectionChanged;
 		platformView.ItemInvoked -= PlatformItemInvoked;
+		_itemInvokedOverride.Update(platformView, WItemsView.IsItemInvokedEnabledProperty, false);
 		platformView.Tapped -= PlatformTapped;
 		platformView.DoubleTapped -= PlatformDoubleTapped;
 		if (_keyDownHandler is not null)

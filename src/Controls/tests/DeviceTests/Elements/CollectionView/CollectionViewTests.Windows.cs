@@ -23,6 +23,96 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task ItemTappedRestoresNativeActivationSetting(bool useItems2)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				IElementHandler handler = useItems2
+					? CreateHandler<NativeInvokedCollectionViewHandler>(collectionView)
+					: CreateHandler<NativeClickCollectionViewHandler>(collectionView);
+				var platformView = Assert.IsAssignableFrom<FrameworkElement>(handler.PlatformView);
+				var property = useItems2
+					? UI.Xaml.Controls.ItemsView.IsItemInvokedEnabledProperty
+					: UI.Xaml.Controls.ListViewBase.IsItemClickEnabledProperty;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				var replacementBinding = new UI.Xaml.Data.Binding { Source = true };
+
+				try
+				{
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.SelectionMode = SelectionMode.Single;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+
+					platformView.ClearValue(property);
+					var nativeDefault = platformView.GetValue(property);
+					collectionView.ItemTappedCommand = new Command(() => { });
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTappedCommand = null;
+					Assert.Equal(DependencyProperty.UnsetValue, platformView.ReadLocalValue(property));
+					Assert.Equal(nativeDefault, platformView.GetValue(property));
+
+					var nativeBinding = new UI.Xaml.Data.Binding { Source = false };
+					platformView.SetBinding(property, nativeBinding);
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(nativeBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+					Assert.False(Assert.IsType<bool>(platformView.GetValue(property)));
+
+					collectionView.ItemTapped += OnItemTapped;
+					platformView.SetBinding(property, replacementBinding);
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+
+					collectionView.ItemTapped += OnItemTapped;
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+
+				Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+				Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+			});
+		}
+
+		sealed class NativeClickCollectionViewHandler : CollectionViewHandler
+		{
+			public NativeClickCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ListViewBase CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemClickEnabled = true;
+				return platformView;
+			}
+		}
+
+		sealed class NativeInvokedCollectionViewHandler : CollectionViewHandler2
+		{
+			public NativeInvokedCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ItemsView CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemInvokedEnabled = true;
+				return platformView;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task LegacyGridLayoutReplacementUpdatesPanelAndSubscription(bool useItemTemplate)
 		{
 			SetupBuilder();

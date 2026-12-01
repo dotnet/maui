@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		bool _ignorePlatformSelectionChange;
 		bool _ignoreVirtualSelectionChange;
+		ItemActivationOverride _itemClickOverride;
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
@@ -53,6 +54,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				oldListViewBase.SelectionChanged -= PlatformSelectionChanged;
 				oldListViewBase.ItemClick -= PlatformItemClick;
+				_itemClickOverride.Update(oldListViewBase, ListViewBase.IsItemClickEnabledProperty, false);
 				oldListViewBase.ClearValue(ListViewBase.SelectionModeProperty);
 			}
 
@@ -80,13 +82,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ListViewBase is ListViewBase listViewBase)
 			{
-				listViewBase.IsItemClickEnabled = itemsView.IsItemTapEnabled;
+				_itemClickOverride.Update(listViewBase, ListViewBase.IsItemClickEnabledProperty, itemsView.IsItemTapEnabled);
 			}
 		}
 
 		void PlatformItemClick(object sender, ItemClickEventArgs args)
 		{
-			if (ItemsView is not SelectableItemsView itemsView || sender is not ListViewBase listViewBase ||
+			if (ItemsView is not SelectableItemsView itemsView || !itemsView.IsItemTapEnabled || sender is not ListViewBase listViewBase ||
 				args.ClickedItem is GroupFooterItemTemplateContext)
 			{
 				return;
