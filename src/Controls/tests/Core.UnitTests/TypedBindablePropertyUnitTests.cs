@@ -453,6 +453,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void CompiledBindingWithFallbackUsesFallbackOnMatchingTypedTarget()
+		{
+			var target = new Target { BindingContext = new Source() };
+			target.SetBinding(Target.TextProperty, new TypedBinding<Source, string>(static _ => (null, false), null, null)
+			{
+				FallbackValue = "fallback"
+			});
+			Assert.Equal("fallback", target.Text);
+		}
+
+		[Fact]
+		public void CompiledBindingWithTargetNullValueReplacesNullOnMatchingTypedTarget()
+		{
+			var target = new Target { BindingContext = new Source() };
+			target.SetBinding(Target.TextProperty, new TypedBinding<Source, string>(static _ => (null, true), null, null)
+			{
+				TargetNullValue = "replacement"
+			});
+			Assert.Equal("replacement", target.Text);
+		}
+
+		[Fact]
+		public void CompiledBindingWithStringFormatFormatsMatchingTypedTarget()
+		{
+			var target = new Target { BindingContext = new Source() };
+			target.SetBinding(Target.TextProperty, new TypedBinding<Source, string>(static _ => ("value", true), null, null)
+			{
+				StringFormat = "formatted: {0}"
+			});
+			Assert.Equal("formatted: value", target.Text);
+		}
+
+		[Fact]
 		public void BuiltInPropertyStillConvertsObjectValues()
 		{
 			var label = new Label();
