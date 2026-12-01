@@ -200,8 +200,126 @@ public class MemorySafetyRulesTests
 		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	}
 
-	// The caller discharges the member's obligation in its own unsafe block, which must not carry over to generated code.
-	static string CreateUnsafeMemberSource(string member, string path) => $$"""
+	[Theory]
+	[InlineData("private unsafe string _value = \"\";", "unsafe(sc._value)", "BindingMode.OneWay")]
+	[InlineData("private unsafe string Value { get; set; } = \"\";", "unsafe(sc.Value)", "BindingMode.TwoWay")]
+	[InlineData("private string Value { get; unsafe set; } = \"\";", "unsafe(sc.Value)", "BindingMode.TwoWay")]
+	[InlineData("public string Value { get; unsafe set; } = \"\";", "unsafe(sc.Value)", "BindingMode.OneWayToSource")]
+	[InlineData("public unsafe string this[int index] { get => \"\"; set { } }", "unsafe(sc[0])", "BindingMode.TwoWay")]
+	[InlineData("public MySourceClass? Child; public unsafe string Value = \"\";", "unsafe(sc.Child?.Value)", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; } public ChildData Child { unsafe get; set; } = new();", "unsafe(sc.Child.Name)", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; } public ChildData? Child { unsafe get; set; } = new();", "unsafe(sc.Child?.Name)", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; } public unsafe ChildData this[int i] => new();", "unsafe(sc[0].Name)", "BindingMode.TwoWay")]
+	[InlineData("public struct ChildData { public string Name { get; set; } } public ChildData Child { get; unsafe set; }", "unsafe(sc.Child).Name", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; } public unsafe ChildData? Child = new();", "unsafe(sc.Child)?.Name", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public unsafe string Name = \"\"; } public unsafe ChildData Child = new();", "unsafe(unsafe(sc.Child).Name)", "BindingMode.TwoWay")]
+	[InlineData("public class ChildData { public unsafe string Name = \"\"; } public unsafe ChildData Child = new();", "(object)unsafe(sc.Child.Name)", "BindingMode.OneWay")]
+	public void UnsafeExpressionAcceptsObligationsForGeneratedBinding(string member, string path, string mode)
+	{
+		foreach (var method in new[] { "SetBinding", "BindingBase.Create" })
+		{
+			var source = CreateUnsafeMemberSource(member, path, method, mode, unsafeBlock: false);
+			var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+			Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+			Assert.Empty(result.SourceGeneratorDiagnostics);
+			Assert.True(result.Binding?.AcceptsUnsafeContextObligations);
+			var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+			Assert.Contains("unsafe" + Environment.NewLine, code, StringComparison.Ordinal);
+			Assert.DoesNotContain("safe extern", code.Replace("unsafe extern", "", StringComparison.Ordinal), StringComparison.Ordinal);
+			Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		}
+	}
+
+	[Fact]
+	public void UnsafeExpressionDeclaresUnsafeExternAccessors()
+	{
+		var source = CreateUnsafeMemberSource("private string Value { get; unsafe set; } = \"\";", "unsafe(sc.Value)", mode: "BindingMode.TwoWay", unsafeBlock: false);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Contains("static unsafe extern void SetUnsafeProperty_Value(", SourceGenHelpers.GetGeneratedBindingSource(result), StringComparison.Ordinal);
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	// Only members lexically inside unsafe(...) are accepted; the generated setter still writes the uncovered member.
+	[Theory]
+	[InlineData("public class ChildData { public string Name { get; unsafe set; } = \"\"; } public unsafe ChildData Child = new();", "unsafe(sc.Child).Name")]
+	[InlineData("public class ChildData { public string Name { get; unsafe set; } = \"\"; } public unsafe ChildData? Child = new();", "unsafe(sc.Child)?.Name")]
+	public void UnsafeExpressionDoesNotCoverMembersOutsideIt(string member, string path)
+	{
+		var source = CreateUnsafeMemberSource(member, path, mode: "BindingMode.TwoWay", unsafeBlock: false);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Equal("BSG0012", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void UnsafeExpressionAroundSafeMembersKeepsSafeBinding()
+	{
+		var source = CreateUnsafeMemberSource("private string Value { get; set; } = \"\";", "unsafe(sc.Value)", mode: "BindingMode.TwoWay", unsafeBlock: false);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.False(result.Binding?.AcceptsUnsafeContextObligations);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("static safe extern void SetUnsafeProperty_Value(", code, StringComparison.Ordinal);
+		Assert.DoesNotContain("unsafe" + Environment.NewLine, code, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Fact]
+	public void UnsafeExpressionWithLegacyRulesMatchesPlainBinding()
+	{
+		const string member = "private unsafe string Value { get; set; } = \"\";";
+		var unsafeResult = SourceGenHelpers.RunWithMemorySafetyRules(
+			CreateUnsafeMemberSource(member, "unsafe(sc.Value)", mode: "BindingMode.TwoWay", unsafeBlock: false), updatedMemorySafetyRules: false, allowUnsafe: true);
+		var plainResult = SourceGenHelpers.RunWithMemorySafetyRules(
+			CreateUnsafeMemberSource(member, "sc.Value", mode: "BindingMode.TwoWay", unsafeBlock: false), updatedMemorySafetyRules: false, allowUnsafe: true);
+
+		Assert.DoesNotContain(unsafeResult.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(unsafeResult.SourceGeneratorDiagnostics);
+		Assert.False(unsafeResult.Binding?.AcceptsUnsafeContextObligations);
+		Assert.Equal(plainResult.Binding?.Path, unsafeResult.Binding?.Path);
+		Assert.Equal(plainResult.Binding?.SetterOptions, unsafeResult.Binding?.SetterOptions);
+		Assert.Equal(WithoutLocations(SourceGenHelpers.GetGeneratedBindingSource(plainResult)), WithoutLocations(SourceGenHelpers.GetGeneratedBindingSource(unsafeResult)));
+		Assert.DoesNotContain(unsafeResult.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Fact]
+	public void UnsafeExpressionWithoutUnsafeCodeDoesNotGenerateBinding()
+	{
+		var source = CreateUnsafeMemberSource("public unsafe string Value = \"\";", "unsafe(sc.Value)", unsafeBlock: false);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: false);
+
+		// The caller's own unsafe(...) expression fails to compile without AllowUnsafeBlocks (CS0227).
+		Assert.Contains(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Id == "CS0227");
+		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("public struct ChildData { public string Name { get; set; } } private readonly ChildData _child;", "unsafe(sc._child.Name)")]
+	[InlineData("public struct ChildData { public string Name { get; unsafe set; } } private readonly ChildData _child;", "unsafe(sc._child.Name)")]
+	public void UnsafeExpressionNeverWritesThroughReadOnlyValueTypeField(string member, string path)
+	{
+		var source = CreateUnsafeMemberSource(member, path, mode: "BindingMode.TwoWay", unsafeBlock: false);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.False(result.Binding?.SetterOptions.IsWritable);
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	// The interceptable location encodes a checksum of the caller's source.
+	static string WithoutLocations(string code)
+		=> string.Join(Environment.NewLine, code.Split(Environment.NewLine).Where(line => !line.Contains("InterceptsLocationAttribute(1,", StringComparison.Ordinal)));
+
+	// By default, the caller discharges the member's obligation in its own unsafe block, which must not carry over to
+	// generated code.
+	static string CreateUnsafeMemberSource(string member, string path, string method = "SetBinding", string? mode = null, bool unsafeBlock = true) => $$"""
 		using Microsoft.Maui.Controls;
 
 		namespace MyNamespace
@@ -213,9 +331,9 @@ public class MemorySafetyRulesTests
 				public void SetBinding()
 				{
 					var label = new Label();
-					unsafe
+					{{(unsafeBlock ? "unsafe" : "")}}
 					{
-						label.SetBinding(Label.TextProperty, static (MySourceClass sc) => {{path}});
+						{{(method == "SetBinding" ? "label.SetBinding(Label.TextProperty, " : $"_ = {method}(")}}static (MySourceClass sc) => {{path}}{{(mode is null ? "" : ", " + mode)}});
 					}
 				}
 			}

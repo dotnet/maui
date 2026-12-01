@@ -305,6 +305,20 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
+			if (unsafeBody)
+			{
+				AppendLines("""
+					// SAFETY: Every member in the path that requires an unsafe context is inside an unsafe(...) expression
+					// in the caller's getter lambda (BSG0012 enforces this), so the caller accepted the obligations of
+					// reading and writing those members whenever the binding is applied, the source changes or the target
+					// pushes a value back.
+					unsafe
+					{
+					""");
+				Indent();
+			}
+
 			// Initialize setter
 			AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
@@ -367,6 +381,12 @@ public static class BindingCodeWriter
 			}
 
 			AppendUnsafeAccessors(binding, subscriberPrefixLength);
+
+			if (unsafeBody)
+			{
+				Unindent();
+				AppendLine('}');
+			}
 
 			Unindent();
 			AppendLine('}');
@@ -628,6 +648,13 @@ public static class BindingCodeWriter
 					// Members that require an unsafe context are rejected (BSG0012), so no caller obligation is bypassed.
 					""");
 			}
+			else if (mode == UnsafeAccessorDeclarationMode.Unsafe)
+			{
+				AppendLines("""
+					// The accessor is marked unsafe because it may reach a member that requires an unsafe context. It is
+					// only called from this unsafe block, whose obligations the caller accepted with unsafe(...).
+					""");
+			}
 		}
 
 		private static string GetExternModifiers(UnsafeAccessorDeclarationMode mode)
@@ -635,6 +662,7 @@ public static class BindingCodeWriter
 			{
 				UnsafeAccessorDeclarationMode.Legacy => "extern",
 				UnsafeAccessorDeclarationMode.Safe => "safe extern",
+				UnsafeAccessorDeclarationMode.Unsafe => "unsafe extern",
 				_ => throw new ArgumentOutOfRangeException(nameof(mode)),
 			};
 
