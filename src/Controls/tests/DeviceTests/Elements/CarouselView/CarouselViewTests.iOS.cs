@@ -114,11 +114,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, ScrollToPosition.Center, false, 3)]
-		[InlineData(true, ScrollToPosition.Start, false, 3)]
-		[InlineData(false, ScrollToPosition.Center, true, 1)]
-		[InlineData(false, ScrollToPosition.Start, true, 3)]
-		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(bool scrollToItem, ScrollToPosition alignment, bool loop, int target)
+		// Non-looping requests use the vertical collection, while looping requests use the horizontal paging axis.
+		[InlineData(false, ScrollToPosition.Center, false, 3, UICollectionViewScrollPosition.CenteredVertically)]
+		[InlineData(true, ScrollToPosition.Start, false, 3, UICollectionViewScrollPosition.Top)]
+		[InlineData(false, ScrollToPosition.Center, true, 1, UICollectionViewScrollPosition.CenteredHorizontally)]
+		[InlineData(false, ScrollToPosition.Start, true, 3, UICollectionViewScrollPosition.Left)]
+		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(
+			bool scrollToItem, ScrollToPosition alignment, bool loop, int target, UICollectionViewScrollPosition expectedAlignment)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -167,9 +169,6 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 
-				var expectedAlignment = alignment == ScrollToPosition.Start
-					? UICollectionViewScrollPosition.Left
-					: UICollectionViewScrollPosition.CenteredHorizontally;
 				Assert.Equal(expectedAlignment, Assert.Single(controller.ReplayedAlignments));
 				Assert.Equal(0, carousel.Position);
 				await AssertEventually(() => carousel.Position == target && ReferenceEquals(carousel.CurrentItem, items[target]));
