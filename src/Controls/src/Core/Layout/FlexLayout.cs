@@ -660,13 +660,29 @@ namespace Microsoft.Maui.Controls
 				}
 
 				UpdateItemProperties(child, flexItem);
+				EnsureNestedFlexPropertiesUpdated(child, flexItem);
+			}
+		}
 
-				// A nested FlexLayout's items are laid out as part of this root, so its own
-				// Layout() returns early and never refreshes them.
-				if (child is FlexLayout nested && nested._root == flexItem)
+		// A nested FlexLayout's items are laid out as part of the root, so its own Layout()
+		// returns early. Refresh only the attached flex properties that changed for its items.
+		static void EnsureNestedFlexPropertiesUpdated(IView child, Flex.Item flexItem)
+		{
+			if (child is not FlexLayout nested || nested._root != flexItem)
+				return;
+
+			for (int n = 0; n < nested.Count; n++)
+			{
+				if (nested[n] is not BindableObject nestedChild)
+					continue;
+
+				var nestedItem = GetFlexItem(nestedChild);
+				if (nestedItem.NeedsFlexPropertiesUpdate)
 				{
-					nested.EnsureFlexItemPropertiesUpdated();
+					nested.InitFlexProperties((IView)nestedChild, nestedItem);
 				}
+
+				EnsureNestedFlexPropertiesUpdated((IView)nestedChild, nestedItem);
 			}
 		}
 
