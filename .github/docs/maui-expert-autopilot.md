@@ -36,7 +36,7 @@ head and does the next step:
 | Expert review has findings | **Fix round** |
 | Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes |
+| Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
 | Test run could not complete (before this `/review autopilot`) | Request the tests again |
 | Test run could not complete (again) | Done: comment, remove the label; the result notes the tests could not run |
