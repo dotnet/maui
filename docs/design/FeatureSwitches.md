@@ -36,6 +36,39 @@ runtime metadata-update support; it is not supported with NativeAOT.
 Defaults are resolved after `Directory.Build.targets` so overrides there (including
 `Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
 
+## Android Java trimming
+
+For Android apps with `PublishAot=true`, or with `PublishTrimmed=true` and
+`TrimMode=full`, MAUI defaults the Android SDK's private
+`_AndroidEnableTypemapR8Trimming` property to `true`. In eligible managed-trimmed
+R8 builds, this roots Java classes from the retained typemap rather than keeping
+every Android callable wrapper (ACW). This does not enable R8 or managed trimming
+by itself, and does not change other platforms.
+
+For NativeAOT, the Android SDK inspects the native object using tools from the
+resolved Android NDK. CoreCLR reads the linked managed assemblies and already uses
+this policy by default in eligible builds; MAUI's default makes it explicit for
+full trimming. Explicit application/library ProGuard rules are still needed for
+Java types accessed dynamically that are not represented in the retained managed
+bindings.
+The SDK's complete `ProguardConfigFiles` override continues to bypass this pipeline.
+
+MAUI does not default `AndroidR8ObfuscationMode` to `runtime-remapping`. The Android
+SDK currently forces `_AndroidEnableTypemapR8Trimming=false` in that mode, so it
+would discard the retained-typemap size savings. Apps can still opt into
+`runtime-remapping` explicitly.
+
+To restore legacy ACW retention, set the property in the app project or
+`Directory.Build.targets`:
+
+```xml
+<PropertyGroup>
+  <_AndroidEnableTypemapR8Trimming>false</_AndroidEnableTypemapR8Trimming>
+</PropertyGroup>
+```
+
+This is a temporary private Android SDK switch, not a public MAUI API.
+
 ## UseMaterial3
 
 Material 3 handlers are Android-specific. Set `<UseMaterial3>true</UseMaterial3>` in
