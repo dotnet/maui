@@ -93,13 +93,27 @@ namespace Microsoft.Maui.Graphics.Platform
 			float scaleY = 1)
 		{
 			var platformPath = new Path();
+			path.AppendToAndroidPath(platformPath, offsetX, offsetY, scaleX, scaleY);
+			return platformPath;
+		}
 
+		internal static void AppendToAndroidPath(
+			this PathF path,
+			Path platformPath,
+			float offsetX,
+			float offsetY,
+			float scaleX,
+			float scaleY)
+		{
 			int pointIndex = 0;
 			int arcAngleIndex = 0;
 			int arcClockwiseIndex = 0;
 
-			foreach (PathOperation vType in path.SegmentTypes)
+			var operationCount = path.OperationCount;
+			for (var operationIndex = 0; operationIndex < operationCount; operationIndex++)
 			{
+				var vType = path.GetSegmentType(operationIndex);
+
 				if (vType == PathOperation.Move)
 				{
 					var point = path[pointIndex++];
@@ -143,7 +157,6 @@ namespace Microsoft.Maui.Graphics.Platform
 						endAngle += 360;
 					}
 
-					var rect = new global::Android.Graphics.RectF(offsetX + topLeft.X * scaleX, offsetY + topLeft.Y * scaleY, offsetX + bottomRight.X * scaleX, offsetY + bottomRight.Y * scaleY);
 					var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
 					startAngle *= -1;
@@ -152,15 +165,16 @@ namespace Microsoft.Maui.Graphics.Platform
 						sweep *= -1;
 					}
 
-					platformPath.ArcTo(rect, startAngle, sweep);
+					platformPath.ArcTo(
+						offsetX + topLeft.X * scaleX, offsetY + topLeft.Y * scaleY,
+						offsetX + bottomRight.X * scaleX, offsetY + bottomRight.Y * scaleY,
+						startAngle, sweep, false);
 				}
 				else if (vType == PathOperation.Close)
 				{
 					platformPath.Close();
 				}
 			}
-
-			return platformPath;
 		}
 
 		public static Path AsAndroidPath(this PathF path, float ppu, float zoom)
@@ -225,7 +239,6 @@ namespace Microsoft.Maui.Graphics.Platform
 					endAngle += 360;
 				}
 
-				var rect = new global::Android.Graphics.RectF(topLeft.X * ppu, topLeft.Y * ppu, bottomRight.X * ppu, bottomRight.Y * ppu);
 				var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
 				startAngle *= -1;
@@ -234,7 +247,9 @@ namespace Microsoft.Maui.Graphics.Platform
 					sweep *= -1;
 				}
 
-				path.ArcTo(rect, startAngle, sweep);
+				path.ArcTo(
+					topLeft.X * ppu, topLeft.Y * ppu, bottomRight.X * ppu, bottomRight.Y * ppu,
+					startAngle, sweep, false);
 			}
 
 			return path;
@@ -303,7 +318,6 @@ namespace Microsoft.Maui.Graphics.Platform
 						endAngle += 360;
 					}
 
-					var rect = new global::Android.Graphics.RectF(topLeft.X * ppu, topLeft.Y * ppu, bottomRight.X * ppu, bottomRight.Y * ppu);
 					var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
 					startAngle *= -1;
@@ -312,7 +326,9 @@ namespace Microsoft.Maui.Graphics.Platform
 						sweep *= -1;
 					}
 
-					path.ArcTo(rect, startAngle, sweep);
+					path.ArcTo(
+						topLeft.X * ppu, topLeft.Y * ppu, bottomRight.X * ppu, bottomRight.Y * ppu,
+						startAngle, sweep, false);
 				}
 				else if (type == PathOperation.Close)
 				{

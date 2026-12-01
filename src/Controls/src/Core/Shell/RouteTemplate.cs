@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Controls
 	//   * At most one constraint per parameter (no chaining).
 	internal sealed class RouteTemplate
 	{
+		static readonly char[] s_pathSeparators = { '/', '\\' };
+
 		readonly TemplateSegment[] _segments;
 
 		RouteTemplate(TemplateSegment[] segments)
@@ -84,42 +86,44 @@ namespace Microsoft.Maui.Controls
 			// For pure parameter segments
 			if (IsPureParameterSegment(segment))
 			{
-				var inner = segment.Substring(1, segment.Length - 2);
+				var inner = segment.AsSpan(1, segment.Length - 2);
 
 				// Strip catch-all marker
 				if (inner.Length > 0 && inner[0] == '*')
-					inner = inner.Substring(1);
+					inner = inner.Slice(1);
 
 				// Strip constraint (e.g. ":int")
-				var colonIdx = inner.IndexOf(":", StringComparison.Ordinal);
+				var colonIdx = inner.IndexOf(':');
 				if (colonIdx >= 0)
-					inner = inner.Substring(0, colonIdx);
+					inner = inner.Slice(0, colonIdx);
 
 				// Strip default value (e.g. "=default")
-				var eqIdx = inner.IndexOf("=", StringComparison.Ordinal);
+				var eqIdx = inner.IndexOf('=');
 				if (eqIdx >= 0)
-					inner = inner.Substring(0, eqIdx);
+					inner = inner.Slice(0, eqIdx);
 
 				// Strip optional marker
 				if (inner.Length > 0 && inner[inner.Length - 1] == '?')
-					inner = inner.Substring(0, inner.Length - 1);
+					inner = inner.Slice(0, inner.Length - 1);
 
-				return inner.Length == 0 ? null : inner;
+				return inner.Length == 0 ? null : inner.ToString();
 			}
 
 			// For mixed segments, extract the parameter name from within braces
-			var start = segment.IndexOf("{", StringComparison.Ordinal);
-			var end = segment.IndexOf("}", StringComparison.Ordinal);
+			var start = segment.IndexOf('{', StringComparison.Ordinal);
+			var end = segment.IndexOf('}', StringComparison.Ordinal);
 			if (start >= 0 && end > start)
 			{
-				var token = segment.Substring(start + 1, end - start - 1);
+				var token = segment.AsSpan(start + 1, end - start - 1);
 				// Strip constraint
-				var ci = token.IndexOf(":", StringComparison.Ordinal);
-				if (ci >= 0) token = token.Substring(0, ci);
+				var ci = token.IndexOf(':');
+				if (ci >= 0)
+					token = token.Slice(0, ci);
 				// Strip default
-				var ei = token.IndexOf("=", StringComparison.Ordinal);
-				if (ei >= 0) token = token.Substring(0, ei);
-				return token.Length == 0 ? null : token;
+				var ei = token.IndexOf('=');
+				if (ei >= 0)
+					token = token.Slice(0, ei);
+				return token.Length == 0 ? null : token.ToString();
 			}
 
 			return null;
@@ -135,7 +139,7 @@ namespace Microsoft.Maui.Controls
 				return null;
 			}
 
-			var raw = route.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+			var raw = route.Split(s_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
 			var segments = new TemplateSegment[raw.Length];
 			bool hasParameters = false;
 			var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -173,16 +177,18 @@ namespace Microsoft.Maui.Controls
 						return null;
 					}
 
-					var token = s.Substring(openIdx + 1, closeIdx - openIdx - 1);
+					var tokenSpan = s.AsSpan(openIdx + 1, closeIdx - openIdx - 1);
 
 					// Parse constraint from token
 					string constraint = null;
-					var colonIdx = token.IndexOf(":", StringComparison.Ordinal);
+					var colonIdx = tokenSpan.IndexOf(':');
 					if (colonIdx >= 0)
 					{
-						constraint = token.Substring(colonIdx + 1);
-						token = token.Substring(0, colonIdx);
+						constraint = tokenSpan.Slice(colonIdx + 1).ToString();
+						tokenSpan = tokenSpan.Slice(0, colonIdx);
 					}
+
+					var token = tokenSpan.ToString();
 
 					if (string.IsNullOrEmpty(token) || !IsValidParameterName(token))
 					{
@@ -331,9 +337,11 @@ namespace Microsoft.Maui.Controls
 			switch (constraint)
 			{
 				case "int":
-					return int.TryParse(value, out _);
+					return int.TryParse(value, System.Globalization.NumberStyles.Integer,
+						System.Globalization.CultureInfo.InvariantCulture, out _);
 				case "long":
-					return long.TryParse(value, out _);
+					return long.TryParse(value, System.Globalization.NumberStyles.Integer,
+						System.Globalization.CultureInfo.InvariantCulture, out _);
 				case "double":
 					return double.TryParse(value, System.Globalization.NumberStyles.Any,
 						System.Globalization.CultureInfo.InvariantCulture, out _);

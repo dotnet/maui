@@ -13,6 +13,9 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 		public ITaskItem[] KnownOutputs { get; set; }
 
+		[Output]
+		public bool DeletedFiles { get; set; }
+
 		public string MutationPath { get; set; }
 
 		public string MovedPath { get; set; }
@@ -51,9 +54,12 @@ namespace Microsoft.Maui.Resizetizer.Tests
 						? null
 						: Mutate;
 
-				return MutateAfterIdentityValidation
+				var result = MutateAfterIdentityValidation
 					? task.Execute(null, mutation)
 					: task.Execute(mutation, null);
+
+				DeletedFiles = task.DeletedFiles;
+				return result;
 			}
 			catch (Exception ex)
 			{
@@ -139,4 +145,5 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			return SymbolicLink.TryCreateDirectoryLink(alias, target, out error);
 		}
 	}
+
 }
