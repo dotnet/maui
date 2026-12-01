@@ -239,8 +239,8 @@
     <comment>0 is property name, 1 is type name</comment>
   </data>
   <data name="BindingSourceNotWritable" xml:space="preserve">
-    <value>Binding: "{0}" on "{1}" has no public setter, so a {2} binding cannot update the source and every update from the target will fail at runtime. Use Mode=OneWay, or make the setter public.</value>
-    <comment>0 is binding path, 1 is source type name, 2 is binding mode</comment>
+    <value>Binding: "{0}" on "{1}" has no public setter, so the {2} binding cannot update the source. Set Mode=OneWay, or make the setter public.</value>
+    <comment>0 is binding path, 1 is source type name, 2 is the binding mode, e.g. "TwoWay" or "TwoWay (default for Editor.Text)"</comment>
   </data>
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>Binding might be compiled incorrectly since the x:DataType annotation comes from an outer scope. Make sure you annotate all DataTemplate XAML elements with the correct x:DataType. See https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings for more information.</value>

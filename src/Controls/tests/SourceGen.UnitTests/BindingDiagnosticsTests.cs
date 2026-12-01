@@ -550,19 +550,28 @@ public class User
 
 	// https://github.com/dotnet/maui/issues/26649
 	[Theory]
-	[InlineData("SomeText", "TwoWay", true)]
-	[InlineData("SomeText", "OneWayToSource", true)]
-	[InlineData("ReadOnlyText", "TwoWay", true)]
-	[InlineData("InitText", "TwoWay", true)]
-	[InlineData("User.Name", "TwoWay", true)]
-	[InlineData("SomeText", "OneWay", false)]
-	[InlineData("SomeText", "OneTime", false)]
-	[InlineData("SomeText", "Default", false)]
-	[InlineData("SomeText", null, false)]
-	[InlineData("WritableText", "TwoWay", false)]
-	[InlineData(".", "TwoWay", false)]
-	[InlineData("User.Email", "OneWayToSource", false)]
-	public void BindingToSourceWithoutPublicSetter_ReportsDiagnostic(string path, string? mode, bool expectDiagnostic)
+	[InlineData("Editor", "SomeText", "TwoWay", "TwoWay")]
+	[InlineData("Editor", "SomeText", "OneWayToSource", "OneWayToSource")]
+	[InlineData("Editor", "ReadOnlyText", "TwoWay", "TwoWay")]
+	[InlineData("Editor", "InitText", "TwoWay", "TwoWay")]
+	[InlineData("Editor", "User.Name", "TwoWay", "TwoWay")]
+	[InlineData("Label", "SomeText", "TwoWay", "TwoWay")]
+	[InlineData("Editor", "SomeText", null, "TwoWay (default for Editor.Text)")]
+	[InlineData("Editor", "SomeText", "Default", "TwoWay (default for Editor.Text)")]
+	[InlineData("Entry", "ReadOnlyText", null, "TwoWay (default for Entry.Text)")]
+	[InlineData("test:TwoWayControl", "SomeText", null, "TwoWay (default for TwoWayControl.Text)")]
+	[InlineData("test:NamedTwoWayControl", "SomeText", null, "TwoWay (default for NamedTwoWayControl.Text)")]
+	[InlineData("Editor", "SomeText", "OneWay", null)]
+	[InlineData("Editor", "SomeText", "OneTime", null)]
+	[InlineData("Label", "SomeText", null, null)]
+	[InlineData("Label", "SomeText", "Default", null)]
+	[InlineData("test:ReadOnlyControl", "SomeText", null, "OneWayToSource (default for ReadOnlyControl.Text)")]
+	[InlineData("test:OneWayControl", "SomeText", null, null)]
+	[InlineData("Editor", "WritableText", "TwoWay", null)]
+	[InlineData("Editor", "WritableText", null, null)]
+	[InlineData("Editor", ".", "TwoWay", null)]
+	[InlineData("Editor", "User.Email", "OneWayToSource", null)]
+	public void BindingToSourceWithoutPublicSetter_ReportsDiagnostic(string element, string path, string? mode, string? expectedMode)
 	{
 		var modeAttribute = mode is null ? "" : $", Mode={mode}";
 		var xaml =
@@ -574,15 +583,62 @@ $"""
 	xmlns:test="clr-namespace:Test"
 	x:Class="Test.TestPage"
 	x:DataType="test:ViewModel">
-	<Editor Text="{"{"}Binding {path}{modeAttribute}{"}"}" />
+	<{element} Text="{"{"}Binding {path}{modeAttribute}{"}"}" />
 </ContentPage>
 """;
 
-		var csharp =
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml), assertNoCompilationErrors: false);
+
+		var diagnostics = result.Diagnostics.Where(d => d.Id == "MAUIG2046").ToArray();
+		if (expectedMode is null)
+		{
+			Assert.Empty(diagnostics);
+			return;
+		}
+
+		var diagnostic = Assert.Single(diagnostics);
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Equal($"Binding: \"{path}\" on \"global::Test.ViewModel\" has no public setter, so the {expectedMode} binding cannot update the source. Set Mode=OneWay, or make the setter public.", diagnostic.GetMessage());
+		Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
+	}
+
+	[Fact]
+	public void BindingToSourceWithoutPublicSetter_ReportsDiagnosticForPropertyElement()
+	{
+		var xaml =
 """
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:ViewModel">
+	<Slider>
+		<Slider.Value>
+			<Binding Path="Progress" />
+		</Slider.Value>
+	</Slider>
+</ContentPage>
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml), assertNoCompilationErrors: false);
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046");
+		Assert.Contains("TwoWay (default for Slider.Value)", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	const string NotWritableSourceCode =
+"""
+using Microsoft.Maui.Controls;
+
 namespace Test;
 
-public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
+public partial class TestPage : ContentPage { }
 
 public class ViewModel
 {
@@ -590,6 +646,7 @@ public class ViewModel
 	public string ReadOnlyText => string.Empty;
 	public string InitText { get; init; } = string.Empty;
 	public string WritableText { get; set; } = string.Empty;
+	public double Progress { get; private set; }
 	public User User { get; } = new User();
 }
 
@@ -598,27 +655,32 @@ public class User
 	public string Name { get; internal set; } = string.Empty;
 	public string Email { get; set; } = string.Empty;
 }
+
+public class TwoWayControl : View
+{
+	public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(TwoWayControl), null, BindingMode.TwoWay);
+	public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
+}
+
+public class NamedTwoWayControl : View
+{
+	public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(NamedTwoWayControl), defaultBindingMode: BindingMode.TwoWay);
+	public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
+}
+
+public class ReadOnlyControl : View
+{
+	static readonly BindablePropertyKey TextPropertyKey = BindableProperty.CreateReadOnly(nameof(Text), typeof(string), typeof(ReadOnlyControl), null);
+	public static readonly BindableProperty TextProperty = TextPropertyKey.BindableProperty;
+	public string Text => (string)GetValue(TextProperty);
+}
+
+public class OneWayControl : View
+{
+	public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(OneWayControl));
+	public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
+}
 """;
-
-		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(csharp, cancellationToken: TestContext.Current.CancellationToken));
-		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml), assertNoCompilationErrors: false);
-
-		var diagnostics = result.Diagnostics.Where(d => d.Id == "MAUIG2046").ToArray();
-		if (!expectDiagnostic)
-		{
-			Assert.Empty(diagnostics);
-			return;
-		}
-
-		var diagnostic = Assert.Single(diagnostics);
-		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-		var message = diagnostic.GetMessage();
-		Assert.Contains(path, message, StringComparison.Ordinal);
-		Assert.Contains("Test.ViewModel", message, StringComparison.Ordinal);
-		Assert.Contains(mode!, message, StringComparison.Ordinal);
-		Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
-	}
 
 	[Fact]
 	public void BindingToSourceWithoutPublicSetter_RespectsNoWarn()

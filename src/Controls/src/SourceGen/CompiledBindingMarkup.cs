@@ -26,6 +26,52 @@ internal struct CompiledBindingMarkup
 		_bindingExtension = bindingExtension;
 	}
 
+	private void ReportIfSourceNotWritable(BindingInvocationDescription binding, ITypeSymbol sourceType, string? mode)
+	{
+		// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
+		var trimmedPath = _path.Trim('.', ' ');
+		if (binding.SetterOptions.IsWritable || trimmedPath.Length == 0)
+			return;
+
+		string modeDescription;
+		if (mode is "TwoWay" or "OneWayToSource")
+		{
+			modeDescription = mode;
+		}
+		else if (mode is null or "Default"
+			&& TryGetTargetBindableProperty(out var targetProperty, out var targetName)
+			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string defaultMode
+			&& defaultMode is "TwoWay" or "OneWayToSource")
+		{
+			// The default mode of the target property makes this binding update the source.
+			modeDescription = $"{defaultMode} (default for {targetName})";
+		}
+		else
+		{
+			return;
+		}
+
+		_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingSourceNotWritable, GetLocation(_node), trimmedPath, sourceType.ToFQDisplayString(), modeDescription));
+	}
+
+	private bool TryGetTargetBindableProperty(out IFieldSymbol? bindableProperty, out string? displayName)
+	{
+		bindableProperty = null;
+		displayName = null;
+		if (_node.Parent is not ElementNode parent
+			|| !_node.TryGetPropertyName(parent, out var propertyName)
+			|| string.IsNullOrEmpty(propertyName.LocalName)
+			|| !_context.Variables.TryGetValue(parent, out var parentVariable))
+		{
+			return false;
+		}
+
+		var localName = propertyName.LocalName;
+		bindableProperty = parentVariable.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out var attached, _context, _node);
+		displayName = attached ? propertyName.LocalName : $"{parentVariable.Type.Name}.{localName}";
+		return bindableProperty is not null;
+	}
+
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
 
@@ -123,12 +169,7 @@ internal struct CompiledBindingMarkup
 					_ => true, // unknown mode, be safe and generate the setter
 				};
 
-				// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
-				var trimmedPath = _path.Trim('.', ' ');
-				if (!binding.SetterOptions.IsWritable && trimmedPath.Length > 0 && mode is "TwoWay" or "OneWayToSource")
-				{
-					_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingSourceNotWritable, GetLocation(_node), trimmedPath, sourceType.ToFQDisplayString(), mode));
-				}
+				ReportIfSourceNotWritable(binding, sourceType, mode);
 			}
 			else
 			{
@@ -148,6 +189,8 @@ internal struct CompiledBindingMarkup
 			// does not make any sense.
 			generateSetter = binding.SetterOptions.IsWritable;
 			generateShouldUseSetter = false;
+
+			ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
