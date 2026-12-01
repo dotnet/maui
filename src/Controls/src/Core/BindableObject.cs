@@ -988,9 +988,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
-			=> string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
-				|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false);
+			=> propertyName is not null
+				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
+					|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false));
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)

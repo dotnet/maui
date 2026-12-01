@@ -367,7 +367,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public override void UpdateValue(string property)
 			{
 				Log?.Add("handler:" + property);
-				base.UpdateValue(property);
+				// The stub's mapper rejects a null key; custom handlers may accept a broadcast.
+				if (property is not null)
+					base.UpdateValue(property);
 			}
 		}
 
@@ -692,6 +694,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			button.Raise(nameof(VisualElement.WidthRequest));
 
 			Assert.Equal(new[] { "handler:WidthRequest" }, log);
+		}
+
+		[Fact]
+		public void NullPropertyNameBroadcastReachesTheHandler()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+
+			button.Raise(null);
+
+			Assert.Equal(new[] { "handler:" }, log);
+		}
+
+		[Fact]
+		public void NullPropertyNameBroadcastDuringANestedSetDoesNotThrow()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.WidthRequest))
+				{
+					button.HeightRequest = 20;
+					button.Raise(null);
+				}
+			};
+
+			button.WidthRequest = 10;
+
+			Assert.Contains("handler:", log);
+			Assert.Equal(20, button.HeightRequest);
 		}
 
 		class DoublingConverter : IValueConverter
