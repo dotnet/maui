@@ -64,6 +64,20 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("source[123] = value;", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void NumericPathDoesNotUseExplicitInterfaceIndexer()
+	{
+		var generated = Generate("""
+<Entry x:DataType="local:StringKeys" Text="{Binding Path=[123], Mode=TwoWay}">
+	<Entry.BindingContext><local:StringKeys /></Entry.BindingContext>
+</Entry>
+""");
+		Assert.Contains("TypedBinding<global::Test.StringKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("""(source["123"], true)""", generated, StringComparison.Ordinal);
+		Assert.Contains("""source["123"] = value;""", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("source[123]", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData(null, "ObjectKeys", "\"123\"")]
 	[InlineData("local:ObjectKeys", "ObjectKeys", "123")]
@@ -454,6 +468,10 @@ public partial class TestPage : ContentPage, IHasCaption
 public interface IHasCaption
 {
 	string InterfaceCaption { get; }
+}
+
+public class StringKeys : System.Collections.Generic.Dictionary<string, string>
+{
 }
 
 public sealed class SealedItems : System.Collections.ObjectModel.ObservableCollection<SealedSettings>
