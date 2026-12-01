@@ -21,7 +21,8 @@ namespace Microsoft.Maui.Controls.Handlers
 					[nameof(ShellItem.Title)] = MapTitle,
 					[nameof(ShellItem.CurrentItem)] = MapCurrentItem,
 					[nameof(Element.AutomationId)] = MapAutomationId,
-					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible
+					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
+					[Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode
 				};
 
 		public static CommandMapper<ShellItem, ShellItemHandler> CommandMapper =
@@ -92,6 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (mauiNavView is not null)
 			{
+				mauiNavView.SizeChanged += OnTabBarSizeChanged;
 				mauiNavView.SelectionChanged += OnNavigationTabChanged;
 				mauiNavView.OnApplyTemplateFinished += OnNavigationViewApplyTemplateFinished;
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
@@ -109,6 +111,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (platformView is MauiNavigationView mnv)
 			{
+				mnv.SizeChanged -= OnTabBarSizeChanged;
 				mnv.SelectionChanged -= OnNavigationTabChanged;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
 				if (mnv.AutoSuggestBox is { } autoSuggestBox)
@@ -892,27 +895,29 @@ namespace Microsoft.Maui.Controls.Handlers
 				return;
 			}
 
-			var paneDisplayMode = GetNavigationViewPaneDisplayMode(item);
-
-			if (mauiNavView.PaneDisplayMode != paneDisplayMode)
+			if (VirtualView is not null)
 			{
-				mauiNavView.PaneDisplayMode = paneDisplayMode;
+				var previousMode = mauiNavView.PaneDisplayMode;
+				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? Shell.GetEffectiveTabBarDisplayMode(VirtualView) : TabBarDisplayMode.Default,
+					item.ShowTabs || _currentSearchHandler is not null);
+				if (previousMode != mauiNavView.PaneDisplayMode && _shellAppearanceElement is not null)
+					UpdateAppearance(_shellAppearanceElement);
 			}
-
-			mauiNavView.PinPaneDisplayModeTo = paneDisplayMode;
 		}
+
+		void OnTabBarSizeChanged(object sender, SizeChangedEventArgs e)
+		{
+			if (VirtualView is not null && Shell.GetEffectiveTabBarDisplayMode(VirtualView) == TabBarDisplayMode.Automatic)
+				UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
+		}
+
+		internal static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem item) =>
+			handler.UpdateTabBarVisibility(item);
 
 		public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem item)
 		{
 			handler.UpdateTabBarVisibility(item);
 			handler.UpdateValue(nameof(Element.AutomationId));
-		}
-
-		NavigationViewPaneDisplayMode GetNavigationViewPaneDisplayMode(IShellItemController shellItemController)
-		{
-			return shellItemController.ShowTabs || _currentSearchHandler is not null ?
-				NavigationViewPaneDisplayMode.Top :
-				NavigationViewPaneDisplayMode.LeftMinimal;
 		}
 
 		public static void MapTitle(ShellItemHandler handler, ShellItem item)
@@ -960,6 +965,8 @@ namespace Microsoft.Maui.Controls.Handlers
 			mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
 			mauiNavView.UpdateTopNavigationViewItemSelectedColor(foregroundColor ?? titleColor);
 			mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
+			mauiNavView.UpdateTabSidebarAppearance(backgroundColor, titleColor ?? foregroundColor, unselectedColor,
+				foregroundColor ?? titleColor, disabledColor);
 		}
 
 		void OnApplyTemplateFinished(object? sender, EventArgs e)

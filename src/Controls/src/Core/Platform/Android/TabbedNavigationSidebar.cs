@@ -1,0 +1,294 @@
+#nullable enable
+using System;
+using System.ComponentModel;
+using Android.Content.Res;
+using Android.Views;
+using AndroidX.CoordinatorLayout.Widget;
+using Google.Android.Material.AppBar;
+using Google.Android.Material.Navigation;
+using Microsoft.Maui.Controls.Platform;
+using AColor = Android.Graphics.Color;
+using ADrawable = Android.Graphics.Drawables.Drawable;
+using AView = Android.Views.View;
+
+namespace Microsoft.Maui.Controls.Handlers;
+
+/// <summary>
+/// A persistent, scrolling native navigation menu without the item limit of NavigationRailView.
+/// </summary>
+internal sealed class TabbedNavigationSidebar : IDisposable
+{
+	readonly IMauiContext _context;
+	readonly Func<ITabbedViewSource?> _getSource;
+	readonly Action<int> _selected;
+	NavigationView? _view;
+	AView? _content;
+	VisualElement? _flowOwner;
+	int _originalStartMargin;
+	int _originalEndMargin;
+	int _generation;
+	ColorStateList? _defaultTextColors;
+	ColorStateList? _defaultIconColors;
+	ColorStateList? _iconColors;
+	ColorStateList? _textColors;
+	ADrawable? _defaultBackground;
+
+	internal TabbedNavigationSidebar(IMauiContext context, Func<ITabbedViewSource?> getSource, Action<int> selected)
+	{
+		_context = context;
+		_getSource = getSource;
+		_selected = selected;
+	}
+
+	internal bool IsAttached => _view?.Parent is not null;
+
+	internal void Attach(AView root)
+	{
+		var content = root.FindViewById(Resource.Id.navigationlayout_content);
+		if (content?.Parent is not CoordinatorLayout parent)
+			return;
+
+		if (IsAttached && ReferenceEquals(content, _content))
+			return;
+
+		Detach();
+		_content = content;
+		var context = _context.Context ?? throw new InvalidOperationException("Android context is unavailable.");
+		_view = new NavigationView(context)
+		{
+			LayoutParameters = new CoordinatorLayout.LayoutParams(
+				(int)context.ToPixels(240), ViewGroup.LayoutParams.MatchParent)
+			{
+				Gravity = (int)GravityFlags.Start,
+			},
+		};
+		// Scroll under the shared toolbar rather than covering it.
+		((CoordinatorLayout.LayoutParams)_view.LayoutParameters).Behavior = new AppBarLayout.ScrollingViewBehavior();
+		_defaultTextColors = _view.ItemTextColor;
+		_defaultIconColors = _view.ItemIconTintList;
+		_defaultBackground = _view.Background;
+		// Tint each drawable separately so explicitly-colored font icons retain their color.
+		_view.ItemIconTintList = null;
+		_view.NavigationItemSelected += OnNavigationItemSelected;
+
+		if (content.LayoutParameters is ViewGroup.MarginLayoutParams margins)
+		{
+			_originalStartMargin = margins.MarginStart;
+			_originalEndMargin = margins.MarginEnd;
+		}
+
+		_flowOwner = _getSource()?.Owner switch
+		{
+			TabbedPage page => page,
+			ShellItem item => item.FindParentOfType<Shell>(),
+			_ => null
+		};
+		if (_flowOwner is not null)
+			_flowOwner.PropertyChanged += OnOwnerPropertyChanged;
+		parent.AddView(_view);
+		UpdateFlowDirection();
+		Refresh();
+	}
+
+	void OnOwnerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
+			UpdateFlowDirection();
+	}
+
+	void UpdateFlowDirection()
+	{
+		if (_view is null || _content is null)
+			return;
+
+		bool rightToLeft = _flowOwner is not null
+			? ((IVisualElementController)_flowOwner).EffectiveFlowDirection.IsRightToLeft()
+			: _content.LayoutDirection == LayoutDirection.Rtl;
+		_view.LayoutDirection = rightToLeft ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+		if (_view.LayoutParameters is CoordinatorLayout.LayoutParams parameters)
+		{
+			// The page can have a different direction from its shared navigation container.
+			parameters.Gravity = (int)(rightToLeft ? GravityFlags.Right : GravityFlags.Left);
+			_view.LayoutParameters = parameters;
+		}
+
+		if (_content.LayoutParameters is ViewGroup.MarginLayoutParams margins)
+		{
+			int width = (int)_context.Context.ToPixels(240);
+			bool useStartMargin = rightToLeft == (_content.LayoutDirection == LayoutDirection.Rtl);
+			margins.MarginStart = _originalStartMargin + (useStartMargin ? width : 0);
+			margins.MarginEnd = _originalEndMargin + (useStartMargin ? 0 : width);
+			_content.LayoutParameters = margins;
+		}
+	}
+
+	internal void Detach()
+	{
+		_generation++;
+		if (_flowOwner is not null)
+			_flowOwner.PropertyChanged -= OnOwnerPropertyChanged;
+		_flowOwner = null;
+		if (_view is not null)
+		{
+			_view.NavigationItemSelected -= OnNavigationItemSelected;
+			if (_view.Parent is ViewGroup parent)
+				parent.RemoveView(_view);
+			_view.Dispose();
+			_view = null;
+		}
+
+		if (_content?.LayoutParameters is ViewGroup.MarginLayoutParams margins)
+		{
+			margins.MarginStart = _originalStartMargin;
+			margins.MarginEnd = _originalEndMargin;
+			_content.LayoutParameters = margins;
+		}
+		_content = null;
+		_defaultTextColors = null;
+		_defaultIconColors = null;
+		_defaultBackground = null;
+		_textColors?.Dispose();
+		_textColors = null;
+		_iconColors?.Dispose();
+		_iconColors = null;
+	}
+
+	internal void Refresh()
+	{
+		var source = _getSource();
+		if (_view is null || source is null)
+			return;
+
+		_generation++;
+		var menu = _view.Menu;
+		menu.Clear();
+		var tabs = source.Tabs;
+		for (int i = 0; i < tabs.Count; i++)
+		{
+			var tab = tabs[i];
+			var item = menu.Add(0, i, i, tab.Title);
+			item?.SetCheckable(true);
+			item?.SetEnabled(tab.IsEnabled);
+			if (source.Owner is TabbedPage page)
+				item?.SetVisible(page.Children[i].IsVisible);
+			UpdateIcon(i);
+		}
+		menu.SetGroupCheckable(0, true, true);
+		SetSelectedTab(source.CurrentTabIndex);
+	}
+
+	internal void SetSelectedTab(int index)
+	{
+		if (_view is null)
+			return;
+
+		if (_view.Menu.FindItem(index) is not null)
+			_view.SetCheckedItem(index);
+	}
+
+	internal void UpdateTitle(int index, string title)
+	{
+		_view?.Menu.FindItem(index)?.SetTitle(title);
+	}
+
+	internal void UpdateEnabled(int index, bool enabled)
+	{
+		_view?.Menu.FindItem(index)?.SetEnabled(enabled);
+	}
+
+	internal void UpdateVisible(int index, bool visible)
+	{
+		_view?.Menu.FindItem(index)?.SetVisible(visible);
+	}
+
+	internal void UpdateIcon(int index)
+	{
+		var source = _getSource();
+		var item = _view?.Menu.FindItem(index);
+		if (source is null || item is null || index < 0 || index >= source.Tabs.Count)
+			return;
+
+		int generation = _generation;
+		BottomNavigationViewUtils.SetMenuItemIcon(item, source.Tabs[index].Icon as ImageSource,
+			_context, () => _view is not null && generation == _generation,
+			loaded => TintIcon(index, loaded))
+			.FireAndForget(source.Owner?.Handler);
+	}
+
+	void TintIcon(int index, IMenuItem item)
+	{
+		var source = _getSource();
+		if (source is null || item.Icon is not { } icon || index >= source.Tabs.Count)
+			return;
+
+		bool hasExplicitColor = source.Tabs[index].Icon is FontImageSource { Color: not null };
+		AndroidX.Core.Graphics.Drawable.DrawableCompat.SetTintList(icon.Mutate(), hasExplicitColor ? null : _iconColors);
+	}
+
+	internal void UpdateAppearance(ColorStateList? textColors, ColorStateList? iconColors,
+		ADrawable? background)
+	{
+		if (_view is null)
+			return;
+
+		var source = _getSource();
+		var oldTextColors = _textColors;
+		var oldIconColors = _iconColors;
+		_textColors = ForCheckedState(textColors ?? _defaultTextColors);
+		_iconColors = ForCheckedState(iconColors ?? _defaultIconColors,
+			source?.UnselectedTabColor, source?.SelectedTabColor);
+		_view.ItemTextColor = _textColors;
+		for (int i = 0; i < _view.Menu.Size(); i++)
+		{
+			if (_view.Menu.GetItem(i) is { } item)
+				TintIcon(item.ItemId, item);
+		}
+		oldTextColors?.Dispose();
+		oldIconColors?.Dispose();
+		if (source?.BarBackground is Microsoft.Maui.Controls.Brush brush && !Brush.IsNullOrEmpty(brush))
+			_view.UpdateBackground(brush);
+		else if (source?.BarBackgroundColor is Graphics.Color color)
+			_view.SetBackgroundColor(color.ToPlatform());
+		else
+		{
+			using var state = background?.GetConstantState();
+			_view.Background = state?.NewDrawable()?.Mutate() ?? _defaultBackground;
+		}
+	}
+
+	static ColorStateList? ForCheckedState(ColorStateList? colors, Graphics.Color? normal = null, Graphics.Color? selected = null)
+	{
+		if (colors is null)
+			return null;
+
+		int enabled = global::Android.Resource.Attribute.StateEnabled;
+		int isChecked = global::Android.Resource.Attribute.StateChecked;
+		int isSelected = global::Android.Resource.Attribute.StateSelected;
+		int defaultColor = normal?.ToPlatform().ToArgb() ?? colors.DefaultColor;
+		int selectedColor = selected?.ToPlatform().ToArgb() ??
+			colors.GetColorForState(new[] { enabled, isChecked, isSelected }, new AColor(colors.DefaultColor));
+		int disabledColor = colors.GetColorForState(new[] { -enabled }, new AColor(colors.DefaultColor));
+#pragma warning disable RS0030 // Native state lists distinguish checked menu items from selected top tabs.
+		return new ColorStateList(new[] { new[] { -enabled }, new[] { isChecked }, Array.Empty<int>() },
+			new[] { disabledColor, selectedColor, defaultColor });
+#pragma warning restore RS0030
+	}
+
+	void OnNavigationItemSelected(object? sender, NavigationView.NavigationItemSelectedEventArgs e)
+	{
+		var source = _getSource();
+		int index = e.MenuItem.ItemId;
+		if (source is null || index < 0 || index >= source.Tabs.Count || !source.Tabs[index].IsEnabled)
+		{
+			e.Handled = false;
+			return;
+		}
+
+		_selected(index);
+		// Shell navigation can be cancelled; never highlight a rejected destination.
+		e.Handled = ReferenceEquals(source, _getSource()) && source.CurrentTabIndex == index;
+		SetSelectedTab(_getSource()?.CurrentTabIndex ?? -1);
+	}
+
+	public void Dispose() => Detach();
+}

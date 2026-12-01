@@ -317,6 +317,14 @@ public class TabbedPageManager
 		{
 			_tabbedViewManager.UpdateTabIcon(index);
 		}
+		else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
+		{
+			_tabbedViewManager.UpdateSidebarTabEnabled(index, page.IsEnabled);
+		}
+		else if (e.PropertyName == VisualElement.IsVisibleProperty.PropertyName)
+		{
+			_tabbedViewManager.UpdateSidebarTabVisible(index, page.IsVisible);
+		}
 		else if (e.PropertyName == TabbedPage.BadgeTextProperty.PropertyName ||
 			e.PropertyName == TabbedPage.BadgeColorProperty.PropertyName ||
 			e.PropertyName == TabbedPage.BadgeTextColorProperty.PropertyName)
@@ -334,6 +342,8 @@ public class TabbedPageManager
 	{
 		_tabbedViewManager.ScrollToCurrentTab();
 	}
+
+	internal void UpdateTabBarDisplayMode() => _tabbedViewManager.UpdateTabBarDisplayMode();
 
 	void UpdateIgnoreContainerAreas()
 	{

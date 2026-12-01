@@ -24,6 +24,54 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Theory]
+		[InlineData(839, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top)]
+		[InlineData(840, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)]
+		[InlineData(1024, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)]
+		public async Task AutomaticTabBarAdaptsToAvailableWidth(double width, UI.Xaml.Controls.NavigationViewPaneDisplayMode expected)
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic),
+				async shell =>
+				{
+					var nav = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+					var selected = nav.SelectedItem;
+					nav.Width = nav.MinWidth = nav.MaxWidth = width;
+					await AssertEventually(() => nav.ActualWidth == width && nav.PaneDisplayMode == expected);
+					Assert.Same(selected, nav.SelectedItem);
+
+					nav.Width = nav.MinWidth = nav.MaxWidth = 500;
+					await AssertEventually(() => nav.ActualWidth == 500 &&
+						nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+					Assert.Same(selected, nav.SelectedItem);
+				});
+		}
+
+		[Fact]
+		public async Task TabBarDisplayModePreservesSelectionAndVisibility()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar),
+				shell =>
+				{
+					var nav = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					shell.CurrentItem.CurrentItem = shell.CurrentItem.Items[1];
+					var selected = nav.SelectedItem;
+
+					Shell.SetTabBarDisplayMode(shell.CurrentItem, TabBarDisplayMode.TabBar);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(selected, nav.SelectedItem);
+
+					shell.CurrentItem.ClearValue(Shell.TabBarDisplayModeProperty);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.Same(selected, nav.SelectedItem);
+					return Task.CompletedTask;
+				});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task InitialPageRedirectKeepsSelectedTab(bool hideTabs)
