@@ -211,7 +211,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		});
 		[Fact]
-		public Task ClearButtonRestoresCustomNativeMode() => InvokeOnMainThreadAsync(() =>
+		public Task ClearButtonPreservesCustomNativeModeAndVeto() => InvokeOnMainThreadAsync(() =>
 		{
 			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
 			var handler = new CustomClearModePickerHandler();
@@ -220,14 +220,23 @@ namespace Microsoft.Maui.DeviceTests
 			var native = handler.PlatformView;
 
 			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(0, picker.SelectedIndex);
 			picker.IsClearButtonVisible = true;
 			Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(-1, picker.SelectedIndex);
+			picker.SelectedIndex = 0;
 			picker.IsClearButtonVisible = false;
 			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(0, picker.SelectedIndex);
 
 			picker.IsClearButtonVisible = true;
 			((IElementHandler)handler).DisconnectHandler();
 			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(0, picker.SelectedIndex);
 		});
 
 		sealed class CustomClearModePickerHandler : PickerHandler
@@ -236,6 +245,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var native = base.CreatePlatformView();
 				native.ClearButtonMode = UITextFieldViewMode.WhileEditing;
+				native.ShouldClear = static _ => false;
 				return native;
 			}
 		}

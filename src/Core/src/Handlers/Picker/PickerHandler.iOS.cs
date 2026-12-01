@@ -193,11 +193,7 @@ namespace Microsoft.Maui.Handlers
 			RemoveMenuButton(platformView);
 			_proxy.Disconnect(platformView);
 			RemoveTouchDismissGesture();
-			if (_isClearButtonModeOverridden)
-			{
-				platformView.ClearButtonMode = _originalClearButtonMode;
-				_isClearButtonModeOverridden = false;
-			}
+			RestoreClearButton(platformView);
 
 #if MACCATALYST
 			DisposeDialogClearButton();
@@ -357,6 +353,7 @@ namespace Microsoft.Maui.Handlers
 				{
 					_originalClearButtonMode = platformView.ClearButtonMode;
 					_isClearButtonModeOverridden = true;
+					_proxy.ConnectClearButton(platformView);
 				}
 
 				var shouldShowClearButton = picker.ShouldShowClearButton();
@@ -368,11 +365,11 @@ namespace Microsoft.Maui.Handlers
 					platformView.UpdateClearButtonColor(picker);
 				}
 			}
-			else if (_isClearButtonModeOverridden)
+			else
 			{
-				platformView.ClearButtonMode = _originalClearButtonMode;
-				_isClearButtonModeOverridden = false;
+				RestoreClearButton(platformView);
 			}
+
 #if MACCATALYST
 			if (_dialogClearButton is { } button)
 			{
@@ -385,6 +382,16 @@ namespace Microsoft.Maui.Handlers
 					dialogHeight.Constant = 240 + 90 + height;
 			}
 #endif
+		}
+
+		void RestoreClearButton(MauiPicker platformView)
+		{
+			if (!_isClearButtonModeOverridden)
+				return;
+
+			_proxy.DisconnectClearButton(platformView);
+			platformView.ClearButtonMode = _originalClearButtonMode;
+			_isClearButtonModeOverridden = false;
 		}
 
 		internal void ClearSelection()
@@ -615,7 +622,6 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin += OnStarted;
 				platformView.EditingDidEnd += OnEnded;
 				platformView.EditingChanged += OnEditing;
-				platformView.ShouldClear += OnShouldClear;
 			}
 
 			public void Disconnect(MauiPicker platformView)
@@ -624,7 +630,6 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin -= OnStarted;
 				platformView.EditingDidEnd -= OnEnded;
 				platformView.EditingChanged -= OnEditing;
-				platformView.ShouldClear -= OnShouldClear;
 			}
 
 			public static void AttachMenuEditingGuard(MauiPicker platformView) =>
@@ -634,6 +639,10 @@ namespace Microsoft.Maui.Handlers
 				platformView.ShouldBeginEditing -= RejectMenuFieldEditing;
 
 			static bool RejectMenuFieldEditing(UITextField textField) => false;
+
+			public void ConnectClearButton(MauiPicker platformView) => platformView.ShouldClear += OnShouldClear;
+
+			public void DisconnectClearButton(MauiPicker platformView) => platformView.ShouldClear -= OnShouldClear;
 
 			bool OnShouldClear(UITextField textField)
 			{
