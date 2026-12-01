@@ -249,11 +249,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task SelectionFromRotationScrollRequestRestoresLatestSelection(bool loop, bool useCurrentItem)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task SelectionFromRotationScrollRequestRestoresLatestSelection(bool loop, bool useCurrentItem, bool heightOnly)
 		{
 			SetupBuilder();
 
@@ -309,9 +313,17 @@ namespace Microsoft.Maui.DeviceTests
 				Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
 					UIDevice.OrientationDidChangeNotification,
 					UIDevice.CurrentDevice);
-				carousel.WidthRequest = 260;
 				var bounds = collectionView.Bounds;
-				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, 260, bounds.Height);
+				if (heightOnly)
+				{
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				}
+				else
+				{
+					carousel.WidthRequest = 260;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, 260, bounds.Height);
+				}
 				controller.ViewWillLayoutSubviews();
 				Assert.True(controller.IsRotatingOrResizing());
 				Assert.Equal(0, controller.PositionBeforeBoundsChange);
@@ -319,10 +331,19 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.SetNeedsLayout();
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
-				collectionView.CollectionViewLayout.InvalidateLayout();
-				collectionView.LayoutIfNeeded();
+				if (heightOnly)
+				{
+					Assert.True(selectionRequestedInHook);
+					Assert.Equal(useCurrentItem ? 0 : 3, carousel.Position);
+					Assert.Same(items[useCurrentItem ? 3 : 0], carousel.CurrentItem);
+				}
+				else
+				{
+					collectionView.CollectionViewLayout.InvalidateLayout();
+					collectionView.LayoutIfNeeded();
+				}
 
-				if (!useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26))
+				if (!heightOnly && !useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26))
 				{
 					await Task.Delay(200);
 					collectionView.LayoutIfNeeded();

@@ -200,18 +200,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (!_isRotating && !_pagingAxisChanged && _animateBoundsSelection)
-			{
-				// The layout is replaying the latest selection; don't replay it again from the Position mapper.
-				_scrollDebounce?.Cancel();
-				_scrollDebounce?.Dispose();
-				_scrollDebounce = null;
-				CancelBoundsChangeRestoration();
-				_gotoPosition = -1;
-				ScrollToPosition(position, carousel.Position, true, forceScroll: true);
-				return;
-			}
-
 			bool restoreNatively = !_isRotating;
 			if (_isRotating)
 			{
@@ -236,6 +224,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 					restoreNatively = true;
 				}
+			}
+
+			if (!_pagingAxisChanged && _animateBoundsSelection)
+			{
+				// Replay after the rotation hook so a selection it redirected can also animate.
+				_scrollDebounce?.Cancel();
+				_scrollDebounce?.Dispose();
+				_scrollDebounce = null;
+				CancelBoundsChangeRestoration();
+				_gotoPosition = -1;
+				ScrollToPosition(position, carousel.Position, true, forceScroll: true);
+				return;
 			}
 
 			if (restoreNatively)
