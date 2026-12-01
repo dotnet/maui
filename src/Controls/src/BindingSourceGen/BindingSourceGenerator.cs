@@ -71,7 +71,18 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				return;
 			}
 
-			if (safety.UpdatedRules)
+			if (safety.UpdatedRules && binding.MethodType == InterceptedMethodType.SetBindingUnsafe)
+			{
+				// The generated unsafe block requires AllowUnsafeBlocks. Without it, the caller's own unsafe block
+				// (enforced by BSG0013) already fails to compile.
+				if (!safety.AllowUnsafe)
+				{
+					return;
+				}
+
+				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Unsafe };
+			}
+			else if (safety.UpdatedRules)
 			{
 				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Safe };
 			}
@@ -88,6 +99,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			{
 				InterceptedMethodType.SetBinding => "SetBinding",
 				InterceptedMethodType.Create => "Create",
+				InterceptedMethodType.SetBindingUnsafe => "SetBindingUnsafe",
 				_ => throw new NotSupportedException()
 			};
 
@@ -136,7 +148,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 	private static bool IsSetBindingMethod(SyntaxNode node)
 	{
 		return node is InvocationExpressionSyntax invocation
-			&& GetInvokedMethodName(invocation.Expression)?.Identifier.Text == "SetBinding"
+			&& GetInvokedMethodName(invocation.Expression)?.Identifier.Text is "SetBinding" or "SetBindingUnsafe"
 			&& invocation.ArgumentList.Arguments.Count >= 2
 			&& invocation.ArgumentList.Arguments[1].Expression is not LiteralExpressionSyntax
 			&& invocation.ArgumentList.Arguments[1].Expression is not ObjectCreationExpressionSyntax;
@@ -234,7 +246,15 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var pathParser = new PathParser(context, enabledNullable);
+		var methodType = interceptedMethodTypeResult.Value;
+		if (methodType == InterceptedMethodType.SetBindingUnsafe
+			&& MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules
+			&& !IsInUnsafeBlock(invocation))
+		{
+			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.SetBindingUnsafeRequiresUnsafeContext(methodName.GetLocation()));
+		}
+
+		var pathParser = new PathParser(context, enabledNullable, allowMembersRequiringUnsafeContext: methodType == InterceptedMethodType.SetBindingUnsafe);
 		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
 		if (pathParseResult.HasDiagnostics)
 		{
@@ -254,6 +274,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		return Result<BindingInvocationDescription>.Success(binding);
 	}
 
+	// With the updated memory safety rules, only unsafe blocks create an unsafe context; the unsafe modifier on a
+	// member does not. Lambdas and local functions declared in an unsafe block inherit its context.
+	private static bool IsInUnsafeBlock(SyntaxNode node)
+		=> node.Ancestors().Any(static ancestor => ancestor is UnsafeStatementSyntax);
+
 	private static bool IsNullableContextEnabled(GeneratorSyntaxContext context)
 	{
 		NullableContext nullableContext = context.SemanticModel.GetNullableContext(context.Node.Span.Start);
@@ -265,7 +290,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var argumentList = invocation.ArgumentList.Arguments;
 		var expression = methodType switch
 		{
-			InterceptedMethodType.SetBinding => argumentList[1].Expression,
+			InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => argumentList[1].Expression,
 			InterceptedMethodType.Create => argumentList[0].Expression,
 			_ => throw new NotSupportedException()
 		};

@@ -16,6 +16,7 @@ internal class InvocationParser
 	{
 		internal const string SetBinding = nameof(SetBinding);
 		internal const string Create = nameof(Create);
+		internal const string SetBindingUnsafe = nameof(SetBindingUnsafe);
 	}
 
 	internal Result<InterceptedMethodType> ParseInvocation(InvocationExpressionSyntax invocationSyntax, CancellationToken t)
@@ -24,7 +25,8 @@ internal class InvocationParser
 
 		return methodName switch
 		{
-			InterceptedMethodsNames.SetBinding => VerifyCorrectOverloadSetBinding(invocationSyntax, t),
+			InterceptedMethodsNames.SetBinding => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBinding, t),
+			InterceptedMethodsNames.SetBindingUnsafe => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBindingUnsafe, t),
 			InterceptedMethodsNames.Create => VerifyCorrectOverloadBindingCreate(invocationSyntax, t),
 			_ => throw new NotSupportedException()
 		};
@@ -62,14 +64,14 @@ internal class InvocationParser
 		return Result<InterceptedMethodType>.Success(InterceptedMethodType.Create);
 	}
 
-	private Result<InterceptedMethodType> VerifyCorrectOverloadSetBinding(InvocationExpressionSyntax invocation, CancellationToken t)
+	private Result<InterceptedMethodType> VerifyCorrectOverloadSetBinding(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
 	{
 		var symbol = _context.SemanticModel.GetSymbolInfo(invocation.Expression).Symbol;
 		if (symbol is not null)
 		{
 			if (symbol is not IMethodSymbol methodSymbol
 				|| methodSymbol.Kind != SymbolKind.Method
-				|| methodSymbol.Name != "SetBinding"
+				|| methodSymbol.Name != methodType.ToString()
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
 				|| methodSymbol.Parameters.Length != 9
@@ -105,6 +107,6 @@ internal class InvocationParser
 			}
 		}
 
-		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
+		return Result<InterceptedMethodType>.Success(methodType);
 	}
 }

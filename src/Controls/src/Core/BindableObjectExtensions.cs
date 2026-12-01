@@ -155,6 +155,82 @@ namespace Microsoft.Maui.Controls
 
 			throw new InvalidOperationException($"Call to SetBinding<{typeof(TSource)}, {typeof(TProperty)}> was not intercepted.");
 		}
+
+		/// <summary>
+		/// Creates a binding between a property on the source object and a property on the target object, where the
+		/// binding path may access members that require an unsafe context.
+		/// </summary>
+		/// <remarks>
+		///   <para>
+		///   Use this method instead of <see cref="SetBinding{TSource, TProperty}(BindableObject, BindableProperty, Func{TSource, TProperty}, BindingMode, IValueConverter?, object?, string?, object?, object?, object?)"/>
+		///   only when the binding path contains a field, property, indexer or accessor that is marked <see langword="unsafe"/> under the
+		///   updated C# memory safety rules. <c>SetBinding</c> rejects such paths with the BSG0012 error.
+		///   </para>
+		///   <para>
+		///   The getter is not invoked only where this method is called. The binding source generator creates code that reads every
+		///   member in the path when the binding is applied and whenever a part of the path raises a property change, and that writes
+		///   the last member (a property setter or indexer setter) when the binding mode updates the source. These accesses can happen
+		///   after this method returns and on any thread that changes the source or the target.
+		///   </para>
+		///   <para>
+		///   By calling this method, the caller asserts that every such access is safe for the whole lifetime of the binding.
+		///   In a project that uses the updated memory safety rules, the call must be inside an <see langword="unsafe"/> block
+		///   (an <see langword="unsafe"/> modifier on the enclosing member is not enough) and the project must allow unsafe code.
+		///   Otherwise, the source generator reports the BSG0013 error and doesn't generate the binding. In a project that uses the
+		///   legacy memory safety rules, members marked <see langword="unsafe"/> impose no obligation, and this method behaves like
+		///   <c>SetBinding</c>.
+		///   </para>
+		///   <para>The following example binds to a property whose getter requires an unsafe context.</para>
+		///   <example>
+		///     <code lang="csharp lang-csharp"><![CDATA[
+		///      public class SensorViewModel
+		///      {
+		///          public unsafe double Reading { get; }
+		///      }
+		///      
+		///      unsafe
+		///      {
+		///          // SAFETY: Reading may be read at any time while the label is bound to a SensorViewModel.
+		///          label.SetBindingUnsafe(Label.TextProperty, static (SensorViewModel vm) => vm.Reading);
+		///      }
+		///  ]]></code>
+		///   </example>
+		///   <para>Like <c>SetBinding</c>, this method must be intercepted by the binding source generator, and the getter must be a static lambda with a simple path.</para>
+		/// </remarks>
+		/// <typeparam name="TSource">The source type.</typeparam>
+		/// <typeparam name="TProperty">The property type.</typeparam>
+		/// <param name="self">The <see cref="Microsoft.Maui.Controls.BindableObject"/>.</param>
+		/// <param name="targetProperty">The <see cref="Microsoft.Maui.Controls.BindableProperty"/> on which to set a binding.</param>
+		/// <param name="getter">A getter method used to retrieve the source property.</param>
+		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="Microsoft.Maui.Controls.BindingMode.Default"/>.</param>
+		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">A user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
+		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
+		/// <exception cref="InvalidOperationException">The call was not intercepted by the binding source generator.</exception>
+		// The unsafe modifier documents the caller obligation. While this assembly uses the legacy memory safety rules,
+		// the compiler doesn't enforce it at call sites, so the source generator enforces it instead (BSG0013).
+		public static unsafe void SetBindingUnsafe<TSource, TProperty>(
+			this BindableObject self,
+			BindableProperty targetProperty,
+			Func<TSource, TProperty> getter,
+			BindingMode mode = BindingMode.Default,
+			IValueConverter? converter = null,
+			object? converterParameter = null,
+			string? stringFormat = null,
+			object? source = null,
+			object? fallbackValue = null,
+			object? targetNullValue = null)
+		{
+			if (!RuntimeFeature.AreBindingInterceptorsSupported)
+			{
+				throw new InvalidOperationException($"Call to SetBindingUnsafe<{typeof(TSource)}, {typeof(TProperty)}> could not be intercepted because the feature has been disabled. Consider removing the DisableMauiAnalyzers property from your project file or set the _MauiBindingInterceptorsSupport property to true instead.");
+			}
+
+			throw new InvalidOperationException($"Call to SetBindingUnsafe<{typeof(TSource)}, {typeof(TProperty)}> was not intercepted.");
+		}
 #nullable disable
 
 		public static T GetPropertyIfSet<T>(this BindableObject bindableObject, BindableProperty bindableProperty, T returnIfNotSet)

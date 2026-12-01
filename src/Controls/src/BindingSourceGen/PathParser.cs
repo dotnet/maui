@@ -8,19 +8,24 @@ internal class PathParser
 {
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
-	private readonly bool _updatedMemorySafetyRules;
+	private readonly bool _rejectMembersRequiringUnsafeContext;
 
-	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
+	/// <param name="allowMembersRequiringUnsafeContext">
+	/// Whether the caller accepted the obligations of members that require an unsafe context by calling
+	/// <c>SetBindingUnsafe</c> inside an <c>unsafe</c> block.
+	/// </param>
+	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable, bool allowMembersRequiringUnsafeContext = false)
 	{
 		_context = context;
 		_enabledNullable = enabledNullable;
-		_updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
+		_rejectMembersRequiringUnsafeContext = !allowMembersRequiringUnsafeContext
+			&& MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
 	}
 
 	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	private bool RequiresUnsafeContext(ISymbol? symbol)
-		=> _updatedMemorySafetyRules && symbol is not null && symbol.RequiresUnsafeContextToAccess();
+		=> _rejectMembersRequiringUnsafeContext && symbol is not null && symbol.RequiresUnsafeContextToAccess();
 
 	internal Result<List<IPathPart>> ParsePath(CSharpSyntaxNode? expressionSyntax)
 	{
