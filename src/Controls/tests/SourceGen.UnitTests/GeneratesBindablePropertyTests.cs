@@ -511,6 +511,32 @@ namespace Test
 		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2002");
 	}
 
+	[Theory]
+	[InlineData("FieldNameFormat", "{name}-Property", "LevelProperty", "GetLevel(", "SetLevel(")]
+	[InlineData("GetterNameFormat", "Get {name}", "GetLevel(", "LevelProperty", "SetLevel(")]
+	[InlineData("SetterNameFormat", "Set{name} other", "SetLevel(", "LevelProperty", "GetLevel(")]
+	public void InvalidMemberNameFormat_OmitsOnlyTheAffectedMember(string option, string format, string missing, string first, string second)
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith($$"""
+		[Microsoft.Maui.Controls.Xaml.GeneratesBindableProperty(IsAttached = true, NameConstructorArgument = 0, ValueTypeGenericArgument = 0, {{option}} = "{{format}}")]
+		public sealed class CustomFormatAttribute<T>(string name) : System.Attribute { }
+
+		[CustomFormat<int>("Level")]
+		public static partial class CustomHost;
+
+		[Acme.Attached<int>("Level")]
+		public static partial class Emphasis;
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+		var stub = Assert.Single(GetStubs(result), static stub => stub.Contains("class CustomHost", StringComparison.Ordinal));
+		Assert.Empty(CSharpSyntaxTree.ParseText(stub).GetDiagnostics());
+		Assert.DoesNotContain(missing, stub, StringComparison.Ordinal);
+		Assert.Contains(first, stub, StringComparison.Ordinal);
+		Assert.Contains(second, stub, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ReadOnlyAttachedProperty_DeclaresTheSameMembersAsAHandWrittenGetterOnlyHost()
 	{
