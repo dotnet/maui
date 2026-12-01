@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
 using AndroidUri = Android.Net.Uri;
 
@@ -27,6 +29,11 @@ enum PendingMediaPickerState
 /// </summary>
 internal static class MediaPickerRecoveryManager
 {
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(MediaPickerActivityResultRegistration))]
+	static MediaPickerRecoveryManager()
+	{
+	}
+
 	internal const int MaxRecoveredResultCount = 32;
 
 	static readonly Lock Locker = new();

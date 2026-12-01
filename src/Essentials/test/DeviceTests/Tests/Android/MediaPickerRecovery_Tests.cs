@@ -49,6 +49,26 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Fact]
+		public void Activity_State_Manager_Finds_Linked_MediaPicker_Contracts()
+		{
+			var requests = ActivityStateManagerImplementation.CreateOptionalActivityResultRequests(
+				"Microsoft.Maui.ApplicationModel.MediaPickerActivityResultRegistration, Microsoft.Maui.Essentials");
+
+			Assert.Collection(requests,
+				request => Assert.Same(CapturePhotoForResult.Instance, request),
+				request => Assert.Same(CaptureVideoForResult.Instance, request),
+				request => Assert.Same(PickVisualMediaForResult.Instance, request),
+				request => Assert.Same(PickMultipleVisualMediaForResult.Instance, request));
+		}
+
+		[Fact]
+		public void Activity_State_Manager_Allows_Trimmed_MediaPicker_Contracts()
+		{
+			Assert.Empty(ActivityStateManagerImplementation.CreateOptionalActivityResultRequests(
+				"Microsoft.Maui.ApplicationModel.AbsentMediaPickerRegistration, Microsoft.Maui.Essentials"));
+		}
+
+		[Fact]
 		public void Activity_State_Manager_Registers_All_MediaPicker_Launchers()
 		{
 			var capturePhotoRegistrations = 0;

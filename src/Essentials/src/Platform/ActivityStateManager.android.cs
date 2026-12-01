@@ -1,5 +1,8 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
@@ -79,7 +82,23 @@ namespace Microsoft.Maui.ApplicationModel
 		}
 
 		static IActivityForResultRequest[] CreateDefaultActivityResultRequests() =>
-			[CapturePhotoForResult.Instance, CaptureVideoForResult.Instance, PickVisualMediaForResult.Instance, PickMultipleVisualMediaForResult.Instance];
+			CreateOptionalActivityResultRequests("Microsoft.Maui.ApplicationModel.MediaPickerActivityResultRegistration, Microsoft.Maui.Essentials");
+
+		// This is deliberately a weak lookup. MediaPickerRecoveryManager preserves the factory at link
+		// time, so it is available during OnCreate even before any picker API runs in this process.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		[UnconditionalSuppressMessage("Trimming", "IL2057", Justification = "The optional factory is preserved by MediaPickerRecoveryManager when media picker code is reachable.")]
+		[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "MediaPickerRecoveryManager preserves the optional factory's public methods.")]
+		internal static IActivityForResultRequest[] CreateOptionalActivityResultRequests(string typeName)
+		{
+			var registrationType = Type.GetType(typeName);
+			if (registrationType is null)
+				return [];
+
+			var create = registrationType.GetMethod("Create", BindingFlags.Public | BindingFlags.Static)
+				?? throw new InvalidOperationException($"Missing activity-result factory on {registrationType}.");
+			return create.CreateDelegate<Func<IActivityForResultRequest[]>>()();
+		}
 
 		public Activity? GetCurrentActivity() => lifecycleListener?.Activity;
 
@@ -174,6 +193,12 @@ namespace Microsoft.Maui.ApplicationModel
 			registerPickVisualMedia();
 			registerPickMultipleVisualMedia();
 		}
+	}
+
+	internal static class MediaPickerActivityResultRegistration
+	{
+		public static IActivityForResultRequest[] Create() =>
+			[CapturePhotoForResult.Instance, CaptureVideoForResult.Instance, PickVisualMediaForResult.Instance, PickMultipleVisualMediaForResult.Instance];
 	}
 
 	static class ActivityStateManagerExtensions
