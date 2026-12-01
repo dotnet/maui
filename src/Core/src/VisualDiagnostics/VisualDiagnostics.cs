@@ -3,6 +3,7 @@
 
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -18,6 +19,8 @@ namespace Microsoft.Maui
 		static ConditionalWeakTable<object, SourceInfo> sourceInfos = new ConditionalWeakTable<object, SourceInfo>();
 		static Lazy<bool> isVisualDiagnosticsEnvVarSet = new Lazy<bool>(() => Environment.GetEnvironmentVariable("ENABLE_XAML_DIAGNOSTICS_SOURCE_INFO") is { } value && value == "1");
 
+		// Keep the environment-variable opt-in unless diagnostics are fixed at publish time.
+		[FeatureSwitchDefinition("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics")]
 		static internal bool IsEnabled => RuntimeFeature.EnableMauiDiagnostics || isVisualDiagnosticsEnvVarSet.Value;
 
 		/// <summary>

@@ -232,6 +232,12 @@ Enable VisualDiagnostics and BindingDiagnostics
 
 Defaults to `EnableDiagnostics`. In Native AOT and full-trimming builds, it defaults to `$(EnableDiagnostics)` or `false`, so the trimmer can remove diagnostics code when it is disabled.
 
+The build-time switch also controls `VisualDiagnostics.IsEnabled`. When diagnostics
+are fixed to `false` by trimming or NativeAOT, the environment variable
+`ENABLE_XAML_DIAGNOSTICS_SOURCE_INFO=1` cannot restore the removed code. Debug and
+non-trimmed builds retain the environment-variable opt-in and runtime AppContext
+overrides.
+
 ## _EnableMauiAspire
 
 Controls whether MAUI Aspire integration features are enabled at runtime.
