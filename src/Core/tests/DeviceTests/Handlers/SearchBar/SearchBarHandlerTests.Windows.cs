@@ -3,6 +3,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -133,7 +134,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Theory]
 		[Fact]
 		public async Task ReenablingDeleteButtonRestoresColumnWidthBinding()
 		{
@@ -163,6 +163,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var original = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.False(original.IsEnabled);
+
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="32" />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" Grid.Column="1" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var current = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.NotSame(original, current);
+				await AssertEventually(() => !current.IsEnabled);
+				Assert.Equal(0d, Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1].Width.Value);
+				Assert.Equal("search", searchBar.Text);
+				Assert.False(searchBar.IsFocused);
+			});
+		}
+
+		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
 		public async Task CancelButtonVisibilityFollowsRuntimeChanges(ClearButtonVisibility visibility)

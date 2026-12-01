@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Handlers
 		public AutoSuggestBox? QueryEditor => null;
 
 		TextBox? _queryTextBox;
+		long _queryTemplateCallback;
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
@@ -44,11 +45,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.LostFocus -= OnLostFocus;
 			RestoreDeleteButtonEnabled(platformView);
 
-			if (_queryTextBox is not null)
-			{
-				_queryTextBox.SelectionChanged -= OnPlatformSelectionChanged;
-				_queryTextBox = null;
-			}
+			SetQueryTextBox(null);
 		}
 
 		public static void MapBackground(ISearchBarHandler handler, ISearchBar searchBar)
@@ -225,17 +222,46 @@ namespace Microsoft.Maui.Handlers
 				PlatformView?.UpdateReturnType(VirtualView);
 			}
 
-			if (PlatformView?.GetFirstDescendant<TextBox>() is TextBox queryTextBox)
-			{
-				if (_queryTextBox is not null)
-				{
-					_queryTextBox.SelectionChanged -= OnPlatformSelectionChanged;
-				}
+			SetQueryTextBox(PlatformView?.GetFirstDescendant<TextBox>());
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+		}
 
-				_queryTextBox = queryTextBox;
-				_queryTextBox.SelectionChanged += OnPlatformSelectionChanged;
+		void SetQueryTextBox(TextBox? queryTextBox)
+		{
+			if (ReferenceEquals(_queryTextBox, queryTextBox))
+				return;
+
+			if (_queryTextBox is { } previous)
+			{
+				previous.SelectionChanged -= OnPlatformSelectionChanged;
+				previous.LayoutUpdated -= OnQueryTemplateLayout;
+				previous.UnregisterPropertyChangedCallback(Control.TemplateProperty, _queryTemplateCallback);
 			}
 
+			_queryTextBox = queryTextBox;
+			if (queryTextBox is not null)
+			{
+				queryTextBox.SelectionChanged += OnPlatformSelectionChanged;
+				_queryTemplateCallback = queryTextBox.RegisterPropertyChangedCallback(Control.TemplateProperty, OnQueryTemplateChanged);
+			}
+		}
+
+		void OnQueryTemplateChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is TextBox editor && ReferenceEquals(editor, _queryTextBox))
+			{
+				// TemplateProperty changes before the replacement visual tree is ready.
+				editor.LayoutUpdated -= OnQueryTemplateLayout;
+				editor.LayoutUpdated += OnQueryTemplateLayout;
+			}
+		}
+
+		void OnQueryTemplateLayout(object? sender, object e)
+		{
+			if (_queryTextBox is not { IsLoaded: true } editor)
+				return;
+
+			editor.LayoutUpdated -= OnQueryTemplateLayout;
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
