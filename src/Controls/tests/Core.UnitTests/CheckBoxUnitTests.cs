@@ -337,6 +337,74 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingThreeStateWhileReleasingIndeterminateAnimationRestoresBaseValue(bool baseValue)
+		{
+			var checkBox = new CheckBox { IsThreeState = true, IsChecked = baseValue };
+			var owner = new Animations.AnimationTestBase.TestOwner();
+			Assert.Equal(Microsoft.Maui.Controls.Animations.AnimationWriteResult.Written, checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, null, owner));
+			Assert.Null(checkBox.IsChecked);
+			checkBox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+					checkBox.IsThreeState = false;
+			};
+			var checkedChanges = new List<bool?>();
+			checkBox.CheckedChanged += (_, e) => checkedChanges.Add(e.CheckedValue);
+
+			checkBox.ClearAnimationValue(CheckBox.IsCheckedProperty, owner);
+
+			Assert.False(checkBox.IsThreeState);
+			Assert.Null(checkBox.GetAnimationOwner(CheckBox.IsCheckedProperty));
+			Assert.False(checkBox.HasAnimationValue(CheckBox.IsCheckedProperty));
+			Assert.Equal(baseValue, checkBox.IsChecked);
+			Assert.Equal(new bool?[] { baseValue }, checkedChanges);
+
+			checkBox.IsChecked = !baseValue;
+			Assert.Equal(!baseValue, checkBox.IsChecked);
+			checkBox.IsChecked = baseValue;
+			Assert.Equal(baseValue, checkBox.IsChecked);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void DisablingThreeStateDoesNotOverwriteANewerAnimationValue(bool release, bool claim)
+		{
+			var checkBox = new CheckBox { IsThreeState = true, IsChecked = false };
+			var owner = new Animations.AnimationTestBase.TestOwner();
+			var nextOwner = new Animations.AnimationTestBase.TestOwner();
+			checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, null, owner);
+			checkBox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+					checkBox.IsThreeState = false;
+			};
+			checkBox.CheckedChanged += (_, e) =>
+			{
+				if (release && e.CheckedValue == true)
+				{
+					checkBox.ClearAnimationValue(CheckBox.IsCheckedProperty, owner);
+					if (claim)
+						Assert.True(checkBox.ClaimAnimation(CheckBox.IsCheckedProperty, nextOwner));
+				}
+			};
+
+			checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, true, owner);
+
+			Assert.Equal(!release, checkBox.IsChecked);
+			Assert.Equal(!release, checkBox.HasAnimationValue(CheckBox.IsCheckedProperty));
+			Assert.Same(claim ? nextOwner : release ? null : owner, checkBox.GetAnimationOwner(CheckBox.IsCheckedProperty));
+			if (release)
+			{
+				checkBox.IsChecked = true;
+				Assert.True(checkBox.IsChecked);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

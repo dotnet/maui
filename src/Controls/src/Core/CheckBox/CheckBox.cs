@@ -86,10 +86,14 @@ namespace Microsoft.Maui.Controls
 							}
 						}
 
-						if (checkBox.IsChecked is null)
+						var specificity = context.Values.GetSpecificity();
+						// During release (or a handler takeover), the outgoing frame is still visible
+						// to PropertyChanging but no longer belongs to a run.
+						if (checkBox.IsChecked is null &&
+							(specificity != SetterSpecificity.Animation || context.AnimationOwner is not null))
 						{
 							checkBox.SetValueCore(IsCheckedProperty, BooleanBoxes.FalseBox, SetValueFlags.None,
-								SetValuePrivateFlags.Default, context.Values.GetSpecificity());
+								SetValuePrivateFlags.Default, specificity);
 						}
 					}
 				}, defaultBindingMode: BindingMode.TwoWay);

@@ -759,7 +759,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
+						if (s?.CanApply == true)
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
 					}
 
@@ -776,6 +776,15 @@ namespace Microsoft.Maui.Controls
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
+			if (specificity == SetterSpecificity.Animation)
+			{
+				// This replaces a displayed frame; it must not start a hold or restore a released frame.
+				if (originalSpecificity == SetterSpecificity.Animation && context.AnimationOwner is { } owner &&
+					!IsSameValue(property, value, original))
+					RaiseAnimationChange(context, original, value, AnimationMutation.Store, owner);
+				return;
+			}
+
 			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
 			bool holdLostToHandler = false;
 
@@ -789,7 +798,7 @@ namespace Microsoft.Maui.Controls
 				holdLostToHandler = true;
 			}
 
-			if (originalSpecificity == SetterSpecificity.Animation && specificity != SetterSpecificity.Animation)
+			if (originalSpecificity == SetterSpecificity.Animation)
 			{
 				if (specificity != SetterSpecificity.FromHandler)
 				{
@@ -887,8 +896,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				// Animated values are presentation only: they never reach a binding source.
-				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
+				if (binding != null && !currentlyApplying)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -1187,6 +1195,14 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
+			readonly Microsoft.Maui.Controls.Animations.IAnimationHoldOwner _animationOwner;
+			readonly object _animationValue;
+
+			// A delayed replacement only applies to the frame that was visible when it was queued.
+			public bool CanApply => Specificity != SetterSpecificity.Animation ||
+				(_animationOwner is not null && ReferenceEquals(_animationOwner, Context.AnimationOwner) &&
+					Context.Values.GetSpecificity() == SetterSpecificity.Animation &&
+					ReferenceEquals(_animationValue, Context.Values.GetValue()));
 
 			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
 			{
@@ -1196,6 +1212,11 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				if (specificity == SetterSpecificity.Animation)
+				{
+					_animationOwner = context.AnimationOwner;
+					_animationValue = context.Values.GetValue();
+				}
 			}
 		}
 	}
