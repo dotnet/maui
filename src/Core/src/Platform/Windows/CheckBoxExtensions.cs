@@ -1,4 +1,7 @@
-﻿using Microsoft.Maui.Graphics;
+﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -26,10 +29,79 @@ namespace Microsoft.Maui.Platform
 				platformCheckBox.Foreground = tintBrush;
 			}
 
+			UpdateIndeterminateFill(platformCheckBox.Resources, tintBrush);
 			platformCheckBox.RefreshThemeResources();
 		}
 
-		// ResourceKeys controlling the stroke and the checked/indeterminate fill color of the CheckBox.
+		static readonly ConditionalWeakTable<ResourceDictionary, IndeterminateFillOverrides> s_indeterminateFillOverrides = new();
+
+		static void UpdateIndeterminateFill(ResourceDictionary resources, Brush? brush)
+		{
+			if (!s_indeterminateFillOverrides.TryGetValue(resources, out var overrides))
+			{
+				if (brush is null)
+					return;
+
+				overrides = new IndeterminateFillOverrides();
+				s_indeterminateFillOverrides.Add(resources, overrides);
+			}
+
+			// Lookup can include merged dictionaries; capture only direct entries.
+			var current = new Dictionary<string, object?>();
+			foreach (var entry in resources)
+			{
+				foreach (var key in s_indeterminateFillKeys)
+				{
+					if (key.Equals(entry.Key))
+						current.Add(key, entry.Value);
+				}
+			}
+
+			foreach (var key in s_indeterminateFillKeys)
+			{
+				var hasValue = current.TryGetValue(key, out var value);
+				var wasOverridden = overrides.Brush is not null && hasValue && ReferenceEquals(overrides.Brush, value);
+				if (brush is not null)
+				{
+					if (!wasOverridden)
+					{
+						if (hasValue)
+							overrides.Originals[key] = value;
+						else
+							overrides.Originals.Remove(key);
+					}
+
+					resources[key] = brush;
+				}
+				else if (wasOverridden)
+				{
+					if (overrides.Originals.TryGetValue(key, out var original))
+						resources[key] = original;
+					else
+						resources.Remove(key);
+				}
+			}
+
+			overrides.Brush = brush;
+			if (brush is null)
+				s_indeterminateFillOverrides.Remove(resources);
+		}
+
+		sealed class IndeterminateFillOverrides
+		{
+			public Dictionary<string, object?> Originals { get; } = new();
+			public Brush? Brush { get; set; }
+		}
+
+		static readonly string[] s_indeterminateFillKeys =
+		{
+			"CheckBoxCheckBackgroundFillIndeterminate",
+			"CheckBoxCheckBackgroundFillIndeterminatePointerOver",
+			"CheckBoxCheckBackgroundFillIndeterminatePressed",
+			"CheckBoxCheckBackgroundFillIndeterminateDisabled",
+		};
+
+		// ResourceKeys controlling the stroke and checked fill color of the CheckBox.
 		// https://docs.microsoft.com/en-us/windows/winui/api/microsoft.ui.xaml.controls.checkbox?view=winui-3.0#control-style-and-template
 		static readonly string[] _tintColorResourceKeys =
 		{
@@ -37,10 +109,6 @@ namespace Microsoft.Maui.Platform
 			"CheckBoxCheckBackgroundFillCheckedPointerOver",
 			"CheckBoxCheckBackgroundFillCheckedPressed",
 			"CheckBoxCheckBackgroundFillCheckedDisabled",
-			"CheckBoxCheckBackgroundFillIndeterminate",
-			"CheckBoxCheckBackgroundFillIndeterminatePointerOver",
-			"CheckBoxCheckBackgroundFillIndeterminatePressed",
-			"CheckBoxCheckBackgroundFillIndeterminateDisabled",
 			"CheckBoxCheckBackgroundStrokeUnchecked",
 			"CheckBoxCheckBackgroundStrokeUncheckedPointerOver",
 			"CheckBoxCheckBackgroundStrokeUncheckedPressed",
