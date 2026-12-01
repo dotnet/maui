@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isResizing = false;
 		bool _pagingAxisChanged;
 		bool _animateBoundsSelection;
+		UICollectionViewScrollPosition? _boundsScrollToAlignment;
 		CGSize _lastBoundsSize = CGSize.Empty;
 		int _positionBeforeBoundsChange = -1;
 		(Items.IItemsViewSource Source, int Position, object Item)? _boundsSelectionSync;
@@ -34,6 +35,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// over, so positions strictly between these bounds are transient and must not become Position.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
+		UICollectionViewScrollPosition _scrollToAlignment;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
@@ -108,6 +110,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_positionBeforeBoundsChange < 0)
 			{
+				if (_scrollToTarget >= 0)
+				{
+					_positionBeforeBoundsChange = _scrollToTarget;
+					_animateBoundsSelection = true;
+					_boundsScrollToAlignment = _scrollToAlignment;
+					return;
+				}
+
 				// CurrentItem changes leave Position unchanged until the animated scroll completes.
 				_positionBeforeBoundsChange = _gotoPosition >= 0
 					? _gotoPosition
@@ -153,7 +163,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				BoundsSizeChanged();
 			}
-			else if (orientationChangePending && InitialPositionSet && _gotoPosition < 0 &&
+			else if (orientationChangePending && InitialPositionSet && _gotoPosition < 0 && _scrollToTarget < 0 &&
 				ItemsView is CarouselView carousel && ItemsSource is { } source &&
 				carousel.Position >= 0 && carousel.Position < source.ItemCount &&
 				carousel.Position == _lastSyncedPosition && !IsScrollInteractionActive())
@@ -246,9 +256,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_scrollDebounce?.Cancel();
 				_scrollDebounce?.Dispose();
 				_scrollDebounce = null;
+				var alignment = _boundsScrollToAlignment;
 				CancelBoundsChangeRestoration();
-				_gotoPosition = -1;
-				ScrollToPosition(position, carousel.Position, true, forceScroll: true);
+				if (alignment is { } nativeAlignment)
+				{
+					// Replay the original native request without raising the public event again.
+					CollectionView.ScrollToItem(indexPath, nativeAlignment, true);
+				}
+				else
+				{
+					_gotoPosition = -1;
+					ScrollToPosition(position, carousel.Position, true, forceScroll: true);
+				}
 				return;
 			}
 
@@ -277,6 +296,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isResizing = false;
 			_pagingAxisChanged = false;
 			_animateBoundsSelection = false;
+			_boundsScrollToAlignment = null;
 			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
 			{
 				SetScrollTarget(position);
@@ -298,6 +318,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			DragStartPosition = ItemsView?.Position ?? -1;
 			//	_isDragging = true;
 			CancelBoundsChangeRestoration();
+			ClearScrollToRange();
 			ItemsView?.SetIsDragging(true);
 		}
 
@@ -808,6 +829,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_orientationChangePending = false;
 			_pagingAxisChanged = false;
 			_animateBoundsSelection = false;
+			_boundsScrollToAlignment = null;
 			_positionBeforeBoundsChange = -1;
 		}
 
@@ -891,6 +913,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					_positionBeforeBoundsChange = goToPosition;
 					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
+					_boundsScrollToAlignment = null;
 					return;
 				}
 
@@ -1003,13 +1026,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
 			var origin = carousel.Position;
 
-			if (target < 0 || target >= ItemsSource.ItemCount || origin < 0 || Math.Abs(target - origin) < 2)
+			if ((args.Mode == ScrollToMode.Position && args.GroupIndex is not (-1 or 0)) ||
+				target < 0 || target >= ItemsSource.ItemCount || origin < 0 || target == origin)
 			{
 				return;
 			}
 
+			_gotoPosition = -1;
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
+			_scrollToAlignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
 		}
 
 		void ClearScrollToRange()
@@ -1145,6 +1171,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// Restoration can run before the debounced scroll and overwrite the requested Position.
 				_positionBeforeBoundsChange = carouselPosition;
 				_animateBoundsSelection = carousel.AnimatePositionChanges && carouselPosition != currentItemPosition;
+				_boundsScrollToAlignment = null;
 			}
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))

@@ -62,6 +62,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, ScrollToPosition.Center)]
+		[InlineData(true, ScrollToPosition.Start)]
+		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(bool scrollToItem, ScrollToPosition alignment)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				controller.UpdateResizeState();
+				var collectionView = controller.CollectionView;
+				var bounds = collectionView.Bounds;
+				int requests = 0;
+				carousel.ScrollToRequested += (_, _) => requests++;
+
+				if (scrollToItem)
+				{
+					carousel.ScrollTo(items[3], position: alignment, animate: true);
+				}
+				else
+				{
+					carousel.ScrollTo(3, position: alignment, animate: true);
+				}
+
+				Assert.Equal(0, carousel.Position);
+				carousel.HeightRequest = (double)bounds.Height - 40;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				controller.ViewWillLayoutSubviews();
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+
+				Assert.Equal(0, carousel.Position);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+				Assert.Equal(1, requests);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
