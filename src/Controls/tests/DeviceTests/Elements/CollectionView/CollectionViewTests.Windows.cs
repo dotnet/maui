@@ -255,6 +255,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public async Task TemplatedSourcesCrossWinRTBoundary(int sourceKind)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var items = new ObservableCollection<string> { "First", "Second" };
+			System.Collections.IEnumerable source = sourceKind switch
+			{
+				0 => items,
+				1 => new[] { "First", "Second" },
+				2 or 4 => items.Where(static _ => true),
+				_ => new[] { items }
+			};
+			var collectionView = new CollectionView
+			{
+				ItemsSource = source,
+				IsGrouped = sourceKind == 3,
+				HeightRequest = 240,
+				ItemTemplate = sourceKind == 4 ? null : new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, static (string item) => item);
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "First"));
+				collectionView.SelectionMode = SelectionMode.Single;
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, handler.PlatformView.SelectionMode);
+				handler.PlatformView.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				Assert.Equal(SelectionMode.Multiple, collectionView.SelectionMode);
+				if (sourceKind is 0 or 3)
+				{
+					items[0] = "Replaced";
+					await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Any(block => block.Text == "Replaced"));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task LegacyGridLayoutReplacementUpdatesPanelAndSubscription(bool useItemTemplate)

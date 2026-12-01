@@ -6,3 +6,5 @@ WebAuthNFreeAssertion
 WebAuthNGetCancellationId
 WebAuthNCancelCurrentOperation
 WebAuthNGetErrorName
+CoCreateInstance
+INetworkListManager

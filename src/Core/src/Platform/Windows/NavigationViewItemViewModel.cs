@@ -77,7 +77,9 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 
-	internal class NavigationViewItemViewModel : INotifyPropertyChanged
+	// XAML {Binding} on this .NET type needs CsWinRT-generated property metadata under NativeAOT.
+	[WinRT.GeneratedBindableCustomProperty]
+	internal partial class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 

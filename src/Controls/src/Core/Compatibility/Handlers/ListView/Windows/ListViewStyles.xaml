@@ -53,7 +53,7 @@
     </GroupStyle>
 
     <DataTemplate x:Key="ViewCell">
-        <ContentControl DataContext="{Binding Cell}">
+        <ContentControl>
             <ContentPresenter Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
         </ContentControl>
     </DataTemplate>

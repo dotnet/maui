@@ -7,7 +7,10 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Cell"/> with a label and an on/off switch.</summary>
 	[Obsolete("The controls which use SwitchCell (ListView and TableView) are obsolete. Please use CollectionView instead.")]
-	public class SwitchCell : Cell
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Text), nameof(On), nameof(RenderHeight), nameof(IsEnabled), nameof(AutomationId) }, new Type[] { })]
+#endif
+	public partial class SwitchCell : Cell
 	{
 		/// <summary>Bindable property for <see cref="On"/>.</summary>
 		public static readonly BindableProperty OnProperty = BindableProperty.Create(nameof(On), typeof(bool), typeof(SwitchCell), BooleanBoxes.FalseBox, propertyChanged: (obj, oldValue, newValue) =>

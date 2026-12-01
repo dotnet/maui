@@ -7,7 +7,10 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Cell"/> with a label and a single line text entry field.</summary>
 	[Obsolete("The controls which use EntryCell (ListView and TableView) are obsolete. Please use CollectionView instead.")]
-	public class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Text), nameof(Label), nameof(LabelColor), nameof(Keyboard), nameof(Placeholder), nameof(HorizontalTextAlignment), nameof(RenderHeight), nameof(IsEnabled), nameof(AutomationId) }, new Type[] { })]
+#endif
+	public partial class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(EntryCell), null, BindingMode.TwoWay);
