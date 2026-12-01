@@ -20,6 +20,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public Task MaterialPickerEnabledMappingUsesConfiguredParent()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Picker, PickerHandler2>()));
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			return CreateHandlerAndAddToWindow<PickerHandler2>(picker, handler =>
+			{
+				var mapper = PickerHandler2.Mapper;
+				var oldChain = mapper.Chained;
+				var parent = new PropertyMapper<IView, PickerHandler2>(ViewHandler.ViewMapper)
+				{
+					[nameof(IView.IsEnabled)] = (h, v) =>
+					{
+						ViewHandler.ViewMapper.UpdateProperty(h, v, nameof(IView.IsEnabled));
+						h.PlatformView.Alpha = v.IsEnabled ? 1f : 0.5f;
+					},
+				};
+				try
+				{
+					mapper.Chained = [parent];
+					picker.IsEnabled = false;
+					Assert.Equal(0.5f, handler.PlatformView.Alpha);
+
+					var platformPicker = handler.PlatformView.Picker;
+					var context = platformPicker.Context!;
+					var label = context.GetString(context.Resources!.GetIdentifier("maui_picker_clear_selection", "string", context.PackageName));
+					picker.IsClearButtonVisible = true;
+					using var disabledInfo = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+					Assert.DoesNotContain(disabledInfo.ActionList, action => action.Label?.ToString() == label);
+					picker.IsEnabled = true;
+					Assert.Equal(1f, handler.PlatformView.Alpha);
+					using var enabledInfo = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+					Assert.Contains(enabledInfo.ActionList, action => action.Label?.ToString() == label);
+				}
+				finally
+				{
+					mapper.Chained = oldChain;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]

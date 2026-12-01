@@ -212,6 +212,41 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		});
 		[Fact]
+		public Task ApplePickerEnabledMappingUsesConfiguredParent() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			var handler = CreateHandler<PickerHandler>(picker);
+			var mapper = Assert.IsAssignableFrom<PropertyMapper>(PickerHandler.Mapper);
+			var oldChain = mapper.Chained;
+			var parent = new PropertyMapper<IView, PickerHandler>(ViewHandler.ViewMapper)
+			{
+				[nameof(IView.IsEnabled)] = (h, v) =>
+				{
+					ViewHandler.ViewMapper.UpdateProperty(h, v, nameof(IView.IsEnabled));
+					h.PlatformView.Alpha = v.IsEnabled ? 1f : 0.5f;
+				},
+			};
+			try
+			{
+				mapper.Chained = [parent];
+				picker.IsEnabled = false;
+				Assert.Equal(0.5f, (float)handler.PlatformView.Alpha);
+				Assert.False(handler.PlatformView.Enabled);
+
+				picker.IsClearButtonVisible = true;
+				picker.IsEnabled = true;
+				Assert.Equal(1f, (float)handler.PlatformView.Alpha);
+				Assert.True(handler.PlatformView.Enabled);
+				Assert.Equal(UITextFieldViewMode.Always, handler.PlatformView.ClearButtonMode);
+			}
+			finally
+			{
+				mapper.Chained = oldChain;
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		[Fact]
 		public Task ClearButtonPreservesCustomNativeModeAndVeto() => InvokeOnMainThreadAsync(() =>
 		{
 			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
