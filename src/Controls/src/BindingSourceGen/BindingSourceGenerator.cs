@@ -252,9 +252,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true);
 
-		if (pathParser.ValidateUnsafeSetters(binding) is { } unsafeSetterDiagnostic)
+		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
-			return Result<BindingInvocationDescription>.Failure(unsafeSetterDiagnostic);
+			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
 		}
 
 		return Result<BindingInvocationDescription>.Success(binding);

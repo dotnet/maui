@@ -80,10 +80,8 @@ public class MemorySafetyRulesTests
 	[InlineData("private unsafe string _value = \"\";", "sc._value")]
 	[InlineData("public unsafe string Value = \"\";", "sc.Value")]
 	[InlineData("private unsafe string Value { get; set; } = \"\";", "sc.Value")]
-	[InlineData("private string Value { unsafe get; set; } = \"\";", "sc.Value")]
 	[InlineData("private string Value { get; unsafe set; } = \"\";", "sc.Value")]
-	[InlineData("public string Value { unsafe get; set; } = \"\";", "sc.Value")]
-	[InlineData("public unsafe string this[int index] => \"\";", "sc[0]")]
+	[InlineData("public unsafe string this[int index] { get => \"\"; set { } }", "sc[0]")]
 	[InlineData("public MySourceClass? Child; public unsafe string Value = \"\";", "sc.Child?.Value")]
 	public void UpdatedRulesRejectMembersThatRequireUnsafeContext(string member, string path)
 	{
@@ -93,6 +91,23 @@ public class MemorySafetyRulesTests
 		var diagnostic = Assert.Single(result.SourceGeneratorDiagnostics);
 		Assert.Equal("BSG0012", diagnostic.Id);
 		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
+	}
+
+	// Only the caller's getter lambda reads the final value, and the compiler checks it in the caller's unsafe block.
+	[Theory]
+	[InlineData("private string Value { unsafe get; set; } = \"\";", "sc.Value")]
+	[InlineData("public string Value { unsafe get; set; } = \"\";", "sc.Value")]
+	[InlineData("private unsafe string Value => \"\";", "sc.Value")]
+	[InlineData("public unsafe string this[int index] => \"\";", "sc[0]")]
+	[InlineData("public MySourceClass? Child; public string Value { unsafe get; set; } = \"\";", "sc.Child?.Value")]
+	public void UpdatedRulesAllowUnsafeFinalGetterNotUsedByGeneratedBinding(string member, string path)
+	{
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(CreateUnsafeMemberSource(member, path), updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.NotEmpty(SourceGenHelpers.GetGeneratedBindingSource(result));
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	}
 
 	[Theory]
@@ -115,6 +130,8 @@ public class MemorySafetyRulesTests
 
 	[Theory]
 	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData Child { unsafe get; set; } = new();", "sc.Child.Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData? Child { unsafe get; set; } = new();", "sc.Child?.Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public unsafe ChildData this[int i] => new();", "sc[0].Name")]
 	[InlineData("public struct ChildData { public string Name { get; set; } }", "public ChildData Child { get; unsafe set; }", "sc.Child.Name")]
 	[InlineData("public struct ChildData { public string Name { get; set; } }", "public ChildData this[int i] { get => new(); unsafe set { } }", "sc[0].Name")]
 	public void UpdatedRulesRejectUnsafeIntermediateAccessorsUsedByGeneratedBinding(string childType, string member, string path)
