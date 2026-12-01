@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -1071,6 +1072,58 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 					native.IsAccessibilityElement = false;
 			});
 			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AncestorRoleUsesFinalRendererCallbackState(bool useEvent)
+	{
+		var inner = new BoxView();
+		SemanticProperties.SetDescription(inner, "Show");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Actions");
+		var renderer = await CreateHandlerAsync<CallbackExcludingRenderer>(inner);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(outer);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			if (useEvent)
+				renderer.ElementPropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(IView.Semantics))
+						native.IsAccessibilityElement = false;
+				};
+			else
+				renderer.ExcludeOnSemantics = true;
+
+			SemanticProperties.SetHint(inner, "Hide");
+
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class CallbackExcludingRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public bool ExcludeOnSemantics { get; set; }
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			base.OnElementPropertyChanged(sender, e);
+			if (ExcludeOnSemantics && e.PropertyName == nameof(IView.Semantics))
+				Control!.IsAccessibilityElement = false;
 		}
 	}
 
