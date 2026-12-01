@@ -1263,7 +1263,13 @@ namespace Microsoft.Maui.DeviceTests
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
 				(view, appended) => view.ScrollTo(appended, position: ScrollToPosition.Start, animate: false), reachesAppend: true);
 
-		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll, bool reachesAppend)
+		[Fact]
+		public Task ExplicitScrollToExistingIndexWinsOverQueuedAppendAdjustment() =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
+				(view, _) => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false), reachesAppend: false, expectedFirst: 60);
+
+		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll,
+			bool reachesAppend, int? expectedFirst = null)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -1297,7 +1303,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (reachesAppend)
 					Assert.Equal(100, manager.FindLastVisibleItemPosition());
 				else
-					Assert.Equal(firstVisible, manager.FindFirstVisibleItemPosition());
+					Assert.Equal(expectedFirst ?? firstVisible, manager.FindFirstVisibleItemPosition());
 			});
 		}
 

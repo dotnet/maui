@@ -567,12 +567,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var isItem = position >= 0 && position < adapter.ItemCount &&
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
 
-			if (!isItem && retryIfPending && ItemsView is CollectionView &&
-				(args.Mode == ScrollToMode.Element ? position < 0 : args.Index >= 0 && (position < 0 || !args.IsAnimated)) &&
+			if (retryIfPending && ItemsView is CollectionView &&
+				(isItem || (args.Mode == ScrollToMode.Element ? position < 0 : args.Index >= 0 && (position < 0 || !args.IsAnimated))) &&
 				adapter is not null &&
 				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
-				// Resolve against the updated snapshot without overriding a newer accepted scroll.
+				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
 				if (ItemsViewAdapter == adapter && requestId > _lastAcceptedScrollRequest)
 					ScrollTo(args, requestId, retryIfPending: false);
 			}))
