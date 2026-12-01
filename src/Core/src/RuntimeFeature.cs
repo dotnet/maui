@@ -16,6 +16,15 @@ namespace Microsoft.Maui
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
 
+		/// <summary>
+		/// In .NET 12, tapping the active Shell tab on Android or Windows raises Navigating and
+		/// pops to the root unless canceled. To keep the previous behavior, set the runtime
+		/// configuration option Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled to false.
+		/// This switch does not change native iOS or Mac Catalyst tab reselection.
+		/// </summary>
+		internal static bool IsShellTabReselectionEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsShellTabReselectionEnabled)}", out bool isEnabled) || isEnabled;
+
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsQueryPropertyAttributeSupportedByDefault = true;
