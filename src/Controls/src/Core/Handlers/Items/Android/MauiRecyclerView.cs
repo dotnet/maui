@@ -62,7 +62,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Counts the scrolls the app requests: ScrollTo an item, ScrollToStart, ScrollToEnd, and an edge AnchorMode has the view
 		// start to follow. Stopping a scroll raises a pending RemainingItemsThresholdReached as the view goes idle: a scroll
 		// requested from it is newer than the one that stopped the view.
-		int _scrollRequests;
+		long _scrollRequests;
+		long _nextScrollRequest;
 
 		CollectionViewAccessibilityMetadata _accessibilityMetadata;
 
@@ -550,7 +551,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		public virtual void ScrollTo(ScrollToRequestEventArgs args)
+		public virtual void ScrollTo(ScrollToRequestEventArgs args) => ScrollTo(args, ++_nextScrollRequest, retryIfPending: true);
+
+		void ScrollTo(ScrollToRequestEventArgs args, long requestId, bool retryIfPending)
 		{
 			if (ItemsView == null)
 				return;
@@ -559,6 +562,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (position < 0)
 			{
+				if (retryIfPending && args.Mode == ScrollToMode.Element && ItemsView is CollectionView &&
+					ItemsViewAdapter is { } adapter && adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+				{
+					// Resolve against the updated snapshot without overriding a newer accepted scroll.
+					if (ItemsViewAdapter == adapter && requestId > _scrollRequests)
+						ScrollTo(args, requestId, retryIfPending: false);
+				}))
+				{
+					return;
+				}
+
 				System.Diagnostics.Debug.WriteLine($"Invalid scroll request: position = {position}");
 				return;
 			}
@@ -579,7 +593,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var request = _scrollRequests;
 			if (isItem)
 			{
-				request = ++_scrollRequests;
+				if (requestId < _scrollRequests)
+					return;
+
+				request = _scrollRequests = requestId;
 				_scrollAnchor?.ScrollRequested(args.IsAnimated);
 			}
 
@@ -941,7 +958,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// It scrolls to the edge it selects: it's newer than any scroll requested before.
 				if (scrollsToEdge)
 				{
-					_scrollRequests++;
+					_scrollRequests = ++_nextScrollRequest;
 				}
 
 				var scrollAnchor = new RecyclerViewScrollAnchor(this, itemsView, mode);
@@ -957,7 +974,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (scrollsToEdge)
 				{
-					_scrollRequests++;
+					_scrollRequests = ++_nextScrollRequest;
 				}
 
 				_scrollAnchor.UpdateMode(mode);
@@ -1099,7 +1116,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the view stops first, and the jump checks for a newer request before it sets its position.
 		bool StartScrollToEdge(bool animate)
 		{
-			var request = ++_scrollRequests;
+			var request = _scrollRequests = ++_nextScrollRequest;
 
 			// A scroll the app requests, as for ScrollTo: a fling's snap target would snap the view back away from the edge.
 			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();

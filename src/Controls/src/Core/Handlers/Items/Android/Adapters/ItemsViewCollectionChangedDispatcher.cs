@@ -9,11 +9,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
-		readonly Queue<Action> _pending = new();
+		readonly Queue<(Action Action, bool IsCollectionChange)> _pending = new();
 		RecyclerView? _recyclerView;
 		internal Action? ItemsInsertedWithReset { get; set; }
 		bool _scheduled;
-		volatile bool _hasPendingChanges;
+		volatile int _pendingChangeCount;
 		bool _disposed;
 
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
@@ -23,7 +23,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		// Once Drain takes the last queued change, observer-triggered changes can run inline again.
-		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _hasPendingChanges || _recyclerView?.IsComputingLayout == true;
+		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 || _recyclerView?.IsComputingLayout == true;
+
+		internal bool TryDispatchAfterPendingChanges(Action action)
+		{
+			lock (_pending)
+			{
+				if (_pendingChangeCount == 0)
+					return false;
+
+				// The collection changes have already scheduled a drain; this follow-up isn't itself a mutation.
+				_pending.Enqueue((action, false));
+				return true;
+			}
+		}
 
 		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
 		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
@@ -36,8 +49,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
-				_hasPendingChanges = true;
-				_pending.Enqueue(action);
+				_pendingChangeCount++;
+				_pending.Enqueue((action, true));
 				if (_scheduled)
 					return true;
 
@@ -74,8 +87,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						return;
 					}
 
-					action = _pending.Dequeue();
-					_hasPendingChanges = _pending.Count != 0;
+					var pending = _pending.Dequeue();
+					action = pending.Action;
+					if (pending.IsCollectionChange)
+						_pendingChangeCount--;
 				}
 
 				try
@@ -100,7 +115,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_disposed = true;
 				_pending.Clear();
-				_hasPendingChanges = false;
+				_pendingChangeCount = 0;
 				_recyclerView = null;
 				ItemsInsertedWithReset = null;
 				_scheduled = false;

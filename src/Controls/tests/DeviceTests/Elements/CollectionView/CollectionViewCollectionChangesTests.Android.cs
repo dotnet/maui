@@ -1115,6 +1115,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ObserverScrollToReplacementWaitsForQueuedChanges(bool superseded)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			const string replacement = "replacement";
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				using var observer = new RecordingObserver(recyclerView, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						Assert.False(recyclerView.IsComputingLayout);
+						items[0] = replacement;
+						Assert.Equal(-1, adapter.GetPositionForItem(replacement));
+						view.ScrollTo(replacement, position: ScrollToPosition.Start, animate: false);
+						if (superseded)
+							view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+					});
+				recyclerView.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						items.Add("first append");
+						items.Add("second append");
+					});
+					recyclerView.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new[] { "insert:100:1|count=101", "insert:101:1|count=102", "change:0:1|count=102" }, observer.Events);
+					Layout(recyclerView);
+					Assert.Equal(superseded ? 60 : 0, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{
