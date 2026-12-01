@@ -49,9 +49,7 @@ namespace Microsoft.Maui.Platform
 			(IPlatformViewHandler)ElementExtensions.ToHandler(view, context);
 
 		internal static T? GetParentOfType<T>(this ParentView? view)
-#if ANDROID
-			where T : class, ParentView
-#elif PLATFORM
+#if PLATFORM && !ANDROID
 			where T : ParentView
 #else
 			where T : class
@@ -105,9 +103,7 @@ namespace Microsoft.Maui.Platform
 
 #if WINDOWS || ANDROID
 		internal static T? GetParentOfType<T>(this PlatformView view)
-#if ANDROID
-			where T : class, ParentView
-#elif PLATFORM
+#if PLATFORM && !ANDROID
 			where T : ParentView
 #else
 			where T : class

@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Handlers
 			// reads the correct visibility when recalculating item positions.
 			handler.PlatformView.Visibility = view.Visibility.ToPlatformVisibility();
 
-			var swipeView = handler.PlatformView.Parent.GetParentOfType<MauiSwipeView>();
+			var swipeView = handler.PlatformView.Parent.GetParentOfType<IMauiSwipeView>();
 			swipeView?.UpdateIsVisibleSwipeItem(view);
 		}
 
@@ -112,7 +112,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler.VirtualView is not IImageSourcePart imageSourcePart || imageSourcePart.Source is null)
 				return 0;
 
-			var mauiSwipeView = handler.PlatformView.Parent.GetParentOfType<MauiSwipeView>();
+			var mauiSwipeView = handler.PlatformView.Parent.GetParentOfType<IMauiSwipeView>();
 
 			if (mauiSwipeView is null || handler.MauiContext?.Context is null)
 				return 0;
@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Handlers
 
 		void UpdateSize()
 		{
-			var mauiSwipeView = PlatformView.Parent.GetParentOfType<MauiSwipeView>();
+			var mauiSwipeView = PlatformView.Parent.GetParentOfType<IMauiSwipeView>();
 
 			if (mauiSwipeView == null)
 				return;

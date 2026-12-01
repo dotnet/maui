@@ -18,6 +18,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
 | MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
+| UseMaterial3 | Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled | Enables Android Material 3 handlers. Defaults to `false`; NativeAOT and full-trim builds fix the default at build time so inactive handlers can be removed. |
 | MauiImageDownsamplingEnabled | Microsoft.Maui.RuntimeFeature.IsImageDownsamplingEnabled | When enabled (the default), on iOS and Mac Catalyst large images shown by an `Image` are decoded at the size they are displayed at, which uses much less memory. Images are decoded again (from the cache) when their view grows. Stream images and images with caching disabled cannot be read again, so they are only decoded smaller when the `Image` has an explicit `WidthRequest` and `HeightRequest`, and keep that resolution if the size later grows. Set to `false` to always decode images at their full size, for example when they are zoomed in. (Android already decodes images at the size of the view.) |
 
 ## MauiEnableHotReload
@@ -35,6 +36,23 @@ runtime metadata-update support; it is not supported with NativeAOT.
 
 Defaults are resolved after `Directory.Build.targets` so overrides there (including
 `Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
+
+## UseMaterial3
+
+Material 3 handlers are Android-specific. Set `<UseMaterial3>true</UseMaterial3>` in
+the app project to enable them, or `false` to use the default handlers.
+
+For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), an unset
+`UseMaterial3` resolves to `false` at build time, matching the runtime default.
+An explicit `true` or `false` is preserved. The selected value lets the trimmer or
+AOT compiler remove the inactive handler paths; changing the AppContext switch
+or runtime configuration after publishing cannot restore those paths. Select
+Material 3 with the MSBuild property before publishing.
+
+Other builds leave the switch unspecified when `UseMaterial3` is unset, preserving
+runtime configuration and `AppContext.SetSwitch` support (set the switch before
+handlers are created). The build property is accepted on all target frameworks,
+but Material 3 handler selection only affects Android.
 
 ## Runtime settings
 
@@ -122,7 +140,7 @@ When this feature is disabled, any value set to [`SearchHandler.DisplayMemberNam
 
 For `partial` classes, the Controls source generator turns `[QueryProperty(...)]` attributes into an explicit implementation of `IQueryAttributable` at build time. The generated code sets the properties and converts the values without reflection.
 
-In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment or validation fallback.
+In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment or validation fallback. When adding `partial` to editable declarations is sufficient, the IDE offers a "Make type partial" code fix (including Fix All) that adds it to every declaration of the class and its containing types, across files.
 
 The generator also skips classes with a handwritten `IQueryAttributable` implementation. Remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. This is a .NET 12 breaking change for precompiled libraries and other referenced binaries that relied on runtime reflection: rebuild them as partial with the .NET MAUI 12 source generator enabled, or remove the attributes and handle the values in `IQueryAttributable.ApplyQueryAttributes`. The source generator does not inspect referenced types, and .NET MAUI does not retry or recover query-property generation at runtime.
 
