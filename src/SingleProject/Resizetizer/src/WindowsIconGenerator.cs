@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Resizetizer
 
 			if (Resizer.IsUpToDate(new[] { Info.Filename, Info.ForegroundFilename }, destination, InputsFile, Logger, Info.ItemSpec))
 			{
-				return new ResizedImageInfo { Dpi = dpi, Filename = destination };
+				return new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true };
 			}
 
 			using MemoryStream memoryStream = new MemoryStream();

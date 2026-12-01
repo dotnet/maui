@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using NSubstitute;
 using Xunit;
@@ -74,6 +75,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var handler = ListenForInvalidation(grid);
 			grid.ColumnSpacing = 100;
 			AssertInvalidated(handler);
+		}
+
+		[Theory]
+		[InlineData("Spacing")]
+		[InlineData("Definition")]
+		[InlineData("VirtualChildRow")]
+		public void GridInvalidationNotifiesHandlerOnceAndPreservesEvents(string trigger)
+		{
+			var row = new RowDefinition(GridLength.Auto);
+			var virtualChild = Substitute.For<IView>();
+			var grid = new Grid { RowDefinitions = { row, new RowDefinition() } };
+			grid.Add(virtualChild);
+			var parent = new Grid { grid };
+
+			var gridHandler = ListenForInvalidation(grid);
+			var parentHandler = ListenForInvalidation(parent);
+			int gridEvents = 0, parentEvents = 0;
+			grid.MeasureInvalidated += (_, _) => gridEvents++;
+			parent.MeasureInvalidated += (_, _) => parentEvents++;
+
+			void Mutate()
+			{
+				switch (trigger)
+				{
+					case "Spacing": grid.RowSpacing = 10; break;
+					case "Definition": row.Height = new GridLength(60); break;
+					case "VirtualChildRow": grid.SetRow(virtualChild, 1); break;
+				}
+			}
+
+			Mutate();
+
+			gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			parentHandler.DidNotReceive().Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			Assert.Equal(1, gridEvents);
+			Assert.Equal(1, parentEvents);
+
+			if (trigger != "VirtualChildRow")
+			{
+				Mutate();
+
+				gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+				Assert.Equal(1, gridEvents);
+				Assert.Equal(1, parentEvents);
+			}
 		}
 
 		[Theory]
@@ -334,17 +380,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			// Long-lived row, like from a Style in App.Resources
 			var row = new RowDefinition();
-			WeakReference reference;
-
-			{
-				var grid = new Grid();
-				grid.RowDefinitions.Add(row);
-				reference = new(grid);
-			}
+			var reference = CreateGridWithRow(row);
 
 			await TestHelpers.Collect();
 
 			Assert.False(await reference.WaitForCollect(), "Grid should not be alive!");
+			GC.KeepAlive(row);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateGridWithRow(RowDefinition row)
+		{
+			var grid = new Grid();
+			grid.RowDefinitions.Add(row);
+			return new(grid);
 		}
 	}
 }

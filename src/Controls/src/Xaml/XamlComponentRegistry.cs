@@ -27,11 +27,6 @@ public static class XamlComponentRegistry
 	// ConditionalWeakTable allows the page instance to be GC'd; its entry is then automatically removed.
 	static readonly ConditionalWeakTable<object, ComponentMap> s_table = new();
 
-	// Secondary index for GetInstances. ConditionalWeakTable is not enumerable on netstandard2.0,
-	// so we maintain a per-type list of weak references to page instances.
-	static readonly object s_instancesLock = new();
-	static readonly Dictionary<Type, List<WeakReference<object>>> s_instancesByType = new();
-
 	/// <summary>
 	/// Registers (or replaces) a component under <paramref name="nodeId"/> for the given <paramref name="page"/> instance.
 	/// Called from generated <c>InitializeComponent()</c>.
@@ -48,17 +43,14 @@ public static class XamlComponentRegistry
 		if (component is null)
 			throw new ArgumentNullException(nameof(component));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		var map = s_table.GetOrCreateValue(page);
-		bool firstRegistration;
 		lock (map)
 		{
-			firstRegistration = map.IsNew;
-			map.IsNew = false;
 			map.Set(nodeId, component);
 		}
-
-		if (firstRegistration)
-			TrackInstance(page);
 	}
 
 	/// <summary>
@@ -74,17 +66,14 @@ public static class XamlComponentRegistry
 		if (component is null)
 			throw new ArgumentNullException(nameof(component));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		var map = s_table.GetOrCreateValue(page);
-		bool firstRegistration;
 		lock (map)
 		{
-			firstRegistration = map.IsNew;
-			map.IsNew = false;
 			map.AddTemplateComponent(nodeId, component);
 		}
-
-		if (firstRegistration)
-			TrackInstance(page);
 	}
 
 	/// <summary>
@@ -165,23 +154,13 @@ public static class XamlComponentRegistry
 		if (pageType is null)
 			throw new ArgumentNullException(nameof(pageType));
 
-		List<WeakReference<object>>? weakList;
-		lock (s_instancesLock)
+		List<object>? result = null;
+		foreach (var entry in s_table)
 		{
-			if (!s_instancesByType.TryGetValue(pageType, out weakList))
-				return Array.Empty<object>();
-
-			// Snapshot for safe iteration outside the lock
-			weakList = new List<WeakReference<object>>(weakList);
+			if (entry.Key.GetType() == pageType)
+				(result ??= new List<object>()).Add(entry.Key);
 		}
-
-		var result = new List<object>(weakList.Count);
-		foreach (var weakRef in weakList)
-		{
-			if (weakRef.TryGetTarget(out var instance))
-				result.Add(instance);
-		}
-		return result;
+		return result ?? (IReadOnlyList<object>)Array.Empty<object>();
 	}
 
 	/// <summary>
@@ -193,8 +172,10 @@ public static class XamlComponentRegistry
 		if (page is null)
 			throw new ArgumentNullException(nameof(page));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		s_table.Remove(page);
-		UntrackInstance(page);
 	}
 
 	/// <summary>
@@ -215,6 +196,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(oldPrefix));
 		if (newPrefix is null)
 			throw new ArgumentNullException(nameof(newPrefix));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		if (string.Equals(oldPrefix, newPrefix, StringComparison.Ordinal))
 			return;
@@ -238,6 +222,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(page));
 		if (nodeId is null)
 			throw new ArgumentNullException(nameof(nodeId));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		if (s_table.TryGetValue(page, out var map))
 		{
@@ -267,6 +254,9 @@ public static class XamlComponentRegistry
 		if (nodeIdPrefix is null)
 			throw new ArgumentNullException(nameof(nodeIdPrefix));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		if (s_table.TryGetValue(page, out var map))
 		{
 			lock (map)
@@ -290,6 +280,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(page));
 		if (keys is null)
 			throw new ArgumentNullException(nameof(keys));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		// Remove+Add on ConditionalWeakTable is not atomic; serialize concurrent calls
 		// on the same instance to avoid an ArgumentException ("key already present").
@@ -353,47 +346,81 @@ public static class XamlComponentRegistry
 		return null;
 	}
 
-	static void TrackInstance(object page)
+	/// <summary>
+	/// Updates the setters of a <see cref="Style"/> already materialized in <paramref name="dictionary"/>
+	/// and reapplies them to every element currently using that style.
+	/// </summary>
+	/// <param name="dictionary">The dictionary that declares the style.</param>
+	/// <param name="key">The style's <c>x:Key</c>.</param>
+	/// <param name="replacement">A freshly built style whose setters replace those of the live style.</param>
+	/// <returns>
+	/// <see langword="true"/> if a live, shared style compatible with <paramref name="replacement"/> was updated;
+	/// <see langword="false"/> if the caller must replace the dictionary entry instead (style not materialized yet,
+	/// <c>x:Shared="False"</c>, or a change other than setters).
+	/// </returns>
+	/// <remarks>
+	/// Generator-only helper used by <c>UpdateComponent()</c> during incremental hot reload. Updating the live instance
+	/// refreshes consumers that hold it directly (<c>StaticResource</c>, <c>StyleClass</c>, derived styles), which
+	/// replacing the dictionary entry alone does not.
+	/// </remarks>
+	public static bool TryUpdateStyle(ResourceDictionary dictionary, string key, Style replacement)
 	{
-		var type = page.GetType();
-		lock (s_instancesLock)
-		{
-			if (!s_instancesByType.TryGetValue(type, out var list))
-			{
-				list = new List<WeakReference<object>>();
-				s_instancesByType[type] = list;
-			}
+		if (dictionary is null)
+			throw new ArgumentNullException(nameof(dictionary));
+		if (replacement is null)
+			throw new ArgumentNullException(nameof(replacement));
 
-			// Prune dead entries while we have the lock
-			for (int i = list.Count - 1; i >= 0; i--)
-			{
-				if (!list[i].TryGetTarget(out _))
-					list.RemoveAt(i);
-			}
+		if (!dictionary.TryGetLocalMaterializedValue(key, out var value) || value is not Style live)
+			return false;
 
-			list.Add(new WeakReference<object>(page));
-		}
+		return TryUpdateStyle(live, replacement);
 	}
 
-	static void UntrackInstance(object page)
+	/// <summary>Checks for a materialized keyed style without invoking a lazy factory.</summary>
+	/// <param name="dictionary">The dictionary that declares the style.</param>
+	/// <param name="key">The style's resource key.</param>
+	/// <returns>Whether the dictionary contains a materialized style.</returns>
+	public static bool HasMaterializedStyle(ResourceDictionary dictionary, string key)
 	{
-		var type = page.GetType();
-		lock (s_instancesLock)
-		{
-			if (!s_instancesByType.TryGetValue(type, out var list))
-				return;
-
-			for (int i = list.Count - 1; i >= 0; i--)
-			{
-				if (!list[i].TryGetTarget(out var target) || ReferenceEquals(target, page))
-					list.RemoveAt(i);
-			}
-
-			// Prune the Type key when no instances remain
-			if (list.Count == 0)
-				s_instancesByType.Remove(type);
-		}
+		if (dictionary is null)
+			throw new ArgumentNullException(nameof(dictionary));
+		return dictionary.TryGetLocalMaterializedValue(key, out var value) && value is Style;
 	}
+
+	/// <summary>Updates a class style identified by its generated node ID.</summary>
+	/// <param name="dictionary">The dictionary that declares the style.</param>
+	/// <param name="nodeId">The generated identity of the style declaration.</param>
+	/// <param name="replacement">The replacement style.</param>
+	/// <returns>Whether the style was updated.</returns>
+	public static bool TryUpdateClassStyle(ResourceDictionary dictionary, string nodeId, Style replacement)
+	{
+		if (dictionary is null)
+			throw new ArgumentNullException(nameof(dictionary));
+		if (replacement is null)
+			throw new ArgumentNullException(nameof(replacement));
+		if (!TryGet(dictionary, nodeId, out var value) || value is not Style live)
+			return false;
+		if (!dictionary.TryGetLocalMaterializedValue(Style.StyleClassPrefix + live.Class, out var classes)
+			|| classes is not IList<Style> styles || !styles.Contains(live))
+			return false;
+		return TryUpdateStyle(live, replacement);
+	}
+
+	static bool TryUpdateStyle(Style live, Style replacement)
+	{
+		if (ReferenceEquals(live, replacement) || !IsSetterOnlyChange(live, replacement))
+			return false;
+
+		live.ReplaceSetters(replacement.Setters);
+		return true;
+	}
+
+	static bool IsSetterOnlyChange(Style live, Style replacement)
+		=> live.TargetType == replacement.TargetType
+			&& live.Class == replacement.Class
+			&& live.ApplyToDerivedTypes == replacement.ApplyToDerivedTypes
+			&& live.CanCascade == replacement.CanCascade
+			&& live.BaseResourceKey == replacement.BaseResourceKey;
 
 	/// <summary>
 	/// Per-page map from nodeId → weak reference to component.
@@ -405,9 +432,6 @@ public static class XamlComponentRegistry
 
 		readonly Dictionary<string, WeakReference<object>> _entries = new(StringComparer.Ordinal);
 		readonly Dictionary<string, List<WeakReference<object>>> _templateEntries = new(StringComparer.Ordinal);
-
-		/// <summary>True until the first call to <see cref="Set"/>, used to detect first registration.</summary>
-		public bool IsNew { get; set; } = true;
 
 		public void Set(string nodeId, object component)
 		{

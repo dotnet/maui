@@ -30,17 +30,8 @@ namespace Microsoft.Maui
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static void RegisterSourceInfo(object target, Uri uri, int lineNumber, int linePosition)
 		{
-#if !NETSTANDARD2_0
 			if (target != null && VisualDiagnostics.IsEnabled)
 				sourceInfos.AddOrUpdate(target, new SourceInfo(uri, lineNumber, linePosition));
-#else
-			if (target != null && VisualDiagnostics.IsEnabled)
-			{
-				if (sourceInfos.TryGetValue(target, out _))
-					sourceInfos.Remove(target);
-				sourceInfos.Add(target, new SourceInfo(uri, lineNumber, linePosition));
-			}
-#endif
 		}
 
 		/// <summary>

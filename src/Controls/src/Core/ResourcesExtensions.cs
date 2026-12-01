@@ -108,29 +108,51 @@ namespace Microsoft.Maui.Controls
 		/// Used for resource change propagation where values are looked up on-demand.
 		/// </summary>
 		public static IEnumerable<string> GetMergedResourceKeys(this IElementDefinition element)
+			=> GetMergedResourceKeySet(element);
+
+		internal static HashSet<string> GetMergedResourceKeySet(this IElementDefinition element)
 		{
-			HashSet<string> keys = null;
+			// Size the set up front so propagating to recycled children doesn't repeatedly grow it.
+			int capacity = 0;
+			bool hasKeys = false;
+			for (var current = element; current != null; current = current.Parent)
+			{
+				if (current is IResourcesProvider { IsResourcesCreated: true } provider)
+				{
+					hasKeys = true;
+					capacity += provider.Resources.GetMergedResourceKeyCountEstimate();
+				}
+				if (current is Application app)
+				{
+					hasKeys = true;
+					capacity += 1 + (app.SystemResources is ResourceDictionary systemDictionary ? systemDictionary.Count : 0);
+				}
+			}
+
+			if (!hasKeys)
+				return null;
+
+#if NETSTANDARD2_0
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+#else
+			var keys = new HashSet<string>(capacity, StringComparer.Ordinal);
+#endif
 			while (element != null)
 			{
 				var ve = element as IResourcesProvider;
 				if (ve != null && ve.IsResourcesCreated)
+					ve.Resources.AddMergedResourceKeysTo(keys);
+
+				if (element is Application app)
 				{
-					keys = keys ?? new(StringComparer.Ordinal);
-					foreach (string key in ve.Resources.MergedResourcesKeys)
+					if (app.SystemResources is ResourceDictionary systemDictionary)
+						systemDictionary.AddKeysTo(keys);
+					else if (app.SystemResources != null)
 					{
-						keys.Add(key);
+						foreach (var kvp in app.SystemResources)
+							keys.Add(kvp.Key);
 					}
-				}
-				var app = element as Application;
-				if (app != null && app.SystemResources != null)
-				{
-					keys = keys ?? new(StringComparer.Ordinal);
-					foreach (var kvp in app.SystemResources)
-						keys.Add(kvp.Key);
-				}
-				if (app != null)
-				{
-					keys = keys ?? new(StringComparer.Ordinal);
+
 					keys.Add(AppThemeBinding.AppThemeResource);
 				}
 

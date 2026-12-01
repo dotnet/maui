@@ -15,6 +15,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		List<SelectableViewHolder> _currentViewHolders = new List<SelectableViewHolder>();
 		HashSet<object> _selectedSet = new HashSet<object>();
 		WeakReference<RecyclerView> _recyclerView;
+		EventHandler<int> _selectableClicked;
+
+		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
 
 		protected internal SelectableItemsViewAdapter(TItemsView selectableItemsView,
 			Func<View, Context, ItemContentView> createView = null) : base(selectableItemsView, createView)
@@ -43,8 +46,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Watch for clicks so the user can select the item held by this ViewHolder.
 			// A visible holder can be rebound without being recycled first, so never subscribe twice.
-			selectable.Clicked -= SelectableClicked;
-			selectable.Clicked += SelectableClicked;
+			selectable.Clicked -= SelectableClickedHandler;
+			selectable.Clicked += SelectableClickedHandler;
 
 			// Keep track of the view holders here so we can clear the native selection
 			if (!_currentViewHolders.Contains(selectable))
@@ -53,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
-			selectable.IsSelected = PositionIsSelected(position);
+			selectable.UpdateIsSelected(PositionIsSelected(position));
 		}
 
 		public override void OnViewRecycled(Object holder)
@@ -61,8 +64,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (holder is SelectableViewHolder selectable)
 			{
 				_currentViewHolders.Remove(selectable);
-				selectable.Clicked -= SelectableClicked;
-				selectable.IsSelected = false;
+				selectable.Clicked -= SelectableClickedHandler;
+				selectable.UpdateIsSelected(false);
 			}
 
 			base.OnViewRecycled(holder);
@@ -173,7 +176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return Array.Empty<int>();
 		}
 
-		protected override bool IsSelectionEnabled(ViewGroup parent, int viewType) 
+		protected override bool IsSelectionEnabled(ViewGroup parent, int viewType)
 		{
 			if (ItemsView == null)
 			{
@@ -224,20 +227,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void SelectableClicked(object sender, int adapterPosition)
 		{
 			if (adapterPosition >= 0 && adapterPosition < ItemsSource?.Count)
-    		{
+			{
 				var tap = CreateItemTappedEventArgs(adapterPosition);
 
-        		UpdateMauiSelection(adapterPosition);
-        		// Unconditionally sync visual state for Single mode.
-        		// Handles value-equal items where PropertyChanged is suppressed.
-        		if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
-        		{
-            		ClearPlatformSelection();
-            		clickedHolder.IsSelected = true;
-        		}
+				UpdateMauiSelection(adapterPosition);
+				// Unconditionally sync visual state for Single mode.
+				// Handles value-equal items where PropertyChanged is suppressed.
+				if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
+				{
+					ClearPlatformSelection();
+					clickedHolder.IsSelected = true;
+				}
 
 				ItemsView.SendItemTapped(tap);
-    		}
+			}
 		}
 
 		ItemTappedEventArgs CreateItemTappedEventArgs(int adapterPosition)
