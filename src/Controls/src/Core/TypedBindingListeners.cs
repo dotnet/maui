@@ -670,15 +670,22 @@ namespace Microsoft.Maui.Controls.Internals
 			readonly WeakReference<INotifyPropertyChanged> _source = new(null!);
 			Registration? _registration;
 
-			// A listener that leaves empties its slot. A full list is copied without the empty slots, so that a notification
-			// that is running keeps reading the list that it started with. The listeners are in the slots below _count.
-			Listener?[] _listeners = new Listener?[4];
-			int _count;
+			// A listener that leaves empties its slot. A full list is copied without the empty slots into a new list, so that a
+			// notification that is running keeps reading the list, and the count, that it started with.
+			ListenerList _list = new(4);
 			int _live;
 
 			// The thread that registered the handler, which adds the listeners.
 			int _thread;
 			byte _state;
+
+			// The listeners are in the slots below Count. A copy gets its count before it is published, and the count of a list
+			// that was replaced no longer grows, so a notification reads a consistent list and count.
+			sealed class ListenerList(int length)
+			{
+				public readonly Listener?[] Items = new Listener?[length];
+				public int Count;
+			}
 
 			// An event may still hold a snapshot of a removed delegate. A distinct target identifies each registration
 			// even if the subscription is reused by the same source, or the publisher raises the event with a custom sender.
@@ -752,9 +759,10 @@ namespace Microsoft.Maui.Controls.Internals
 				lock (_lock)
 				{
 					var slot = listener.Slot;
-					if ((uint)slot < (uint)_count && ReferenceEquals(_listeners[slot], listener))
+					var list = _list;
+					if ((uint)slot < (uint)list.Count && ReferenceEquals(list.Items[slot], listener))
 					{
-						_listeners[slot] = null;
+						list.Items[slot] = null;
 						_live--;
 					}
 
@@ -779,7 +787,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// Nothing else uses the subscription until it is registered again. Its weak reference doesn't keep the object.
 				Volatile.Write(ref _registration, null);
-				_count = 0;
+				_list.Count = 0;
 				Volatile.Write(ref _state, Free);
 				if (t_subscriptions is { } thread && thread.Id == _thread)
 					thread.Return(this);
@@ -793,8 +801,8 @@ namespace Microsoft.Maui.Controls.Internals
 				WasShared = wasShared;
 				listener.Enter(this, _source);
 				listener.Slot = 0;
-				_listeners[0] = listener;
-				_count = 1;
+				_list.Items[0] = listener;
+				_list.Count = 1;
 				_live = 1;
 				var registration = new Registration(this);
 				Volatile.Write(ref _registration, registration);
@@ -835,29 +843,34 @@ namespace Microsoft.Maui.Controls.Internals
 			// Requires the lock.
 			void Add(Listener listener)
 			{
-				var listeners = _listeners;
-				var count = _count;
-				if (count == listeners.Length)
+				var list = _list;
+				var count = list.Count;
+				if (count == list.Items.Length)
 				{
-					var copy = new Listener?[_live < count / 2 ? count : count * 2];
+					var copy = new ListenerList(_live < count / 2 ? count : count * 2);
 					count = 0;
-					foreach (var entry in listeners)
+					foreach (var entry in list.Items)
 					{
 						if (entry is not null)
 						{
 							entry.Slot = count;
-							copy[count++] = entry;
+							copy.Items[count++] = entry;
 						}
 					}
 
-					// A notification that read the previous count reads the copy, which is at least as long, to its end.
-					Volatile.Write(ref _listeners, copy);
-					listeners = copy;
+					// The listener joins the copy before it is published. A notification that started with the previous list
+					// keeps reading it, so it doesn't reach the listener.
+					listener.Slot = count;
+					copy.Items[count] = listener;
+					copy.Count = count + 1;
+					Volatile.Write(ref _list, copy);
+					_live++;
+					return;
 				}
 
 				listener.Slot = count;
-				listeners[count] = listener;
-				Volatile.Write(ref _count, count + 1);
+				list.Items[count] = listener;
+				Volatile.Write(ref list.Count, count + 1);
 				_live++;
 			}
 
@@ -866,11 +879,10 @@ namespace Microsoft.Maui.Controls.Internals
 				if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
 					return;
 
-				var count = Volatile.Read(ref _count);
-				var listeners = Volatile.Read(ref _listeners);
-				if (count > listeners.Length)
-					count = listeners.Length;
-
+				// The count belongs to the list that was read, so a listener that joined a compacted copy isn't notified.
+				var list = Volatile.Read(ref _list);
+				var count = Volatile.Read(ref list.Count);
+				var listeners = list.Items;
 				for (var i = 0; i < count; i++)
 				{
 					if (listeners[i] is { } listener)

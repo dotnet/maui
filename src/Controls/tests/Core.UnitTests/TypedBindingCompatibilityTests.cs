@@ -1050,6 +1050,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory, MemberData(nameof(Shapes))]
+		public Task CompactionDoesNotNotifyNewBindingDuringBackgroundDispatch(Shape shape) => DispatcherTest.Run(() =>
+		{
+			using var started = new ManualResetEventSlim();
+			using var resume = new ManualResetEventSlim();
+			var vm = new ThreadSafeNode { Name = "before" };
+			var registeringThread = Environment.CurrentManagedThreadId;
+			var survivingGets = 0;
+			var addedGets = 0;
+
+			// The fresh thread starts with an empty subscription pool. Leave holes in its full four-slot shared list.
+			var own = Bind(ThreadSafeNodeName(shape), vm);
+			var first = Bind(ThreadSafeNodeName(shape, () =>
+			{
+				if (Environment.CurrentManagedThreadId == registeringThread)
+					return;
+
+				started.Set();
+				Assert.True(resume.Wait(TimeSpan.FromSeconds(10)));
+			}), vm);
+			var removed1 = Bind(ThreadSafeNodeName(shape), vm);
+			var removed2 = Bind(ThreadSafeNodeName(shape), vm);
+			var surviving = Bind(ThreadSafeNodeName(shape, () => survivingGets++), vm);
+			removed1.RemoveBinding(TextProperty);
+			removed2.RemoveBinding(TextProperty);
+			Assert.Equal(2, vm.HandlerCount);
+
+			var notification = Task.Run(() => vm.Name = "changed");
+			MockBindable added;
+			try
+			{
+				Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+				added = Bind(ThreadSafeNodeName(shape, () => addedGets++), vm);
+				Assert.Equal(2, vm.HandlerCount);
+			}
+			finally
+			{
+				resume.Set();
+				notification.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+			}
+
+			Assert.Equal((1, "changed"), (addedGets, added.GetValue(TextProperty)));
+			Assert.Equal((2, "changed"), (survivingGets, surviving.GetValue(TextProperty)));
+			vm.Name = "next";
+			Assert.Equal((2, "next"), (addedGets, added.GetValue(TextProperty)));
+			Assert.Equal((3, "next"), (survivingGets, surviving.GetValue(TextProperty)));
+			foreach (var target in new[] { own, first, surviving, added })
+				target.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.HandlerCount);
+		});
+
+		[Theory, MemberData(nameof(Shapes))]
 		public void BindingAddedBeforeSharedHandlerStartsCanReceiveCurrentNotification(Shape shape)
 		{
 			VerifyBindingAddedByEarlierHandler(shape, expectedGets: 2);
@@ -1328,6 +1379,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		static TypedBinding<ThreadSafeNode, string?> ThreadSafeNodeName() =>
 			new(n => (n.Name, true), null, 1, static (ThreadSafeNode source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(ThreadSafeNode.Name)));
+
+		static TypedBinding<ThreadSafeNode, string?> ThreadSafeNodeName(Shape shape, Action? onGet = null) =>
+			Create<ThreadSafeNode, string?>(shape, vm =>
+			{
+				onGet?.Invoke();
+				return (vm.Name, true);
+			}, null, new PathPart<ThreadSafeNode>(static vm => vm, nameof(ThreadSafeNode.Name)));
 
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 		static void BindAndForget(ThreadSafeNode source) => Bind(ThreadSafeNodeName(), source);
