@@ -367,9 +367,10 @@ namespace Microsoft.Maui.ApplicationModel
 				var source = handle;
 				var retainedCallback = callback;
 				callback = null;
-				// Serialize teardown with callbacks on the main run loop. The queued action
-				// owns the create reference and delegate until teardown finishes, even after finalization.
-				MainThread.BeginInvokeOnMainThread(() =>
+				// Always queue teardown, including when disposed from inside a callback.
+				// The queued action owns the create reference and delegate until cleanup
+				// on the callback's run loop finishes, even after finalization.
+				DispatchQueue.MainQueue.DispatchAsync(() =>
 				{
 					unsafe
 					{
