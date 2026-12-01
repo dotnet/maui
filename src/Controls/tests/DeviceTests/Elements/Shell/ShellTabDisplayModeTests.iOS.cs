@@ -134,10 +134,20 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.True(controller.TabBarHidden);
 					Assert.True(controller.Sidebar.Hidden);
+					for (int i = 0; i < 2; i++)
+					{
+						controller.View.SetNeedsLayout();
+						controller.View.LayoutIfNeeded();
+						Assert.True(controller.TabBarHidden);
+						Assert.True(controller.Sidebar.Hidden);
+					}
 				}
 				Shell.SetTabBarIsVisible(secondPage, true);
 				if (modern)
+				{
 					Assert.False(controller.TabBarHidden);
+					Assert.False(controller.Sidebar.Hidden);
+				}
 			});
 		}
 	}

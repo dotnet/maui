@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Platform
 				controller.TabBarHidden = !visible;
 			if (!visible && !controller.Sidebar.Hidden)
 				controller.Sidebar.Hidden = true;
-			else if (_hidden)
+			else if (visible && _hidden)
 				controller.Sidebar.Hidden = !(_showSidebar || _sidebarWasVisible);
 
 			_hidden = !visible;
