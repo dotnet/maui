@@ -340,9 +340,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void AttachToHostingController()
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(26) || ItemsView is not Microsoft.Maui.Controls.CollectionView ||
+			if (OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26) ||
+				ItemsView is not Microsoft.Maui.Controls.CollectionView ||
 				ParentViewController is not null || ViewIfLoaded?.Superview is not UIView superview ||
-				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this)
+				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this ||
+				parent is UINavigationController or UITabBarController or UISplitViewController or UIPageViewController)
 			{
 				return;
 			}
