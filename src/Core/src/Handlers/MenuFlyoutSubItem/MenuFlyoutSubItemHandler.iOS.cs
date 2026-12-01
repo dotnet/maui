@@ -29,9 +29,7 @@ namespace Microsoft.Maui.Handlers
 						}
 						else if (handler._childrenChanged || descendantChanged)
 						{
-							using var contents = submenu.ToPlatformMenu(context);
-							handler.PlatformView = handler.PlatformView.GetMenuByReplacingChildren(contents.Children);
-							handler._childrenChanged = false;
+							handler.RefreshContextMenuChildren(submenu, context);
 							changed = true;
 						}
 					}
@@ -44,6 +42,21 @@ namespace Microsoft.Maui.Handlers
 			return changed;
 		}
 
+		void RefreshContextMenuChildren(IMenuFlyoutSubItem submenu, IMauiContext context)
+		{
+			// A derived handler can add, wrap, or reorder native children in its factory.
+			if (GetType() != typeof(MenuFlyoutSubItemHandler))
+			{
+				// Unlike the default factory, an override may retain and reuse its previous menu.
+				RecreateContextPlatformView(disposePrevious: false);
+				return;
+			}
+
+			using var contents = submenu.ToPlatformMenu(context);
+			PlatformView = PlatformView.GetMenuByReplacingChildren(contents.Children);
+			_childrenChanged = false;
+		}
+
 		internal bool RefreshContextMetadata()
 		{
 			var view = VirtualView;
@@ -54,12 +67,17 @@ namespace Microsoft.Maui.Handlers
 
 			// A source can mutate in place. Rebuild the immutable menu at presentation time,
 			// without detaching the managed handler.
-			var replacement = CreatePlatformElement();
 			// A pending menu-bar rebuild may still reference its previous menu.
-			using var previous = wasContextMenu ? PlatformView : null;
-			PlatformView = replacement;
-			_mapper.UpdateProperties(this, view);
+			RecreateContextPlatformView(disposePrevious: wasContextMenu);
 			return true;
+		}
+
+		void RecreateContextPlatformView(bool disposePrevious)
+		{
+			var replacement = CreatePlatformElement();
+			using var previous = disposePrevious && !ReferenceEquals(PlatformView, replacement) ? PlatformView : null;
+			PlatformView = replacement;
+			_mapper.UpdateProperties(this, VirtualView);
 		}
 
 		bool IsInContextFlyout()

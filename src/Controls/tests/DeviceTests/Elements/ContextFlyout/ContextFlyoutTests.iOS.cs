@@ -1392,6 +1392,65 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren(bool changeNestedItems)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers => handlers.AddHandler<MenuFlyoutSubItem, NativeActionSubmenuHandler>());
+			var submenu = new MenuFlyoutSubItem { Text = "Group" };
+			var changedMenu = submenu;
+			if (changeNestedItems)
+			{
+				changedMenu = new MenuFlyoutSubItem { Text = "Nested group" };
+				submenu.Add(changedMenu);
+			}
+			var originalItem = new MenuFlyoutItem { Text = "Original action" };
+			changedMenu.Add(originalItem);
+			var flyout = new MenuFlyout { submenu };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, flyout);
+
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var original = Assert.IsType<NativeActionSubmenuHandler>(submenu.ToHandler(handler.MauiContext));
+				Assert.Contains(original.PlatformView.Children.OfType<UIAction>(), action => action.Title == "Native action");
+				Assert.Null(flyout.Handler);
+				if (changeNestedItems)
+					Assert.True(changedMenu.Remove(originalItem));
+				changedMenu.Add(new MenuFlyoutItem { Text = "Added action" });
+
+				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var config = interaction.GetConfigurationForMenu();
+				Assert.NotNull(config);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				var branch = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				Assert.Same(original, submenu.Handler);
+				Assert.Equal("Native action", Assert.IsType<UIAction>(branch.Children.Last()).Title);
+
+				if (changeNestedItems)
+					branch = Assert.Single(branch.Children.OfType<UIMenu>());
+				var expectedTitles = changeNestedItems
+					? new[] { "Added action", "Native action" }
+					: new[] { "Original action", "Added action", "Native action" };
+				Assert.Equal(expectedTitles,
+					branch.Children.OfType<UIAction>().Select(action => action.Title));
+			});
+		}
+
+		sealed class NativeActionSubmenuHandler : MenuFlyoutSubItemHandler
+		{
+			protected override UIMenu CreatePlatformElement()
+			{
+				using var menu = base.CreatePlatformElement();
+				using var nativeAction = UIAction.Create("Native action", null, null, _ => { });
+				return menu.GetMenuByReplacingChildren(menu.Children.Append(nativeAction).ToArray());
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task FirstGestureMenuRefreshesSubmenuWithoutDisconnecting(bool prematerialize)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
