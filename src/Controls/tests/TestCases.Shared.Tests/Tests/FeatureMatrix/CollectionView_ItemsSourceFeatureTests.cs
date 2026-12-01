@@ -1767,6 +1767,20 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 4)]
+	public void VerifyRepeatedSinglePreselectionKeepsCurrentSelection()
+	{
+		ConfigureItemsSource(ItemsSourceObservableCollection, ItemsLayoutVerticalList);
+		App.WaitForElement(SingleModePreselection);
+		App.Tap(SingleModePreselection);
+		Assert.That(App.WaitForTextEqualToElement(CurrentSelectionTextLabel, "Apple"), Is.True);
+
+		// If clearing the empty SelectedItems resets this label, the unchanged SelectedItem will not restore it.
+		App.Tap(SingleModePreselection);
+		Assert.That(App.WaitForElement(CurrentSelectionTextLabel).GetText(), Is.EqualTo("Apple"));
+	}
+
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 4)]
 	public void VerifySelectionDiagnosticsWhenSwitchingPreselectionModes()
 	{
 		ConfigureItemsSource(ItemsSourceObservableCollection, ItemsLayoutVerticalList);
