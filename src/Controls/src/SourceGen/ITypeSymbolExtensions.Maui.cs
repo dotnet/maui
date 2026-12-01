@@ -182,29 +182,22 @@ static partial class ITypeSymbolExtensions
 
 		IMethodSymbol? FindAttachedGetter()
 		{
-			var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
-			IMethodSymbol? compatible = null;
 			IMethodSymbol? fallback = null;
 			foreach (var method in owner.GetAllMethods($"Get{propertyName}", context))
 			{
 				if (!method.IsStatic || !method.IsPublic() || method.Parameters.Length != 1)
 					continue;
 
-				fallback ??= method;
-				if (bindableObject is null || method.Arity != 0 || method.Parameters[0].RefKind != RefKind.None)
-					continue;
-
-				var receiver = method.Parameters[0].Type;
-				if (SymbolEqualityComparer.Default.Equals(receiver, bindableObject))
+				// Prefer a contracted getter only for its own host. Otherwise keep the legacy ordering.
+				if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, owner))
+					return fallback ?? method;
+				if (GeneratedBindablePropertyDeclarations.IsStub(method, context.SourceProductionContext.CancellationToken))
 					return method;
 
-				if (compatible is null
-					&& (context.Compilation.ClassifyConversion(bindableObject, receiver) is { IsImplicit: true, IsReference: true }
-						|| context.Compilation.ClassifyConversion(receiver, bindableObject) is { IsImplicit: true, IsReference: true }))
-					compatible = method;
+				fallback ??= method;
 			}
 
-			return compatible ?? fallback;
+			return fallback;
 		}
 	}
 

@@ -88,6 +88,8 @@ static class GeneratedBindablePropertyDeclarations
 		}
 	}
 
+	static readonly SyntaxAnnotation StubTreeAnnotation = new();
+
 	public static Compilation AddStubs(Compilation compilation, StubDeclarations declarations, CancellationToken cancellationToken)
 	{
 		var stubs = declarations.Stubs;
@@ -99,8 +101,12 @@ static class GeneratedBindablePropertyDeclarations
 			source.AppendLine(stub);
 
 		var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
-		return compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(source.ToString(), options, cancellationToken: cancellationToken));
+		var tree = CSharpSyntaxTree.ParseText(source.ToString(), options, cancellationToken: cancellationToken);
+		return compilation.AddSyntaxTrees(tree.WithRootAndOptions(tree.GetRoot(cancellationToken).WithAdditionalAnnotations(StubTreeAnnotation), tree.Options));
 	}
+
+	internal static bool IsStub(ISymbol symbol, CancellationToken cancellationToken)
+		=> symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree.GetRoot(cancellationToken).HasAnnotation(StubTreeAnnotation));
 
 	// Descends only through declarations: creating syntax nodes for method bodies of a whole project would cost far more than the work it saves.
 	static SourceScan ScanSyntaxTrees(Compilation compilation, CancellationToken cancellationToken)

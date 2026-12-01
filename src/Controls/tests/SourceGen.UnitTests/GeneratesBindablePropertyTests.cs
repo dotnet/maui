@@ -462,15 +462,19 @@ namespace Test
 	static string[] GetStubs(GeneratorDriverRunResult result)
 		=> ((GeneratedBindablePropertyDeclarations.StubDeclarations)result.Results.Single().TrackedSteps[TrackingNames.GeneratedBindablePropertyStubsProvider].Single().Outputs.Single().Value).Stubs.ToArray();
 
-	[Fact]
-	public void AccessorOverloads_DoNotSuppressTheExpectedSignatures()
+	[Theory]
+	[InlineData("")]
+	[InlineData("public static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached(\"Level\", typeof(int), typeof(Emphasis), 0);")]
+	public void AccessorOverloads_DoNotSuppressTheExpectedSignatures(string fieldDeclaration)
 	{
-		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith($$"""
 		[Acme.Attached<int>("Level")]
 		public static partial class Emphasis
 		{
+			{{fieldDeclaration}}
 			public static int GetLevel() => 0;
 			public static bool GetLevel(string key) => false;
+			public static bool GetLevel(Label label) => false;
 			public static bool GetLevel(ref BindableObject bindable) => false;
 			public static bool GetLevel<T>(BindableObject bindable) => false;
 			public static void SetLevel(BindableObject bindable, string value) { }
@@ -485,15 +489,65 @@ namespace Test
 	}
 
 	[Fact]
-	public void HandwrittenAttachedProperty_SpecializedGetterWinsOverUnrelatedOverload()
+	public void HandwrittenAttachedProperty_PreservesFirstGetterConverter()
 	{
 		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
 		public static class Emphasis
 		{
 			public static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached("Level", typeof(int), typeof(Emphasis), 0);
-			public static bool GetLevel(string key) => false;
+			[System.ComponentModel.TypeConverter(typeof(LevelConverter))]
 			public static int GetLevel(Label label) => (int)label.GetValue(LevelProperty);
-			public static void SetLevel(Label label, int value) => label.SetValue(LevelProperty, value);
+			public static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);
+		}
+
+		public class LevelConverter : System.ComponentModel.TypeConverter
+		{
+			public override object ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
+				=> int.Parse((string)value, System.Globalization.CultureInfo.InvariantCulture) * 10;
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("new global::Test.LevelConverter().ConvertFromInvariantString(\"3\")", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("[Acme.Attached<bool>(\"Level\")]")]
+	public void HandwrittenAttachedProperty_UsesGetterFromFieldOwner(string baseAttribute)
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith($$"""
+		{{baseAttribute}}
+		public partial class BaseHost
+		{
+			public static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached("Level", typeof(bool), typeof(BaseHost), false);
+			{{(baseAttribute.Length == 0 ? "public static bool GetLevel(BindableObject bindable) => (bool)bindable.GetValue(LevelProperty);" : "")}}
+		}
+
+		public class Emphasis : BaseHost
+		{
+			public new static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached("Level", typeof(int), typeof(Emphasis), 0);
+			public static int GetLevel(Label label) => (int)label.GetValue(LevelProperty);
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void HandwrittenAttachedProperty_FallsBackToInheritedEligibleGetter()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
+		public class BaseHost
+		{
+			public static int GetLevel(BindableObject bindable) => 0;
+		}
+
+		public class Emphasis : BaseHost
+		{
+			public static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached("Level", typeof(int), typeof(Emphasis), 0);
+			public static bool GetLevel() => false;
 		}
 		"""));
 
