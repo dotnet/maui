@@ -52,7 +52,10 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[Theory]
 	[InlineData("ObjectKeys")]
 	[InlineData("OverloadedKeys")]
-	public void NumericPathKeepsBoxedIntegerKeyForObjectIndexer(string type)
+	[InlineData("NumericKeys")]
+	[InlineData("NumericAndObjectKeys")]
+	[InlineData("ByteAndObjectKeys")]
+	public void NumericPathKeepsLegacyIntegerLiteralOverload(string type)
 	{
 		var generated = Generate($$"""
 <Entry x:DataType="local:{{type}}" Text="{Binding Path=[123], Mode=TwoWay}">
@@ -585,6 +588,26 @@ public class ObjectKeys : ObjectKeysBase
 
 public sealed class SealedObjectKeys : ObjectKeysBase
 {
+}
+
+public class NumericKeys : Label
+{
+	public string this[long key] { get => "Long"; set { } }
+	public string this[string key] { get => "String"; set { } }
+}
+
+public class NumericAndObjectKeys : NumericKeys
+{
+	public int this[object key] { get => 0; set { } }
+	public new string this[long key] { get => "Long"; set { } }
+	public new string this[string key] { get => "String"; set { } }
+}
+
+public class ByteAndObjectKeys : Label
+{
+	public string this[byte key] { get => "Byte"; set { } }
+	public string this[string key] { get => "String"; set { } }
+	public int this[object key] { get => 0; set { } }
 }
 
 public struct Coordinates

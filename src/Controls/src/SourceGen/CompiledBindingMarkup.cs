@@ -1,11 +1,14 @@
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -477,22 +480,6 @@ internal struct CompiledBindingMarkup
 						.OrderByDescending(p => p.Type.SpecialType != SpecialType.System_Object)
 						.FirstOrDefault();
 
-					// Before string keys were quoted, C# resolved a numeric argument to the
-					// callable object overload even when discovery found the string indexer.
-					if (isNumericIndex && !_preserveRuntimePathSemantics
-						&& indexer?.Parameters[0].Type.SpecialType == SpecialType.System_String)
-					{
-						var context = _context;
-						indexer = previousPartType.GetAllProperties(_context).FirstOrDefault(property =>
-							property.IsIndexer && property.GetMethod is { IsStatic: false }
-							&& property.Parameters.Length == 1
-							&& property.Parameters[0].Type.SpecialType == SpecialType.System_Object
-							&& property.ExplicitInterfaceImplementations.IsEmpty
-							&& (previousPartType.TypeKind == TypeKind.Interface || property.ContainingType.TypeKind != TypeKind.Interface)
-							&& context.Compilation.IsSymbolAccessibleWithin(property.GetMethod, context.RootType, previousPartType))
-							?? indexer;
-					}
-
 					// Try enum indexer before object: Dictionary<TEnum,TValue> also implements the non-generic
 					// IDictionary (object indexer), which would otherwise match first and generate incorrect code.
 					indexer ??= previousPartType
@@ -536,6 +523,17 @@ internal struct CompiledBindingMarkup
 
 					if (indexer is not null)
 					{
+						// Legacy compiled paths emitted an integer literal even when discovery picked a
+						// string or object key. Get metadata from the overload that expression actually calls.
+						var useNumericLiteral = isNumericIndex && indexer.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
+						if (isNumericIndex && !_preserveRuntimePathSemantics
+							&& indexer.Parameters[0].Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_String or SpecialType.System_Object
+							&& GetNumericIndexer(previousPartType, indexArgInt) is { } numericIndexer)
+						{
+							indexer = numericIndexer;
+							useNumericLiteral = true;
+						}
+
 						if (!CanAccessInferredProperty(indexer, previousPartType))
 							return false;
 
@@ -544,9 +542,7 @@ internal struct CompiledBindingMarkup
 						// PropertyChanged events use (e.g., "CustomName[3]" not "this[][3]")
 						// If the indexer parameter is an enum, use the fully qualified enum member wrapped in EnumIndex
 						var parameterType = indexer.Parameters[0].Type;
-						// Object indexers historically receive boxed integers for numeric paths.
-						if (isNumericIndex && (parameterType.SpecialType == SpecialType.System_Int32
-							|| (parameterType.SpecialType == SpecialType.System_Object && !_preserveRuntimePathSemantics)))
+						if (useNumericLiteral)
 						{
 							index = indexArgInt;
 						}
@@ -623,6 +619,23 @@ internal struct CompiledBindingMarkup
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
 		return true;
+	}
+
+	IPropertySymbol? GetNumericIndexer(ITypeSymbol receiverType, int key)
+	{
+		foreach (var reference in _context.RootType.DeclaringSyntaxReferences)
+		{
+			if (reference.GetSyntax() is not TypeDeclarationSyntax { CloseBraceToken.IsMissing: false } declaration
+				|| !_context.Compilation.ContainsSyntaxTree(reference.SyntaxTree))
+				continue;
+
+			var access = SyntaxFactory.ParseExpression($"default({receiverType.ToFQDisplayString()})[{key.ToString(CultureInfo.InvariantCulture)}]");
+			var model = _context.Compilation.GetSemanticModel(reference.SyntaxTree);
+			return model.GetSpeculativeSymbolInfo(declaration.CloseBraceToken.SpanStart, access, SpeculativeBindingOption.BindAsExpression).Symbol
+				is IPropertySymbol { GetMethod: not null } property ? property : null;
+		}
+
+		return null;
 	}
 
 	bool CanUseInferredReceiver(ITypeSymbol receiverType, List<IPathPart> parts)
