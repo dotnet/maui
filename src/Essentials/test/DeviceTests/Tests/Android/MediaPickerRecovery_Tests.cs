@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -558,6 +558,94 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			await cancellationTokenSource.CancelAsync();
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waitTask);
 			Assert.Equal(0, GetPendingWaiterCount());
+		}
+
+		[Fact]
+		public async Task Orphaned_Capture_Result_Is_Buffered_Until_MediaPicker_Recovery_Is_Installed()
+		{
+			var capturePath = CreateMissingMediaFilePath(FileExtensions.Jpg);
+			var captureForResult = new TestMediaCaptureForResult(RecoveredMediaPickerResultKind.CapturePhoto);
+
+			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.CapturePhoto,
+				[capturePath],
+				PersistedPhotoProcessingOptions.Default);
+
+			SimulateProcessRecreation();
+
+			// After process recreation AndroidX can replay the result before the app touches MediaPicker,
+			// so the recovery implementation is not installed yet.
+			MediaPickerActivityResults.UninstallForTests();
+			WriteNonEmptyMediaFile(capturePath);
+			captureForResult.DispatchResultForTests(JavaBoolean.True);
+
+			Assert.Equal(PendingMediaPickerState.Pending, GetActiveOperation().State);
+
+			using var cancellationTokenSource = new CancellationTokenSource();
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(cancellationTokenSource.Token);
+			MediaPickerRecoveryManager.InstallActivityResultHandler();
+
+			var result = Assert.Single(await WaitForCompletion(waitTask));
+			Assert.Equal(pendingCapture.Id, result.Id);
+			Assert.Equal(capturePath, GetSingleRecoveredFile(result).FullPath);
+			Assert.Null(GetActiveOperation());
+		}
+
+		[Fact]
+		public async Task Orphaned_Multiple_Pick_Result_Is_Buffered_Until_MediaPicker_Recovery_Is_Installed()
+		{
+			var firstPickPath = CreateExternalMediaFile(FileExtensions.Jpg);
+			var secondPickPath = CreateExternalMediaFile(FileExtensions.Png);
+			var pickForResult = new TestPickMultipleVisualMediaForResult();
+
+			var pendingPick = MediaPickerRecoveryManager.BeginOperation(
+				RecoveredMediaPickerResultKind.PickPhotos,
+				[],
+				PersistedPhotoProcessingOptions.Default);
+
+			SimulateProcessRecreation();
+
+			MediaPickerActivityResults.UninstallForTests();
+			pickForResult.DispatchResultForTests(CreateUriList(firstPickPath, secondPickPath));
+
+			Assert.Equal(PendingMediaPickerState.Pending, GetActiveOperation().State);
+
+			using var cancellationTokenSource = new CancellationTokenSource();
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(cancellationTokenSource.Token);
+			MediaPickerRecoveryManager.InstallActivityResultHandler();
+
+			var result = Assert.Single(await WaitForCompletion(waitTask));
+			Assert.Equal(pendingPick.Id, result.Id);
+			Assert.Equal(2, result.Files.Count);
+			Assert.Null(GetActiveOperation());
+		}
+
+		[Fact]
+		public void Buffered_Result_Is_Replayed_Only_Once()
+		{
+			var handler = new RecordingActivityResultHandler();
+			var captureForResult = new TestMediaCaptureForResult(RecoveredMediaPickerResultKind.CaptureVideo);
+
+			MediaPickerActivityResults.UninstallForTests();
+			captureForResult.DispatchResultForTests(JavaBoolean.True);
+
+			MediaPickerActivityResults.Install(handler);
+			MediaPickerActivityResults.Install(handler);
+
+			var replayed = Assert.Single(handler.OrphanedCaptures);
+			Assert.Equal((RecoveredMediaPickerResultKind.CaptureVideo, true), replayed);
+		}
+
+		[Fact]
+		public void Active_Result_Without_Installed_Recovery_Is_Not_Buffered()
+		{
+			var handler = new RecordingActivityResultHandler();
+
+			MediaPickerActivityResults.UninstallForTests();
+			MediaPickerActivityResults.CaptureResult(RecoveredMediaPickerResultKind.CapturePhoto, true, isOrphaned: false);
+			MediaPickerActivityResults.Install(handler);
+
+			Assert.Empty(handler.OrphanedCaptures);
 		}
 
 		[Fact]
@@ -2003,6 +2091,8 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static void ResetRecoveryState()
 		{
+			MediaPickerActivityResults.ClearBufferedResult();
+			MediaPickerRecoveryManager.InstallActivityResultHandler();
 			ClearInProcessOperationIds();
 			CompleteAndClearRecoveryWaiters();
 			MediaPickerRecoveryManager.SetPickerUriPermissionHandlersForTests(null, null);
@@ -2204,6 +2294,28 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static string GetSingleActiveOperationPickerUri(PendingMediaPickerOperation operation)
 			=> Assert.Single(operation.PickerUriStrings);
+
+		sealed class RecordingActivityResultHandler : IMediaPickerActivityResultHandler
+		{
+			public List<(RecoveredMediaPickerResultKind Kind, bool Success)> OrphanedCaptures { get; } = new();
+
+			public bool RecordSinglePickCallbackResult(AndroidUri uri) => false;
+
+			public void RecoverOrphanedSinglePickResult(AndroidUri uri)
+			{
+			}
+
+			public bool RecordMultiplePickCallbackResult(IReadOnlyList<AndroidUri> uris) => false;
+
+			public void RecoverOrphanedMultiplePickResult(IReadOnlyList<AndroidUri> uris)
+			{
+			}
+
+			public bool RecordCaptureCallbackResult(RecoveredMediaPickerResultKind kind, bool success) => false;
+
+			public void RecoverOrphanedCaptureResult(RecoveredMediaPickerResultKind kind, bool success)
+				=> OrphanedCaptures.Add((kind, success));
+		}
 
 		sealed class TestMediaCaptureForResult : MediaCaptureForResult<TakePicture>
 		{

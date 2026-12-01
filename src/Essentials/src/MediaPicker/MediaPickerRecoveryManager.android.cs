@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
 using AndroidUri = Android.Net.Uri;
 
@@ -38,6 +39,35 @@ internal static class MediaPickerRecoveryManager
 	static Action? BeginOperationWithRecoveryCheckpointHandler;
 	// Lets waiters detect an empty recovery outcome that happened before they could be registered.
 	static long RecoveryReconciliationGeneration;
+
+	// Explicit so the type is not beforefieldinit: the handlers must be installed, and any buffered orphaned
+	// result recorded, before the first MediaPicker or recovery API reads the persisted operation state.
+	static MediaPickerRecoveryManager()
+		=> InstallActivityResultHandler();
+
+	internal static void InstallActivityResultHandler()
+		=> MediaPickerActivityResults.Install(new ActivityResultHandler());
+
+	sealed class ActivityResultHandler : IMediaPickerActivityResultHandler
+	{
+		public bool RecordSinglePickCallbackResult(AndroidUri? uri)
+			=> MediaPickerRecoveryManager.RecordSinglePickCallbackResult(uri);
+
+		public void RecoverOrphanedSinglePickResult(AndroidUri? uri)
+			=> MediaPickerRecoveryManager.RecoverOrphanedSinglePickResult(uri);
+
+		public bool RecordMultiplePickCallbackResult(IReadOnlyList<AndroidUri> uris)
+			=> MediaPickerRecoveryManager.RecordMultiplePickCallbackResult(uris);
+
+		public void RecoverOrphanedMultiplePickResult(IReadOnlyList<AndroidUri> uris)
+			=> MediaPickerRecoveryManager.RecoverOrphanedMultiplePickResult(uris);
+
+		public bool RecordCaptureCallbackResult(RecoveredMediaPickerResultKind kind, bool success)
+			=> MediaPickerRecoveryManager.RecordCaptureCallbackResult(kind, success);
+
+		public void RecoverOrphanedCaptureResult(RecoveredMediaPickerResultKind kind, bool success)
+			=> MediaPickerRecoveryManager.RecoverOrphanedCaptureResult(kind, success);
+	}
 
 	internal static PendingMediaPickerOperation BeginOperation(
 		RecoveredMediaPickerResultKind kind,
