@@ -28,25 +28,43 @@ namespace Microsoft.Maui.Platform
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		const int MaxAccessibleSubviewDepth = 32;
 		[ThreadStatic]
-		static VisibilityRefreshBatch? s_visibilityRefreshBatch;
+		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
 		[ThreadStatic]
 		static UIView? s_mappingExplicitRole;
 
-		internal static VisibilityRefreshBatch? BeginVisibilityRefresh() =>
-			s_visibilityRefreshBatch is null ? s_visibilityRefreshBatch = new() : null;
+		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
 
-		internal static void VisibilityChanged(UIView platformView)
+		[ThreadStatic]
+		static IElementHandler? s_roleMappingHandler;
+		[ThreadStatic]
+		static string? s_roleMappingProperty;
+
+		internal static bool IsMappingContentRole(IElementHandler handler, string property) =>
+			ReferenceEquals(s_roleMappingHandler, handler) && s_roleMappingProperty == property;
+
+		internal static void UpdateContentRoleMapping(IPropertyMapper? mapper, IElementHandler handler, IElement view, string property)
 		{
-			if (s_visibilityRefreshBatch is { } batch)
+			var previousHandler = s_roleMappingHandler;
+			var previousProperty = s_roleMappingProperty;
+			s_roleMappingHandler = handler;
+			s_roleMappingProperty = property;
+			try
 			{
-				if (!s_contentSemanticsDefaults.TryGetValue(platformView, out var saved) || !saved.IsRefreshingMapper)
-					batch.Collect(platformView.Superview);
+				mapper?.UpdateProperty(handler, view, property);
 			}
-			else
-				RefreshAncestorContentRoles(platformView);
+			finally
+			{
+				s_roleMappingHandler = previousHandler;
+				s_roleMappingProperty = previousProperty;
+			}
 		}
 
-		internal sealed class VisibilityRefreshBatch : IDisposable
+		internal static ContentRoleRefreshBatch? BeginContentRoleRefresh() =>
+			s_contentRoleRefreshBatch is null ? s_contentRoleRefreshBatch = new() : null;
+
+		internal static void VisibilityChanged(UIView platformView) => RefreshAncestorContentRoles(platformView);
+
+		internal sealed class ContentRoleRefreshBatch : IDisposable
 		{
 			HashSet<UIView>? _visited;
 			List<UIView>? _hosts;
@@ -74,11 +92,11 @@ namespace Microsoft.Maui.Platform
 
 			public void Dispose()
 			{
-				s_visibilityRefreshBatch = null;
+				s_contentRoleRefreshBatch = null;
 				if (_hosts is null)
 					return;
 
-				// Descendants finish mapping visibility before their content hosts are evaluated.
+				// Evaluate content hosts after descendants finish mapping and attaching.
 				for (int i = _hosts.Count - 1; i >= 0; i--)
 					RefreshContentHost(_hosts[i]);
 			}
@@ -313,6 +331,12 @@ namespace Microsoft.Maui.Platform
 			if (ReferenceEquals(s_mappingExplicitRole, platformView)
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
+
+			if (s_contentRoleRefreshBatch is { } batch)
+			{
+				batch.Collect(platformView.Superview);
+				return;
+			}
 
 			// Run the effective mapper inside-out, including app appends, before visiting the next host.
 			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)

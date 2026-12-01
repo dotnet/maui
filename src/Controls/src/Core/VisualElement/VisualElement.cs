@@ -1993,7 +1993,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 			using var visibilityRefresh = (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
 				&& Handler?.PlatformView is UIKit.UIView
-				? Microsoft.Maui.Platform.SemanticExtensions.BeginVisibilityRefresh()
+				? Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh()
 				: null;
 #endif
 			if (propertyName == null || propertyName == IsVisibleProperty.PropertyName)

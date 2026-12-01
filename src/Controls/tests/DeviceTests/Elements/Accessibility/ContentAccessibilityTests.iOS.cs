@@ -151,6 +151,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task BindableLayoutPopulationRefreshesContentHostOnce()
+	{
+		var layout = new VerticalStackLayout();
+		BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Button { Text = "Action" }));
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			BindableLayout.SetItemsSource(layout, new int[16]);
+			Assert.Equal(16, layout.Children.Count);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
 	public async Task ReincludingSubtreeRestoresItsContentRole()
 	{
 		var button = new Button { Text = "Action" };

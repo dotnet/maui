@@ -380,6 +380,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+#if IOS || MACCATALYST
+			using var contentRoleRefresh = BeginContentRoleRefresh(layout);
+#endif
 			if (TryAddEmptyView(layout, out IEnumerator enumerator))
 			{
 				return;
@@ -526,6 +529,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+#if IOS || MACCATALYST
+			using var contentRoleRefresh = BeginContentRoleRefresh(layout);
+#endif
 			if (e.Action == NotifyCollectionChangedAction.Replace)
 			{
 				var index = e.OldStartingIndex;
@@ -569,6 +575,13 @@ namespace Microsoft.Maui.Controls
 				},
 				reset: CreateChildren);
 		}
+
+#if IOS || MACCATALYST
+		static Microsoft.Maui.Platform.SemanticExtensions.ContentRoleRefreshBatch BeginContentRoleRefresh(IBindableLayout layout) =>
+			layout is IElement { Handler.PlatformView: UIKit.UIView }
+				? Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh()
+				: null;
+#endif
 
 		void ReplaceChild(object item, IBindableLayout layout, IList layoutChildren, int index)
 		{
