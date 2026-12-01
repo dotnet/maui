@@ -232,8 +232,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (!_isRotating && !_pagingAxisChanged && !_animateBoundsSelection && !_deferredForcedBoundsScroll &&
 				_gotoPosition < 0 && _scrollToTarget < 0 &&
-				position == carousel.Position && carousel.CurrentItem is { } currentItem &&
-				Equals(ItemsSource[NSIndexPath.FromItemSection(position, _section)], currentItem))
+				position == carousel.Position &&
+				Equals(ItemsSource[NSIndexPath.FromItemSection(position, _section)], carousel.CurrentItem))
 			{
 				// A cross-axis-only resize does not need to center an already selected page.
 				CancelBoundsChangeRestoration();

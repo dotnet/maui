@@ -1068,11 +1068,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task WidthOnlyResizePreservesSettledVerticalScrollToStart()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WidthOnlyResizePreservesSettledVerticalScrollToStart(bool nullItem)
 		{
 			SetupBuilder();
-			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var items = new[] { "First", "Second", nullItem ? null : "Third", "Fourth", "Fifth" };
 			var carousel = new CarouselView
 			{
 				Loop = false,
@@ -1096,9 +1098,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				bool IsSelectedCellTopAligned()
 				{
-					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
-						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, items[2]));
-					if (cell is null || cell.Hidden || cell.Bounds.Height <= 0)
+					using var indexPath = controller.GetScrollToIndexPath(2);
+					if (collectionView.CellForItem(indexPath) is not TemplatedCell2 cell || cell.Hidden || cell.Bounds.Height <= 0)
 						return false;
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
