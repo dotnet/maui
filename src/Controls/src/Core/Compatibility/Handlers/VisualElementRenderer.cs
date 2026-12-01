@@ -131,10 +131,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					? ((IElementHandler)this).PlatformView as PlatformView : null;
 				bool wasNonTransparent = opacityView is not null
 					&& Microsoft.Maui.Platform.SemanticExtensions.IsNonTransparent(this, opacityView);
-				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName)
+				bool isExclusion = e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
+				bool isVisibility = e.PropertyName == nameof(IView.Visibility);
+				if (isExclusion || isVisibility)
 				{
 					Microsoft.Maui.Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
-					Microsoft.Maui.Platform.SemanticExtensions.ContentChanged(this);
+					if (isExclusion)
+						Microsoft.Maui.Platform.SemanticExtensions.ContentChanged(this);
+					else if (((IElementHandler)this).PlatformView is PlatformView visibleView)
+						Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(visibleView);
 				}
 				else
 #endif
