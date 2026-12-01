@@ -158,9 +158,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ScrollToItemWithLoopSettlesOnLatestRequest(bool supersede)
+		[InlineData(false, ScrollToPosition.MakeVisible)]
+		[InlineData(true, ScrollToPosition.MakeVisible)]
+		[InlineData(true, ScrollToPosition.Start)]
+		public async Task ScrollToItemWithLoopSettlesOnLatestRequest(bool supersede, ScrollToPosition alignment)
 		{
 			SetupBuilder();
 
@@ -182,15 +183,32 @@ namespace Microsoft.Maui.DeviceTests
 
 				var initialAdapterPosition = GetPlatformPosition(handler);
 				carousel.ScrollTo(items[8]);
-				if (supersede)
+				if (supersede && alignment == ScrollToPosition.Start)
+				{
+					var layoutManager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+					await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateSettling &&
+						layoutManager.IsSmoothScrolling, interval: 16,
+						message: "The original item scroll did not start.");
+					carousel.ScrollTo(items[1], position: alignment, animate: false);
+					Assert.False(layoutManager.IsSmoothScrolling);
+				}
+				else if (supersede)
+				{
 					carousel.ScrollTo(items[1], animate: false);
+				}
 
 				var targetIndex = supersede ? 1 : 8;
-				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+				bool IsAtTarget() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
 					carousel.Position == targetIndex &&
 					ReferenceEquals(carousel.CurrentItem, items[targetIndex]) &&
-					GetPlatformPosition(handler) == initialAdapterPosition + targetIndex,
-					timeout: 5000);
+					GetPlatformPosition(handler) == initialAdapterPosition + targetIndex;
+
+				await AssertEventually(IsAtTarget, timeout: 5000);
+				if (alignment == ScrollToPosition.Start)
+				{
+					await Task.Delay(500);
+					Assert.True(IsAtTarget(), "The canceled animation changed the settled selection.");
+				}
 			});
 		}
 
