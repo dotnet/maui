@@ -145,6 +145,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiPicker platformView)
 		{
+			RemoveMenuButton(platformView);
 			_proxy.Disconnect(platformView);
 			RemoveTouchDismissGesture();
 
@@ -173,6 +174,11 @@ namespace Microsoft.Maui.Handlers
 		static void Reload(IPickerHandler handler)
 		{
 			handler.PlatformView.UpdatePicker(handler.VirtualView);
+			if (handler is PickerHandler pickerHandler)
+			{
+				pickerHandler._menuButton?.ContextMenuInteraction?.DismissMenu();
+				pickerHandler.UpdateMenu();
+			}
 		}
 
 		[Obsolete("Use Microsoft.Maui.Handlers.PickerHandler.MapItems instead")]
@@ -180,10 +186,22 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
 
+		internal static void MapUnfocus(IPickerHandler handler, IPicker picker, object? args)
+		{
+			if (handler is PickerHandler { _menuButton: { } button })
+			{
+				button.ContextMenuInteraction?.DismissMenu();
+				return;
+			}
 #if MACCATALYST
-		// Handle programmatic unfocus on MacCatalyst by dismissing the picker dialog
-		// This allows external code to close the picker (e.g., clicking outside, navigation)
-		internal static async void MapUnfocus(IPickerHandler handler, IPicker picker, object? args)
+			DismissAlertAsync(handler).FireAndForget(handler);
+#else
+			ViewHandler.MapUnfocus(handler, picker, args);
+#endif
+		}
+
+#if MACCATALYST
+		static async Task DismissAlertAsync(IPickerHandler handler)
 		{
 			if (handler is PickerHandler pickerHandler && 
 				pickerHandler._pickerController is not null)
@@ -206,6 +224,8 @@ namespace Microsoft.Maui.Handlers
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateTitle(picker);
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler.UpdateMenuAccessibility();
 		}
 
 		public static void MapTitleColor(IPickerHandler handler, IPicker picker)
@@ -216,6 +236,8 @@ namespace Microsoft.Maui.Handlers
 		public static void MapSelectedIndex(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateSelectedIndex(picker);
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler.UpdateMenu();
 		}
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
@@ -247,6 +269,20 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapIsOpen(IPickerHandler handler, IPicker picker)
 		{
+			if (handler is PickerHandler { _menuButton: { } button } pickerHandler)
+			{
+				if (picker.IsOpen && picker.IsEnabled && picker.GetCount() > 0)
+				{
+					if (!pickerHandler.TryOpenMenu())
+						picker.IsOpen = false;
+				}
+				else
+				{
+					button.ContextMenuInteraction?.DismissMenu();
+					picker.IsOpen = false;
+				}
+				return;
+			}
 			handler.PlatformView?.UpdateIsOpen(picker);
 		}
 
@@ -289,13 +325,13 @@ namespace Microsoft.Maui.Handlers
 			// Don't setup if window isn't available yet
 			if (PlatformView?.Window is null)
 			{
-    			return;
+				return;
 			}
 
 			// Don't setup if already configured
 			if (_tapGestureRecognizer is not null)
 			{
-    			return;
+				return;
 			}
 			var weakHandler = new WeakReference<PickerHandler>(this);
 			_tapGestureRecognizer = new UITapGestureRecognizer(() =>
@@ -308,7 +344,7 @@ namespace Microsoft.Maui.Handlers
 			_tapGestureRecognizer.CancelsTouchesInView = false;
 			PlatformView.Window.AddGestureRecognizer(_tapGestureRecognizer);
 		}
-		
+
 		void DismissPicker()
 		{
 #if MACCATALYST
@@ -326,7 +362,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView?.EndEditing(true);
 #endif
 		}
-  
+
 
 		void RemoveTouchDismissGesture()
 		{
@@ -355,6 +391,7 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin += OnStarted;
 				platformView.EditingDidEnd += OnEnded;
 				platformView.EditingChanged += OnEditing;
+				platformView.ShouldBeginEditing += OnShouldBeginEditing;
 			}
 
 			public void Disconnect(MauiPicker platformView)
@@ -363,7 +400,10 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingDidBegin -= OnStarted;
 				platformView.EditingDidEnd -= OnEnded;
 				platformView.EditingChanged -= OnEditing;
+				platformView.ShouldBeginEditing -= OnShouldBeginEditing;
 			}
+
+			bool OnShouldBeginEditing(UITextField textField) => Handler?._menuButton is null;
 
 #if !MACCATALYST
 			public void OnDone()

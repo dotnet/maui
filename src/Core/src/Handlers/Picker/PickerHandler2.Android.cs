@@ -12,6 +12,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 {
 	AppCompatAlertDialog? _dialog;
 	ColorStateList? _defaultHintTextColors;
+	PickerMenuPopup? _menuPopup;
 
 	public static PropertyMapper<IPicker, PickerHandler2> Mapper =
 		new(ViewMapper)
@@ -27,7 +28,9 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			[nameof(IPicker.TitleColor)] = MapTitleColor,
 			[nameof(IView.FlowDirection)] = MapFlowDirection,
 			[nameof(ITextAlignment.VerticalTextAlignment)] = MapVerticalTextAlignment,
+			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
+			[nameof(IView.IsEnabled)] = MapIsEnabled,
 		};
 
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)
@@ -57,6 +60,8 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	protected override void DisconnectHandler(MauiMaterialPickerTextInputLayout platformView)
 	{
 		platformView.Picker.Click -= OnClick;
+		_menuPopup?.Dispose();
+		_menuPopup = null;
 
 		if (_dialog is not null)
 		{
@@ -78,6 +83,17 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	public static void MapItems(PickerHandler2 handler, IPicker picker) => Reload(handler);
 
+	public static void MapPresentationMode(PickerHandler2 handler, IPicker picker) =>
+		handler.DismissPickerDialog();
+
+	internal static void MapIsEnabled(PickerHandler2 handler, IPicker picker)
+	{
+		ViewHandler.MapIsEnabled(handler, picker);
+		handler.PlatformView.Picker.Enabled = picker.IsEnabled;
+		if (!picker.IsEnabled)
+			handler._menuPopup?.Dismiss();
+	}
+
 	public static void MapTitle(PickerHandler2 handler, IPicker picker)
 	{
 		handler.PlatformView?.UpdateTitle(picker);
@@ -98,6 +114,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	public static void MapSelectedIndex(PickerHandler2 handler, IPicker picker)
 	{
 		handler.PlatformView?.UpdateSelectedIndex(picker);
+		handler._menuPopup?.UpdateSelection(picker);
 	}
 
 	public static void MapCharacterSpacing(PickerHandler2 handler, IPicker picker)
@@ -183,6 +200,15 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	void OnClick(object? sender, EventArgs e)
 	{
+		if (VirtualView is not { IsEnabled: true } picker)
+			return;
+
+		if (picker.PresentationMode == PickerPresentationMode.Menu)
+		{
+			(_menuPopup ??= new PickerMenuPopup(Context)).Show(picker, PlatformView.Picker);
+			return;
+		}
+
 		if (_dialog is null && VirtualView is not null)
 		{
 			PlatformView.Picker.FocusableInTouchMode = true;
@@ -264,6 +290,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	void DismissPickerDialog()
 	{
+		_menuPopup?.Dismiss();
 		_dialog?.Dismiss();
 	}
 
@@ -302,6 +329,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	static void Reload(PickerHandler2 handler)
 	{
+		handler._menuPopup?.Dismiss();
 		handler.PlatformView?.UpdatePicker(handler.VirtualView);
 	}
 }

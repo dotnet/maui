@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -11,6 +12,89 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public async Task MenuPresentationOpensAndDismissesWithoutChangingSelection()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var picker = new PickerStub
+				{
+					PresentationMode = PickerPresentationMode.Menu,
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 1
+				};
+				var handler = CreateHandler(picker);
+				try
+				{
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						button.PerformPrimaryAction();
+						await AssertHelpers.AssertEventually(() => picker.IsOpen);
+						button.ContextMenuInteraction.DismissMenu();
+						await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+						Assert.Equal(1, picker.SelectedIndex);
+					});
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task MenuPresentationTracksItemsSelectionAndAccessibility()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					PresentationMode = PickerPresentationMode.Menu,
+					Title = "Choose",
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 1
+				};
+				var handler = CreateHandler(picker);
+				try
+				{
+					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+					Assert.True(button.ShowsMenuAsPrimaryAction);
+					Assert.False(handler.PlatformView.IsAccessibilityElement);
+					Assert.False(handler.PlatformView.ShouldBeginEditing(handler.PlatformView));
+					Assert.Equal("Two", button.AccessibilityValue);
+					Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(button.Menu.Children[1]).State);
+
+					picker.SelectedIndex = 0;
+					handler.UpdateValue(nameof(IPicker.SelectedIndex));
+					Assert.Equal("One", button.AccessibilityValue);
+					Assert.Equal("One", handler.PlatformView.Text);
+					Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(button.Menu.Children[0]).State);
+					Assert.Equal(UIMenuElementState.Off, Assert.IsType<UIAction>(button.Menu.Children[1]).State);
+
+					picker.Items = new[] { "Replacement" };
+					handler.UpdateValue(nameof(IPicker.Items));
+					Assert.Equal("Replacement", Assert.IsType<UIAction>(Assert.Single(button.Menu.Children)).Title);
+
+					picker.IsEnabled = false;
+					handler.UpdateValue(nameof(IPicker.IsEnabled));
+					Assert.False(button.Enabled);
+
+					picker.PresentationMode = PickerPresentationMode.Default;
+					handler.UpdateValue(nameof(IPicker.PresentationMode));
+					Assert.Empty(handler.PlatformView.Subviews.OfType<UIButton>());
+					Assert.True(handler.PlatformView.IsAccessibilityElement);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Title Color Initializes Correctly")]
 		public async Task TitleColorInitializesCorrectly()
 		{
@@ -64,8 +148,8 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(xplatTitleColor, values.ViewValue);
 			Assert.Equal(expectedValue, values.PlatformViewValue);
 		}
-    
-    [Fact(DisplayName = "CharacterSpacing Initializes Correctly")]
+
+		[Fact(DisplayName = "CharacterSpacing Initializes Correctly")]
 		public async Task CharacterSpacingInitializesCorrectly()
 		{
 			const double xplatCharacterSpacing = 4;

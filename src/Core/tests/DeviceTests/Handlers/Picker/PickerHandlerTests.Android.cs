@@ -17,6 +17,41 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public async Task MenuPopupSelectsAndDismissesWithoutChangingSelectionOnCancel()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var picker = new PickerStub
+				{
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 0,
+					PresentationMode = PickerPresentationMode.Menu
+				};
+				using var anchor = new MauiPicker(MauiContext.Context);
+				using var popup = new PickerMenuPopup(MauiContext.Context);
+				await anchor.AttachAndRun(() =>
+				{
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.OnItemClick(null, null, 1, 1);
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.False(picker.IsOpen);
+
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.Dismiss();
+					Assert.False(picker.IsOpen);
+					Assert.Equal(1, picker.SelectedIndex);
+
+					picker.IsEnabled = false;
+					popup.Show(picker, anchor);
+					Assert.False(picker.IsOpen);
+					return Task.CompletedTask;
+				});
+			});
+		}
+
 		[Fact(DisplayName = "Title Initializes Correctly")]
 		public async Task TitleInitializesCorrectly()
 		{

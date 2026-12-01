@@ -15,6 +15,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class PickerTests : BaseTestFixture
 	{
+		[Fact]
+		public void ChangingPresentationModeNotifiesHandlerWithoutChangingSelection()
+		{
+			var picker = new Picker { ItemsSource = new[] { "One", "Two" }, SelectedIndex = 1 };
+			var handler = Substitute.For<IViewHandler>();
+			picker.Handler = handler;
+			var selectionChanges = 0;
+			picker.SelectedIndexChanged += (_, _) => selectionChanges++;
+
+			picker.PresentationMode = PickerPresentationMode.Menu;
+
+			Assert.Equal(PickerPresentationMode.Menu, ((IPicker)picker).PresentationMode);
+			handler.Received().UpdateValue(nameof(IPicker.PresentationMode));
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("Two", picker.SelectedItem);
+			Assert.Equal(0, selectionChanges);
+
+			picker.ClearValue(Picker.PresentationModeProperty);
+			Assert.Equal(PickerPresentationMode.Default, ((IPicker)picker).PresentationMode);
+			Assert.Equal("Two", picker.SelectedItem);
+		}
+
+		[Fact]
+		public void InvalidPresentationModeIsRejected()
+		{
+			var picker = new Picker();
+			picker.PresentationMode = (PickerPresentationMode)42;
+			Assert.Equal(PickerPresentationMode.Default, picker.PresentationMode);
+		}
+
 		class PickerTestsContextFixture
 		{
 			public class PickerTestsNestedClass

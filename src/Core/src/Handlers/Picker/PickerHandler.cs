@@ -20,6 +20,10 @@ namespace Microsoft.Maui.Handlers
 #if __ANDROID__
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
 #endif
+#if IOS || MACCATALYST
+			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
+			[nameof(IView.Semantics)] = MapMenuSemantics,
+#endif
 			[nameof(IPicker.CharacterSpacing)] = MapCharacterSpacing,
 			[nameof(IPicker.Font)] = MapFont,
 			[nameof(IPicker.SelectedIndex)] = MapSelectedIndex,
@@ -29,6 +33,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITextAlignment.HorizontalTextAlignment)] = MapHorizontalTextAlignment,
 			[nameof(ITextAlignment.VerticalTextAlignment)] = MapVerticalTextAlignment,
 			[nameof(IPicker.Items)] = MapItems,
+			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 		}.WithFrameworkMappingsSealed();
 
@@ -37,7 +42,8 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(IPicker.Focus)] = MapFocus,
 			[nameof(IPicker.Unfocus)] = MapUnfocus
-#elif MACCATALYST
+#elif IOS || MACCATALYST
+			[nameof(IPicker.Focus)] = MapFocus,
 			[nameof(IPicker.Unfocus)] = MapUnfocus
 #endif
 		};
