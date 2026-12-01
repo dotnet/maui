@@ -473,12 +473,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionView2ClearingTemplateRestoresNativeTemplate()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Original item" },
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => CollectionView2HasRealizedText(handler, "Original item"));
+				var nativeTemplate = Assert.IsType<UI.Xaml.DataTemplate>(handler.PlatformView.ItemTemplate);
+
+				for (int i = 0; i < 2; i++)
+				{
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" });
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Templated item"));
+					collectionView.ItemTemplate = null;
+					Assert.Same(nativeTemplate, handler.PlatformView.ItemTemplate);
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Original item"));
+				}
+			});
+		}
+
+		[Fact]
 		public async Task CollectionView2ClearingTemplateBeforeRepeaterCreationPreservesNativeItems()
 		{
 			SetupBuilderCollectionView2();
 
-			var child = new UI.Xaml.Controls.Button { Content = "Native child" };
-			var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
 			var collectionView = new CollectionView
 			{
 				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" }),
@@ -486,16 +512,17 @@ namespace Microsoft.Maui.DeviceTests
 				WidthRequest = 300
 			};
 
-			var handler = await InvokeOnMainThreadAsync(() =>
+			var (nativeItem, child) = await InvokeOnMainThreadAsync(() =>
 			{
+				var child = new UI.Xaml.Controls.Button { Content = "Native child" };
+				var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
 				var createdHandler = CreateHandler<CollectionViewHandler2>(collectionView);
 				Assert.Null(((MauiItemsView)createdHandler.PlatformView).ItemsRepeaterControl);
 				collectionView.ItemTemplate = null;
 				collectionView.ItemsSource = new[] { nativeItem };
-				return createdHandler;
+				Assert.Null(createdHandler.PlatformView.ItemTemplate);
+				return (nativeItem, child);
 			});
-
-			Assert.Null(handler.PlatformView.ItemTemplate);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async windowHandler =>
 			{
@@ -512,8 +539,6 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilderCollectionView2();
 
-			var child = new UI.Xaml.Controls.Button { Content = "Native child" };
-			var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
 			var collectionView = new CollectionView
 			{
 				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" }),
@@ -523,6 +548,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
+				var child = new UI.Xaml.Controls.Button { Content = "Native child" };
+				var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
 				collectionView.ItemTemplate = null;
 				collectionView.ItemsSource = new[] { nativeItem };
