@@ -29,6 +29,13 @@ namespace Microsoft.Maui.Handlers
 		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
 		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
 
+		void RefreshHorizontalTextAlignment()
+		{
+			if (VirtualView is { } view &&
+				(OwnsHorizontalTextAlignment || view is IButtonTextAlignment { HasHorizontalTextAlignment: true }))
+				UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
+		}
+
 		protected override Button CreatePlatformView() => new MauiButton();
 
 		protected override void ConnectHandler(Button platformView)
@@ -239,8 +246,9 @@ namespace Microsoft.Maui.Handlers
 			_refreshingAlignmentContent = true;
 			try
 			{
-				UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
-				if (_alignmentTextBlock is not null)
+				RefreshHorizontalTextAlignment();
+				if (_alignmentTextBlock is not null &&
+					VirtualView is IButtonTextAlignment { HasVerticalTextAlignment: true })
 					UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
 			}
 			finally
@@ -251,10 +259,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnAlignmentFlowDirectionChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (VirtualView is not null)
-			{
-				UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
-			}
+			RefreshHorizontalTextAlignment();
 		}
 
 		// This is a Windows-specific mapping
@@ -352,7 +357,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				button.UpdateImageSource(platformImage);
-				Handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
+				(Handler as ButtonHandler)?.RefreshHorizontalTextAlignment();
 			}
 		}
 

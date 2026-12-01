@@ -455,6 +455,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DependentUpdatesDoNotReplayInheritedUnsetAlignment(bool clearAlignmentFirst)
+		{
+			var button = new Controls.Button { Text = "Initial title", ImageSource = "red.png", FlowDirection = FlowDirection.LeftToRight };
+			var handler = await CreateHandlerAsync<InheritedTextAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platform = handler.PlatformView;
+				var image = Assert.IsType<Image>(platform.GetContent<Image>());
+				await AssertHelpers.AssertEventually(() => image.Source is not null);
+				if (clearAlignmentFirst)
+				{
+					button.HorizontalTextAlignment = MauiTextAlignment.Center;
+					button.VerticalTextAlignment = MauiTextAlignment.Center;
+					button.ClearValue(Controls.Button.HorizontalTextAlignmentProperty);
+					button.ClearValue(Controls.Button.VerticalTextAlignmentProperty);
+				}
+
+				platform.HorizontalContentAlignment = HorizontalAlignment.Right;
+				platform.VerticalContentAlignment = VerticalAlignment.Bottom;
+				button.ImageSource = null;
+				await AssertHelpers.AssertEventually(() => image.Source is null);
+				Assert.Equal(HorizontalAlignment.Right, platform.HorizontalContentAlignment);
+				Assert.Equal(VerticalAlignment.Bottom, platform.VerticalContentAlignment);
+
+				Assert.Equal(Microsoft.UI.Xaml.FlowDirection.LeftToRight, platform.FlowDirection);
+				button.FlowDirection = FlowDirection.RightToLeft;
+				Assert.Equal(Microsoft.UI.Xaml.FlowDirection.RightToLeft, platform.FlowDirection);
+				Assert.Equal(HorizontalAlignment.Right, platform.HorizontalContentAlignment);
+
+				var content = Assert.IsAssignableFrom<FrameworkElement>(platform.Content);
+				platform.Content = new TextBlock { Text = "Custom content" };
+				platform.Content = content;
+				Assert.Equal(HorizontalAlignment.Right, platform.HorizontalContentAlignment);
+				Assert.Equal(VerticalAlignment.Bottom, platform.VerticalContentAlignment);
+			});
+		}
+
 		[Fact]
 		public async Task ClearingAlignmentRestoresLiveNativeStyle()
 		{
