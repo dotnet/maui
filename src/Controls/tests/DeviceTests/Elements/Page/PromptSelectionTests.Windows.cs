@@ -10,6 +10,24 @@ namespace Microsoft.Maui.DeviceTests;
 [Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 public class PromptSelectionTests : ControlsHandlerTestBase
 {
+	[Theory]
+	[InlineData(0, 6, "X.pdf")]
+	[InlineData(6, 0, "ReportX.pdf")]
+	[InlineData(6, int.MaxValue, "ReportX")]
+	public Task PromptAppliesFixedSelection(int start, int length, string expected)
+	{
+		var page = new ContentPage();
+		return CreateHandlerAndAddToWindow(page, async () =>
+		{
+			var dialog = CreatePrompt(page, new PromptTextSelection(start, length));
+			await WithOpenPrompt(dialog, () =>
+			{
+				dialog.TextBoxInput.SelectedText = "X";
+				Assert.Equal(expected, dialog.TextBoxInput.Text);
+			});
+		});
+	}
+
 	[Fact]
 	public Task PromptAppliesUpdatedSelectionOnReopen()
 	{
