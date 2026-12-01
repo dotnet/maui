@@ -1090,6 +1090,21 @@ namespace Test
 		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void AttachedProperty_AttributeOnPrimaryConstructor_IsResolved()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
+		[method: Acme.Attached<int>("Level")]
+		public partial class Emphasis(int unused) : BindableObject
+		{
+			public Emphasis() : this(0) { }
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("public partial record struct Emphasis;")]
 	[InlineData("public partial record Emphasis { public Emphasis(int unused) { } }")]

@@ -204,7 +204,7 @@ static class GeneratedBindablePropertyDeclarations
 
 	static string? GetStubDeclaration(SemanticModel semanticModel, AttributeSyntax attributeSyntax, List<ContractProblem> problems, CancellationToken cancellationToken)
 	{
-		if (attributeSyntax.Parent?.Parent is null)
+		if (attributeSyntax.Parent is not AttributeListSyntax { Parent: { } declaration } attributeList)
 			return null;
 
 		var constructorInfo = semanticModel.GetSymbolInfo(attributeSyntax, cancellationToken);
@@ -216,14 +216,14 @@ static class GeneratedBindablePropertyDeclarations
 		if (contract is null)
 			return null;
 
-		var target = semanticModel.GetDeclaredSymbol(attributeSyntax.Parent.Parent, cancellationToken);
+		var target = semanticModel.GetDeclaredSymbol(declaration, cancellationToken);
+		if (target is INamedTypeSymbol type && attributeList.Target?.Identifier.ValueText == "method")
+			target = type.InstanceConstructors.FirstOrDefault(constructor => FindApplication(constructor) is not null);
+
 		if (target is null)
 			return null;
 
-		var attribute = target.GetAttributes().FirstOrDefault(data =>
-			data.ApplicationSyntaxReference is not null
-			&& data.ApplicationSyntaxReference.SyntaxTree == attributeSyntax.SyntaxTree
-			&& data.ApplicationSyntaxReference.Span == attributeSyntax.Span);
+		var attribute = FindApplication(target);
 
 		if (attribute is null)
 			return null;
@@ -238,6 +238,11 @@ static class GeneratedBindablePropertyDeclarations
 			IPropertySymbol property when !contract.IsAttached => CreateStub(property.ContainingType, attribute, contract, reporter, semanticModel.Compilation, property),
 			_ => null,
 		};
+
+		AttributeData? FindApplication(ISymbol symbol) => symbol.GetAttributes().FirstOrDefault(data =>
+			data.ApplicationSyntaxReference is { } reference
+			&& reference.SyntaxTree == attributeSyntax.SyntaxTree
+			&& reference.Span == attributeSyntax.Span);
 	}
 
 	static bool AddMarkedAttributeNames(IAssemblySymbol assembly, SortedSet<string> names, CancellationToken cancellationToken)
