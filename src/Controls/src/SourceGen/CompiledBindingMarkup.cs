@@ -712,7 +712,7 @@ internal struct CompiledBindingMarkup
 			// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
 			if (part.PropertyName is string propertyName)
 			{
-				code.WriteLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
+				code.WriteLine($"new(static source => {previousExpression}, {Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(propertyName, quote: true)}),");
 			}
 		}
 

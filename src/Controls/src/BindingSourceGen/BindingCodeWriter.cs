@@ -1,6 +1,7 @@
 using System.CodeDom.Compiler;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Microsoft.CodeAnalysis.CSharp;
 
 using static Microsoft.Maui.Controls.BindingSourceGen.UnsafeAccessorsMethodName;
 
@@ -361,7 +362,7 @@ public static class BindingCodeWriter
 				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
 				if (part.PropertyName is string propertyName)
 				{
-					AppendLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
+					AppendLine($"new(static source => {previousExpression}, {SymbolDisplay.FormatLiteral(propertyName, quote: true)}),");
 				}
 			}
 			Unindent();

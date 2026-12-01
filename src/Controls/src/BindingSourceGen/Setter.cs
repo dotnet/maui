@@ -104,13 +104,7 @@ public sealed record Setter(
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
-			IndexAccess indexAccess => indexAccess.Index switch
-			{
-				int numericIndex => $"{accessAccumulator}[{numericIndex}] = {assignedValueExpression};",
-				EnumIndex enumIndex => $"{accessAccumulator}[{enumIndex.FullyQualifiedEnumValue}] = {assignedValueExpression};",
-				string stringIndex => $"{accessAccumulator}[\"{stringIndex}\"] = {assignedValueExpression};",
-				_ => throw new NotSupportedException($"Unsupported index type: {indexAccess.Index.GetType()}"),
-			},
+			IndexAccess indexAccess => $"{AccessExpressionBuilder.ExtendExpression(accessAccumulator, indexAccess)} = {assignedValueExpression};",
 			_ => $"{accessAccumulator} = {assignedValueExpression};",
 		};
 }
