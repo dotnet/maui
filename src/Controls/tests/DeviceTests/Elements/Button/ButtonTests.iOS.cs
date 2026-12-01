@@ -335,16 +335,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ConfiguredPaddingMapperCustomizationSurvivesArrange()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredPaddingMapperCustomizationSurvivesArrange(bool explicitAlignment)
 		{
 			var button = new Button
 			{
 				Text = "Title",
 				Padding = new Thickness(40),
-				BorderWidth = 0,
-				HorizontalTextAlignment = TextAlignment.Start
+				BorderWidth = 0
 			};
+			if (explicitAlignment)
+				button.HorizontalTextAlignment = TextAlignment.Start;
 			var handler = await CreateHandlerAsync<CustomizedConfiguredPaddingHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -352,14 +355,21 @@ namespace Microsoft.Maui.DeviceTests
 				var bounds = new Rect(0, 0, 300, 180);
 				var customInsets = new NSDirectionalEdgeInsets(64, 64, 64, 64);
 				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
-				layout.CrossPlatformArrange(bounds);
-				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
-
 				var configuration = handler.PlatformView.Configuration;
-				configuration.ContentInsets = new NSDirectionalEdgeInsets(1, 2, 3, 4);
+				var nativeInsets = new NSDirectionalEdgeInsets(1, 2, 3, 4);
+				configuration.ContentInsets = nativeInsets;
 				handler.PlatformView.Configuration = configuration;
 				layout.CrossPlatformArrange(bounds);
-				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+				Assert.Equal(explicitAlignment ? customInsets : nativeInsets, handler.PlatformView.Configuration.ContentInsets);
+
+				if (explicitAlignment)
+				{
+					configuration = handler.PlatformView.Configuration;
+					configuration.ContentInsets = nativeInsets;
+					handler.PlatformView.Configuration = configuration;
+					layout.CrossPlatformArrange(bounds);
+					Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+				}
 
 				button.Padding = new Thickness(20);
 				layout.CrossPlatformArrange(bounds);

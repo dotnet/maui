@@ -86,6 +86,8 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
+		internal bool HasConfiguredContentInsetsOverride => _defaultConfiguredContentInsets.HasValue;
+
 		internal void UpdateConfiguredContentInsets(UIButton platformView, NSDirectionalEdgeInsets? insets)
 		{
 			if (platformView.Configuration is not { } config)

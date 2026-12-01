@@ -226,9 +226,15 @@ namespace Microsoft.Maui.Controls
 
 			if (platformButton.Configuration is not null)
 			{
-				if (button.Handler is ButtonHandler && !_mappingPaddingDuringArrange)
+				if (button.Handler is ButtonHandler handler && !_mappingPaddingDuringArrange)
 				{
 					var requested = GetConfiguredContentInsets(platformButton);
+					if (requested is null && !handler.HasConfiguredContentInsetsOverride)
+					{
+						_arrangedConfiguredPadding = null;
+						return;
+					}
+
 					var current = platformButton.Configuration.ContentInsets;
 					// Compare against the final insets, which the app's Padding mapper can customize.
 					if (_arrangedConfiguredPadding is not { } last ||
