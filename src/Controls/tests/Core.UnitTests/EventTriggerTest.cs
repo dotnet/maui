@@ -311,6 +311,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void CreatedEventTriggerSkipsHiddenEventWhenReflectionSwitchDisabled()
+		{
+			const string switchName = "Microsoft.Maui.EventTrigger.HiddenEventReflectionSupported";
+			var hadSwitch = AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, false);
+			try
+			{
+				var action = new CountingTriggerAction();
+				var eventTrigger = EventTrigger.Create<MockViewWithEvent, EventHandler>(
+					"MockEvent",
+					static (target, handler) => target.MockEvent += handler,
+					static (target, handler) => target.MockEvent -= handler,
+					static invoke => (sender, args) => invoke());
+				eventTrigger.Actions.Add(action);
+				var view = new MockDerivedViewWithEvent();
+				view.Triggers.Add(eventTrigger);
+
+				view.FireHiddenEvent();
+				Assert.Equal(0, action.InvokeCount);
+				view.FireEvent();
+				Assert.Equal(1, action.InvokeCount);
+
+				view.Triggers.Remove(eventTrigger);
+				view.FireEvent();
+				view.FireHiddenEvent();
+				Assert.Equal(1, action.InvokeCount);
+			}
+			finally
+			{
+				// AppContext cannot remove a switch; true restores the default enabled behavior.
+				AppContext.SetSwitch(switchName, !hadSwitch || previous);
+			}
+		}
+
+		[Fact]
 		public void ReflectionEventTriggerPassesForwardedBindableSender()
 		{
 			var owner = new MockViewWithForwardedEvent();
