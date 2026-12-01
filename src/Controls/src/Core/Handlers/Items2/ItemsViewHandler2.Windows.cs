@@ -45,7 +45,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
-	List<(object Group, int Start, int Count)>? _untemplatedGroupRows;
+	List<(object Group, int Occurrence, int Start, int Count)>? _untemplatedGroupRows;
 	ItemFactory? _itemFactory;
 
 	FrameworkElement? _emptyView;
@@ -427,29 +427,47 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	{
 		var rows = new List<object?>();
 		_untemplatedGroupRows = new();
+		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+		Dictionary<(Type, object), int>? valueOccurrences = null;
 		foreach (var group in groups)
 		{
 			if (group is not IEnumerable items || group is string)
 				continue;
 
+			// Track occurrences within each identity rather than absolute group positions, which can shift.
+			var groupType = group.GetType();
+			int occurrence;
+			if (groupType.IsValueType)
+			{
+				valueOccurrences ??= new();
+				var key = (groupType, group);
+				valueOccurrences.TryGetValue(key, out occurrence);
+				valueOccurrences[key] = occurrence + 1;
+			}
+			else
+			{
+				referenceOccurrences.TryGetValue(group, out occurrence);
+				referenceOccurrences[group] = occurrence + 1;
+			}
 			var start = rows.Count;
 			rows.AddRange(items.Cast<object?>());
 			if (rows.Count > start)
-				_untemplatedGroupRows.Add((group, start, rows.Count - start));
+				_untemplatedGroupRows.Add((group, occurrence, start, rows.Count - start));
 		}
 
 		return rows;
 	}
 
-	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int indexInGroup)
+	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int occurrence, out int indexInGroup)
 	{
 		if (_untemplatedGroupRows is not null)
 		{
-			foreach (var (candidate, start, count) in _untemplatedGroupRows)
+			foreach (var (candidate, groupOccurrence, start, count) in _untemplatedGroupRows)
 			{
 				if (row >= start && row - start < count)
 				{
 					group = candidate;
+					occurrence = groupOccurrence;
 					indexInGroup = row - start;
 					return true;
 				}
@@ -457,6 +475,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		}
 
 		group = null;
+		occurrence = -1;
 		indexInGroup = -1;
 		return false;
 	}

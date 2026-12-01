@@ -21,6 +21,46 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task UntemplatedGroupedItemTappedReportsDisplayedGroupOccurrence(bool useValueTypeGroups, bool insertGroup)
+		{
+			SetupBuilderCollectionView2();
+			var repeatedGroup = new List<string> { "A" };
+			var referenceGroups = new List<List<string>> { repeatedGroup, repeatedGroup };
+			var valueGroups = new[] { new ArraySegment<string>(new[] { "A" }), new ArraySegment<string>(new[] { "B" }) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = useValueTypeGroups ? valueGroups : referenceGroups
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				if (insertGroup)
+					referenceGroups.Insert(0, new List<string> { "X" });
+
+				var item = useValueTypeGroups ? "B" : "A";
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(item, rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal(item, tap.Item);
+				Assert.Equal(insertGroup ? 5 : 3, tap.ItemIndex);
+				if (useValueTypeGroups)
+					Assert.Equal(valueGroups[1], Assert.IsType<ArraySegment<string>>(tap.Group));
+				else
+					Assert.Same(repeatedGroup, tap.Group);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, 4)]
 		[InlineData(true, false, 5)]
 		[InlineData(false, true, -1)]

@@ -235,8 +235,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		var item = entry is ItemTemplateContext2 context ? context.Item : entry;
-		var tap = TryGetUntemplatedGroupRow(index, out var group, out var snapshotIndex)
-			? new ItemTappedEventArgs(group, item, GetUntemplatedGroupedItemIndex(itemsView.ItemsSource, group, item, snapshotIndex))
+		var tap = TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex)
+			? new ItemTappedEventArgs(group, item, GetUntemplatedGroupedItemIndex(itemsView.ItemsSource, group, occurrence, item, snapshotIndex))
 			: TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
 				? itemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup)
 				: itemsView.CreateItemTappedEventArgs(item, null, -1, -1);
@@ -253,12 +253,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	static int GetUntemplatedGroupedItemIndex(IEnumerable? groups, object? group, object? item, int snapshotIndex)
+	static int GetUntemplatedGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex)
 	{
 		if (groups is null)
 			return -1;
 
 		var offset = 0;
+		var groupType = group?.GetType();
+		var isValueTypeGroup = groupType?.IsValueType == true;
 		foreach (var candidate in groups)
 		{
 			if (candidate is not IEnumerable items || candidate is string)
@@ -266,7 +268,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 			// Match ListView's flattened index, including one header row per group.
 			offset++;
-			if (!ReferenceEquals(candidate, group))
+			// Value-type groups are boxed again when the source is enumerated.
+			var sameGroup = ReferenceEquals(candidate, group) ||
+				(isValueTypeGroup && candidate.GetType() == groupType && Equals(group, candidate));
+			if (!sameGroup || occurrence-- > 0)
 			{
 				offset += items is ICollection collection ? collection.Count : CountItems(items);
 				continue;
