@@ -142,6 +142,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task BorderRoleUsesFinalMappedContent()
+	{
+		var border = new Border { Content = new BoxView() };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<DecorativeBorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			border.Content = new Button { Text = "Replaced action" };
+			Assert.False(Assert.Single(handler.PlatformView.Subviews).IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class DecorativeBorderHandler : BorderHandler
+	{
+		public DecorativeBorderHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IBorderView, IBorderHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IBorderView, IBorderHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IBorderView.Content), (handler, _) =>
+			{
+				foreach (var subview in handler.PlatformView.Subviews)
+					subview.RemoveFromSuperview();
+				handler.PlatformView.AddSubview(new UIView());
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task NestedVisibilityAndChildMutationsRemapAccessibilityRole()
 	{
 		var button = new Button { Text = "Child action" };

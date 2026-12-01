@@ -69,7 +69,10 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			SemanticExtensions.ContentChanged(handler);
+			// Keep direct calls working; ElementHandler handles the end of the effective mapping.
+			if (handler is not BorderHandler || (!handler.IsMappingProperties()
+				&& !SemanticExtensions.IsMappingContentRole(handler, nameof(IContentView.Content))))
+				SemanticExtensions.ContentChanged(handler);
 		}
 	}
 }
