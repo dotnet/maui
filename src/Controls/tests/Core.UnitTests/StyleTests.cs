@@ -1297,9 +1297,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ReplacingClassBaseWithTriggerKeepsLaterClassTriggerWinning(bool lazyReplacement)
+		[InlineData(ReplacementTriggerSource.Eager)]
+		[InlineData(ReplacementTriggerSource.Lazy)]
+		[InlineData(ReplacementTriggerSource.BaseResourceKey)]
+		public void ReplacingClassBaseWithTriggerKeepsLaterClassTriggerWinning(ReplacementTriggerSource source)
 		{
 			var accent = new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" };
 			var warning = new Style(typeof(Label))
@@ -1317,20 +1318,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 
 			var replacement = new Style(typeof(Label));
-			if (lazyReplacement)
+			switch (source)
 			{
-				replacement.LazyInitialization = static (style, target) =>
-				{
-					if (target is not Label)
-						return false;
-					if (style is not null)
-						AddReplacementTrigger(style);
-					return true;
-				};
-			}
-			else
-			{
-				AddReplacementTrigger(replacement);
+				case ReplacementTriggerSource.Lazy:
+					replacement.LazyInitialization = static (style, target) =>
+					{
+						if (target is not Label)
+							return false;
+						if (style is not null)
+							AddReplacementTrigger(style);
+						return true;
+					};
+					break;
+				case ReplacementTriggerSource.BaseResourceKey:
+					var nested = new Style(typeof(Label));
+					AddReplacementTrigger(nested);
+					parent.Resources["nested"] = nested;
+					replacement.BaseResourceKey = "nested";
+					break;
+				default:
+					AddReplacementTrigger(replacement);
+					break;
 			}
 
 			parent.Resources["base"] = replacement;
@@ -1351,6 +1359,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Value = true,
 				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
 			};
+		}
+
+		public enum ReplacementTriggerSource
+		{
+			Eager,
+			Lazy,
+			BaseResourceKey
 		}
 
 		[Fact]
