@@ -188,6 +188,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return collection.Count;
 			}
 
+			if (items is IReadOnlyCollection<ItemTemplateContext> templatedItems)
+			{
+				return templatedItems.Count;
+			}
+
 			var count = 0;
 
 			foreach (var _ in items)
