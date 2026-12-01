@@ -61,32 +61,26 @@ internal static class MediaPickerActivityResults
 			handler.RecordCaptureCallbackResult(kind, success);
 	}
 
+	/// <summary>
+	/// Installs the MediaPicker recovery handler if MediaPicker survived trimming and returns whether one is available.
+	/// </summary>
+	/// <remarks>
+	/// Access this before registering the MediaPicker contracts for an activity, so AndroidX can deliver results.
+	/// </remarks>
 	internal static bool IsHandlerInstalled
 	{
 		get
 		{
 			lock (Locker)
 			{
+				if (!s_discoveryAttempted)
+				{
+					s_discoveryAttempted = true;
+					s_handler ??= DiscoverHandler();
+				}
+
 				return s_handler is not null;
 			}
-		}
-	}
-
-	/// <summary>
-	/// Installs the MediaPicker recovery handler if MediaPicker survived trimming.
-	/// </summary>
-	/// <remarks>
-	/// Called before the MediaPicker contracts are registered for any activity, so before AndroidX can deliver a result.
-	/// </remarks>
-	internal static void InstallHandlerIfAvailable()
-	{
-		lock (Locker)
-		{
-			if (s_discoveryAttempted)
-				return;
-
-			s_discoveryAttempted = true;
-			s_handler ??= DiscoverHandler();
 		}
 	}
 

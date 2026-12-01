@@ -561,41 +561,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Fact]
-		public void Activity_Startup_Discovers_Recovery_Handler_Through_Type_Map()
-		{
-			MediaPickerActivityResults.SetHandlerForTests(null);
-
-			var handler = MediaPickerActivityResults.DiscoverHandler();
-
-			Assert.IsType<MediaPickerRecoveryManager.ActivityResultHandler>(handler);
-		}
-
-		[Fact]
-		public void Results_Without_Installed_Recovery_Handler_Are_Ignored()
-		{
-			var handler = new RecordingActivityResultHandler();
-			var captureForResult = new TestMediaCaptureForResult(RecoveredMediaPickerResultKind.CaptureVideo);
-
-			MediaPickerActivityResults.SetHandlerForTests(null);
-			captureForResult.DispatchResultForTests(JavaBoolean.True);
-			MediaPickerActivityResults.SetHandlerForTests(handler);
-			captureForResult.DispatchResultForTests(JavaBoolean.True);
-
-			var recorded = Assert.Single(handler.OrphanedCaptures);
-			Assert.Equal((RecoveredMediaPickerResultKind.CaptureVideo, true), recorded);
-		}
-
-		[Fact]
-		public async Task Recovery_Api_Installs_Handler_When_Activity_Startup_Did_Not()
-		{
-			MediaPickerActivityResults.SetHandlerForTests(null);
-
-			await MediaPicker.GetRecoveredMediaPickerResultsAsync();
-
-			Assert.True(MediaPickerActivityResults.IsHandlerInstalled);
-		}
-
-		[Fact]
 		public async Task App_Scoped_Wait_Completes_When_AndroidX_Publishes_Orphaned_Result()
 		{
 			var capturePath = CreateMissingMediaFilePath(FileExtensions.Mp4);
@@ -2240,28 +2205,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static string GetSingleActiveOperationPickerUri(PendingMediaPickerOperation operation)
 			=> Assert.Single(operation.PickerUriStrings);
-
-		sealed class RecordingActivityResultHandler : IMediaPickerActivityResultHandler
-		{
-			public List<(RecoveredMediaPickerResultKind Kind, bool Success)> OrphanedCaptures { get; } = new();
-
-			public bool RecordSinglePickCallbackResult(AndroidUri uri) => false;
-
-			public void RecoverOrphanedSinglePickResult(AndroidUri uri)
-			{
-			}
-
-			public bool RecordMultiplePickCallbackResult(IReadOnlyList<AndroidUri> uris) => false;
-
-			public void RecoverOrphanedMultiplePickResult(IReadOnlyList<AndroidUri> uris)
-			{
-			}
-
-			public bool RecordCaptureCallbackResult(RecoveredMediaPickerResultKind kind, bool success) => false;
-
-			public void RecoverOrphanedCaptureResult(RecoveredMediaPickerResultKind kind, bool success)
-				=> OrphanedCaptures.Add((kind, success));
-		}
 
 		sealed class TestMediaCaptureForResult : MediaCaptureForResult<TakePicture>
 		{

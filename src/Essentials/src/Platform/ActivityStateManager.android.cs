@@ -82,7 +82,6 @@ namespace Microsoft.Maui.ApplicationModel
 		{
 			// The MediaPicker contracts only exist so AndroidX can replay results to MediaPicker recovery.
 			// When trimming removed MediaPicker there is nothing to launch or recover, so skip them.
-			MediaPickerActivityResults.InstallHandlerIfAvailable();
 			if (!MediaPickerActivityResults.IsHandlerInstalled)
 				return [];
 
