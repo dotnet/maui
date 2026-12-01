@@ -1767,7 +1767,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 4)]
-	public void VerifySelectionDiagnosticsRefreshWhenSelectionModeChanges()
+	public void VerifySelectionDiagnosticsWhenSwitchingPreselectionModes()
 	{
 		ConfigureItemsSource(ItemsSourceObservableCollection, ItemsLayoutVerticalList);
 		App.Tap(SingleModePreselection);
