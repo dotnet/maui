@@ -920,6 +920,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task MakeVisibleForAlreadyVisibleItemCompletesWithoutScrolling()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 200,
+				ItemsSource = Enumerable.Range(0, 10).ToArray(),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = handler.PlatformView;
+				var scrollViewer = list.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scrollViewer);
+				await AssertEventually(() =>
+				{
+					if (!list.IsLoaded || list.ContainerFromIndex(1) is not FrameworkElement { IsLoaded: true } container ||
+						scrollViewer.Content is not UIElement content)
+						return false;
+
+					var top = container.TransformToVisual(content).TransformPoint(default).Y;
+					return container.DesiredSize.Height > 0 && top > scrollViewer.VerticalOffset &&
+						top + container.DesiredSize.Height < scrollViewer.VerticalOffset + scrollViewer.ViewportHeight;
+				}, timeout: 5000, message: "The target must be realized and fully visible before scrolling.");
+
+				var target = Assert.IsAssignableFrom<FrameworkElement>(list.ContainerFromIndex(1));
+				var item = list.ItemFromContainer(target);
+				Assert.NotNull(list.ContainerFromItem(item));
+				var offset = scrollViewer.VerticalOffset;
+				for (int i = 0; i < 2; i++)
+				{
+					var scroll = ScrollHelpers.AnimateToItemAsync(list, item, ScrollToPosition.MakeVisible);
+					Assert.True(scroll.IsCompletedSuccessfully, "An already-visible item should not wait for ViewChanged.");
+					Assert.Equal(offset, scrollViewer.VerticalOffset);
+				}
+			});
+		}
+
 		[Theory(DisplayName = "MakeVisible aligns bottom-clipped items and keeps them at the viewport end")]
 		[InlineData(ItemsLayoutOrientation.Vertical, false, false, 0)]
 		[InlineData(ItemsLayoutOrientation.Vertical, false, true, 0)]
