@@ -31,7 +31,7 @@ static class GeneratedBindablePropertyDeclarations
 
 	sealed record AttributeUse(AttributeSyntax Syntax, string SimpleName, bool IsPossiblyAlias);
 
-	sealed record SourceScan(List<AttributeUse> Uses, HashSet<string> MarkerClassNames, HashSet<string> GlobalUsingAliasNames);
+	sealed record SourceScan(List<AttributeUse> Uses, HashSet<string> MarkerClassNames, HashSet<string> GlobalUsingAliasNames, List<(AttributeUse Use, string ClassName)> PossibleMarkerAliases);
 
 	internal const string MarkerAttributeName = "Microsoft.Maui.Controls.Xaml.GeneratesBindablePropertyAttribute";
 
@@ -56,25 +56,36 @@ static class GeneratedBindablePropertyDeclarations
 
 		var markedAttributeNamesInReferences = referenceScan.Names;
 		var scan = ScanSyntaxTrees(compilation, cancellationToken);
+		var semanticModels = new Dictionary<SyntaxTree, SemanticModel>();
+		foreach (var (use, className) in scan.PossibleMarkerAliases)
+		{
+			if ((use.IsPossiblyAlias || HasGlobalUsingAlias(use.SimpleName, scan.GlobalUsingAliasNames))
+				&& GetSemanticModel(use.Syntax).GetSymbolInfo(use.Syntax, cancellationToken).Symbol?.ContainingType?.ToString() == MarkerAttributeName)
+				scan.MarkerClassNames.Add(className);
+		}
+
 		var markedAttributeNames = GetMarkedAttributeNames(markedAttributeNamesInReferences, scan.MarkerClassNames);
 
 		var stubs = new List<string>();
 		var problems = new List<ContractProblem>();
-		var semanticModels = new Dictionary<SyntaxTree, SemanticModel>();
 		foreach (var use in scan.Uses)
 		{
 			if (!CanBeMarked(use, markedAttributeNames, scan.GlobalUsingAliasNames))
 				continue;
 
-			if (!semanticModels.TryGetValue(use.Syntax.SyntaxTree, out var semanticModel))
-				semanticModels[use.Syntax.SyntaxTree] = semanticModel = compilation.GetSemanticModel(use.Syntax.SyntaxTree);
-
-			var stub = GetStubDeclaration(semanticModel, use.Syntax, problems, cancellationToken);
+			var stub = GetStubDeclaration(GetSemanticModel(use.Syntax), use.Syntax, problems, cancellationToken);
 			if (stub is not null)
 				stubs.Add(stub);
 		}
 
 		return new StubDeclarations(new EquatableArray<string>([.. stubs]), new EquatableArray<ContractProblem>([.. problems]));
+
+		SemanticModel GetSemanticModel(AttributeSyntax syntax)
+		{
+			if (!semanticModels.TryGetValue(syntax.SyntaxTree, out var model))
+				semanticModels[syntax.SyntaxTree] = model = compilation.GetSemanticModel(syntax.SyntaxTree);
+			return model;
+		}
 	}
 
 	public static Compilation AddStubs(Compilation compilation, StubDeclarations declarations, CancellationToken cancellationToken)
@@ -94,7 +105,7 @@ static class GeneratedBindablePropertyDeclarations
 	// Descends only through declarations: creating syntax nodes for method bodies of a whole project would cost far more than the work it saves.
 	static SourceScan ScanSyntaxTrees(Compilation compilation, CancellationToken cancellationToken)
 	{
-		var scan = new SourceScan([], new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+		var scan = new SourceScan([], new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), []);
 		foreach (var tree in compilation.SyntaxTrees)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
@@ -143,10 +154,16 @@ static class GeneratedBindablePropertyDeclarations
 			foreach (var attribute in list.Attributes)
 			{
 				var simpleName = GetSimpleName(attribute.Name);
-				if (canDeclareMarkerClass && declaredClassName is not null && IsAliasOfAttribute(simpleName, MarkerSimpleName))
-					scan.MarkerClassNames.Add(declaredClassName);
+				var use = new AttributeUse(attribute, simpleName, HasUsingAlias(attribute, simpleName));
+				if (canDeclareMarkerClass && declaredClassName is not null)
+				{
+					if (IsAliasOfAttribute(simpleName, MarkerSimpleName))
+						scan.MarkerClassNames.Add(declaredClassName);
+					else if (attribute.Name is IdentifierNameSyntax)
+						scan.PossibleMarkerAliases.Add((use, declaredClassName));
+				}
 
-				scan.Uses.Add(new AttributeUse(attribute, simpleName, HasUsingAlias(attribute, simpleName)));
+				scan.Uses.Add(use);
 			}
 		}
 	}
@@ -168,7 +185,10 @@ static class GeneratedBindablePropertyDeclarations
 	static bool CanBeMarked(AttributeUse use, IReadOnlyCollection<string> markedAttributeNames, HashSet<string> globalUsingAliasNames)
 		=> use.IsPossiblyAlias
 			|| markedAttributeNames.Contains(use.SimpleName)
-			|| globalUsingAliasNames.Any(alias => IsAliasOfAttribute(alias, use.SimpleName));
+			|| HasGlobalUsingAlias(use.SimpleName, globalUsingAliasNames);
+
+	static bool HasGlobalUsingAlias(string name, HashSet<string> aliases)
+		=> aliases.Count != 0 && (aliases.Contains(name) || aliases.Contains(name + "Attribute"));
 
 	static string? GetStubDeclaration(SemanticModel semanticModel, AttributeSyntax attributeSyntax, List<ContractProblem> problems, CancellationToken cancellationToken)
 	{
