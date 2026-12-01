@@ -726,6 +726,14 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Set this AppContext switch to true before creating a NavigationPage to retain
+		/// platform-driven Loaded timing instead of queueing native redirects started from Loaded.
+		/// </summary>
+		internal const string UseLegacyNavigationPageLoadedTimingSwitch = "Microsoft.Maui.Controls.UseLegacyNavigationPageLoadedTiming";
+#endif
+
 		async Task SendHandlerUpdateAsync(
 			bool animated,
 			Action processStackChanges,
@@ -785,10 +793,12 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 					if (fireNavigatedEvents is not null && Handler is NavigationViewHandler &&
 						CurrentPage is Page destinationPage && ReferenceEquals(destinationPage, immutableNavigationStack[^1]) &&
-						destinationPage.HasPendingPlatformLoadedEvent)
+						destinationPage.HasPendingPlatformLoadedEvent &&
+						!(AppContext.TryGetSwitch(UseLegacyNavigationPageLoadedTimingSwitch, out var useLegacyLoadedTiming) && useLegacyLoadedTiming))
 					{
-						// A Loaded handler can start another navigation. Pin the destination and
-						// refresh Loaded before the next native request can replace it.
+						// Pin the destination before Loaded can change CurrentPage. Native navigation
+						// from Loaded waits for the semaphore; the compatibility switch leaves Loaded
+						// to the platform watcher, which can run after NavigatedTo.
 						loadedDestination = destinationPage;
 						destinationPage.RefreshPlatformLoadedStatus();
 					}

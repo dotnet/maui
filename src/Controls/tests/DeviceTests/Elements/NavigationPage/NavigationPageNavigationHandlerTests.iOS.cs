@@ -6,6 +6,7 @@ using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -103,6 +104,71 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(first, Assert.Single(secondSources));
 				Assert.Same(second, navigation.CurrentPage);
 			});
+		}
+	}
+
+	[CollectionDefinition(nameof(NavigationPageLoadedTimingCollection), DisableParallelization = true)]
+	public class NavigationPageLoadedTimingCollection
+	{
+	}
+
+	[Category(TestCategory.NavigationPage)]
+	[Collection(nameof(NavigationPageLoadedTimingCollection))]
+	[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationViewHandler)]
+	public class NavigationPageLoadedTimingTests : ControlsHandlerTestBase
+	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoadedRedirectRespectsNativeNavigationTimingSwitch(bool useLegacyTiming)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+				handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+			}));
+			var navigation = new NavigationPage(new ContentPage());
+			var first = new ContentPage();
+			var second = new ContentPage();
+			var timeout = TimeSpan.FromSeconds(5);
+			const string switchName = NavigationPage.UseLegacyNavigationPageLoadedTimingSwitch;
+			AppContext.TryGetSwitch(switchName, out var previousValue);
+
+			try
+			{
+				AppContext.SetSwitch(switchName, useLegacyTiming);
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async _ =>
+				{
+					await OnNavigatedToAsync(navigation.CurrentPage, timeout);
+					var controller = Assert.IsAssignableFrom<UINavigationController>(
+						((IPlatformViewHandler)navigation.Handler).ViewController);
+					var loaded = new TaskCompletionSource<(Task Redirect, UIViewController Before, UIViewController After)>(
+						TaskCreationOptions.RunContinuationsAsynchronously);
+					first.Loaded += (_, _) =>
+					{
+						if (loaded.Task.IsCompleted)
+							return;
+
+						var before = controller.TopViewController;
+						var redirect = navigation.PushAsync(second, false);
+						loaded.SetResult((redirect, before, controller.TopViewController));
+					};
+
+					await navigation.PushAsync(first, false).WaitAsync(timeout);
+					var result = await loaded.Task.WaitAsync(timeout);
+					await result.Redirect.WaitAsync(timeout);
+
+					Assert.Same(first, Assert.IsType<NavigationHandlerParentingViewController>(result.Before).Child);
+					Assert.Same(useLegacyTiming ? second : first,
+						Assert.IsType<NavigationHandlerParentingViewController>(result.After).Child);
+					Assert.Same(second, Assert.IsType<NavigationHandlerParentingViewController>(controller.TopViewController).Child);
+					Assert.Same(second, navigation.CurrentPage);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previousValue);
+			}
 		}
 	}
 }
