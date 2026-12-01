@@ -156,7 +156,7 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 
 		var solution = CreateSolution([source]);
 		var projectId = solution.Projects.Single().Id;
-		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator())]);
+		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator().AsSourceGenerator())]);
 		var (diagnosticSolution, diagnostics) = await GetDiagnostics(solution);
 		var project = diagnosticSolution.GetProject(projectId)!;
 		var generated = Assert.Single(await project.GetSourceGeneratedDocumentsAsync(TestContext.Current.CancellationToken));
@@ -197,7 +197,7 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 
 		var solution = CreateSolution([source]);
 		var projectId = solution.Projects.Single().Id;
-		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator(partial: false))]);
+		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator(partial: false).AsSourceGenerator())]);
 		var (diagnosticSolution, diagnostics) = await GetDiagnostics(solution);
 		var diagnostic = Assert.Single(diagnostics, d => d.GetMessage().Contains("'Model.Child'", StringComparison.Ordinal));
 		var document = GetDocument(diagnosticSolution, diagnostic);
@@ -826,11 +826,11 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => _generators;
 	}
 
-	sealed class GeneratedModelGenerator(bool partial = true) : ISourceGenerator
+	sealed class GeneratedModelGenerator(bool partial = true) : IIncrementalGenerator
 	{
-		public void Initialize(GeneratorInitializationContext context) { }
-		public void Execute(GeneratorExecutionContext context) =>
-			context.AddSource("GeneratedModel.g.cs", partial ? "public partial class Model { }" : "public class Model { }");
+		public void Initialize(IncrementalGeneratorInitializationContext context) =>
+			context.RegisterPostInitializationOutput(context =>
+				context.AddSource("GeneratedModel.g.cs", partial ? "public partial class Model { }" : "public class Model { }"));
 	}
 
 	sealed class EmptyDiagnosticProvider : FixAllContext.DiagnosticProvider

@@ -107,7 +107,7 @@ internal static class DiagnosticsFactory
 	static readonly DiagnosticDescriptor MemberRequiresUnsafeContextDescriptor = new(
 		id: "BSG0012",
 		title: "Member in path requires an unsafe context",
-		messageFormat: "The binding accesses a member that requires an unsafe context. Generated bindings cannot preserve that obligation. Use a member that does not require an unsafe context or use a string-based Binding.",
+		messageFormat: "The binding accesses a member that requires an unsafe context. Generated bindings cannot preserve that obligation. Use a member that does not require an unsafe context, use a string-based Binding, or wrap the member access in an unsafe(...) expression in the getter lambda to accept the obligation for the generated code.",
 		category: "Usage",
 		defaultSeverity: DiagnosticSeverity.Error,
 		isEnabledByDefault: true);

@@ -51,6 +51,8 @@ namespace Microsoft.Maui.Controls
 	{
 		internal static readonly ReadOnlyCollection<Element> EmptyChildren = new ReadOnlyCollection<Element>(Array.Empty<Element>());
 
+		static readonly object s_resourceNotFoundSentinel = new();
+
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
 		public static readonly BindableProperty AutomationIdProperty = BindableProperty.Create(nameof(AutomationId), typeof(string), typeof(Element), null);
 
@@ -1180,7 +1182,7 @@ namespace Microsoft.Maui.Controls
 
 			// Update less-specific styles first so a removed fallback is never applied temporarily.
 			changedResources.Sort(static (left, right) => right.Property.ImplicitStyleRemovalOrder.CompareTo(left.Property.ImplicitStyleRemovalOrder));
-			var resolvedResources = new Dictionary<string, (bool Found, object Value)>(StringComparer.Ordinal);
+			var resolvedResources = new Dictionary<string, object>(StringComparer.Ordinal);
 			var oldGroups = this is VisualElement
 				? GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value
 				: null;
@@ -1192,12 +1194,12 @@ namespace Microsoft.Maui.Controls
 
 				if (!resolvedResources.TryGetValue(resource.Key, out var resolved))
 				{
-					resolved.Found = this.TryGetResource(resource.Key, out resolved.Value);
+					resolved = this.TryGetResource(resource.Key, out var value) ? value : s_resourceNotFoundSentinel;
 					resolvedResources.Add(resource.Key, resolved);
 				}
 
-				if (resolved.Found)
-					OnResourceChanged(resource.Property, resolved.Value, resource.Specificity);
+				if (!ReferenceEquals(resolved, s_resourceNotFoundSentinel))
+					OnResourceChanged(resource.Property, resolved, resource.Specificity);
 				else
 					ClearValue(resource.Property, resource.Specificity);
 			}

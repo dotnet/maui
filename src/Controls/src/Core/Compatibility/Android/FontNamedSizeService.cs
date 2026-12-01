@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 							return _buttonDefaultSize;
 						if (typeof(Label).IsAssignableFrom(targetElementType))
 							return _labelDefaultSize;
-						if (typeof(Editor).IsAssignableFrom(targetElementType) || typeof(Entry).IsAssignableFrom(targetElementType) || typeof(SearchBar).IsAssignableFrom(targetElementType))
+						if (typeof(IEditor).IsAssignableFrom(targetElementType) || typeof(IEntry).IsAssignableFrom(targetElementType) || typeof(ISearchBar).IsAssignableFrom(targetElementType))
 							return _editTextDefaultSize;
 						return 14;
 					case NamedSize.Micro:
@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 						return _buttonDefaultSize;
 					if (typeof(Label).IsAssignableFrom(targetElementType))
 						return _labelDefaultSize;
-					if (typeof(Editor).IsAssignableFrom(targetElementType) || typeof(Entry).IsAssignableFrom(targetElementType))
+					if (typeof(IEditor).IsAssignableFrom(targetElementType) || typeof(IEntry).IsAssignableFrom(targetElementType))
 						return _editTextDefaultSize;
 					return _mediumSize;
 				case NamedSize.Micro:

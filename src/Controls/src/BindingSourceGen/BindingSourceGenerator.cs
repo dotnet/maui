@@ -71,7 +71,18 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				return;
 			}
 
-			if (safety.UpdatedRules)
+			if (safety.UpdatedRules && binding.AcceptsUnsafeContextObligations)
+			{
+				// The generated unsafe block requires AllowUnsafeBlocks. Without it, the caller's own unsafe(...)
+				// expression already fails to compile (CS0227).
+				if (!safety.AllowUnsafe)
+				{
+					return;
+				}
+
+				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Unsafe };
+			}
+			else if (safety.UpdatedRules)
 			{
 				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Safe };
 			}
@@ -256,7 +267,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			SetterOptions: setterOptions,
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
-			IsPublic: true);
+			IsPublic: true,
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -388,6 +400,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			BinaryExpressionSyntax binary when binary.Kind() == SyntaxKind.AsExpression => binary.Left,
 			CastExpressionSyntax cast => cast.Expression,
 			ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+			UnsafeExpressionSyntax unsafeExpression => unsafeExpression.Expression,
 			_ => null,
 		};
 
