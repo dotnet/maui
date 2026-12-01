@@ -1,4 +1,5 @@
 #nullable enable
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Handlers
@@ -8,6 +9,13 @@ namespace Microsoft.Maui.Handlers
 		public AutoSuggestBox? QueryEditor => null;
 
 		TextBox? _queryTextBox;
+
+		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
+
+		sealed class DeleteButtonState(bool enabled)
+		{
+			public bool Enabled { get; } = enabled;
+		}
 
 		protected override AutoSuggestBox CreatePlatformView() => new AutoSuggestBox
 		{
@@ -35,6 +43,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.TextChanged -= OnTextChanged;
 			platformView.GotFocus -= OnGotFocus;
 			platformView.LostFocus -= OnLostFocus;
+			RestoreDeleteButtonEnabled(platformView);
 
 			if (_queryTextBox is not null)
 			{
@@ -142,15 +151,33 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="searchBar">The search bar.</param>
 		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			if (handler.PlatformView is { IsLoaded: true } platformView)
+			if (handler.PlatformView is not { IsLoaded: true } platformView)
+				return;
+
+			if (searchBar is not ISearchBarClearButtonVisibility)
 			{
-				var showCancelButton = searchBar is not ISearchBarClearButtonVisibility ||
-					(searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.Text));
-				var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
-				if (!showCancelButton && !wasEnabled)
-					MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+				RestoreDeleteButtonEnabled(platformView);
+				return;
 			}
+
+			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
+			if (!s_deleteButtonStates.TryGetValue(platformView, out _))
+				s_deleteButtonStates.Add(platformView, new(wasEnabled));
+			var showCancelButton = searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.Text);
+			if (showCancelButton != wasEnabled)
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+			else if (!showCancelButton)
+				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+		}
+
+		static void RestoreDeleteButtonEnabled(AutoSuggestBox platformView)
+		{
+			if (!s_deleteButtonStates.TryGetValue(platformView, out var state))
+				return;
+
+			s_deleteButtonStates.Remove(platformView);
+			if (MauiTextBox.GetIsDeleteButtonEnabled(platformView) != state.Enabled)
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, state.Enabled);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)
@@ -180,7 +207,6 @@ namespace Microsoft.Maui.Handlers
 				PlatformView?.UpdateIsTextPredictionEnabled(VirtualView);
 				PlatformView?.UpdateIsSpellCheckEnabled(VirtualView);
 				PlatformView?.UpdateCancelButtonColor(VirtualView);
-				UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				PlatformView?.UpdateSearchIconColor(VirtualView);
 				PlatformView?.UpdateKeyboard(VirtualView);
 				PlatformView?.UpdateReturnType(VirtualView);
@@ -196,6 +222,8 @@ namespace Microsoft.Maui.Handlers
 				_queryTextBox = queryTextBox;
 				_queryTextBox.SelectionChanged += OnPlatformSelectionChanged;
 			}
+
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e)
@@ -213,7 +241,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTextChanged(AutoSuggestBox? sender, AutoSuggestBoxTextChangedEventArgs e)
 		{
-			if (VirtualView == null || sender == null)
+			if (sender == null)
 				return;
 
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
@@ -221,7 +249,8 @@ namespace Microsoft.Maui.Handlers
 			if (e.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange)
 				return;
 
-			VirtualView.Text = sender.Text;
+			if (((IViewHandler)this).VirtualView is ISearchBar searchBar)
+				searchBar.Text = sender.Text;
 		}
 
 		void OnGotFocus(object sender, UI.Xaml.RoutedEventArgs e)

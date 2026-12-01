@@ -35,6 +35,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task LegacySearchBarRetainsDeleteButtonSettingOnHandlerReuse(bool enabled)
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
+
+				legacy.Text = "updated";
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(legacy.IsFocused);
+				Assert.Equal(enabled, deleteButton.IsEnabled);
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", IsFocused = !enabled });
+				Assert.Equal(!enabled, deleteButton.IsEnabled);
+				handler.SetVirtualView(legacy);
+				Assert.Equal(enabled, MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				Assert.Equal(enabled, deleteButton.IsEnabled);
+			});
+		}
+
+		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
 		public async Task CancelButtonVisibilityFollowsRuntimeChanges(ClearButtonVisibility visibility)
