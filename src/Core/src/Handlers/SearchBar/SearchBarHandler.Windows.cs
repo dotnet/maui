@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Handlers
 
 		TextBox? _queryTextBox;
 		long _queryTemplateCallback;
+		long _searchTemplateCallback;
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
@@ -26,6 +27,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(AutoSuggestBox platformView)
 		{
 			platformView.Loaded += OnLoaded;
+			_searchTemplateCallback = platformView.RegisterPropertyChangedCallback(Control.TemplateProperty, OnSearchTemplateChanged);
 			platformView.QuerySubmitted += OnQuerySubmitted;
 			platformView.TextChanged += OnTextChanged;
 			//In ViewHandler.Windows, FocusManager.GotFocus and LostFocus are handled for other controls. 
@@ -39,6 +41,8 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(AutoSuggestBox platformView)
 		{
 			platformView.Loaded -= OnLoaded;
+			platformView.UnregisterPropertyChangedCallback(Control.TemplateProperty, _searchTemplateCallback);
+			platformView.LayoutUpdated -= OnSearchTemplateLayout;
 			platformView.QuerySubmitted -= OnQuerySubmitted;
 			platformView.TextChanged -= OnTextChanged;
 			platformView.GotFocus -= OnGotFocus;
@@ -220,6 +224,11 @@ namespace Microsoft.Maui.Handlers
 				PlatformView?.UpdateReturnType(VirtualView);
 			}
 
+			RefreshQueryTextBox();
+		}
+
+		void RefreshQueryTextBox()
+		{
 			SetQueryTextBox(PlatformView?.GetFirstDescendant<TextBox>());
 			RefreshClearButtonVisibility();
 		}
@@ -233,6 +242,25 @@ namespace Microsoft.Maui.Handlers
 				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+		}
+
+		void OnSearchTemplateChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is AutoSuggestBox platformView && ReferenceEquals(platformView, PlatformView))
+			{
+				// TemplateProperty changes before the replacement visual tree is ready.
+				platformView.LayoutUpdated -= OnSearchTemplateLayout;
+				platformView.LayoutUpdated += OnSearchTemplateLayout;
+			}
+		}
+
+		void OnSearchTemplateLayout(object? sender, object e)
+		{
+			if (PlatformView is not { IsLoaded: true } platformView)
+				return;
+
+			platformView.LayoutUpdated -= OnSearchTemplateLayout;
+			RefreshQueryTextBox();
 		}
 
 		void SetQueryTextBox(TextBox? queryTextBox)

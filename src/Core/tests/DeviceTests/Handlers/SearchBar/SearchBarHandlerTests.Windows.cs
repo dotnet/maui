@@ -201,6 +201,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacingLoadedSearchTemplateKeepsDeleteButtonSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var original = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				platform.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="AutoSuggestBox">
+						<TextBox x:Name="TextBox">
+							<TextBox.Template>
+								<ControlTemplate TargetType="TextBox">
+									<Grid>
+										<Grid.ColumnDefinitions>
+											<ColumnDefinition Width="*" />
+											<ColumnDefinition Width="32" />
+										</Grid.ColumnDefinitions>
+										<ScrollViewer x:Name="ContentElement" />
+										<Button x:Name="DeleteButton" Grid.Column="1" />
+									</Grid>
+								</ControlTemplate>
+							</TextBox.Template>
+						</TextBox>
+					</ControlTemplate>
+					""");
+				platform.ApplyTemplate();
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.NotSame(original, editor);
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[1];
+				await AssertEventually(() => !button.IsEnabled && column.Width.Value == 0);
+				Assert.False(searchBar.IsFocused);
+			});
+		}
+
 		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
