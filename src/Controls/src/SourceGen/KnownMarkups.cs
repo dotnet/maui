@@ -465,7 +465,7 @@ internal class KnownMarkups
 			if (dataTypeSymbol is not null)
 			{
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
-				if (isSourcePropertyElement && xRefSourceType is not null)
+				if (isSourcePropertyElement && (xRefSourceType is not null || ancestorTypeSymbol is not null))
 				{
 					// Before property-element sources were recognized, a compatible inherited
 					// type could compile this path and select different members than the inferred type.

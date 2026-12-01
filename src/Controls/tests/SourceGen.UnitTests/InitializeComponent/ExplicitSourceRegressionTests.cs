@@ -108,6 +108,26 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("(source.Name, true)", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(null, "ObjectKeys", "\"123\"")]
+	[InlineData("local:ObjectKeysBase", "ObjectKeysBase", "123")]
+	[InlineData("local:OverloadedKeys", "ObjectKeys", "\"123\"")]
+	public void PropertyElementAncestorPreservesObjectIndexerKey(string? inheritedType, string expectedType, string expectedKey)
+	{
+		var generated = Generate("""
+<Entry>
+	<Entry.Text>
+		<Binding Path="[123]" Mode="TwoWay">
+			<Binding.Source><RelativeSource AncestorType="{x:Type local:ObjectKeys}" /></Binding.Source>
+		</Binding>
+	</Entry.Text>
+</Entry>
+""", inheritedType);
+		Assert.Contains($"TypedBinding<global::Test.{expectedType}, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"(source[{expectedKey}], true)", generated, StringComparison.Ordinal);
+		Assert.Contains($"source[{expectedKey}] = value;", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
