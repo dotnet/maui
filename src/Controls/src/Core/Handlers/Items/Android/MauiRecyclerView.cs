@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ItemViewRecyclePool _ownedPool;
 		bool _usingOwnedPool;
 		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
-		readonly FullDataSetChangeObserver _poolResetObserver;
+		readonly PoolResetObserver _poolResetObserver;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_ownedPool = new ItemViewRecyclePool();
 				base.SetRecycledViewPool(_ownedPool);
 				_usingOwnedPool = true;
-				_poolResetObserver = new FullDataSetChangeObserver(ClearOwnedPool);
+				_poolResetObserver = new PoolResetObserver(ClearOwnedPool, ClearOwnedPoolIfSourceEmpty);
 			}
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
@@ -144,6 +144,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_usingOwnedPool)
 			{
 				_ownedPool.Clear();
+			}
+		}
+
+		void ClearOwnedPoolIfSourceEmpty(int positionStart)
+		{
+			if (!_usingOwnedPool || GetAdapter() is not IItemsViewAdapter { ItemsSource: { } source })
+			{
+				return;
+			}
+
+			var headerCount = source.HasHeader ? 1 : 0;
+			// A removal after the first data position cannot empty the source.
+			if (positionStart <= headerCount && source.Count == headerCount + (source.HasFooter ? 1 : 0))
+			{
+				ClearOwnedPool();
 			}
 		}
 

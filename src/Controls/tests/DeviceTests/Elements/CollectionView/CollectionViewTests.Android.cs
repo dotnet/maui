@@ -1166,14 +1166,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.All(pooledViews, view => Assert.Null(view.Parent));
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RemovingLastItemReleasesPooledItemViews(bool withHeaderAndFooter) =>
+			WithPopulatedRecyclingPool(async (collectionView, data, recyclerView, pool, pooledViews) =>
+			{
+				var adapter = recyclerView.GetAdapter();
+				data.RemoveAt(0);
+				while (data.Count > 1)
+				{
+					data.RemoveAt(data.Count - 1);
+				}
+
+				Assert.All(pooledViews, view => Assert.Same(collectionView, view.Parent));
+
+				data.RemoveAt(0);
+
+				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+				await AssertEventually(() => collectionView.LogicalChildrenInternal.All(view =>
+					withHeaderAndFooter && (Equals(view.BindingContext, collectionView.Header)
+						|| Equals(view.BindingContext, collectionView.Footer))));
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.Equal(withHeaderAndFooter ? 2 : 0, adapter.ItemCount);
+			}, withHeaderAndFooter);
+
 		async Task WithPopulatedRecyclingPool(
-			System.Func<CollectionView, ObservableCollection<string>, RecyclerView, RecyclerView.RecycledViewPool, Element[], Task> verify)
+			System.Func<CollectionView, ObservableCollection<string>, RecyclerView, RecyclerView.RecycledViewPool, Element[], Task> verify,
+			bool withHeaderAndFooter = false)
 		{
 			SetupBuilder();
 
 			var data = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(n => $"Item {n}"));
 			var collectionView = CreateRecyclingCollectionView(new List<Label>());
 			collectionView.ItemsSource = data;
+			if (withHeaderAndFooter)
+			{
+				collectionView.Header = "Header";
+				collectionView.HeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 50 });
+				collectionView.Footer = "Footer";
+				collectionView.FooterTemplate = new DataTemplate(() => new Label { HeightRequest = 50 });
+			}
+
 			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
 			layout.Add(collectionView);
 

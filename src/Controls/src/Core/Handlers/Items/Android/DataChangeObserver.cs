@@ -6,9 +6,11 @@ using Object = Java.Lang.Object;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	internal sealed class FullDataSetChangeObserver(Action onChanged) : AdapterDataObserver
+	internal sealed class PoolResetObserver(Action onChanged, Action<int> onRemoved) : AdapterDataObserver
 	{
 		public override void OnChanged() => onChanged();
+
+		public override void OnItemRangeRemoved(int positionStart, int itemCount) => onRemoved(positionStart);
 	}
 
 	internal class DataChangeObserver : RecyclerView.AdapterDataObserver

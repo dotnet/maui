@@ -17,3 +17,6 @@ templated view's `BindingContextChanged` handler: unsubscribe from the
 previous item before subscribing to the new one. Use the child events only
 to track logical attachment and removal. Custom native pools keep the legacy
 behavior.
+
+The MAUI pool releases its retained views on a full data-set reset or when
+indexed removals empty the source.
