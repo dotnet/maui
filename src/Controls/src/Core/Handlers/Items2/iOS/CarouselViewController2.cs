@@ -137,12 +137,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override async void ViewDidLayoutSubviews()
 		{
 			base.ViewDidLayoutSubviews();
+			bool orientationChangePending = _orientationChangePending;
 			_orientationChangePending = false;
 			await UpdateInitialPosition();
 
 			if (_isRotating || _isResizing)
 			{
 				BoundsSizeChanged();
+			}
+			else if (orientationChangePending && InitialPositionSet && _gotoPosition < 0 &&
+				ItemsView is CarouselView carousel && ItemsSource is { } source &&
+				carousel.Position >= 0 && carousel.Position < source.ItemCount &&
+				carousel.Position == _lastSyncedPosition && !IsScrollInteractionActive())
+			{
+				// Keep the rotation request extensibility points without arming selection deferral.
+				SendRotationScrollRequest(carousel, carousel.Position);
+			}
+		}
+
+		void SendRotationScrollRequest(CarouselView carousel, int position)
+		{
+			var request = new ScrollToRequestEventArgs(position, -1, Controls.ScrollToPosition.Center, false);
+			var previousRequest = _boundsRestorationRequest;
+			_boundsRestorationRequest = request;
+			try
+			{
+				carousel.SendScrollToRequested(request);
+			}
+			finally
+			{
+				_boundsRestorationRequest = previousRequest;
 			}
 		}
 
@@ -191,16 +215,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool restoreNatively = !_isRotating;
 			if (_isRotating)
 			{
-				var request = new ScrollToRequestEventArgs(position, -1, Controls.ScrollToPosition.Center, false);
-				_boundsRestorationRequest = request;
-				try
-				{
-					carousel.SendScrollToRequested(request);
-				}
-				finally
-				{
-					_boundsRestorationRequest = null;
-				}
+				SendRotationScrollRequest(carousel, position);
 
 				if (_positionBeforeBoundsChange >= 0 && _positionBeforeBoundsChange != position)
 				{

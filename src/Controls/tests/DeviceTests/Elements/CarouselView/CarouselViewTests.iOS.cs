@@ -356,6 +356,82 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(false, 3)]
+		[InlineData(true, 0)]
+		[InlineData(true, 3)]
+		public async Task OrientationNotificationWithFixedBoundsRaisesOneScrollRequest(bool loop, int position)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<ScrollRequestCarouselView, ScrollRequestCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new ScrollRequestCarouselView
+			{
+				Loop = loop,
+				Position = position,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ScrollRequestCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[position]));
+				controller.ViewWillLayoutSubviews();
+				controller.ViewDidLayoutSubviews();
+
+				var boundsSize = controller.CollectionView.Bounds.Size;
+				var requests = new List<ScrollToRequestEventArgs>();
+				int selectionChanges = 0;
+				bool deferredDuringRequest = false;
+				carousel.ScrollRequests.Clear();
+				handler.ScrollRequests.Clear();
+				carousel.PositionChanged += (_, _) => selectionChanges++;
+				carousel.CurrentItemChanged += (_, _) => selectionChanges++;
+				carousel.ScrollToRequested += (_, args) =>
+				{
+					deferredDuringRequest |= controller.IsRotatingOrResizing() || controller.PositionBeforeBoundsChange >= 0;
+					requests.Add(args);
+				};
+
+				Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				controller.ViewWillLayoutSubviews();
+				controller.ViewDidLayoutSubviews();
+				controller.ViewWillLayoutSubviews();
+				controller.ViewDidLayoutSubviews();
+
+				var request = Assert.Single(requests);
+				Assert.Equal(position, request.Index);
+				Assert.Equal(-1, request.GroupIndex);
+				Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+				Assert.False(request.IsAnimated);
+				Assert.Same(request, Assert.Single(carousel.ScrollRequests));
+				Assert.Same(request, Assert.Single(handler.ScrollRequests));
+				Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
+				Assert.Equal(position, carousel.Position);
+				Assert.Same(items[position], carousel.CurrentItem);
+				Assert.Equal(0, selectionChanges);
+				Assert.False(deferredDuringRequest);
+
+				carousel.IsScrollAnimated = false;
+				carousel.Position = 2;
+				await AssertEventually(() => carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+			});
+		}
+
 		public class ScrollRequestCarouselView : CarouselView
 		{
 			public List<ScrollToRequestEventArgs> ScrollRequests { get; } = new();
