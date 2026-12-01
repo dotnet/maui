@@ -649,8 +649,11 @@ namespace Microsoft.Maui.Controls
 			Application?.RemoveWindow(this);
 
 			var mauiContext = Handler?.MauiContext as MauiContext;
-#if WINDOWS
-			// Native navigation can deliver Loaded after closure; detach it before disposing its services.
+#if !ANDROID
+			// The window scope is disposed below, but the page's platform views can outlive the window
+			// (they stay in the closed UIWindow, or native navigation delivers Loaded after closure).
+			// Disconnect them while the services are alive: this raises Unloaded and stops their mappers
+			// from resolving services from the disposed scope.
 			Page?.DisconnectHandlers();
 #endif
 			Handler?.DisconnectHandler();
