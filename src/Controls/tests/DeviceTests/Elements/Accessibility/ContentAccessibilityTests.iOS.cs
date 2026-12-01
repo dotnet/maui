@@ -488,6 +488,53 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task AncestorRoleUsesCompatibilityRendererFinalState()
+	{
+		var inner = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(inner, "Inner");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Outer");
+
+		var renderer = await CreateHandlerAsync<ExcludedContentViewRenderer>(inner);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(outer);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(renderer, inner.Handler);
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			renderer.BeforeExclusion = () => Assert.True(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetHint(inner, "New hint");
+
+			Assert.Equal("New hint", native.AccessibilityHint);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ExcludedContentViewRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<ContentView, UIView>
+	{
+		public Action? BeforeExclusion { get; set; }
+
+		public ExcludedContentViewRenderer() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<ContentView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<ContentView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				((ExcludedContentViewRenderer)handler).BeforeExclusion?.Invoke();
+				if (handler.PlatformView is UIView native)
+					native.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
 	sealed class ExcludedContentViewHandler : ContentViewHandler
 	{
 		public ExcludedContentViewHandler() : base(CreateMapper())

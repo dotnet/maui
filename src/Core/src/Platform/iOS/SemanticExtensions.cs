@@ -12,6 +12,10 @@ namespace Microsoft.Maui.Platform
 		bool? IsInAccessibleTree { get; }
 	}
 
+	internal interface IRefreshesContentRolesAfterMapping
+	{
+	}
+
 	public static partial class SemanticExtensions
 	{
 		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
@@ -351,7 +355,8 @@ namespace Microsoft.Maui.Platform
 
 		internal static void ContentChanged(IViewHandler handler)
 		{
-			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler) || handler is not Handlers.ElementHandler))
+			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler)
+				|| handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping)))
 				RefreshAncestorContentRoles(platformView);
 		}
 

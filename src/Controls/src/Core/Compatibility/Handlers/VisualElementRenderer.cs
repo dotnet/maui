@@ -121,7 +121,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (Element is TElement element && e.PropertyName != null)
+			{
 				_mapper.UpdateProperty(this, element, e.PropertyName);
+#if IOS || MACCATALYST
+				if (e.PropertyName == nameof(IView.Semantics) && ((IElementHandler)this).PlatformView is PlatformView platformView)
+					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
+			}
 
 			ElementPropertyChanged?.Invoke(sender, e);
 			ElementPropertyChangedPartial(sender, e);
@@ -307,6 +313,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			// We use _virtualView as a WeakReference, and clear _tempElement
 			_virtualView = _tempElement is null ? null : new(_tempElement);
 			_tempElement = null;
+
+			if (((IElementHandler)this).PlatformView is PlatformView platformView)
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 #else
 		void IElementHandler.SetVirtualView(Maui.IElement view) =>
