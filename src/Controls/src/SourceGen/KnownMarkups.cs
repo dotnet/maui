@@ -614,9 +614,11 @@ internal class KnownMarkups
 				return null;
 
 			var conversion = context.Compilation.ClassifyConversion(sourceType, inheritedType);
-			// Attribute-form x:Static used runtime lookup. Compiling against a different
-			// inherited type could bind to a different member than the source exposes.
-			if (!conversion.IsIdentity && !(isSourcePropertyElement && conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing)))
+			// Attribute-form x:Static used runtime lookup, which can select a member
+			// hidden by the actual subtype even when the declared types are identical.
+			if (isSourcePropertyElement
+				? !conversion.IsIdentity && !(conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing))
+				: !conversion.IsIdentity || !(sourceType.IsSealed || sourceType.IsValueType))
 				return null;
 
 			foreach (var diagnostic in diagnostics)

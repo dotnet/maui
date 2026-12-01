@@ -116,16 +116,18 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[Fact]
 	public void MatchingStaticAttributeSourceRetainsCompiledBinding()
 	{
-		var generated = Generate("""<Label Text="{Binding Source={x:Static local:Settings.Current}, Path=Name}" />""", "local:Settings");
-		Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
+		var generated = Generate("""<Label Text="{Binding Source={x:Static local:SealedSettings.Current}, Path=Name}" />""", "local:SealedSettings");
+		Assert.Contains("TypedBinding<global::Test.SealedSettings, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void StaticAttributeWithDerivedSourcePreservesRuntimeMemberLookup()
+	[Theory]
+	[InlineData("HiddenSettings.Instance")]
+	[InlineData("Settings.Polymorphic")]
+	public void StaticAttributeWithDerivedSourcePreservesRuntimeMemberLookup(string member)
 	{
-		var generated = Generate("""<Label Text="{Binding Source={x:Static local:HiddenSettings.Instance}, Path=Name}" />""", "local:Settings");
-		Assert.Contains("global::Test.HiddenSettings.Instance", generated, StringComparison.Ordinal);
+		var generated = Generate($$"""<Label Text="{Binding Source={x:Static local:{{member}}}, Path=Name}" />""", "local:Settings");
+		Assert.Contains($"global::Test.{member}", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}
@@ -232,7 +234,13 @@ public partial class TestPage : ContentPage
 public class Settings
 {
 	public static Settings Current { get; } = new Settings();
+	public static Settings Polymorphic { get; } = new HiddenSettings();
 	public string Name => "Settings";
+}
+
+public sealed class SealedSettings : Settings
+{
+	public new static SealedSettings Current { get; } = new SealedSettings();
 }
 
 public class DerivedSettings : Settings
