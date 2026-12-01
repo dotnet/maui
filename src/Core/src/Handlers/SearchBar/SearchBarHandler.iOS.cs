@@ -198,14 +198,7 @@ namespace Microsoft.Maui.Handlers
 
 		void UpdateButtonVisibility()
 		{
-			if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
-				((IViewHandler)this).PlatformView is MauiSearchBar platformView)
-			{
-				UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-
-				if (((IViewHandler)this).VirtualView == searchBar && ((IViewHandler)this).PlatformView == platformView)
-					platformView.UpdateClearButtonVisibility(searchBar);
-			}
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		class MauiSearchBarProxy

@@ -395,6 +395,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if MACCATALYST
+		[Fact]
+		public async Task EditingRespectsAppendedClearButtonVisibilityMapping()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility),
+					(handler, _) =>
+					{
+						if (handler.PlatformView.GetClearButton() is UIButton button)
+							button.Hidden = true;
+					});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.True(handler.QueryEditor.BecomeFirstResponder());
+					var clearButton = Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton());
+					Assert.True(clearButton.Hidden);
+					handler.QueryEditor.Text = "typed";
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					Assert.True(clearButton.Hidden);
+				});
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "Horizontal TextAlignment Updates Correctly")]
 		public async Task HorizontalTextAlignmentInitializesCorrectly()
 		{
