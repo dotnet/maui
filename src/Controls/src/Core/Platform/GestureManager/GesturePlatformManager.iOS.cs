@@ -1009,11 +1009,43 @@ namespace Microsoft.Maui.Controls.Platform
 					foundFirst = true;
 				}
 
-				tap.SendTapped(view);
+				// Direct activation has no touch, but UIKit supplies its activation point in screen coordinates.
+				if (manager.PlatformView is not UIView nativeView)
+					return false;
+
+				var window = nativeView.Window;
+				var screenPoint = nativeView.AccessibilityActivationPoint;
+				var bounds = nativeView.Bounds;
+				var windowPoint = window?.ConvertPointFromWindow(screenPoint, null);
+				var localPoint = windowPoint is { } point
+					? nativeView.ConvertPointFromView(point, window)
+					: new CGPoint(bounds.GetMidX(), bounds.GetMidY());
+				var source = new WeakReference<UIView>(nativeView);
+				var sourceWindow = window is not null ? new WeakReference<UIWindow>(window) : null;
+				Point? GetPosition(IElement? relativeTo)
+				{
+					if (relativeTo is null)
+						return windowPoint is { } position ? new Point(position.X, position.Y) : null;
+
+					if (relativeTo.Handler?.PlatformView is not UIView target)
+						return null;
+					if (source.TryGetTarget(out var native) && ReferenceEquals(native, target))
+						return new Point(localPoint.X, localPoint.Y);
+					if (windowPoint is { } location && sourceWindow?.TryGetTarget(out var nativeWindow) == true
+						&& target.Window == nativeWindow)
+					{
+						var converted = target.ConvertPointFromView(location, nativeWindow);
+						return new Point(converted.X, converted.Y);
+					}
+
+					return null;
+				}
+
+				tap.SendTapped(view, GetPosition);
 				if (additionalTaps is not null)
 				{
 					foreach (var additionalTap in additionalTaps)
-						additionalTap.SendTapped(view);
+						additionalTap.SendTapped(view, GetPosition);
 				}
 				return true;
 			};

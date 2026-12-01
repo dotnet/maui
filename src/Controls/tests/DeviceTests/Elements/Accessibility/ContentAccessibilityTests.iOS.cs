@@ -213,6 +213,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AccessibilityActivateUsesNativeActivationPoint()
+	{
+		var tap = new TapGestureRecognizer();
+		var border = new Border
+		{
+			Content = new Label { Text = "Action" },
+			GestureRecognizers = { tap },
+		};
+		var parent = new ContentView { Content = border };
+		SemanticProperties.SetDescription(border, "Action");
+		TappedEventArgs? tapped = null;
+		tap.Tapped += (_, args) => tapped = args;
+
+		await CreateHandlerAndAddToWindow<ContentViewHandler>(parent, handler =>
+		{
+			var native = Assert.IsAssignableFrom<UIView>(border.Handler?.PlatformView);
+			var window = Assert.IsAssignableFrom<UIWindow>(native.Window);
+			var point = new CoreGraphics.CGPoint(12, 24);
+			var windowPoint = native.ConvertPointToView(point, window);
+			var parentPoint = native.ConvertPointToView(point, handler.PlatformView);
+			native.AccessibilityActivationPoint = window.ConvertPointToWindow(windowPoint, null);
+			Assert.Equal(window.ConvertPointToWindow(windowPoint, null), native.AccessibilityActivationPoint);
+
+			Assert.True(native.AccessibilityActivate());
+			var args = Assert.IsType<TappedEventArgs>(tapped);
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(point.X, point.Y), args.GetPosition(border));
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(parentPoint.X, parentPoint.Y), args.GetPosition(parent));
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(windowPoint.X, windowPoint.Y), args.GetPosition(null));
+		});
+	}
+
+	[Fact]
 	public async Task AccessibilityActivateInvokesAllPrimarySingleTapsOnBorder()
 	{
 		var border = new Border { Content = new Label { Text = "Action" } };
