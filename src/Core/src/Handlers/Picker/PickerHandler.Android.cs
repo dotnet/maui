@@ -276,9 +276,14 @@ namespace Microsoft.Maui.Handlers
 
 		static void Reload(IPickerHandler handler)
 		{
+			if (((IElementHandler)handler).PlatformView is not MauiPicker platformView || handler.VirtualView is not { } picker)
+				return;
+
 			if (handler is PickerHandler pickerHandler)
-				pickerHandler._menuPopup?.Dismiss();
-			handler.PlatformView.UpdatePicker(handler.VirtualView);
+				pickerHandler._menuPopup?.DismissIfShowing();
+
+			if (ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) && ReferenceEquals(handler.VirtualView, picker))
+				platformView.UpdatePicker(picker);
 		}
 	}
 }

@@ -124,6 +124,13 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 			pending.IsOpen = false;
 	}
 
+	internal void DismissIfShowing()
+	{
+		// A pending request has not taken a snapshot of the items yet.
+		if (!_disposed && _popup.IsShowing)
+			_popup.Dismiss();
+	}
+
 	public void OnItemClick(AdapterView? parent, global::Android.Views.View? view, int position, long id)
 	{
 		int presentation = _presentation;

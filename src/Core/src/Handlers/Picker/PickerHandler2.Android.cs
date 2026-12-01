@@ -339,7 +339,12 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	static void Reload(PickerHandler2 handler)
 	{
-		handler._menuPopup?.Dismiss();
-		handler.PlatformView?.UpdatePicker(handler.VirtualView);
+		if (((IElementHandler)handler).PlatformView is not MauiMaterialPickerTextInputLayout platformView || handler.VirtualView is not { } picker)
+			return;
+
+		handler._menuPopup?.DismissIfShowing();
+
+		if (ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) && ReferenceEquals(handler.VirtualView, picker))
+			platformView.UpdatePicker(picker);
 	}
 }
