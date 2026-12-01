@@ -46,6 +46,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
+	IElementFactory? _defaultItemTemplate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -447,13 +448,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Set up the new ItemTemplate
 		if (VirtualView.ItemTemplate is not null)
 		{
+			if (PlatformView.ItemTemplate is not ItemFactory)
+			{
+				_defaultItemTemplate = PlatformView.ItemTemplate;
+			}
+
 			_itemFactory = new ItemFactory(Element);
 			PlatformView.ItemTemplate = _itemFactory;
 		}
 		else if (PlatformView.ItemTemplate is ItemFactory)
 		{
-			// Preserve WinUI's default ItemContainer template when no MAUI template is set.
-			PlatformView.ItemTemplate = null;
+			// ItemsRepeater rejects clearing an applied template, so restore the native template instead.
+			PlatformView.ItemTemplate = _defaultItemTemplate ??
+				(IElementFactory)Microsoft.UI.Xaml.Application.Current.Resources["CollectionView2DefaultItemTemplate"];
 		}
 
 		// A CollectionViewSource with no Source does not provide a usable WinUI view.
