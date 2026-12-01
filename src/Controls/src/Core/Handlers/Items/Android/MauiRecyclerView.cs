@@ -17,7 +17,12 @@ using AViewCompat = AndroidX.Core.View.ViewCompat;
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView
+	internal interface IItemViewRecycling
+	{
+		bool KeepItemViewsParented { get; }
+	}
+
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -40,6 +45,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		readonly DataChangeObserver _scrollAnchorObserver;
+		readonly bool _keepItemViewsParented;
+		bool IItemViewRecycling.KeepItemViewsParented => _keepItemViewsParented;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -76,6 +83,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_scrollAnchorObserver = new DataChangeObserver(_ => ScrollAnchorItemsChanged());
+			_keepItemViewsParented = !AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy;
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}

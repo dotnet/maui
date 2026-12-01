@@ -1049,14 +1049,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Scrolled-out item views stay logical children while their holders are pooled")]
-		public async Task ScrolledOutItemViewsStayLogicalChildrenWhilePooled()
+		[Theory(DisplayName = "Android recycling retains parenting unless legacy child events are requested")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrolledOutItemViewsStayLogicalChildrenWhilePooled(bool keepParented)
 		{
 			SetupBuilder();
 
 			var itemViews = new List<Label>();
 			var bindings = 0;
 			var collectionView = CreateRecyclingCollectionView(itemViews, () => bindings++);
+			await CreateRecyclingHandler(collectionView, keepParented);
 			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
 			layout.Add(collectionView);
 
@@ -1077,9 +1080,17 @@ namespace Microsoft.Maui.DeviceTests
 				// Holders were bound again, but only the views of new holders joined the logical tree
 				var newItemViews = itemViews.Count - initialItemViews;
 				Assert.True(bindings - initialBindings > newItemViews);
-				Assert.Equal(newItemViews, added);
-				Assert.Equal(0, removed);
-				Assert.All(itemViews, view => Assert.Same(collectionView, view.Parent));
+				if (keepParented)
+				{
+					Assert.Equal(newItemViews, added);
+					Assert.Equal(0, removed);
+					Assert.All(itemViews, view => Assert.Same(collectionView, view.Parent));
+				}
+				else
+				{
+					Assert.True(removed > 0);
+					Assert.True(added > newItemViews);
+				}
 			});
 		}
 
@@ -1505,6 +1516,22 @@ namespace Microsoft.Maui.DeviceTests
 					return label;
 				})
 			};
+
+		Task CreateRecyclingHandler(CollectionView collectionView, bool keepParented) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				System.AppContext.SetSwitch(switchName, !keepParented);
+				try
+				{
+					CreateHandler<CollectionViewHandler>(collectionView);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+			});
 
 		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView)
 		{
