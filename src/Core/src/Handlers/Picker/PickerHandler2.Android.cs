@@ -88,9 +88,8 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	internal static void MapIsEnabled(PickerHandler2 handler, IPicker picker)
 	{
-		ViewHandler.MapIsEnabled(handler, picker);
-		handler.PlatformView.Picker.Enabled = picker.IsEnabled;
-		if (!picker.IsEnabled)
+		Mapper.UpdateChainedProperty(nameof(IView.IsEnabled), handler, picker);
+		if (picker.PresentationMode == PickerPresentationMode.Menu && !picker.IsEnabled)
 			handler._menuPopup?.Dismiss();
 	}
 
@@ -200,14 +199,23 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	void OnClick(object? sender, EventArgs e)
 	{
-		if (VirtualView is not { IsEnabled: true } picker)
+		if (VirtualView is not { } picker)
 			return;
 
 		if (picker.PresentationMode == PickerPresentationMode.Menu)
 		{
+			if (!picker.IsEnabled)
+			{
+				picker.IsOpen = false;
+				return;
+			}
+
 			(_menuPopup ??= new PickerMenuPopup(Context)).Show(picker, PlatformView.Picker);
 			return;
 		}
+
+		if (!picker.IsEnabled)
+			return;
 
 		if (_dialog is null && VirtualView is not null)
 		{

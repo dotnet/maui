@@ -177,14 +177,23 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object? sender, EventArgs e)
 		{
-			if (VirtualView is not { IsEnabled: true } picker)
+			if (VirtualView is not { } picker)
 				return;
 
 			if (picker.PresentationMode == PickerPresentationMode.Menu)
 			{
+				if (!picker.IsEnabled)
+				{
+					picker.IsOpen = false;
+					return;
+				}
+
 				(_menuPopup ??= new PickerMenuPopup(Context)).Show(picker, PlatformView);
 				return;
 			}
+
+			if (!picker.IsEnabled)
+				return;
 
 			if (_dialog == null && VirtualView != null)
 			{
