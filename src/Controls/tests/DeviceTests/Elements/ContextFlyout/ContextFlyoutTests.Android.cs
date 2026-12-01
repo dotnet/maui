@@ -285,10 +285,10 @@ namespace Microsoft.Maui.DeviceTests
 #pragma warning disable CS0618 // Frame remains supported through its compatibility renderer.
 		public async Task ProgrammaticPopupClosesWhenFrameRendererDisconnects()
 		{
-			SetupBuilder(handlers => handlers.AddHandler<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>());
+			SetupBuilder(handlers => handlers.AddHandler<Frame, ContextFlyoutFrameRenderer>());
 			var frame = new Frame { WidthRequest = 150, HeightRequest = 50 };
 			FlyoutBase.SetContextFlyout(frame, new MenuFlyout { new MenuFlyoutItem { Text = "Action" } });
-			await CreateHandlerAndAddToWindow<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame, async renderer =>
+			await CreateHandlerAndAddToWindow<ContextFlyoutFrameRenderer>(frame, async renderer =>
 			{
 				AView target = renderer;
 				try
@@ -297,9 +297,14 @@ namespace Microsoft.Maui.DeviceTests
 					using var popupHelper = GetPopupHelper(GetProgrammaticPopup(target));
 					await AssertEventually(() => IsPopupHelperShowing(popupHelper));
 
+					(bool Attached, bool PopupRegistered)? stateAtDisposal = null;
+					renderer.OnDisposing = () => stateAtDisposal =
+						(target.IsAttachedToWindow, GetProgrammaticPopupRegistry().TryGetValue(target, out _));
 					((IElementHandler)renderer).DisconnectHandler();
 
-					Assert.True(target.IsAttachedToWindow);
+					Assert.NotNull(stateAtDisposal);
+					Assert.True(stateAtDisposal.Value.Attached);
+					Assert.False(stateAtDisposal.Value.PopupRegistered);
 					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
 					await AssertEventually(() => !IsPopupHelperShowing(popupHelper));
 				}
@@ -308,6 +313,24 @@ namespace Microsoft.Maui.DeviceTests
 					MauiContextMenu.Remove(target);
 				}
 			});
+		}
+
+		sealed class ContextFlyoutFrameRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer
+		{
+			public ContextFlyoutFrameRenderer(Context context) : base(context)
+			{
+			}
+
+			internal Action OnDisposing { get; set; }
+
+			protected override void Dispose(bool disposing)
+			{
+				var onDisposing = OnDisposing;
+				OnDisposing = null;
+				if (disposing)
+					onDisposing?.Invoke();
+				base.Dispose(disposing);
+			}
 		}
 #pragma warning restore CS0618
 
