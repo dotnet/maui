@@ -113,7 +113,10 @@ namespace Microsoft.Maui.Controls.Handlers
                         return false;
                     }
 
-                    accept = ((IShellItemController)VirtualView).ProposeSection(renderer.ShellSection, false);
+                    accept = ReferenceEquals(viewController, tabController.SelectedViewController) &&
+                        VirtualView.CurrentItem == renderer.ShellSection
+                        ? VirtualView.ProposeTabReselection(renderer.ShellSection)
+                        : ((IShellItemController)VirtualView).ProposeSection(renderer.ShellSection, false);
                 }
 
                 // UIKit does not call setSelectedViewController: for individual More-list item picks,
