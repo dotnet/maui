@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -133,6 +134,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[Fact]
+		public async Task ReenablingDeleteButtonRestoresColumnWidthBinding()
+		{
+			var searchBar = new SearchBarStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platform = handler.PlatformView;
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				var source = new ColumnDefinition { Width = new Microsoft.UI.Xaml.GridLength(32) };
+				BindingOperations.SetBinding(column, ColumnDefinition.WidthProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(ColumnDefinition.Width)),
+				});
+				await AssertEventually(() => column.Width.Value == 32);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, false);
+				source.Width = new Microsoft.UI.Xaml.GridLength(40);
+				Assert.Equal(0d, column.Width.Value);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, true);
+				await AssertEventually(() => column.Width.Value == 40);
+				source.Width = new Microsoft.UI.Xaml.GridLength(48);
+				await AssertEventually(() => column.Width.Value == 48);
+			});
+		}
+
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
 		public async Task CancelButtonVisibilityFollowsRuntimeChanges(ClearButtonVisibility visibility)

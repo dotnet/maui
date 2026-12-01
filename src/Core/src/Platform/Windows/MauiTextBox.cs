@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Platform
@@ -14,9 +15,10 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
 		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
 
-		sealed class DeleteButtonColumnState(UI.Xaml.GridLength width)
+		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
 		{
-			public UI.Xaml.GridLength Width { get; } = width;
+			public object LocalValue { get; } = localValue;
+			public Binding? Binding { get; } = binding;
 		}
 
 		sealed class TextBoxTemplateCache
@@ -129,8 +131,8 @@ namespace Microsoft.Maui.Platform
 				{
 					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
 					{
-						column.Width = saved.Width;
 						s_deleteButtonColumns.Remove(column);
+						RestoreColumnWidth(column, saved);
 					}
 
 					deleteButton.IsEnabled = true;
@@ -138,12 +140,31 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					if (!s_deleteButtonColumns.TryGetValue(column, out _))
-						s_deleteButtonColumns.Add(column, new DeleteButtonColumnState(column.Width));
+					{
+						var property = ColumnDefinition.WidthProperty;
+						var localValue = column.ReadLocalValue(property);
+						var binding = (localValue as BindingExpression)?.ParentBinding;
+						s_deleteButtonColumns.Add(column, new DeleteButtonColumnState(
+							localValue, binding));
+						if (binding is not null)
+							column.ClearValue(property);
+					}
 
 					column.Width = new UI.Xaml.GridLength(0);
 					deleteButton.IsEnabled = false;
 				}
 			}
+		}
+
+		static void RestoreColumnWidth(ColumnDefinition column, DeleteButtonColumnState state)
+		{
+			var property = ColumnDefinition.WidthProperty;
+			if (state.Binding is not null)
+				BindingOperations.SetBinding(column, property, state.Binding);
+			else if (state.LocalValue is UI.Xaml.GridLength width)
+				column.Width = width;
+			else
+				column.ClearValue(property);
 		}
 	}
 }
