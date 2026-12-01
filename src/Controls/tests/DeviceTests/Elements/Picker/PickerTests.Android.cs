@@ -334,12 +334,17 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task ClearButtonKeepsAndroidDialogOpenAndClearsCheckedRow()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearButtonKeepsAndroidDialogOpenAndClearsCheckedRow(bool material)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
-				handlers.AddHandler<Picker, ClearablePickerHandler>();
+				if (material)
+					handlers.AddHandler<Picker, PickerHandler2>();
+				else
+					handlers.AddHandler<Picker, ClearablePickerHandler>();
 			}));
 
 			var picker = new Picker
@@ -348,12 +353,17 @@ namespace Microsoft.Maui.DeviceTests
 				SelectedIndex = 1,
 				IsClearButtonVisible = true
 			};
-			await CreateHandlerAndAddToWindow<ClearablePickerHandler>(picker, handler =>
+			if (material)
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker, handler => VerifyDialog(() => handler.PickerDialog));
+			else
+				await CreateHandlerAndAddToWindow<ClearablePickerHandler>(picker, handler => VerifyDialog(() => handler.Dialog));
+
+			Task VerifyDialog(Func<AndroidX.AppCompat.App.AlertDialog?> getDialog)
 			{
 				picker.IsOpen = true;
 				try
 				{
-					var dialog = handler.Dialog;
+					var dialog = getDialog();
 					Assert.NotNull(dialog);
 					var clearButton = dialog.GetButton((int)DialogButtonType.Neutral);
 					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
@@ -377,7 +387,7 @@ namespace Microsoft.Maui.DeviceTests
 					picker.IsOpen = false;
 				}
 				return Task.CompletedTask;
-			});
+			}
 		}
 
 		class ClearablePickerHandler : PickerHandler
