@@ -8,9 +8,9 @@
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Android.Sdk.Windows" Version="37.2.65">
+    <Dependency Name="Microsoft.Android.Sdk.Windows" Version="37.2.69">
       <Uri>https://github.com/dotnet/android</Uri>
-      <Sha>7a58e3ca5d48306d41cd09ea5c81e6739aab3d77</Sha>
+      <Sha>6616b40c4570aedf68aa7cbf5082e8826d811894</Sha>
     </Dependency>
     <!-- Previous .NET Android version(s) -->
     <Dependency Name="Microsoft.NET.Sdk.Android.Manifest-10.0.100" Version="36.1.118" CoherentParentDependency="Microsoft.Android.Sdk.Windows">
