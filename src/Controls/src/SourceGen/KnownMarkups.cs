@@ -401,8 +401,8 @@ internal class KnownMarkups
 			//    type. The symbol is already registered in context.Types by
 			//    ProvideValueForRelativeSourceExtension, enabling trim-safe TypedBinding generation.
 			//
-			// 2. RelativeSource without AncestorType: keep a compatible inherited type for
-			//    property-element Self on a known target, but do not infer a new type.
+			// 2. RelativeSource without AncestorType: preserve property-element inherited types
+			//    for compatible Self targets and for the runtime-checked TemplatedParent.
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
@@ -428,7 +428,14 @@ internal class KnownMarkups
 			{
 				TryGetRelativeSourceAncestorType(relativeSourceNode, context, out ancestorTypeSymbol, out isAncestorTypeSource);
 				dataTypeSymbol = ancestorTypeSymbol;
-				if (isSourcePropertyElement && !isAncestorTypeSource && GetRelativeSourceMode(relativeSourceNode) == "Self"
+				var mode = GetRelativeSourceMode(relativeSourceNode);
+				if (isSourcePropertyElement && !isAncestorTypeSource && mode == "TemplatedParent")
+				{
+					// The actual templated parent is only known at runtime, but it must be an Element.
+					var path = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
+					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Element")!, true, context, path, sourceTypeIsUpperBound: true);
+				}
+				else if (isSourcePropertyElement && !isAncestorTypeSource && mode == "Self"
 					&& markupNode.Parent is ElementNode targetNode
 					&& markupNode.TryGetPropertyName(targetNode, out _)
 					&& context.Variables.TryGetValue(targetNode, out var target)
@@ -625,7 +632,7 @@ internal class KnownMarkups
 			}
 		}
 
-		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, bool isSourcePropertyElement, SourceGenContext context, CompiledBindingMarkup? path = null)
+		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, bool isSourcePropertyElement, SourceGenContext context, CompiledBindingMarkup? path = null, bool sourceTypeIsUpperBound = false)
 		{
 			// Don't warn about inherited x:DataType unless the binding will actually use it.
 			var diagnostics = new List<Diagnostic>();
@@ -635,7 +642,10 @@ internal class KnownMarkups
 			var conversion = context.Compilation.ClassifyConversion(sourceType, inheritedType);
 			// Attribute-form x:Static used runtime lookup, which can select a member
 			// hidden by the actual subtype even when the declared types are identical.
-			if (isSourcePropertyElement
+			if (sourceTypeIsUpperBound
+				? !conversion.IsIdentity && !(conversion.IsReference && (conversion.IsImplicit
+					|| inheritedType.TypeKind == TypeKind.Interface || inheritedType.InheritsFrom(sourceType, context)))
+				: isSourcePropertyElement
 				? !conversion.IsIdentity && !(conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing))
 				: !conversion.IsIdentity || !(sourceType.IsSealed || sourceType.IsValueType))
 				return null;

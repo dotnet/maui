@@ -219,6 +219,28 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Fact]
+	public void PropertyElementTemplatedParentKeepsInheritedCompiledType()
+	{
+		var generated = Generate("""
+<local:HiddenPanel>
+	<local:HiddenPanel.ControlTemplate>
+		<ControlTemplate>
+			<Label x:DataType="local:BasePanel">
+				<Label.Text>
+					<Binding Path="Caption">
+						<Binding.Source><RelativeSource Mode="TemplatedParent" /></Binding.Source>
+					</Binding>
+				</Label.Text>
+			</Label>
+		</ControlTemplate>
+	</local:HiddenPanel.ControlTemplate>
+</local:HiddenPanel>
+""");
+		Assert.Contains("TypedBinding<global::Test.BasePanel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source.Caption, true)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
 		var generated = Generate("""
@@ -529,6 +551,16 @@ public class ObjectKeys : ObjectKeysBase
 
 public sealed class SealedObjectKeys : ObjectKeysBase
 {
+}
+
+public class BasePanel : ContentView
+{
+	public string Caption => "Base";
+}
+
+public sealed class HiddenPanel : BasePanel
+{
+	public new string Caption => "Hidden";
 }
 
 public class OverloadedKeys : Label
