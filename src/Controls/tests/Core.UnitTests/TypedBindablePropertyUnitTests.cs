@@ -796,6 +796,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		class TypedNamePage : ContentPage
+		{
+			public static readonly BindableProperty<string> NameProperty = BindableProperty<string>.Create(nameof(Name), typeof(TypedNamePage));
+
+			public string Name { get => GetValue(NameProperty); set => SetValue(NameProperty, value); }
+		}
+
+		class TypedNameContent : ContentView
+		{
+			public TypedNameContent()
+			{
+				Content = new Entry();
+				Content.SetBinding(Entry.TextProperty, new Binding("Name", BindingMode.TwoWay, source: RelativeBindingSource.TemplatedParent));
+			}
+		}
+
+		class NameViewModel : INotifyPropertyChanged
+		{
+			string _name;
+			public string Name
+			{
+				get => _name;
+				set { _name = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name))); }
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+		}
+
+		[Fact]
+		public void TemplatedParentChainingWorksWithATypedPropertyField()
+		{
+			var viewModel = new NameViewModel { Name = "Jason" };
+			var page = new TypedNamePage { BindingContext = viewModel };
+			page.ControlTemplate = new ControlTemplate(typeof(TypedNameContent));
+			page.SetBinding(TypedNamePage.NameProperty, "Name");
+
+			var entry = ((ContentView)((IElementController)page).LogicalChildren[0]).Content as Entry;
+			((IElementController)entry).SetValueFromRenderer(Entry.TextProperty, "Bar");
+			viewModel.Name = "Raz";
+
+			Assert.Equal("Raz", page.Name);
+			Assert.Equal("Raz", entry.Text);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
