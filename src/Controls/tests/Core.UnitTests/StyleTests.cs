@@ -1393,6 +1393,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(entersBeforeRefresh, enterAction.InvokeCount);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ReplacingClassBasePreservesBaseSharedWithExplicitOrImplicitStyle(bool implicitStyle, bool triggerBase)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var surviving = new Style(typeof(Label)) { BasedOn = shared };
+			var resources = new ResourceDictionary
+			{
+				{ "base", shared },
+				new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+				new Style(typeof(Label)) { Class = "other" }
+			};
+			if (implicitStyle)
+				resources.Add(surviving);
+			var label = new Label { StyleClass = new[] { "accent", "other" } };
+			if (!implicitStyle)
+				label.Style = surviving;
+			var parent = new ContentView { Resources = resources, Content = label };
+			Assert.Equal(30d, label.FontSize);
+
+			parent.Resources["base"] = triggerBase
+				? new Style(typeof(Label))
+				{
+					Triggers = { new Trigger(typeof(Label))
+					{
+						Property = VisualElement.IsEnabledProperty,
+						Value = true,
+						Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+					} }
+				}
+				: null;
+
+			Assert.Equal(30d, label.FontSize);
+			if (triggerBase)
+				Assert.Equal(2d, label.CharacterSpacing);
+		}
+
 		[Fact]
 		public void ReplacingNestedImplicitBasePreservesOuterSetters()
 		{

@@ -169,7 +169,8 @@ namespace Microsoft.Maui.Controls
 
 			if (newBase?.MayAttachTriggers() != true)
 			{
-				bool IsRetained(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+				bool IsRetained(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target))
+					|| IsSharedWithOtherLayers(baseStyle);
 
 				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
 				foreach (var classStyle in classStyles)
@@ -179,12 +180,23 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
+			// Class chains are fully reapplied below; only ancestors used solely by the explicit or
+			// implicit layer must stay applied.
+			bool IsRetainedOutsideClasses(Style baseStyle) => IsSharedWithOtherLayers(baseStyle)
+				&& !classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+
 			foreach (var classStyle in classStyles)
-				classStyle.UnApply(Target, owner, oldBase);
+				classStyle.UnApply(Target, owner, oldBase, IsRetainedOutsideClasses);
 			foreach (var classStyle in classStyles)
 				((IStyle)classStyle).Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 1, 0));
 			return true;
 		}
+
+		// The explicit and implicit layers can share a replaced class ancestor and are not reapplied
+		// by a class-only refresh.
+		bool IsSharedWithOtherLayers(Style baseStyle)
+			=> (_style as Style)?.ContainsStyle(baseStyle, Target) == true
+				|| (_implicitStyle as Style)?.ContainsStyle(baseStyle, Target) == true;
 
 		void OnClassStyleChanged()
 		{
