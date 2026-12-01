@@ -992,6 +992,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task WidthOnlyResizePreservesSettledVerticalScrollToStart()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 2,
+				WidthRequest = 300,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = new Thickness(0, 20, 0, 20),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+
+				bool IsSelectedCellTopAligned()
+				{
+					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
+						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, items[2]));
+					if (cell is null || cell.Hidden || cell.Bounds.Height <= 0)
+						return false;
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.Y - collectionView.Bounds.Y)) <= 1;
+				}
+
+				carousel.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(IsSelectedCellTopAligned);
+				controller.UpdateResizeState();
+				var bounds = collectionView.Bounds;
+				var resizedWidth = bounds.Width - 40;
+				carousel.WidthRequest = (double)resizedWidth;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
+				controller.UpdateResizeState();
+				Assert.True(controller.IsRotatingOrResizing());
+				Assert.Equal(2, controller.PositionBeforeBoundsChange);
+				collectionView.SetNeedsLayout();
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+
+				await AssertEventually(() => collectionView.Bounds.Width == resizedWidth &&
+					collectionView.Bounds.Height == bounds.Height && !controller.IsRotatingOrResizing());
+				collectionView.LayoutIfNeeded();
+				Assert.True(IsSelectedCellTopAligned(), "A width-only resize changed the vertical Start alignment.");
+				Assert.Equal(2, carousel.Position);
+				Assert.Same(items[2], carousel.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
