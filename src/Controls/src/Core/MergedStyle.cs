@@ -155,6 +155,20 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
+		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase)
+		{
+			var classStyles = ClassStyles;
+			if (classStyles is null || classStyles.Count < 2 || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
+				return false;
+
+			// Class layers share specificity, so rebuild them in their original order.
+			foreach (var classStyle in classStyles)
+				classStyle.UnApply(Target, owner, oldBase);
+			foreach (var classStyle in classStyles)
+				((IStyle)classStyle).Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 1, 0));
+			return true;
+		}
+
 		void OnClassStyleChanged()
 		{
 			var classStyles = _classStyleProperties

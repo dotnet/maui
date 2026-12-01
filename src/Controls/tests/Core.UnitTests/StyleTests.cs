@@ -1072,6 +1072,93 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ReplacingBaseResourcePreservesComposedClassOrder(bool nestedBase, bool replaceDictionary)
+		{
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var keyedStyle = nestedBase ? new Style(typeof(Label)) : accent;
+			keyedStyle.BaseResourceKey = "base";
+			if (nestedBase)
+				accent.BasedOn = keyedStyle;
+
+			var warningBase = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } },
+				BasedOn = nestedBase ? new Style(typeof(Label)) { BasedOn = warningBase } : warningBase
+			};
+			var explicitEnter = new CountingTriggerAction();
+			var explicitExit = new CountingTriggerAction();
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Triggers =
+					{
+						new Trigger(typeof(Label))
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = true,
+							EnterActions = { explicitEnter },
+							ExitActions = { explicitExit }
+						}
+					}
+				}
+			};
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label))
+						{
+							Setters = { new Setter { Property = Label.FontAttributesProperty, Value = FontAttributes.Bold } }
+						}
+					},
+					accent,
+					warning
+				}
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+			// Class assignment already applied the explicit style. Measure only resource refresh.
+			var enterCount = explicitEnter.InvokeCount;
+			var exitCount = explicitExit.InvokeCount;
+
+			var newBase = new Style(typeof(Label))
+			{
+				Setters =
+				{
+					new Setter { Property = Label.FontSizeProperty, Value = 20d },
+					new Setter { Property = Label.CharacterSpacingProperty, Value = 3d }
+				}
+			};
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", newBase }, accent, warning };
+			else
+				parent.Resources["base"] = newBase;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(FontAttributes.None, label.FontAttributes);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
+			Assert.Equal(enterCount, explicitEnter.InvokeCount);
+			Assert.Equal(exitCount, explicitExit.InvokeCount);
+		}
+
 		[Fact]
 		public void SettingStyleToNullUnappliesActiveTriggerOnce()
 		{

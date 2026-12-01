@@ -322,7 +322,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Type TargetType { get; }
 
-		void IStyle.UnApply(BindableObject bindable)
+		void IStyle.UnApply(BindableObject bindable) => UnApply(bindable, null, null);
+
+		internal void UnApply(BindableObject bindable, Style changedOwner, Style oldBase)
 		{
 			lock (_targets)
 			{
@@ -331,7 +333,8 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			UnApplyCore(bindable, BasedOn ?? GetBasedOnResource(bindable));
+			// The dynamic resource value is already updated, but the old base is still applied.
+			UnApplyCore(bindable, this == changedOwner ? oldBase : BasedOn ?? GetBasedOnResource(bindable), changedOwner, oldBase);
 			bindable.RemoveDynamicResource(_basedOnResourceProperty);
 			lock (_targets)
 			{
@@ -374,6 +377,9 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
+			if (GetMergedStyle(bindable)?.TryRefreshComposedClassStyles(this, oldValue) == true)
+				return;
+
 			UnApplyCore(bindable, oldValue);
 			ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
 		}
@@ -397,7 +403,7 @@ namespace Microsoft.Maui.Controls
 			((AttachedCollection<TriggerBase>)Triggers).AttachTo(bindable);
 		}
 
-		void UnApplyCore(BindableObject bindable, Style basedOn)
+		void UnApplyCore(BindableObject bindable, Style basedOn, Style changedOwner = null, Style oldBase = null)
 		{
 			((AttachedCollection<TriggerBase>)Triggers).DetachFrom(bindable);
 			((AttachedCollection<Behavior>)Behaviors).DetachFrom(bindable);
@@ -408,8 +414,7 @@ namespace Microsoft.Maui.Controls
 			foreach (Setter setter in Setters)
 				setter.UnApply(bindable, (SetterSpecificity)specificity);
 
-			if (basedOn != null)
-				((IStyle)basedOn).UnApply(bindable);
+			basedOn?.UnApply(bindable, changedOwner, oldBase);
 		}
 
 		/// <summary>
@@ -450,14 +455,7 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var (target, specificity) in targets)
 			{
-				var mergedStyle = target switch
-				{
-					StyleableElement element => element._mergedStyle,
-					Span span => span._mergedStyle,
-					ImageSource imageSource => imageSource._mergedStyle,
-					Shadow shadow => shadow._mergedStyle,
-					_ => null
-				};
+				var mergedStyle = GetMergedStyle(target);
 				if (mergedStyle != null && mergedStyle.ContainsStyle(this))
 					mergedStyle.Reapply();
 				else
@@ -465,6 +463,15 @@ namespace Microsoft.Maui.Controls
 						setter.Apply(target, specificity);
 			}
 		}
+
+		static MergedStyle GetMergedStyle(BindableObject target) => target switch
+		{
+			StyleableElement element => element._mergedStyle,
+			Span span => span._mergedStyle,
+			ImageSource imageSource => imageSource._mergedStyle,
+			Shadow shadow => shadow._mergedStyle,
+			_ => null
+		};
 
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
