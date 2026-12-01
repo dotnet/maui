@@ -185,12 +185,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ConfiguredImagePreservesNativeDefaultsWithoutExplicitContentLayout()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredImagePreservesNativeDefaultsWithoutExplicitTextAlignment(bool explicitContentLayout)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<Button, ConfiguredAlignmentButtonHandler>()));
 			var button = new Button { Text = "Native title", ImageSource = "red.png", Padding = new Thickness(40) };
+			if (explicitContentLayout)
+				button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 10);
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
 				var platform = ((ButtonHandler)button.Handler).PlatformView;
@@ -205,11 +209,13 @@ namespace Microsoft.Maui.DeviceTests
 				button.HorizontalTextAlignment = TextAlignment.Start;
 				layout.CrossPlatformArrange(bounds);
 				Assert.Equal(new NSDirectionalEdgeInsets(40, 40, 40, 40), platform.Configuration.ContentInsets);
-				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
+				Assert.Equal(explicitContentLayout ? NSDirectionalRectEdge.Leading : NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
+				Assert.Equal(explicitContentLayout ? 10d : 24d, (double)platform.Configuration.ImagePadding);
 
 				button.ClearValue(Button.HorizontalTextAlignmentProperty);
 				layout.CrossPlatformArrange(bounds);
 				Assert.Equal(nativeInsets, platform.Configuration.ContentInsets);
+				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
 				Assert.Equal(24d, (double)platform.Configuration.ImagePadding);
 			});
 		}
@@ -435,17 +441,10 @@ namespace Microsoft.Maui.DeviceTests
 				button.ClearValue(Button.HorizontalTextAlignmentProperty);
 				button.ClearValue(Button.VerticalTextAlignmentProperty);
 				((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
-				if (platform.Configuration is { } configuration)
+				if (originalConfiguration is not null && platform.Configuration is { } configuration)
 				{
-					var expectedPlacement = position switch
-					{
-						Button.ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
-						Button.ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
-						Button.ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
-						_ => NSDirectionalRectEdge.Bottom
-					};
-					Assert.Equal(expectedPlacement, configuration.ImagePlacement);
-					Assert.Equal((nfloat)8, configuration.ImagePadding);
+					Assert.Equal(originalConfiguration.ImagePlacement, configuration.ImagePlacement);
+					Assert.Equal(originalConfiguration.ImagePadding, configuration.ImagePadding);
 					Assert.Equal(originalContentInsets, configuration.ContentInsets);
 				}
 			});

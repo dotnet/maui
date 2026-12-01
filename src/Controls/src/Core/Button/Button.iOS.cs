@@ -196,13 +196,15 @@ namespace Microsoft.Maui.Controls
 			button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
 
 			bool imageGroup = image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle);
+			bool hasExplicitTextAlignment = button.IsSetExplicitly(HorizontalTextAlignmentProperty) ||
+				button.IsSetExplicitly(VerticalTextAlignmentProperty);
 			if (platformButton.Configuration is not null)
 			{
 				if (button.Handler is ButtonHandler handler)
 				{
 					(NSDirectionalRectEdge, nfloat)? imageLayout = null;
 					NSDirectionalEdgeInsets? insets = null;
-					if (imageGroup && button.IsSetExplicitly(ContentLayoutProperty))
+					if (imageGroup && hasExplicitTextAlignment && button.IsSetExplicitly(ContentLayoutProperty))
 					{
 						var placement = layout.Position switch
 						{
@@ -213,7 +215,7 @@ namespace Microsoft.Maui.Controls
 						};
 						imageLayout = (placement, spacing);
 					}
-					if (imageGroup && (button.IsSetExplicitly(HorizontalTextAlignmentProperty) || button.IsSetExplicitly(VerticalTextAlignmentProperty)))
+					if (imageGroup && hasExplicitTextAlignment)
 					{
 						var configuredPadding = button.Padding.IsNaN ? ButtonHandler.DefaultPadding : button.Padding;
 						var rtl = platformButton.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
