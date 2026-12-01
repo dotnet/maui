@@ -29,6 +29,28 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public Task PromptWithoutSelectionPreservesSelectionOnOpen()
+	{
+		var page = new ContentPage();
+		return CreateHandlerAndAddToWindow(page, async () =>
+		{
+			var dialog = CreatePrompt(page, null);
+			// Keep first focus off the input so WinUI doesn't replace the seeded selection on focus.
+			dialog.DefaultButton = ContentDialogButton.Primary;
+			dialog.TextBoxInput.IsTabStop = false;
+			dialog.TextBoxInput.Select(0, 6);
+
+			await WithOpenPrompt(dialog, () =>
+			{
+				Assert.Equal(0, dialog.TextBoxInput.SelectionStart);
+				Assert.Equal(6, dialog.TextBoxInput.SelectionLength);
+				dialog.TextBoxInput.SelectedText = "X";
+				Assert.Equal("X.pdf", dialog.TextBoxInput.Text);
+			});
+		});
+	}
+
+	[Fact]
 	public Task PromptAppliesUpdatedSelectionOnReopen()
 	{
 		var page = new ContentPage();
