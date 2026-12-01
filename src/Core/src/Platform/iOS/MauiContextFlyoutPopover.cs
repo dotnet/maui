@@ -324,6 +324,8 @@ namespace Microsoft.Maui.Platform
 				}
 
 				var itemHandler = element.ToHandler(context);
+				if (itemHandler is MenuFlyoutItemHandler actionHandler)
+					actionHandler.PrepareForProgrammaticPresentation();
 				var mappedElement = itemHandler.PlatformView;
 				if (mappedElement is UIAction { Attributes: var attributes } &&
 					(attributes & UIMenuElementAttributes.Hidden) != 0)

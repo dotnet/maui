@@ -1039,6 +1039,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
 			{
 				var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				foreach (var item in flyout.Cast<MenuFlyoutItem>())
+				{
+					item.ToHandler(handler.MauiContext);
+					item.Text += " changed before the gesture";
+				}
 				using var config = interaction.GetConfigurationForMenu();
 				Assert.NotNull(config);
 				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);

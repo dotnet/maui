@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Handlers
 	{
 		internal static Dictionary<int, IMenuElement> menus = new Dictionary<int, IMenuElement>();
 		bool _createdContextAction;
+		bool _usedForProgrammaticPresentation;
+		string? _createdContextTitle;
 
 		bool IsInContextFlyout()
 		{
@@ -50,6 +52,8 @@ namespace Microsoft.Maui.Handlers
 		protected override UIMenuElement CreatePlatformElement()
 		{
 			_createdContextAction = false;
+			_usedForProgrammaticPresentation = false;
+			_createdContextTitle = null;
 			// https://github.com/dotnet/maui/issues/9332
 			// The menu code needs to be converted over to using `UIAction`
 			// so that all of this can be the same
@@ -58,8 +62,9 @@ namespace Microsoft.Maui.Handlers
 				UIImage? contextUiImage = VirtualView.Source.GetPlatformMenuImage(MauiContext!);
 				var owner = new WeakReference<MenuFlyoutItemHandler>(this);
 
+				_createdContextTitle = VirtualView.Text;
 				var uiAction = UIAction.Create(
-					title: VirtualView.Text,
+					title: _createdContextTitle,
 					image: contextUiImage,
 					identifier: null,
 					handler: (_) =>
@@ -84,7 +89,7 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IElement view)
 		{
 			// A rebound item reuses its action. Seed the title before the bulk mapper runs.
-			if (view is IMenuFlyoutItem item &&
+			if (_usedForProgrammaticPresentation && view is IMenuFlyoutItem item &&
 				(IElementHandler)this is { PlatformView: UIAction action, VirtualView: var previous } &&
 				!ReferenceEquals(previous, view))
 				action.Title = item.Text;
@@ -94,10 +99,21 @@ namespace Microsoft.Maui.Handlers
 		public override void UpdateValue(string property)
 		{
 			// Initialize before any app Text mapping, without changing its place in mapper initialization.
-			if (property == nameof(IMenuElement.Text) && !this.IsConnectingHandler() &&
+			if (_usedForProgrammaticPresentation && property == nameof(IMenuElement.Text) && !this.IsConnectingHandler() &&
 				(IElementHandler)this is { PlatformView: UIAction action, VirtualView: IMenuFlyoutItem view })
 				action.Title = view.Text;
 			base.UpdateValue(property);
+		}
+
+		internal void PrepareForProgrammaticPresentation()
+		{
+			if (_usedForProgrammaticPresentation || PlatformView is not UIAction action)
+				return;
+
+			_usedForProgrammaticPresentation = true;
+			// A pre-materialized action can have stale framework text or a deliberate native title.
+			if (action.Title == _createdContextTitle && VirtualView.Text != _createdContextTitle)
+				UpdateValue(nameof(IMenuElement.Text));
 		}
 
 		public static void MapSource(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
