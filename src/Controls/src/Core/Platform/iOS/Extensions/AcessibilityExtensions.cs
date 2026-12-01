@@ -7,6 +7,24 @@ internal static class AccessibilityExtensions
 {
 	static readonly ConditionalWeakTable<UICollectionViewCell, AccessibilityTraitState> AccessibilityTraitStates = new();
 
+	internal static void TransferAccessibilityTraitState(this UICollectionViewCell cell, UICollectionViewCell source)
+	{
+		if (ReferenceEquals(cell, source))
+			return;
+
+		if (AccessibilityTraitStates.TryGetValue(cell, out var previousState))
+		{
+			ResetAccessibilityTraitState(previousState);
+			AccessibilityTraitStates.Remove(cell);
+		}
+
+		if (AccessibilityTraitStates.TryGetValue(source, out var state))
+		{
+			AccessibilityTraitStates.Remove(source);
+			AccessibilityTraitStates.Add(cell, state);
+		}
+	}
+
 	internal static void UpdateAccessibilityTraits(this UICollectionView collectionView, SelectableItemsView itemsView)
 	{
 		foreach (var subview in collectionView.Subviews)

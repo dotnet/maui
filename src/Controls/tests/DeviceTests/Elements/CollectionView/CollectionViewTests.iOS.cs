@@ -9,6 +9,7 @@ using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Handlers.Items2;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -975,6 +976,59 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(originalTraits, platformCheckBox.AccessibilityTraits);
 			});
+		}
+
+		[Fact]
+		public Task LegacyMeasuredItemClearsButtonTraitAfterContentTransfer()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { "A" },
+					SelectionMode = SelectionMode.None,
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var grid = new Grid();
+						SemanticProperties.SetDescription(grid, "Item");
+						return grid;
+					})
+				};
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				collectionView.ItemTapped += OnItemTapped;
+
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				try
+				{
+					using var index = NSIndexPath.FromItemSection(0, 0);
+					var measuredCell = Assert.IsAssignableFrom<TemplatedCell>(handler.Controller.CreateMeasurementCell(index));
+					var root = Assert.Single(measuredCell.ContentView.Subviews);
+					Assert.True(root.IsAccessibilityElement);
+					Assert.True((root.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+					root.AccessibilityTraits |= UIAccessibilityTrait.Header;
+
+					using var displayedCell = new VerticalCell(CGRect.Empty);
+					displayedCell.UseContent(measuredCell);
+					Assert.Same(root, Assert.Single(displayedCell.ContentView.Subviews));
+
+					collectionView.ItemTapped -= OnItemTapped;
+					displayedCell.UpdateAccessibilityTraits(collectionView);
+					Assert.False((root.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+					Assert.True((root.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+#pragma warning restore CS0618
 		}
 
 		[Fact]

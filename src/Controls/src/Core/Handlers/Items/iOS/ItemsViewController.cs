@@ -567,6 +567,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_measurementCells.Remove(bindingContext);
 				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
 				cell.UseContent(measurementCell);
+				cell.UpdateAccessibilityTraits(ItemsView);
 			}
 			else
 			{
