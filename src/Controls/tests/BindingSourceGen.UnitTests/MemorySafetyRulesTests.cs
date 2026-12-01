@@ -144,6 +144,24 @@ public class MemorySafetyRulesTests
 		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData(false, "public struct ChildData { public string Name { get; set; } } private readonly ChildData _child;", "sc._child.Name", false)]
+	[InlineData(true, "public struct ChildData { public string Name { get; set; } } private readonly ChildData _child;", "sc._child.Name", false)]
+	[InlineData(true, "public struct ChildData { public string Name { get; set; } } public readonly ChildData Child;", "sc.Child.Name", false)]
+	[InlineData(true, "public struct Inner { public string Name { get; set; } } public struct ChildData { public Inner Inner; } private readonly ChildData _child;", "sc._child.Inner.Name", false)]
+	[InlineData(true, "public class Leaf { public string Name { get; set; } = \"\"; } public struct ChildData { public Leaf Leaf; } private readonly ChildData _child;", "sc._child.Leaf.Name", true)]
+	[InlineData(true, "public class ChildData { public string Name { get; set; } = \"\"; } private readonly ChildData _child = new();", "sc._child.Name", true)]
+	public void SetterNeverWritesThroughReadOnlyValueTypeField(bool updatedMemorySafetyRules, string member, string path, bool expectedWritable)
+	{
+		var source = CreateUnsafeMemberSource(member, path);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(expectedWritable, result.Binding?.SetterOptions.IsWritable);
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
 	[Fact]
 	public void UpdatedRulesAllowUnsafeInitAccessorWhenNoSetterIsGenerated()
 	{

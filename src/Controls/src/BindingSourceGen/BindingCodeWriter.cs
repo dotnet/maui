@@ -623,7 +623,8 @@ public static class BindingCodeWriter
 				AppendLines("""
 					// SAFETY: The signature is derived from the member's symbol. The runtime binds the accessor only to an
 					// instance member with exactly this name and signature on the reference type passed in, and throws
-					// otherwise, so a returned ref always points into a live object. Read-only fields are never written.
+					// otherwise, so a returned ref always points into a live object. Bindings whose setter would write to a
+					// read-only field, or to a value nested in one, are not writable, so such a ref is only read.
 					// Members that require an unsafe context are rejected (BSG0012), so no caller obligation is bypassed.
 					""");
 			}

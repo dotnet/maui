@@ -11,6 +11,7 @@ internal class PathParser
 	private readonly bool _updatedMemorySafetyRules;
 	private readonly List<(IPathPart Part, Location Location)> _unsafeReads = new();
 	private readonly List<(IPathPart Part, Location Location)> _unsafeSetters = new();
+	private readonly List<IPathPart> _readOnlyValueTypeFields = new();
 
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
 	{
@@ -23,6 +24,11 @@ internal class PathParser
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	private void TrackUnsafeMember(ISymbol? symbol, IPathPart part, Location location)
 	{
+		if (symbol is IFieldSymbol { IsReadOnly: true, Type.IsValueType: true })
+		{
+			_readOnlyValueTypeFields.Add(part);
+		}
+
 		if (!_updatedMemorySafetyRules || symbol is null)
 		{
 			return;
@@ -82,6 +88,37 @@ internal class PathParser
 		}
 
 		return null;
+	}
+
+	// A generated setter assigns into the receiver of the last part. Value-type receivers are mutated in place
+	// (fields and array elements through a ref, properties and indexers through copy-back), so the mutation
+	// propagates outwards until it reaches a reference-type container. If it reaches a read-only field, the
+	// setter would write to read-only memory through an UnsafeAccessor ref (or fail with CS1648).
+	internal bool SetterMutatesReadOnlyField(IReadOnlyList<IPathPart> path)
+	{
+		if (_readOnlyValueTypeFields.Count == 0)
+		{
+			return false;
+		}
+
+		for (int i = path.Count - 2; i >= 0; i--)
+		{
+			var part = Unwrap(path[i]);
+			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
+			{
+				return false;
+			}
+
+			foreach (var readOnlyField in _readOnlyValueTypeFields)
+			{
+				if (ReferenceEquals(part, readOnlyField))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	private static IPathPart Unwrap(IPathPart part)
