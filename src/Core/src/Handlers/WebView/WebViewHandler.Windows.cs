@@ -143,6 +143,9 @@ namespace Microsoft.Maui.Handlers
 			if (handler is WebViewHandler w)
 				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
+			if (handler.PlatformView is MauiWebView mauiWebView && mauiWebView.ReloadWithRequestHeaders())
+				return;
+
 			handler.PlatformView?.UpdateReload(webView);
 		}
 

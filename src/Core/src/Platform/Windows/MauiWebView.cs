@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Xaml.Controls;
@@ -9,7 +11,7 @@ using Windows.ApplicationModel;
 
 namespace Microsoft.Maui.Platform
 {
-	public partial class MauiWebView : WebView2, IWebViewDelegate
+	public partial class MauiWebView : WebView2, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		readonly WeakReference<WebViewHandler> _handler;
 
@@ -75,7 +77,12 @@ namespace Microsoft.Maui.Platform
 			NavigateToString(htmlWithScript);
 		}
 
-		public async void LoadUrl(string? url)
+		public async void LoadUrl(string? url) => await LoadUrlAsync(url, null);
+
+		async void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) =>
+			await LoadUrlAsync(url, headers);
+
+		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 
@@ -95,17 +102,89 @@ namespace Microsoft.Maui.Platform
 					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 			}
 
-			if (_handler?.TryGetTarget(out var handler) ?? false)
+			WebViewHandler? handler = null;
+			if (_handler?.TryGetTarget(out handler) ?? false)
 				await handler.SyncPlatformCookies(uri.AbsoluteUri);
 
 			try
 			{
-				Source = uri;
+				if (handler is not null && headers is { Count: > 0 } && !IsUriWithLocalScheme(uri))
+				{
+					await EnsureCoreWebView2Async();
+					var coreWebView = GetCoreWebView2ForNavigation();
+					if (coreWebView is null)
+						return;
+
+					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
+					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
+					// redirects to any origin, and removing them in NavigationStarting does not stop that.
+					EnsureRequestHeaderEvents(coreWebView);
+					handler.RequestHeaders.BeginRequest(uri.AbsoluteUri, headers);
+					coreWebView.Navigate(uri.AbsoluteUri);
+				}
+				else
+				{
+					handler?.RequestHeaders.BeginOtherNavigation();
+					Source = uri;
+				}
 			}
 			catch (Exception exc)
 			{
 				Debug.WriteLine(nameof(MauiWebView), $"Failed to load: {uri} {exc}");
 			}
+		}
+
+		/// <summary>
+		/// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them.
+		/// WebView2 drops them on the reload of the first page of the view. Loading the current URL again replaces its
+		/// history entry, as a reload does.
+		/// </summary>
+		internal bool ReloadWithRequestHeaders()
+		{
+			if (_handler is null || !_handler.TryGetTarget(out var handler) || CoreWebView2 is not { } coreWebView)
+				return false;
+
+			var url = coreWebView.Source;
+			if (handler.RequestHeaders.GetReloadHeaders(url) is not { } headers)
+				return false;
+
+			handler.RequestHeaders.BeginRequest(url, headers);
+			coreWebView.Navigate(url);
+			return true;
+		}
+
+		CoreWebView2? _requestHeaderEventsSource;
+
+		void EnsureRequestHeaderEvents(CoreWebView2 coreWebView)
+		{
+			if (ReferenceEquals(_requestHeaderEventsSource, coreWebView))
+				return;
+
+			_requestHeaderEventsSource = coreWebView;
+			coreWebView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+			coreWebView.WebResourceRequested += OnDocumentRequested;
+			coreWebView.ContentLoading += OnContentLoading;
+		}
+
+		void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
+		{
+			// Other filters added by the app can bring the page's resources here too.
+			if (args.ResourceContext != CoreWebView2WebResourceContext.Document ||
+				_handler is null || !_handler.TryGetTarget(out var handler) ||
+				handler.RequestHeaders.GetPendingHeaders(args.Request.Uri) is not { } headers)
+			{
+				return;
+			}
+
+			foreach (var header in headers)
+				args.Request.Headers.SetHeader(header.Key, header.Value);
+		}
+
+		// The new top-level document is committed, after any redirect.
+		void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
+		{
+			if (_handler is not null && _handler.TryGetTarget(out var handler))
+				handler.RequestHeaders.OnCommitted(sender.Source);
 		}
 
 		CoreWebView2? GetCoreWebView2ForNavigation()

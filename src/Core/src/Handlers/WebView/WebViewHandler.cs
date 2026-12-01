@@ -53,6 +53,9 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
+		/// <summary>Where the headers of <see cref="IWebViewRequestDelegate.LoadUrl"/> may be sent (see WebViewRequestHeaders.cs).</summary>
+		internal WebViewRequestHeaders RequestHeaders { get; } = new();
+
 		IWebView IWebViewHandler.VirtualView => VirtualView;
 
 		PlatformView IWebViewHandler.PlatformView => PlatformView;

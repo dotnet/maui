@@ -1,4 +1,5 @@
 #nullable disable
+using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace Microsoft.Maui.Controls
@@ -12,6 +13,10 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty UrlProperty = BindableProperty.Create(nameof(Url), typeof(string), typeof(UrlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
 
+		/// <summary>Bindable property for <see cref="Headers"/>.</summary>
+		public static readonly BindableProperty HeadersProperty = BindableProperty.Create(nameof(Headers), typeof(IDictionary<string, string>), typeof(UrlWebViewSource), default(IDictionary<string, string>),
+			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
+
 		/// <summary>
 		/// Gets or sets the URL to load in the <see cref="WebView"/>. This is a bindable property.
 		/// </summary>
@@ -21,11 +26,37 @@ namespace Microsoft.Maui.Controls
 			set { SetValue(UrlProperty, value); }
 		}
 
+		/// <summary>
+		/// Gets or sets extra HTTP headers sent with the request for <see cref="Url"/>. This is a bindable property.
+		/// </summary>
+		/// <remarks>
+		/// <para>The headers are sent with the top-level request only: not with the page's resources (images, scripts,
+		/// <c>fetch</c>/XHR) or with later navigations, such as links the user taps. Use <see cref="WebView.Cookies"/>
+		/// for an authenticated session.</para>
+		/// <para>The headers are sent only to the origin (scheme, host and port) of <see cref="Url"/>. A redirect to the
+		/// same origin keeps them; a redirect to another origin, or from https to http, does not.</para>
+		/// <para><see cref="WebView.Reload"/> sends them again while the page is still on the origin of <see cref="Url"/>.</para>
+		/// <para>Setting this property loads the source again. Changing the dictionary in place does not: assign a new one.</para>
+		/// </remarks>
+		public IDictionary<string, string> Headers
+		{
+			get { return (IDictionary<string, string>)GetValue(HeadersProperty); }
+			set { SetValue(HeadersProperty, value); }
+		}
+
 		/// <inheritdoc/>
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public override void Load(IWebViewDelegate renderer)
 		{
-			renderer.LoadUrl(Url);
+			if (Headers is { Count: > 0 } headers && renderer is IWebViewRequestDelegate requestDelegate)
+			{
+				// A copy: changing the dictionary later does not change the headers of this request.
+				requestDelegate.LoadUrl(Url, new Dictionary<string, string>(headers));
+			}
+			else
+			{
+				renderer.LoadUrl(Url);
+			}
 		}
 	}
 }

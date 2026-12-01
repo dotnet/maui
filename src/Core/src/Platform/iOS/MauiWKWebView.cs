@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
@@ -11,7 +12,7 @@ using WebKit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWKWebView : WKWebView, IWebViewDelegate, IUIViewLifeCycleEvents
+	public class MauiWKWebView : WKWebView, IWebViewDelegate, IWebViewRequestDelegate, IUIViewLifeCycleEvents
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Used to persist cookies across WebView instances. Not a leak.")]
 		static WKProcessPool? SharedPool;
@@ -143,7 +144,7 @@ namespace Microsoft.Maui.Platform
 			return new NSUrl(baseUrl, true);
 		}
 
-		async Task LoadUrlAsync(string? url)
+		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			try
 			{
@@ -151,7 +152,7 @@ namespace Microsoft.Maui.Platform
 				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
 				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
 				var safeFullUri = new Uri(safeHostUri, safeRelativeUri);
-				NSUrlRequest request = new NSUrlRequest(new NSUrl(safeFullUri.AbsoluteUri));
+				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headers);
 
 				if (_handler.TryGetTarget(out var handler))
 				{
@@ -162,6 +163,13 @@ namespace Microsoft.Maui.Platform
 					}
 
 					await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+
+					// WebKit removes Authorization on a redirect to another origin, but keeps the other headers:
+					// MauiWebViewNavigationDelegate.DecidePolicy keeps all of them on the origin of url.
+					if (headers is { Count: > 0 })
+						handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headers);
+					else
+						handler.RequestHeaders.BeginOtherNavigation();
 				}
 
 				LoadRequest(request);
@@ -190,7 +198,25 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadUrl(string? url)
 		{
-			LoadUrlAsync(url).FireAndForget();
+			LoadUrlAsync(url, null).FireAndForget();
+		}
+
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			LoadUrlAsync(url, headers).FireAndForget();
+		}
+
+		/// <summary>A GET request for <paramref name="url"/> with <paramref name="headers"/>, when there are any.</summary>
+		internal static NSUrlRequest CreateRequest(NSUrl url, IReadOnlyDictionary<string, string>? headers)
+		{
+			if (headers is not { Count: > 0 })
+				return new NSUrlRequest(url);
+
+			var nativeHeaders = new NSMutableDictionary();
+			foreach (var header in headers)
+				nativeHeaders[new NSString(header.Key)] = new NSString(header.Value);
+
+			return new NSMutableUrlRequest(url) { Headers = nativeHeaders };
 		}
 
 		// https://developer.apple.com/forums/thread/99674

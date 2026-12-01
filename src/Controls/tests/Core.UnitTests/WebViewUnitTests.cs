@@ -43,6 +43,82 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingHeadersPropagatesSourceChanged()
+		{
+			var source = new UrlWebViewSource { Url = "https://example.com" };
+			var web = new WebView { Source = source };
+			bool signaled = false;
+			web.PropertyChanged += (sender, args) =>
+			{
+				if (args.PropertyName == WebView.SourceProperty.PropertyName)
+					signaled = true;
+			};
+
+			source.Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" };
+
+			Assert.True(signaled);
+		}
+
+		[Fact]
+		public void UrlSourceWithHeadersLoadsThroughRequestDelegate()
+		{
+			var headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" };
+			var source = new UrlWebViewSource { Url = "https://example.com", Headers = headers };
+			var loader = new RecordingWebViewDelegate();
+
+			source.Load(loader);
+			headers["Authorization"] = "changed later";
+
+			Assert.Null(loader.PlainUrl);
+			Assert.Equal("https://example.com", loader.RequestUrl);
+			Assert.Equal("Bearer token", loader.RequestHeaders["Authorization"]);
+		}
+
+		[Fact]
+		public void UrlSourceWithoutHeadersLoadsAsBefore()
+		{
+			var loader = new RecordingWebViewDelegate();
+
+			new UrlWebViewSource { Url = "https://example.com" }.Load(loader);
+			new UrlWebViewSource { Url = "https://example.org", Headers = new Dictionary<string, string>() }.Load(loader);
+
+			Assert.Equal("https://example.org", loader.PlainUrl);
+			Assert.Null(loader.RequestUrl);
+		}
+
+		[Fact]
+		public void UrlSourceWithHeadersFallsBackWhenDelegateHasNoRequestSupport()
+		{
+			var loader = new PlainWebViewDelegate();
+
+			new UrlWebViewSource { Url = "https://example.com", Headers = new Dictionary<string, string> { ["X-Test"] = "1" } }.Load(loader);
+
+			Assert.Equal("https://example.com", loader.PlainUrl);
+		}
+
+		class PlainWebViewDelegate : IWebViewDelegate
+		{
+			public string PlainUrl { get; private set; }
+
+			public void LoadHtml(string html, string baseUrl) { }
+
+			public void LoadUrl(string url) => PlainUrl = url;
+		}
+
+		class RecordingWebViewDelegate : PlainWebViewDelegate, IWebViewRequestDelegate
+		{
+			public string RequestUrl { get; private set; }
+
+			public IReadOnlyDictionary<string, string> RequestHeaders { get; private set; }
+
+			void IWebViewRequestDelegate.LoadUrl(string url, IReadOnlyDictionary<string, string> headers)
+			{
+				RequestUrl = url;
+				RequestHeaders = headers;
+			}
+		}
+
+		[Fact]
 		public void TestSourceDisconnected()
 		{
 			var source = new UrlWebViewSource { Url = "http://www.google.com" };

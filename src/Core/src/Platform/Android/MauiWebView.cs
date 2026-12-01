@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Android.Content;
 using Android.OS;
 using Android.Views;
@@ -6,7 +7,7 @@ using Android.Webkit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWebView : WebView, IWebViewDelegate
+	public class MauiWebView : WebView, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		public const string AssetBaseUrl = "file:///android_asset/";
 
@@ -139,7 +140,11 @@ namespace Microsoft.Maui.Platform
 			LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
 		}
 
-		void IWebViewDelegate.LoadUrl(string? url)
+		void IWebViewDelegate.LoadUrl(string? url) => LoadUrlCore(url, null);
+
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) => LoadUrlCore(url, headers);
+
+		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			if (!_handler.NavigatingCanceled(url))
 			{
@@ -151,7 +156,18 @@ namespace Microsoft.Maui.Platform
 					url = AssetBaseUrl + url;
 				}
 
-				LoadUrl(url ?? string.Empty);
+				if (headers is { Count: > 0 })
+				{
+					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
+					// keeps them on the origin of url.
+					_handler.RequestHeaders.BeginRequest(url, headers);
+					base.LoadUrl(url ?? string.Empty, new Dictionary<string, string>(headers));
+				}
+				else
+				{
+					_handler.RequestHeaders.BeginOtherNavigation();
+					LoadUrl(url ?? string.Empty);
+				}
 			}
 		}
 
