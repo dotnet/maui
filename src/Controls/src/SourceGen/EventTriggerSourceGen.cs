@@ -230,8 +230,10 @@ static class EventTriggerSourceGen
 		{
 			var parameter = invoke.Parameters[index];
 			TryGetParameterPrefix(parameter.RefKind, out var prefix);
+			// An out parameter is already scoped by default.
+			var scopedPrefix = parameter.ScopedKind != ScopedKind.None && parameter.RefKind != RefKind.Out ? "scoped " : "";
 			var parameterType = parameter.Type.ToFQDisplayStringWithNullability();
-			parameters.Add($"{prefix}{parameterType} __eventArg{index}");
+			parameters.Add($"{scopedPrefix}{prefix}{parameterType} __eventArg{index}");
 		}
 
 		writer.WriteLine($"static invoke => ({eventHandlerTypeName})(({string.Join(", ", parameters)}) =>");

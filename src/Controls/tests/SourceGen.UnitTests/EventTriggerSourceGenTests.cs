@@ -32,7 +32,8 @@ public class EventTriggerSourceGenTests
 #nullable enable
 namespace Test;
 
-public delegate bool ComplexEventHandler(int number, ref readonly long token, ref string text, out int result);
+public delegate bool ComplexEventHandler(int number, ref readonly long token, ref string text, out int result,
+	scoped ref int value, scoped global::System.Span<int> buffer, scoped in int offset, scoped ref readonly int length);
 
 public class EventTarget : global::Microsoft.Maui.Controls.View
 {
@@ -137,7 +138,11 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 		Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::Test.ComplexEventHandler>", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("ref readonly long __eventArg1", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("ref string __eventArg2", generatedCode, StringComparison.Ordinal);
-		Assert.Contains("out int __eventArg3", generatedCode, StringComparison.Ordinal);
+		Assert.Contains(", out int __eventArg3", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("scoped ref int __eventArg4", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("scoped global::System.Span<int> __eventArg5", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("scoped in int __eventArg6", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("scoped ref readonly int __eventArg7", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("__eventArg3 = default!;", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("return default!;", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
