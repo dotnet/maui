@@ -14,7 +14,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	ColorStateList? _defaultHintTextColors;
 	PickerMenuPopup? _menuPopup;
 
-	public static PropertyMapper<IPicker, PickerHandler2> Mapper =
+	static readonly PropertyMapper<IPicker, PickerHandler2> DefaultMapper =
 		new(ViewMapper)
 		{
 			[nameof(IPicker.Background)] = MapBackground,
@@ -32,6 +32,8 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
 		};
+
+	public static PropertyMapper<IPicker, PickerHandler2> Mapper = DefaultMapper;
 
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)
 	{
@@ -88,7 +90,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 	internal static void MapIsEnabled(PickerHandler2 handler, IPicker picker)
 	{
-		Mapper.UpdateChainedProperty(nameof(IView.IsEnabled), handler, picker);
+		DefaultMapper.UpdateChainedProperty(nameof(IView.IsEnabled), handler, picker);
 		if (picker.PresentationMode == PickerPresentationMode.Menu && !picker.IsEnabled)
 			handler._menuPopup?.Dismiss();
 	}

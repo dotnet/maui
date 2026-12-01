@@ -18,6 +18,25 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class PickerHandlerTests
 	{
 		[Fact]
+		public Task WrappedMaterialMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
+		{
+			var original = PickerHandler2.Mapper;
+			PickerHandler2.Mapper = new PropertyMapper<IPicker, PickerHandler2>(original);
+			PickerHandler2? handler = null;
+			try
+			{
+				var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" } };
+				handler = CreateHandler<PickerHandler2>(picker);
+				Assert.False(handler.PlatformView.Picker.Enabled);
+			}
+			finally
+			{
+				PickerHandler2.Mapper = original;
+				((IElementHandler?)handler)?.DisconnectHandler();
+			}
+		});
+
+		[Fact]
 		public async Task MenuPopupSelectsAndDismissesWithoutChangingSelectionOnCancel()
 		{
 			await InvokeOnMainThreadAsync(async () =>
