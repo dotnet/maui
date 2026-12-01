@@ -8,28 +8,34 @@ internal class PathParser
 {
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
-	private readonly bool _updatedMemorySafetyRules;
+	private readonly bool _rejectMembersRequiringUnsafeContext;
 	private readonly List<(IPathPart Part, Location Location)> _unsafeReads = new();
 	private readonly List<(IPathPart Part, Location Location)> _unsafeSetters = new();
 	private readonly List<IPathPart> _readOnlyValueTypeFields = new();
 
-	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
+	/// <param name="allowMembersRequiringUnsafeContext">
+	/// Whether the caller accepted the obligations of members that require an unsafe context by calling
+	/// <c>SetBindingUnsafe</c> or <c>CreateUnsafe</c> inside an <c>unsafe</c> block.
+	/// </param>
+	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable, bool allowMembersRequiringUnsafeContext = false)
 	{
 		_context = context;
 		_enabledNullable = enabledNullable;
-		_updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
+		_rejectMembersRequiringUnsafeContext = !allowMembersRequiringUnsafeContext
+			&& MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
 	}
 
 	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	private void TrackUnsafeMember(ISymbol? symbol, IPathPart part, Location location)
 	{
+		// Tracked regardless of the unsafe opt-in: no API may generate setters that write into read-only memory.
 		if (symbol is IFieldSymbol { IsReadOnly: true, Type.IsValueType: true })
 		{
 			_readOnlyValueTypeFields.Add(part);
 		}
 
-		if (!_updatedMemorySafetyRules || symbol is null)
+		if (!_rejectMembersRequiringUnsafeContext || symbol is null)
 		{
 			return;
 		}
