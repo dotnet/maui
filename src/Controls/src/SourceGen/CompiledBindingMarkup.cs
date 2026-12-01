@@ -291,8 +291,10 @@ internal struct CompiledBindingMarkup
 			var lbIndex = part.IndexOf('[');
 			if (lbIndex != -1)
 			{
-				var rbIndex = p.IndexOf(']', lbIndex);
-				if (rbIndex == -1)
+				// As in BindingExpression, a closing bracket inside the key is not a delimiter.
+				p = p.TrimEnd();
+				var rbIndex = p.Length - 1;
+				if (p[rbIndex] != ']')
 				{
 					_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerNotClosed, GetLocation(_node)));
 					return false;
@@ -408,7 +410,6 @@ internal struct CompiledBindingMarkup
 					IPropertySymbol? indexer = null;
 					if (int.TryParse(indexArg, out int indexArgInt))
 					{
-						index = indexArgInt;
 						indexer = previousPartType
 							.GetAllProperties(indexerName, _context)
 							.FirstOrDefault(property =>
@@ -429,6 +430,8 @@ internal struct CompiledBindingMarkup
 								&& property.Parameters[0].Type.SpecialType == SpecialType.System_Int32)
 							.OrderByDescending(p => p.Type.SpecialType != SpecialType.System_Object) // Prefer non-object return types
 							.FirstOrDefault();
+						if (indexer is not null)
+							index = indexArgInt;
 					}
 
 					indexer ??= previousPartType

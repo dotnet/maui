@@ -11,6 +11,9 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[Theory]
 	[InlineData("a&quot;b", """a\"b""")]
 	[InlineData(@"a\b", """a\\b""")]
+	[InlineData("00123", "00123")]
+	[InlineData("a]b", "a]b")]
+	[InlineData(" key ", " key ")]
 	public void PropertyElementReferenceEscapesStringIndexerKey(string pathKey, string escapedKey)
 	{
 		var generated = Generate($"""
@@ -27,6 +30,23 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains($"({access}, true)", generated, StringComparison.Ordinal);
 		Assert.Contains($"{access} = value;", generated, StringComparison.Ordinal);
 		Assert.Contains($"\"Item[{escapedKey}]\"", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PropertyElementReferenceEscapesKeywordMember()
+	{
+		var generated = Generate("""
+<Entry>
+	<Entry.Text>
+		<Binding Path="class" Mode="TwoWay">
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Entry.Text>
+</Entry>
+""");
+		Assert.Contains("(source.@class, true)", generated, StringComparison.Ordinal);
+		Assert.Contains("source.@class = value;", generated, StringComparison.Ordinal);
+		Assert.Contains("""new(static source => source, "class")""", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -122,6 +142,7 @@ public partial class TestPage : ContentPage
 {
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
+	public string @class { get; set; } = "";
 	public string this[string key] { get => key; set { } }
 }
 

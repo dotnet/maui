@@ -103,7 +103,7 @@ public sealed record Setter(
 		{
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
-			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
+			MemberAccess memberAccess => $"{accessAccumulator}.{AccessExpressionBuilder.EscapeMemberName(memberAccess.MemberName)} = {assignedValueExpression};",
 			IndexAccess indexAccess => $"{AccessExpressionBuilder.ExtendExpression(accessAccumulator, indexAccess)} = {assignedValueExpression};",
 			_ => $"{accessAccumulator} = {assignedValueExpression};",
 		};

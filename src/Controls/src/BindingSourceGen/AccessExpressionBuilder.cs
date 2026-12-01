@@ -21,9 +21,12 @@ public static class AccessExpressionBuilder
 			IndexAccess { Index: string stringIndex } => $"{previousExpression}[{SymbolDisplay.FormatLiteral(stringIndex, quote: true)}]",
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
-			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",
+			MemberAccess memberAccess => $"{previousExpression}.{EscapeMemberName(memberAccess.MemberName)}",
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};
+
+	internal static string EscapeMemberName(string name)
+		=> SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : $"@{name}";
 
 	private static string CastTargetName(TypeDescription targetType)
 		=> targetType.IsValueType ? $"{targetType.GlobalName}?" : targetType.GlobalName;
