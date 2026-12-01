@@ -398,6 +398,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if !MACCATALYST
+		[Fact]
+		public async Task EmptyDisplaySelectionHasHittableClearButton()
+		{
+			var picker = new Picker { Items = { string.Empty, "Two" }, HeightRequest = 44, SelectedIndex = 0 };
+			await CreateHandlerAndAddToWindow<PickerHandler>(picker, handler =>
+			{
+				var native = handler.PlatformView;
+				using var originalRightView = new UIView(new CoreGraphics.CGRect(0, 0, 20, 20));
+				native.RightView = originalRightView;
+				native.RightViewMode = UITextFieldViewMode.WhileEditing;
+				picker.IsClearButtonVisible = true;
+
+				Assert.True(string.IsNullOrEmpty(native.Text));
+				native.LayoutIfNeeded();
+				var button = Assert.IsAssignableFrom<UIButton>(native.RightView);
+				Assert.False(string.IsNullOrWhiteSpace(button.AccessibilityLabel));
+				Assert.Equal(UITextFieldViewMode.Always, native.RightViewMode);
+				var center = button.ConvertPointToView(new CoreGraphics.CGPoint(button.Bounds.GetMidX(), button.Bounds.GetMidY()), native);
+				Assert.True(native.HitTest(center, null)?.IsDescendantOfView(button) == true);
+
+				button.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+				Assert.Equal(-1, picker.SelectedIndex);
+				Assert.Null(picker.SelectedItem);
+				Assert.Same(originalRightView, native.RightView);
+				Assert.Equal(UITextFieldViewMode.WhileEditing, native.RightViewMode);
+
+				picker.SelectedIndex = 1;
+				Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
+				Assert.Same(originalRightView, native.RightView);
+				native.RightView = null;
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
