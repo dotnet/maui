@@ -12,6 +12,7 @@ var testAppProjectPath = Argument("appproject", EnvironmentVariable("MAC_TEST_AP
 var testResultsPath = Argument("results", EnvironmentVariable("MAC_TEST_RESULTS") ?? GetTestResultsDirectory().FullPath);
 var runtimeIdentifier = Argument("rid", EnvironmentVariable("MAC_RUNTIME_IDENTIFIER") ?? GetDefaultRuntimeIdentifier());
 var deviceCleanupEnabled = Argument("cleanup", true);
+var useCoreClr = Argument("coreclr", false);
 
 // Directory setup
 var binlogDirectory = DetermineBinlogDirectory(projectPath, binlogArg).FullPath;
@@ -25,12 +26,13 @@ Information($"Build Runtime Identifier: {runtimeIdentifier}");
 Information($"Build Target Framework: {targetFramework}");
 Information($"Test Device: {testDevice}");
 Information($"Test Results Path: {testResultsPath}");
+Information("Use CoreCLR: {0}", useCoreClr);
 
 Task("buildOnly")
 	.WithCriteria(!string.IsNullOrEmpty(projectPath))
 	.Does(() =>
 	{
-		ExecuteBuild(projectPath, binlogDirectory, configuration, runtimeIdentifier, targetFramework, dotnetToolPath);
+		ExecuteBuild(projectPath, binlogDirectory, configuration, runtimeIdentifier, targetFramework, dotnetToolPath, useCoreClr);
 	});
 
 Task("testOnly")
@@ -65,10 +67,11 @@ Task("uitest")
 
 RunTarget(TARGET);
 
-void ExecuteBuild(string project, string binDir, string config, string rid, string tfm, string toolPath)
+void ExecuteBuild(string project, string binDir, string config, string rid, string tfm, string toolPath, bool useCoreClr)
 {
 	var projectName = System.IO.Path.GetFileNameWithoutExtension(project);
-	var binlog = $"{binDir}/{projectName}-{config}-catalyst.binlog";
+	var monoRuntime = useCoreClr ? "coreclr" : "mono";
+	var binlog = $"{binDir}/{projectName}-{config}-{monoRuntime}-catalyst.binlog";
 	DotNetBuild(project, new DotNetBuildSettings
 	{
 		Configuration = config,
@@ -78,10 +81,19 @@ void ExecuteBuild(string project, string binDir, string config, string rid, stri
 			MaxCpuCount = 0
 		},
 		ToolPath = toolPath,
-		ArgumentCustomization = args => args
-			.Append("/p:BuildIpa=true")
-			.Append($"/p:RuntimeIdentifier={rid}")
-			.Append($"/bl:{binlog}")
+		ArgumentCustomization = args =>
+		{
+			args
+				.Append("/p:BuildIpa=true")
+				.Append($"/p:RuntimeIdentifier={rid}")
+				.Append($"/bl:{binlog}");
+
+			if (useCoreClr)
+			{
+				args.Append("/p:UseMonoRuntime=false");
+			}
+			return args;
+		}
 	});
 }
 
@@ -90,21 +102,8 @@ void ExecuteTests(string project, string device, string resultsDir, string confi
 {
 	CleanResults(resultsDir);
 
-	var testApp = GetTestApplications(project, device, config, tfm, rid).FirstOrDefault();
-	Information($"Testing App: {testApp}");
-
-	RunMacAndiOSTests(project, device, resultsDir, config, tfm, rid, toolPath, projectPath, (category) =>
-	{
-		return new DotNetToolSettings
-		{
-			DiagnosticOutput = true,
-			ToolPath = toolPath,
-			ArgumentCustomization = args => 
-				args.Append($"run xharness apple test --app=\"{testApp}\" --targets=\"{device}\" --output-directory=\"{resultsDir}\" " + 
-					" --verbosity=\"Debug\" " + 
-					$"--set-env=\"TestFilter={category}\" ")
-		};
-	});
+	RunNativeTestWithLocalDotNet(project, config, tfm, rid, "catalyst", testFilter, null,
+		resultsDir, toolPath, useCoreClr);
 }
 
 void ExecuteUITests(string project, string app, string device, string resultsDir, string binDir, string config, string tfm, string rid, string toolPath)

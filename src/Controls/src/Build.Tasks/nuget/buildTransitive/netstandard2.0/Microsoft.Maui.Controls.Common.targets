@@ -3,18 +3,24 @@
 	<PropertyGroup>
 		<_IsHotRestartDefined>$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants.Trim())', '(^|;)HOTRESTART($|;)'))</_IsHotRestartDefined>
 		<DefineConstants Condition="!$(_IsHotRestartDefined) And '$(IsHotRestartBuild)' == 'true'">HOTRESTART;$(DefineConstants)</DefineConstants>
-    <UseInterpreter Condition="'$(UseInterpreter)' == '' and '$(Configuration)' == 'Debug' and 
+    <UseInterpreter Condition="'$(UseInterpreter)' == '' and '$(Configuration)' == 'Debug' and '$(UseMonoRuntime)' == 'true' and
     ('$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' or 
-    '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' or 
-    '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'maccatalyst' or 
-    '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows' or 
-    '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'tizen')">True</UseInterpreter>
+    '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows')">True</UseInterpreter>
+		<UseInterpreter Condition="'$(UseInterpreter)' == '' and '$(Configuration)' == 'Debug' and
+			('$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' or
+			'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'maccatalyst') and
+			$([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')), 11.0))">True</UseInterpreter>
   </PropertyGroup>
 
 	<!-- FIXME: https://github.com/xamarin/xamarin-macios/pull/21351 -->
 	<PropertyGroup Condition=" '$(_MauiDoNotConfigureTrimAnalyzer)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full' ">
 		<EnableTrimAnalyzer>false</EnableTrimAnalyzer>
 		<SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+	</PropertyGroup>
+
+	<!-- Only NativeAOT removes the setters of styles whose target type is never instantiated; ILLink keeps them. -->
+	<PropertyGroup>
+		<MauiXamlTrimmableStyles Condition=" '$(MauiXamlTrimmableStyles)' == '' ">$(PublishAot)</MauiXamlTrimmableStyles>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -30,7 +36,15 @@
     <CompilerVisibleProperty Include="MauiXamlLineInfo" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LineInfo" />
     <CompilerVisibleProperty Include="Configuration" />
-    <CompilerVisibleProperty Include="MauiXamlHotReload" />
     <CompilerVisibleProperty Include="EnablePreviewFeatures" />
+    <CompilerVisibleProperty Include="MauiXamlHotReload" />
+    <CompilerVisibleProperty Include="MauiXamlLazyRD" />
+		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LazyRD" />
+		<CompilerVisibleProperty Include="_MauiBindingInterceptorsSupport" />
+    <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
+		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TrimmableStyles" />
+    <CompilerVisibleProperty Include="EnableMauiIncrementalHotReload" />
+    <CompilerVisibleProperty Include="MauiEnableHotReload" />
+		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="EnableIncrementalHotReload" />
 	</ItemGroup>
 </Project>

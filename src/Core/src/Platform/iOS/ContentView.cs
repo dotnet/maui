@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Platform
 			get => _clip is not null && _clip.TryGetTarget(out var clip) ? clip : null;
 			set
 			{
-				_clip = value is null ? null : new(value);
+				WeakReferenceExtensions.SetWeakTarget(ref _clip, value);
 
 				if (value is not null)
 				{
@@ -130,9 +130,11 @@ namespace Microsoft.Maui.Platform
 			PathF? path;
 
 			if (clipShape is IRoundRectangle roundRectangle)
-				path = roundRectangle.InnerPathForBounds(bounds, strokeThickness);
+				path = roundRectangle.InnerPathForBounds(bounds, strokeThickness, includeShapeStroke: true);
 			else
-				path = clipShape?.PathForBounds(bounds);
+				path = clipShape is IShapeWithStroke shapeWithStroke
+					? shapeWithStroke.PathForBounds(bounds, includeStroke: true)
+					: clipShape?.PathForBounds(bounds);
 
 			return path?.AsCGPath();
 		}

@@ -88,7 +88,7 @@ $$"""
 
 namespace TestApp;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=10.0.0.0, Culture=neutral, PublicKeyToken=null", "10.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
 	private partial void InitializeComponent()
@@ -118,8 +118,6 @@ public partial class TestPage
 			return;
 		}
 
-		var color = new global::Microsoft.Maui.Graphics.Color(0f, 1f, 0f, 1f) /* #00FF00 */;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 4);
 		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var myExtension = new global::TestApp.MyExtension();
@@ -137,11 +135,19 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		label.transientNamescope = iNameScope;
 #endif
-		__root.Resources["MyColor"] = color;
+		__root.Resources.AddFactory("MyColor", () =>
+		{
+			var color = new global::Microsoft.Maui.Graphics.Color(0f, 1f, 0f, 1f) /* #00FF00 */;
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 4);
+#if !_MAUIXAML_SG_NAMESCOPE_DISABLE
+			global::Microsoft.Maui.Controls.Internals.INameScope iNameScope1 = new global::Microsoft.Maui.Controls.Internals.NameScope();
+#endif
+			return color;
+		}, shared: true);
 #line 11 "{{testXamlFilePath}}"
 		staticResourceExtension.Key = "MyColor";
 #line default
-		var color1 = color;
+		var color1 = (global::Microsoft.Maui.Graphics.Color)__root.Resources["MyColor"];
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color1!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 #line 11 "{{testXamlFilePath}}"
@@ -163,10 +169,13 @@ public partial class TestPage
 		xmlNamespaceResolver.Add("__f__", "http://schemas.microsoft.com/dotnet/2021/maui");
 		xmlNamespaceResolver.Add("__g__", "http://schemas.microsoft.com/dotnet/maui/global");
 		xmlNamespaceResolver.Add("", "http://schemas.microsoft.com/dotnet/2021/maui");
+		xmlNamespaceResolver.Add("global", "http://schemas.microsoft.com/dotnet/maui/global");
+		xmlNamespaceResolver.Add("maui", "http://schemas.microsoft.com/dotnet/2021/maui");
+		xmlNamespaceResolver.Add("d", "http://schemas.microsoft.com/dotnet/2021/maui/design");
 		xmlNamespaceResolver.Add("x", "http://schemas.microsoft.com/winfx/2009/xaml");
 		xmlNamespaceResolver.Add("local", "clr-namespace:TestApp");
 		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXamlTypeResolver), new global::Microsoft.Maui.Controls.Xaml.Internals.XamlTypeResolver(xmlNamespaceResolver, typeof(global::TestApp.TestPage).Assembly));
-		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXmlLineInfoProvider), new global::Microsoft.Maui.Controls.Xaml.Internals.XmlLineInfoProvider(new global::Microsoft.Maui.Controls.Xaml.XmlLineInfo(11, 9)));
+		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo), new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo(11, 9));
 		var color2 = (global::Microsoft.Maui.Graphics.Color)((global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::Microsoft.Maui.Graphics.Color>)myExtension).ProvideValue(xamlServiceProvider);
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color2!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color2!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);

@@ -2,10 +2,12 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
-	public sealed partial class RoundRectangle : Shape, IShape, IRoundRectangle
+	[ElementHandler(typeof(RoundRectangleHandler))]
+	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle
 	{
 		public RoundRectangle() : base()
 		{
@@ -77,12 +79,22 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		PathF IShape.PathForBounds(Graphics.Rect viewBounds)
 		{
+			return PathForBounds(viewBounds, includeStroke: false);
+		}
+
+		PathF IShapeWithStroke.PathForBounds(Graphics.Rect viewBounds, bool includeStroke)
+		{
+			return PathForBounds(viewBounds, includeStroke);
+		}
+
+		PathF PathForBounds(Graphics.Rect viewBounds, bool includeStroke)
+		{
 			_fallbackHeight = viewBounds.Height;
 			_fallbackWidth = viewBounds.Width;
 
 			var path = GetPath();
 
-			TransformPathForBounds(path, viewBounds);
+			TransformPathForBounds(path, viewBounds, GetPathStrokeInset(includeStroke));
 
 			return path;
 		}
@@ -108,17 +120,17 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		PathF IRoundRectangle.InnerPath()
 		{
-			return GetInnerPath((float)StrokeThickness);		 
+			return GetInnerPath((float)GetPathStrokeInset());
 		}
 
-		PathF IRoundRectangle.InnerPathForBounds(Rect viewBounds, float strokeThickness)
+		PathF IRoundRectangle.InnerPathForBounds(Rect viewBounds, float strokeThickness, bool includeShapeStroke)
 		{
 			_fallbackHeight = viewBounds.Height;
 			_fallbackWidth = viewBounds.Width;
 
 			var path = GetInnerPath(strokeThickness);
 
-			TransformPathForBounds(path, viewBounds);
+			TransformPathForBounds(path, viewBounds, GetPathStrokeInset(includeShapeStroke));
 
 			return path;
 		}

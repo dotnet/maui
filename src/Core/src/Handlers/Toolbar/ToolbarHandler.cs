@@ -4,9 +4,7 @@ using PlatformView = UIKit.UINavigationBar;
 using PlatformView = Google.Android.Material.AppBar.MaterialToolbar;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.MauiToolbar;
-#elif TIZEN
-using PlatformView = Microsoft.Maui.Platform.MauiToolbar;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID && !TIZEN)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -18,7 +16,7 @@ namespace Microsoft.Maui.Handlers
 			   new PropertyMapper<IToolbar, IToolbarHandler>(ElementMapper)
 			   {
 				   [nameof(IToolbar.Title)] = MapTitle,
-			   };
+			   }.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IToolbar, IToolbarHandler> CommandMapper = new();
 

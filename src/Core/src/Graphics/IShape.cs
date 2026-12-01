@@ -11,8 +11,26 @@
 
 	internal interface IRoundRectangle : IShape
 	{
-		PathF InnerPathForBounds(Rect bounds, float strokeThickness);
+		PathF InnerPathForBounds(Rect bounds, float strokeThickness, bool includeShapeStroke);
 		PathF InnerPath();
+	}
+
+	internal interface IShapeWithStroke : IShape
+	{
+		PathF PathForBounds(Rect bounds, bool includeStroke);
+	}
+
+	/// <summary>
+	/// A shape that can return the same path for repeated draws with the same bounds.
+	/// <see cref="IShape.PathForBounds(Rect)"/> keeps returning a new path, which callers may change.
+	/// </summary>
+	internal interface IShapeWithReusablePath : IShape
+	{
+		/// <summary>
+		/// Gets the path for <paramref name="bounds"/>, which can be the path an earlier call returned.
+		/// Callers must not change it.
+		/// </summary>
+		PathF GetReusablePathForBounds(Rect bounds);
 	}
 
 	/// <summary>

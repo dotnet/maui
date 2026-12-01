@@ -16,9 +16,7 @@ using static System.String;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	class ApplyPropertiesVisitor : IXamlNodeVisitor
 	{
 		public static readonly IList<XmlName> Skips = [
@@ -46,8 +44,10 @@ namespace Microsoft.Maui.Controls.Xaml
 		public bool StopOnDataTemplate => true;
 		public bool StopOnResourceDictionary { get; }
 		public bool VisitNodeOnDataTemplate => true;
+		public bool StopOnStyle => false;
 		public bool SkipChildren(INode node, INode parentNode) => false;
 		public bool IsResourceDictionary(ElementNode node) => Context.Types.TryGetValue(node, out var type) && typeof(ResourceDictionary).IsAssignableFrom(type);
+		public bool IsStyle(ElementNode node) => false;
 
 		public void Visit(ValueNode node, INode parentNode)
 		{
@@ -61,6 +61,8 @@ namespace Microsoft.Maui.Controls.Xaml
 			{
 				if (TrySetRuntimeName(propertyName, source, value, node))
 					return;
+				if (propertyName == XmlName.xShared)
+					throw new XamlParseException("x:Shared is only supported with SourceGen inflator. Remove the attribute or switch to SourceGen.", node);
 				if (Skips.Contains(propertyName))
 					return;
 				if (parentElement.SkipProperties.Contains(propertyName))
@@ -103,6 +105,9 @@ namespace Microsoft.Maui.Controls.Xaml
 
 			var parentElement = parentNode as ElementNode;
 			propertyName = XmlName.Empty;
+
+			if (!Values.ContainsKey(node))
+				CreateDeferredMergedDictionary(node, parentNode);
 
 			//Simplify ListNodes with single elements
 			if (parentNode is ListNode pList && pList.CollectionItems.Count == 1)
@@ -226,6 +231,34 @@ namespace Microsoft.Maui.Controls.Xaml
 					Context.ExceptionHandler(xpe);
 				else
 					throw xpe;
+			}
+		}
+
+		void CreateDeferredMergedDictionary(ElementNode node, INode parentNode)
+		{
+			if (!Context.Types.TryGetValue(node, out var type)
+				|| !CreateValuesVisitor.IsDeferredMergedDictionary(node, parentNode, type, out var mergeTargetNode)
+				|| !Values.TryGetValue(mergeTargetNode, out var mergeTarget))
+				return;
+
+			try
+			{
+				Values[node] = ResourceDictionary.CreateMergedDictionary(mergeTarget as ResourceDictionary, () =>
+				{
+					try
+					{
+						return (ResourceDictionary)Activator.CreateInstance(type);
+					}
+					catch (TargetInvocationException tie) when (tie.InnerException is XamlParseException || tie.InnerException is XmlException)
+					{
+						System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+						throw;
+					}
+				});
+			}
+			catch (Exception e) when (Context.ExceptionHandler != null)
+			{
+				Context.ExceptionHandler(e);
 			}
 		}
 
@@ -553,7 +586,9 @@ namespace Microsoft.Maui.Controls.Xaml
 				return false;
 			}
 
+			bindable.RemoveBinding(property);
 			bindable.SetDynamicResource(property, dynamicResource.Key);
+			bindable.ClearValue(property);
 			return true;
 		}
 

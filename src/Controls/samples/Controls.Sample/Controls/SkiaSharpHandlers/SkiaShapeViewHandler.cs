@@ -3,9 +3,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Graphics;
 
-#if TIZEN
-using Tizen.UIExtensions.NUI.GraphicsView;
-#elif !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 using Microsoft.Maui.Graphics.Skia.Views;
 #else
 using SkiaGraphicsView = System.Object;
@@ -45,7 +43,7 @@ namespace Maui.Controls.Sample.Controls
 
 		public static void MapShape(SkiaShapeViewHandler handler, IShapeView shapeView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.PlatformView.Drawable = new ShapeDrawable(shapeView);
 #endif
 		}
@@ -54,7 +52,7 @@ namespace Maui.Controls.Sample.Controls
 		{
 #if __IOS__ || __MACCATALYST__
 			handler.PlatformView.SetNeedsDisplay();
-#elif !(NETSTANDARD || !PLATFORM)
+#elif PLATFORM
 			handler.PlatformView.Invalidate();
 #endif
 		}

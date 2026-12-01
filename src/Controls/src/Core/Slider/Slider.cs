@@ -1,8 +1,10 @@
 #nullable disable
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -15,8 +17,27 @@ namespace Microsoft.Maui.Controls
 	/// and the <see cref="Value"/> property to get or set the current selection.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[SliderHandler]
+#else
+	[ElementHandler(typeof(SliderHandler))]
+#endif
 	public partial class Slider : View, ISliderController, IElementConfiguration<Slider>, ISlider
 	{
+#if ANDROID
+		internal sealed class SliderHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(SliderHandler2);
+
+				return typeof(SliderHandler);
+			}
+		}
+#endif
+
 		// Stores the value that was requested by the user, before clamping
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
@@ -45,13 +66,15 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
 		{
 			var slider = (Slider)bindable;
+			var original = (double)value;
 			// Only store the requested value if the user is setting it (not during recoercion)
 			if (!slider._isRecoercing)
 			{
-				slider._requestedValue = (double)value;
+				slider._requestedValue = original;
 				slider._userSetValue = true;
 			}
-			return ((double)value).Clamp(slider.Minimum, slider.Maximum);
+			var coerced = original.Clamp(slider.Minimum, slider.Maximum);
+			return coerced == original ? value : (object)coerced;
 		}, propertyChanged: (bindable, oldValue, newValue) =>
 		{
 			var slider = (Slider)bindable;

@@ -1,10 +1,12 @@
 #nullable disable
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -16,13 +18,38 @@ namespace Microsoft.Maui.Controls
 	/// Use the <see cref="ProgressTo"/> method to animate the progress bar.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[ProgressBarHandler]
+#else
+	[ElementHandler(typeof(ProgressBarHandler))]
+#endif
 	public partial class ProgressBar : View, IElementConfiguration<ProgressBar>, IProgress
 	{
+#if ANDROID
+		internal sealed class ProgressBarHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(ProgressBarHandler2);
+
+				return typeof(ProgressBarHandler);
+			}
+		}
+#endif
+
 		/// <summary>Bindable property for <see cref="ProgressColor"/>.</summary>
 		public static readonly BindableProperty ProgressColorProperty = BindableProperty.Create(nameof(ProgressColor), typeof(Color), typeof(ProgressBar), null);
 
 		/// <summary>Bindable property for <see cref="Progress"/>.</summary>
-		public static readonly BindableProperty ProgressProperty = BindableProperty.Create(nameof(Progress), typeof(double), typeof(ProgressBar), 0d, coerceValue: (bo, v) => ((double)v).Clamp(0, 1));
+		public static readonly BindableProperty ProgressProperty = BindableProperty.Create(nameof(Progress), typeof(double), typeof(ProgressBar), 0d,
+			coerceValue: (bo, v) =>
+			{
+				var original = (double)v;
+				var clamped = original.Clamp(0, 1);
+				return clamped == original ? v : (object)clamped;
+			});
 
 		readonly Lazy<PlatformConfigurationRegistry<ProgressBar>> _platformConfigurationRegistry;
 

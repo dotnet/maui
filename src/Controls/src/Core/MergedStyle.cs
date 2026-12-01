@@ -34,8 +34,10 @@ namespace Microsoft.Maui.Controls
 		{
 			Target = target;
 			TargetType = targetType;
+			// RegisterImplicitStyles handles the initial apply via OnImplicitStyleChanged -> SetStyle.
+			// An explicit Apply(Target) call here would double-attach event handlers when
+			// Application.Current.Resources already contains the implicit style (#24152).
 			RegisterImplicitStyles();
-			Apply(Target);
 		}
 
 		public IStyle Style
@@ -45,8 +47,9 @@ namespace Microsoft.Maui.Controls
 			{
 				if (_style == value)
 					return;
-				if (value != null && !value.TargetType.IsAssignableFrom(TargetType))
-					Application.Current?.FindMauiContext()?.CreateLogger<Style>()?.LogWarning("Style TargetType {FullName} is not compatible with element target type {TargetType}", value.TargetType.FullName, TargetType);
+				// Styles that check their target type log the mismatch themselves when they are applied.
+				if (value != null && value is not Style { ChecksTargetType: true } && !value.TargetType.IsAssignableFrom(TargetType))
+					MauiLogger<Style>.Log(LogLevel.Warning, $"Style TargetType {value.TargetType.FullName} is not compatible with element target type {TargetType}");
 				SetStyle(ImplicitStyle, ClassStyles, value);
 			}
 		}
@@ -125,6 +128,18 @@ namespace Microsoft.Maui.Controls
 			ImplicitStyle?.UnApply(bindable);
 		}
 
+		/// <summary>Unconditionally unapplies and reapplies all style layers on the target.</summary>
+		internal void Reapply()
+		{
+			UnApply(Target);
+			Apply(Target);
+		}
+
+		internal bool ContainsStyle(Style style)
+			=> (_implicitStyle as Style)?.ContainsStyle(style, Target) == true
+				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
+				|| (_style as Style)?.ContainsStyle(style, Target) == true;
+
 		void OnClassStyleChanged()
 		{
 			ClassStyles = _classStyleProperties.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(TargetType))).ToList();
@@ -156,8 +171,7 @@ namespace Microsoft.Maui.Controls
 			Type type = TargetType;
 			while (true)
 			{
-				BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
-						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+				BindableProperty implicitStyleProperty = CreateImplicitStyleProperty();
 				_implicitStyles.Add(implicitStyleProperty);
 				Target.SetDynamicResource(implicitStyleProperty, type.FullName);
 				type = type.BaseType;
@@ -174,14 +188,20 @@ namespace Microsoft.Maui.Controls
 			_implicitStyles.Clear();
 
 			//Register the fallback
-			BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
-						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+			BindableProperty implicitStyleProperty = CreateImplicitStyleProperty();
 			_implicitStyles.Add(implicitStyleProperty);
 			Target.SetDynamicResource(implicitStyleProperty, fallbackTypeName);
 
-			//and proceed as usual
+			//and proceed as usual - RegisterImplicitStyles handles apply via OnImplicitStyleChanged
 			RegisterImplicitStyles();
-			Apply(Target);
+		}
+
+		BindableProperty CreateImplicitStyleProperty()
+		{
+			var property = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
+				propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+			property.ImplicitStyleRemovalOrder = _implicitStyles.Count + 1;
+			return property;
 		}
 
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)

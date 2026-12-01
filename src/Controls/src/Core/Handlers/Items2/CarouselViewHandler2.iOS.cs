@@ -89,12 +89,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else
 			{
+				carouselViewController2.PrepareScrollTo(args);
 				base.ScrollToRequested(sender, args);
 			}
 		}
 
-		// TODO: Change the modifier to public in .NET 11.
-		internal static void MapIsEnabled(CarouselViewHandler2 handler, CarouselView carouselView)
+		public static void MapIsEnabled(CarouselViewHandler2 handler, CarouselView carouselView)
 		{
 			handler.Controller?.CollectionView?.UpdateIsEnabled(carouselView);
 
@@ -119,10 +119,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		// TODO: Change the modifier to public in .NET 10.
-		internal static void MapItemsLayout(CarouselViewHandler2 handler, CarouselView carouselView)
+		public static void MapItemsLayout(CarouselViewHandler2 handler, CarouselView carouselView)
 		{
-			handler?.UpdateLayout();
+			handler.UpdateLayout();
 			(handler.Controller as CarouselViewController2)?.UpdateScrollingConstraints();
 		}
 

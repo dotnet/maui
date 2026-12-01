@@ -904,7 +904,8 @@ public class BindingRepresentationGenTests
 				new TypeDescription("int", IsNullable: true, IsValueType: true),
 				new EquatableArray<IPathPart>([
 					new MemberAccess("C"),
-					new Cast(new TypeDescription("global::C", IsNullable: true, IsValueType: true)),
+					// A struct of the compilation can get INotifyPropertyChanged from an IL weaver.
+					new Cast(new TypeDescription("global::C", IsNullable: true, IsValueType: true) { NotifiesPropertyChanged = true }),
 					new ConditionalAccess(new MemberAccess("X", IsValueType: true)),
 				]),
 				SetterOptions: new(IsWritable: true),
@@ -1099,8 +1100,8 @@ public class BindingRepresentationGenTests
 					ContainingType: new TypeDescription("global::Foo"),
 					MemberType: new TypeDescription("int", IsValueType: true),
 					Kind: AccessorKind.Field,
-					IsGetterInaccessible: true,
-					IsSetterInaccessible: true
+					IsGetterAccessible: false,
+					IsSetterAccessible: false
 				)
 			]),
 			SetterOptions: new(IsWritable: true),
@@ -1143,8 +1144,8 @@ public class BindingRepresentationGenTests
 					ContainingType: new TypeDescription("global::Foo"),
 					MemberType: new TypeDescription("int", IsValueType: true),
 					Kind: AccessorKind.Property,
-					IsGetterInaccessible: true,
-					IsSetterInaccessible: true
+					IsGetterAccessible: false,
+					IsSetterAccessible: false
 				)
 			]),
 			SetterOptions: new(IsWritable: true),

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using static global::Android.Views.ViewGroup;
 using AWebView = global::Android.Webkit.WebView;
 using Path = System.IO.Path;
@@ -57,7 +58,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_webViewClient = new WebKitWebViewClient(this);
 			blazorAndroidWebView.SetWebViewClient(_webViewClient);
 
-			_webChromeClient = new BlazorWebChromeClient();
+			_webChromeClient = new BlazorWebChromeClient(Context.GetActivity() ?? Microsoft.Maui.ApplicationModel.Platform.CurrentActivity);
 			blazorAndroidWebView.SetWebChromeClient(_webChromeClient);
 
 			Logger.CreatedAndroidWebkitWebView();
@@ -112,9 +113,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		protected override void DisconnectHandler(AWebView platformView)
 		{
+			DisconnectRootComponents();
+
 			_backPressedCallback?.Remove();
 			_backPressedCallback?.Dispose();
 			_backPressedCallback = null;
+
+			(_webChromeClient as BlazorWebChromeClient)?.Disconnect();
 
 			platformView.StopLoading();
 
@@ -130,6 +135,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			{
 				// Dispose this component's contents so that user-written disposal logic and Blazor disposal logic will complete.
 
+				// Disposing the manager tears down the hot reload notifier along with the renderer, and
+				// this handler always builds a new manager on reconnect, so there is nothing to detach.
 				// Start the disposal...
 				var disposalTask = _webviewManager?
 					.DisposeAsync()
@@ -249,13 +256,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				hostPageRelativePath,
 				Logger);
 
-			StaticContentHotReloadManager.AttachToWebViewManagerIfEnabled(_webviewManager);
+			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			VirtualView.BlazorWebViewInitializing(new BlazorWebViewInitializingEventArgs());
-			VirtualView.BlazorWebViewInitialized(new BlazorWebViewInitializedEventArgs
-			{
-				WebView = PlatformView,
-			});
+			VirtualView.BlazorWebViewInitialized(new BlazorWebViewInitializedEventArgs(PlatformView));
 
 			if (RootComponents != null)
 			{

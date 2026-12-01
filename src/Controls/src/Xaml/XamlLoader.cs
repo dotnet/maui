@@ -26,6 +26,7 @@
 // THE SOFTWARE.
 
 using System;
+using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -40,17 +41,21 @@ using Microsoft.Maui.Controls.Xaml.Diagnostics;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	static partial class XamlLoader
 	{
 		public static void Load(object view, Type callingType)
 		{
 			var xaml = GetXamlForType(callingType, view, out var useDesignProperties);
 			if (string.IsNullOrEmpty(xaml))
-				throw new XamlParseException(string.Format("No embeddedresource found for {0}", callingType), new XmlLineInfo());
-			Load(view, xaml, useDesignProperties);
+				throw new XamlParseException(string.Format("No embeddedresource found for {0}", callingType), default(XamlLineInfo));
+
+			// Only the SourceGen fallback has already compiled the inline code.
+			var sourceGenFallback = xaml.IndexOf("Code", StringComparison.Ordinal) >= 0
+				&& callingType.GetMethod("InitializeComponentRuntime",
+					BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+					null, Type.EmptyTypes, null)?.GetCustomAttribute<GeneratedCodeAttribute>()?.Tool == "Microsoft.Maui.Controls.SourceGen";
+			Load(view, xaml, null, useDesignProperties, removeCodeDirectives: sourceGenFallback);
 		}
 
 		public static void Load(object view, string xaml) => Load(view, xaml, false);
@@ -58,29 +63,22 @@ namespace Microsoft.Maui.Controls.Xaml
 		public static void Load(object view, string xaml, Assembly rootAssembly) => Load(view, xaml, rootAssembly, false);
 
 		public static void Load(object view, string xaml, Assembly rootAssembly, bool useDesignProperties)
+			=> Load(view, xaml, rootAssembly, useDesignProperties, removeCodeDirectives: false);
+
+		static void Load(object view, string xaml, Assembly rootAssembly, bool useDesignProperties, bool removeCodeDirectives)
 		{
 			rootAssembly ??= view.GetType().Assembly;
 
 			if (XamlParser.s_xmlnsPrefixes == null)
-				XamlParser.GatherXmlnsDefinitionAndXmlnsPrefixAttributes(rootAssembly);
-			if (!XamlParser.s_allowImplicitXmlns.TryGetValue(rootAssembly, out var allowImplicitXmlns))
-			{
-				allowImplicitXmlns = rootAssembly.CustomAttributes.Any(a =>
-				   		a.AttributeType.FullName == "Microsoft.Maui.Controls.Xaml.Internals.AllowImplicitXmlnsDeclarationAttribute"
-					&& (a.ConstructorArguments.Count == 0 || a.ConstructorArguments[0].Value is bool b && b));
-				XamlParser.s_allowImplicitXmlns.Add(rootAssembly, allowImplicitXmlns);
-			}
+				XamlParser.GatherXmlnsDefinitionAndXmlnsPrefixAttributes();
 
 			var nsmgr = new XmlNamespaceManager(new NameTable());
-			if (allowImplicitXmlns)
-			{
-				nsmgr.AddNamespace("", XamlParser.DefaultImplicitUri);
-				foreach (var xmlnsPrefix in XamlParser.s_xmlnsPrefixes)
-					nsmgr.AddNamespace(xmlnsPrefix.Prefix, xmlnsPrefix.XmlNamespace);
-			}
+			nsmgr.AddNamespace("", XamlParser.DefaultImplicitUri);
+			foreach (var xmlnsPrefix in XamlParser.s_xmlnsPrefixes)
+				nsmgr.AddNamespace(xmlnsPrefix.Prefix, xmlnsPrefix.XmlNamespace);
 			using (var textReader = new StringReader(xaml))
 			using (var reader = XmlReader.Create(textReader,
-										new XmlReaderSettings { ConformanceLevel = allowImplicitXmlns ? ConformanceLevel.Fragment : ConformanceLevel.Document },
+										new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment },
 										new XmlParserContext(nsmgr.NameTable, nsmgr, null, XmlSpace.None)))
 			{
 				while (reader.Read())
@@ -98,13 +96,14 @@ namespace Microsoft.Maui.Controls.Xaml
 
 					var rootnode = new RuntimeRootNode(new XmlType(reader.NamespaceURI, reader.Name, null), view, (IXmlNamespaceResolver)reader) { LineNumber = ((IXmlLineInfo)reader).LineNumber, LinePosition = ((IXmlLineInfo)reader).LinePosition };
 					XamlParser.ParseXaml(rootnode, reader);
+					if (removeCodeDirectives && xaml.IndexOf("Code", StringComparison.Ordinal) >= 0)
+						PruneIgnoredNodesVisitor.RemoveCodeDirectives(rootnode);
 					var doNotThrow = ResourceLoader.ExceptionHandler2 != null;
-					void ehandler(Exception e) => ResourceLoader.ExceptionHandler2?.Invoke((e, XamlFilePathAttribute.GetFilePathForObject(view)));
 					Visit(rootnode, new HydrationContext
 					{
 						RootElement = view,
 						RootAssembly = rootAssembly,
-						ExceptionHandler = doNotThrow ? ehandler : (Action<Exception>)null
+						ExceptionHandler = doNotThrow ? CreateExceptionHandler(view) : null
 					}, useDesignProperties);
 
 					VisualDiagnostics.OnChildAdded(null, view as Element);
@@ -161,8 +160,6 @@ namespace Microsoft.Maui.Controls.Xaml
 
 		public static IResourceDictionary LoadResources(string xaml, IResourcesProvider rootView)
 		{
-			void ehandler(Exception e) => ResourceLoader.ExceptionHandler2?.Invoke((e, XamlFilePathAttribute.GetFilePathForObject(rootView)));
-
 			using (var textReader = new StringReader(xaml))
 			using (var reader = XmlReader.Create(textReader))
 			{
@@ -188,7 +185,7 @@ namespace Microsoft.Maui.Controls.Xaml
 
 					var visitorContext = new HydrationContext
 					{
-						ExceptionHandler = ResourceLoader.ExceptionHandler2 != null ? ehandler : (Action<Exception>)null,
+						ExceptionHandler = ResourceLoader.ExceptionHandler2 != null ? CreateExceptionHandler(rootView) : null,
 					};
 					var cvv = new CreateValuesVisitor(visitorContext);
 					if (resources is ElementNode resourcesEN && (resourcesEN.XmlType.NamespaceUri != XamlParser.MauiUri || resourcesEN.XmlType.Name != nameof(ResourceDictionary)))
@@ -221,6 +218,9 @@ namespace Microsoft.Maui.Controls.Xaml
 			}
 			return null;
 		}
+
+		static Action<Exception> CreateExceptionHandler(object view)
+			=> e => ResourceLoader.ExceptionHandler2?.Invoke((e, XamlFilePathAttribute.GetFilePathForObject(view)));
 
 		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AppThemeBindingExtension))]
 		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ArrayExtension))]

@@ -104,12 +104,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var platformArgs = new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session);
 
-			if (HandleDragOver((View)_viewHandler.VirtualView, package, session.LocalDragSession, platformArgs))
+			var acceptedOperation = HandleDragOver((View)_viewHandler.VirtualView, package, session.LocalDragSession, platformArgs);
+			if (acceptedOperation != DataPackageOperation.None)
 			{
 				if (platformArgs.DropProposal is not null)
 					return platformArgs.DropProposal;
 
-				operation = UIDropOperation.Copy;
+				if ((acceptedOperation & DataPackageOperation.Copy) != 0)
+					operation = UIDropOperation.Copy;
+				else if ((acceptedOperation & DataPackageOperation.Move) != 0 && session.AllowsMoveOperation)
+					operation = UIDropOperation.Move;
 			}
 
 			return new UIDropProposal(operation);
@@ -268,27 +272,33 @@ namespace Microsoft.Maui.Controls.Platform
 				validTarget = validTarget || dragEventArgs.AcceptedOperation != DataPackageOperation.None;
 			}, element);
 
+			// The event args only reference the drag session weakly, so keep it alive while handlers can call GetPosition.
+			GC.KeepAlive(session);
+
 			return validTarget;
 		}
 
-		bool HandleDragOver(View element, DataPackage dataPackage, IUIDragSession session, PlatformDragEventArgs platformArgs)
+		DataPackageOperation HandleDragOver(View element, DataPackage dataPackage, IUIDragSession session, PlatformDragEventArgs platformArgs)
 		{
 			var viewHandlerRef = new WeakReference(_viewHandler);
-			var sessionRef = new WeakReference(session);
+			var sessionRef = session is null ? null : new WeakReference(session);
 
 			var dragEventArgs = new DragEventArgs(dataPackage, (relativeTo) => CalculatePosition(relativeTo, viewHandlerRef, sessionRef), platformArgs);
 
-			bool validTarget = false;
+			var acceptedOperation = DataPackageOperation.None;
 			SendEventArgs<DropGestureRecognizer>(rec =>
 			{
 				if (!rec.AllowDrop)
 					return;
 
 				rec.SendDragOver(dragEventArgs);
-				validTarget = validTarget || dragEventArgs.AcceptedOperation != DataPackageOperation.None;
+				acceptedOperation |= dragEventArgs.AcceptedOperation;
 			}, element);
 
-			return validTarget;
+			// The event args only reference the drag session weakly, so keep it alive while handlers can call GetPosition.
+			GC.KeepAlive(session);
+
+			return acceptedOperation;
 		}
 
 		void HandleDrop(View element, DataPackage datapackage, IUIDropSession session, PlatformDropEventArgs platformArgs)
@@ -308,18 +318,17 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				catch (Exception dropExc)
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<DropGestureRecognizer>()?.LogWarning(dropExc, "Error sending drop event");
+					MauiLogger<DropGestureRecognizer>.Log(LogLevel.Warning, dropExc, "Error sending drop event");
 				}
 			}, (View)element);
 		}
 
 		static internal Point? CalculatePosition(IElement relativeTo, WeakReference viewHandlerRef, WeakReference sessionRef)
 		{
-			if (sessionRef is null)
+			if (sessionRef?.Target is not IUIDragDropSession session)
 				return null;
 
 			var viewHandler = viewHandlerRef.Target as IPlatformViewHandler;
-			var session = sessionRef.Target as IUIDragDropSession;
 
 			var virtualView = viewHandler?.VirtualView;
 			var platformView = viewHandler?.PlatformView;

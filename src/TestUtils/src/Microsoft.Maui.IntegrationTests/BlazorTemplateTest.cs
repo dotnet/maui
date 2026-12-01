@@ -9,6 +9,99 @@ public class BlazorTemplateTest : BaseTemplateTests
 	public BlazorTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
 
 	[Fact]
+	public void PublishTrimmedRootComponentPreservesConstructor()
+	{
+		SetTestIdentifier();
+		var projectFile = Path.Combine(TestDirectory, "RootComponentTrimming.csproj");
+		var publishDirectory = Path.Combine(TestDirectory, "publish");
+		File.WriteAllText(projectFile, $$"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <OutputType>Exe</OutputType>
+			    <TargetFramework>{{DotNetCurrent}}</TargetFramework>
+			    <PublishTrimmed>true</PublishTrimmed>
+			    <TrimMode>full</TrimMode>
+			    <SelfContained>true</SelfContained>
+			    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="{{MauiPackageVersion}}" />
+			    <PackageReference Include="Microsoft.Maui.Controls" Version="{{MauiPackageVersion}}" />
+			  </ItemGroup>
+			</Project>
+			""");
+		File.WriteAllText(Path.Combine(TestDirectory, "Program.cs"), """
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Components;
+			using Microsoft.AspNetCore.Components.WebView.Maui;
+
+			var root = new RootComponent { ComponentType = typeof(TestComponent), Selector = "#app" };
+			if (CreateComponent(root.ComponentType) is not TestComponent)
+			    throw new InvalidOperationException("Root component activation failed.");
+
+			static object CreateComponent([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+			    => Activator.CreateInstance(type);
+
+			public sealed class TestComponent : IComponent
+			{
+			    public TestComponent() { }
+			    public void Attach(RenderHandle renderHandle) { }
+			    public Task SetParametersAsync(ParameterView parameters) => Task.CompletedTask;
+			}
+			""");
+
+		var buildProps = BuildProps;
+		buildProps.Add($"PublishDir=\"{publishDirectory}\"");
+		var binlog = Path.Combine(TestDirectory, "publish.binlog");
+		Assert.True(DotnetInternal.Publish(projectFile, "Release", properties: buildProps,
+			runtimeIdentifier: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,
+			binlogPath: binlog, output: _output), "Root component test app failed to publish with full trimming.");
+		BuildWarningsUtilities.ReadNativeAOTWarningsFromBinLog(binlog).AssertNoWarnings();
+		Assert.True(DotnetInternal.Run("exec", $"\"{Path.Combine(publishDirectory, "RootComponentTrimming.dll")}\"", output: _output),
+			"The trimmed root component constructor was not preserved.");
+	}
+
+	[Theory]
+	[InlineData("maui-blazor", "", true)]
+	[InlineData("maui-blazor", "--empty", false)]
+	[InlineData("maui-blazor", "--Empty", false)]
+	[InlineData("maui-blazor", "--empty false --Empty false", true)]
+	[InlineData("maui-blazor-web", "", true)]
+	[InlineData("maui-blazor-web", "--empty", false)]
+	[InlineData("maui-blazor-web", "--Empty", false)]
+	[InlineData("maui-blazor-web", "--empty false --Empty false", true)]
+	public void NewBlazorTemplateUsesCurrentFramework(string templateShortName, string arguments, bool includesSampleContent)
+	{
+		SetTestIdentifier(templateShortName, arguments);
+
+		// Do not specify a framework: the legacy option must not select an older template.
+		Assert.True(DotnetInternal.New(templateShortName, outputDirectory: TestDirectory, additionalDotNetNewParams: arguments, output: _output),
+			$"Unable to create template {templateShortName}. Check test output for errors.");
+
+		var projectFiles = Directory.GetFiles(TestDirectory, "*.csproj", SearchOption.AllDirectories);
+		Assert.NotEmpty(projectFiles);
+		foreach (var projectFile in projectFiles)
+		{
+			var frameworks = XDocument.Load(projectFile).Descendants()
+				.Where(element => element.Name.LocalName is "TargetFramework" or "TargetFrameworks")
+				.SelectMany(element => element.Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
+				.Where(framework => !framework.StartsWith("$(", StringComparison.Ordinal))
+				.ToArray();
+			Assert.NotEmpty(frameworks);
+			Assert.All(frameworks, framework => Assert.True(
+				framework == DotNetCurrent || framework.StartsWith($"{DotNetCurrent}-", StringComparison.Ordinal),
+				$"Expected {projectFile} to target {DotNetCurrent}, but found {framework}."));
+		}
+
+		foreach (var sampleFile in new[] { "Counter.razor", "Weather.razor", "NavMenu.razor" })
+		{
+			Assert.Equal(includesSampleContent, Directory.GetFiles(TestDirectory, sampleFile, SearchOption.AllDirectories).Length > 0);
+		}
+	}
+
+	[Fact]
 	public void NewMauiBlazorWebSolutionIncludesGitIgnore()
 	{
 		SetTestIdentifier();
@@ -107,6 +200,14 @@ public class BlazorTemplateTest : BaseTemplateTests
 	[InlineData(DotNetCurrent, "Debug", "--interactivity Server --use-program-main", false, "")]
 	[InlineData(DotNetCurrent, "Release", "--interactivity Auto --use-program-main", false, "TrimMode=partial")]
 
+	// Global interactivity (--all-interactive) — re-enabled by removing the InteractivityLocation
+	// workaround. Only valid when interactivity != None. Exercises the root render mode plus the
+	// Layout -> Web.Client rename and @using ...Web.Client.Layout import for WASM/Auto at root.
+	[InlineData(DotNetCurrent, "Debug", "--interactivity Server --all-interactive", false, "")]
+	[InlineData(DotNetCurrent, "Release", "--interactivity WebAssembly --all-interactive", false, "TrimMode=partial")]
+	[InlineData(DotNetCurrent, "Release", "--interactivity Auto --all-interactive", false, "TrimMode=partial")]
+	[InlineData(DotNetCurrent, "Debug", "--interactivity Auto --all-interactive --use-program-main", false, "")]
+
 	// Then, some scenarios with tricky names in Debug builds only
 	// This doesn't work on Android in Release, so we skip that for now
 	// See https://github.com/dotnet/android/issues/9107
@@ -154,6 +255,66 @@ public class BlazorTemplateTest : BaseTemplateTests
 		_output.WriteLine($"Building .NET MAUI app: {mauiAppProjectFile} props: {buildProps}");
 		Assert.True(DotnetInternal.Build(mauiAppProjectFile, config, target: "", properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(mauiAppProjectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	/// <summary>
+	/// Regression guard for the net11 removal of the InteractivityLocation workaround: with the
+	/// default (per-page) interactivity, the SHARED component that the Hybrid app consumes must
+	/// carry an @rendermode directive (a no-op in the MAUI BlazorWebView thanks to
+	/// https://github.com/dotnet/aspnetcore/pull/65876), and the Web app root must stay static.
+	/// A plain build cannot catch this — the old constant-based workaround built fine and only
+	/// failed at runtime — so we assert the generated content directly.
+	/// </summary>
+	[Fact]
+	public void MauiBlazorWebPerPageEmitsRenderModeOnSharedComponent()
+	{
+		SetTestIdentifier("MauiBlazorWeb_PerPageInteractivity");
+		const string templateShortName = "maui-blazor-web";
+
+		var projectDir = TestDirectory;
+		// Pin the interactivity platform (Server) so the test stays focused on the *location*
+		// behavior and is robust if the template's default platform ever changes. The per-page
+		// location itself is intentionally left to the template default (which this PR guards).
+		Assert.True(DotnetInternal.New(templateShortName, outputDirectory: projectDir, framework: DotNetCurrent, additionalDotNetNewParams: "--interactivity Server", output: _output),
+			$"Unable to create {templateShortName}. Check test output for errors.");
+
+		var name = Path.GetFileName(projectDir);
+		var counter = File.ReadAllText(Path.Combine(projectDir, $"{name}.Shared", "Pages", "Counter.razor"));
+		var app = File.ReadAllText(Path.Combine(projectDir, $"{name}.Web", "Components", "App.razor"));
+
+		// The shared Counter carries a per-page render mode; the Web app root stays static.
+		Assert.Contains("@rendermode InteractiveServer", counter, StringComparison.Ordinal);
+		Assert.DoesNotContain("<Routes @rendermode", app, StringComparison.Ordinal);
+
+		_output.WriteLine("✅ Per-page emits @rendermode on the shared Counter; the Web app root is static.");
+	}
+
+	/// <summary>
+	/// Complementary guard to <see cref="MauiBlazorWebPerPageEmitsRenderModeOnSharedComponent"/>:
+	/// with --all-interactive (global), the interactive render mode is applied at the Web app root
+	/// (&lt;Routes&gt;) and the shared component no longer carries a per-page @rendermode directive.
+	/// </summary>
+	[Fact]
+	public void MauiBlazorWebGlobalEmitsRenderModeAtRoot()
+	{
+		SetTestIdentifier("MauiBlazorWeb_GlobalInteractivity");
+		const string templateShortName = "maui-blazor-web";
+
+		var projectDir = TestDirectory;
+		// Pin the interactivity platform (Server) alongside --all-interactive so the test stays
+		// focused on the *location* behavior and is robust to future default-platform changes.
+		Assert.True(DotnetInternal.New(templateShortName, outputDirectory: projectDir, framework: DotNetCurrent, additionalDotNetNewParams: "--interactivity Server --all-interactive", output: _output),
+			$"Unable to create {templateShortName} with --all-interactive. Check test output for errors.");
+
+		var name = Path.GetFileName(projectDir);
+		var counter = File.ReadAllText(Path.Combine(projectDir, $"{name}.Shared", "Pages", "Counter.razor"));
+		var app = File.ReadAllText(Path.Combine(projectDir, $"{name}.Web", "Components", "App.razor"));
+
+		// The render mode moves to the app root; the shared Counter has no per-page directive.
+		Assert.DoesNotContain("@rendermode", counter, StringComparison.Ordinal);
+		Assert.Contains("<Routes @rendermode=\"InteractiveServer\" />", app, StringComparison.Ordinal);
+
+		_output.WriteLine("✅ --all-interactive emits @rendermode at the Web app root; the shared Counter is static.");
 	}
 
 	/// <summary>
@@ -222,11 +383,11 @@ public class BlazorTemplateTest : BaseTemplateTests
 
 		// Assert: No precompressed files should be in the MAUI APK
 		// These files bloat the app bundle since Blazor Hybrid serves assets locally
-		Assert.True(gzFiles.Length == 0, 
+		Assert.True(gzFiles.Length == 0,
 			$"APK should not contain .gz files but found {gzFiles.Length}. " +
 			$"See https://github.com/dotnet/maui/issues/33773. Files: {string.Join(", ", gzFiles.Select(f => Path.GetFileName(f)))}");
-		
-		Assert.True(brFiles.Length == 0, 
+
+		Assert.True(brFiles.Length == 0,
 			$"APK should not contain .br files but found {brFiles.Length}. " +
 			$"See https://github.com/dotnet/maui/issues/33773. Files: {string.Join(", ", brFiles.Select(f => Path.GetFileName(f)))}");
 
@@ -237,10 +398,10 @@ public class BlazorTemplateTest : BaseTemplateTests
 		// Check that our test file exists (uncompressed)
 		var sharedContentDir = Directory.GetDirectories(Path.Combine(wwwrootDir, "_content"), "*Shared*", SearchOption.TopDirectoryOnly);
 		Assert.True(sharedContentDir.Length > 0, "Shared RCL content directory should exist in APK");
-		
+
 		var testJsInApk = Path.Combine(sharedContentDir[0], "test-compression.js");
 		Assert.True(File.Exists(testJsInApk), $"Test JS file should exist uncompressed at {testJsInApk}");
-		
+
 		_output.WriteLine("✅ APK correctly contains no precompressed .gz/.br files from RCL");
 	}
 
@@ -302,11 +463,11 @@ public class BlazorTemplateTest : BaseTemplateTests
 		}
 
 		// Assert: Web app SHOULD have precompressed files for HTTP serving
-		Assert.True(gzFiles.Length > 0, 
+		Assert.True(gzFiles.Length > 0,
 			"Web app publish output should contain .gz files for HTTP compression. " +
 			"If this fails, the compression system may be broken.");
-		
-		Assert.True(brFiles.Length > 0, 
+
+		Assert.True(brFiles.Length > 0,
 			"Web app publish output should contain .br files for HTTP compression. " +
 			"If this fails, the compression system may be broken.");
 
@@ -315,9 +476,9 @@ public class BlazorTemplateTest : BaseTemplateTests
 		var testJsGz = Directory.GetFiles(sharedContentDir, "test-compression.js.gz", SearchOption.AllDirectories);
 		var testJsBr = Directory.GetFiles(sharedContentDir, "test-compression.js.br", SearchOption.AllDirectories);
 
-		Assert.True(testJsGz.Length > 0, 
+		Assert.True(testJsGz.Length > 0,
 			"Test JS file should have a .gz compressed version in web publish output");
-		Assert.True(testJsBr.Length > 0, 
+		Assert.True(testJsBr.Length > 0,
 			"Test JS file should have a .br compressed version in web publish output");
 
 		_output.WriteLine("✅ Web app correctly contains precompressed .gz/.br files from RCL");

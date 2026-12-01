@@ -2,11 +2,9 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Devices;
 
-// NOTE: warning disabled for netstandard projects
-#pragma warning disable 0436
 using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute;
-#pragma warning restore 0436
 
 namespace Microsoft.Maui.Controls
 {
@@ -49,12 +47,13 @@ namespace Microsoft.Maui.Controls
 
 		public virtual void Subscribe(TSource source, TEventHandler handler)
 		{
-			_source = new WeakReference<TSource>(source);
-			_handler = new WeakReference<TEventHandler>(handler);
+			WeakReferenceExtensions.SetWeakTarget(ref _source, source);
+			WeakReferenceExtensions.SetWeakTarget(ref _handler, handler);
 		}
 
 		public virtual void Unsubscribe()
 		{
+			// This can run from an owner's finalizer after the weak-reference handles have been finalized.
 			_source = null;
 			_handler = null;
 		}
@@ -255,6 +254,91 @@ namespace Microsoft.Maui.Controls
 
 				if (s is PathGeometry pathGeometry)
 					pathGeometry.InvalidatePathGeometryRequested -= OnGeometryChanged;
+			}
+
+			base.Unsubscribe();
+		}
+	}
+
+	/// <summary>
+	/// A "proxy" class for subscribing IDeviceDisplay.MainDisplayInfoChanged via WeakReference.
+	/// Don't call Unsubscribe() from a finalizer: removing the last handler stops the platform display listeners.
+	/// A proxy whose handler was collected unsubscribes on the next display change.
+	/// </summary>
+	class WeakDisplayInfoChangedProxy : WeakEventProxy<IDeviceDisplay, EventHandler<DisplayInfoChangedEventArgs>>
+	{
+		void OnMainDisplayInfoChanged(object? sender, DisplayInfoChangedEventArgs e)
+		{
+			if (TryGetHandler(out var handler))
+			{
+				handler(sender, e);
+			}
+			else
+			{
+				Unsubscribe();
+			}
+		}
+
+		public override void Subscribe(IDeviceDisplay source, EventHandler<DisplayInfoChangedEventArgs> handler)
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+
+			source.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
+			base.Subscribe(source, handler);
+		}
+
+		public override void Unsubscribe()
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+			base.Unsubscribe();
+		}
+	}
+
+	class WeakBrushChangedProxy : WeakEventProxy<Brush, EventHandler>
+	{
+		void OnBrushChanged(object? sender, EventArgs e)
+		{
+			if (TryGetHandler(out var handler))
+			{
+				handler(sender, e);
+			}
+			else
+			{
+				Unsubscribe();
+			}
+		}
+
+		public override void Subscribe(Brush source, EventHandler handler)
+		{
+			if (TryGetSource(out var s))
+			{
+				s.PropertyChanged -= OnBrushChanged;
+
+				if (s is GradientBrush g)
+					g.InvalidateGradientBrushRequested -= OnBrushChanged;
+			}
+
+			source.PropertyChanged += OnBrushChanged;
+			if (source is GradientBrush gradientBrush)
+				gradientBrush.InvalidateGradientBrushRequested += OnBrushChanged;
+
+			base.Subscribe(source, handler);
+		}
+
+		public override void Unsubscribe()
+		{
+			if (TryGetSource(out var s))
+			{
+				s.PropertyChanged -= OnBrushChanged;
+
+				if (s is GradientBrush g)
+					g.InvalidateGradientBrushRequested -= OnBrushChanged;
 			}
 
 			base.Unsubscribe();

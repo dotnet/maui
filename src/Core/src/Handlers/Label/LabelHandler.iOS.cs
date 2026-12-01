@@ -78,8 +78,11 @@ namespace Microsoft.Maui.Handlers
 		{
 			handler.PlatformView?.UpdateTextPlainText(label);
 
-			// Any text update requires that we update any attributed string formatting
-			MapFormatting(handler, label);
+			if (!handler.IsConnectingHandler())
+			{
+				// Text changes can replace the attributed string, so reapply its formatting.
+				MapFormatting(handler, label);
+			}
 		}
 
 		public static void MapTextColor(ILabelHandler handler, ILabel label)
@@ -110,6 +113,11 @@ namespace Microsoft.Maui.Handlers
 		public static void MapTextDecorations(ILabelHandler handler, ILabel label)
 		{
 			handler.PlatformView?.UpdateTextDecorations(label);
+		}
+
+		public static void MapIsTextSelectable(ILabelHandler handler, ILabel label)
+		{
+			handler.PlatformView?.UpdateIsTextSelectable(label);
 		}
 
 		public static void MapFont(ILabelHandler handler, ILabel label)

@@ -6,9 +6,7 @@ using PlatformView = UIKit.UIDatePicker;
 using PlatformView = Microsoft.Maui.Platform.MauiTimePicker;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TimePicker;
-#elif TIZEN
-using PlatformView = Tizen.UIExtensions.NUI.Entry;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID && !TIZEN)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -30,7 +28,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITimePicker.TextColor)] = MapTextColor,
 			[nameof(ITimePicker.Time)] = MapTime,
 			[nameof(ITimePicker.IsOpen)] = MapIsOpen,
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<ITimePicker, ITimePickerHandler> CommandMapper = new(ViewCommandMapper)
 		{

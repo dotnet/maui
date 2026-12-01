@@ -78,8 +78,22 @@ namespace Microsoft.Maui.Platform
 			platformButton.SetAttributedTitle(mutable, UIControlState.Normal);
 		}
 
-		// TODO: Make this public in .NET 11
-		internal static void UpdateBackground(this UIButton platformButton, Graphics.Paint? paint)
+		static void UpdateAttributedTitleFont(UIButton platformButton, UIFont font)
+		{
+			var attributedTitle = platformButton.GetAttributedTitle(UIControlState.Normal);
+			if (attributedTitle is null || attributedTitle.Length == 0)
+				return;
+
+			var mutable = new NSMutableAttributedString(attributedTitle);
+			mutable.AddAttribute(UIStringAttributeKey.Font, font, new NSRange(0, mutable.Length));
+
+			platformButton.SetAttributedTitle(mutable, UIControlState.Normal);
+		}
+
+		public static void UpdateBackground(this UIButton platformButton, Graphics.Paint? paint)
+			=> UpdateBackground(platformButton, paint, null);
+
+		internal static void UpdateBackground(this UIButton platformButton, Graphics.Paint? paint, IButtonStroke? stroke)
 		{
 			// Remove previous background gradient layer if any.
 			// Safe to call unconditionally even when Window is null (initial-render path): at that
@@ -103,7 +117,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// Delegate to the standard view background update
-			ViewExtensions.UpdateBackground(platformButton, paint);
+			ViewExtensions.UpdateBackground(platformButton, paint, stroke);
 		}
 
 		public static void UpdateCharacterSpacing(this UIButton platformButton, ITextStyle textStyle)
@@ -118,6 +132,9 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateFont(this UIButton platformButton, ITextStyle textStyle, IFontManager fontManager)
 		{
 			platformButton.TitleLabel.UpdateFont(textStyle, fontManager, UIFont.ButtonFontSize);
+
+			// UIButton renders the attributed title (set by CharacterSpacing) instead of TitleLabel.Font
+			UpdateAttributedTitleFont(platformButton, platformButton.TitleLabel.Font);
 		}
 
 		public static void UpdatePadding(this UIButton platformButton, IButton button, Thickness? defaultPadding = null) =>

@@ -3,16 +3,21 @@ trigger:
   branches:
     include:
     - main
+    - net11
     - net*.0
     - release/*
     - inflight/*
+    - candidate/*
   paths:
     include:
     - '*'
+    - .github/skills/run-device-tests/scripts/**
+    - .github/skills/run-integration-tests/scripts/**
+    - .github/scripts/shared/**
     exclude:
     - '**.md'
     - eng/Version.Details.xml
-    - .github/**
+    - .github
     - docs/*
     - LICENSE.TXT
     - PATENTS.TXT
@@ -21,17 +26,23 @@ trigger:
 pr:
   branches:
     include:
+    - automation/release/*
     - main
+    - net11
     - net*.0
     - release/*
     - inflight/*
+    - candidate/*
   paths:
     include:
     - '*'
+    - .github/skills/run-device-tests/scripts/**
+    - .github/skills/run-integration-tests/scripts/**
+    - .github/scripts/shared/**
     exclude:
     - '**.md'
     - eng/Version.Details.xml
-    - .github/**
+    - .github
     - docs/*
     - LICENSE.TXT
     - PATENTS.TXT
@@ -59,8 +70,9 @@ parameters:
     os: Windows
     buildScript: $(_buildScript)
     sln: '$(Build.SourcesDirectory)/Microsoft.Maui.sln'
-  - name: Azure Pipelines
-    vmImage: $(HostedMacImage)
+  - name: AcesShared
+    demands:
+        - ImageOverride -equals $(AcesMacImageOverride)
     os: macOS
     buildScript: $(_buildScriptMacOS)
     sln: '$(Build.SourcesDirectory)/Microsoft.Maui-mac.slnf'
@@ -76,7 +88,7 @@ parameters:
     sln: '$(Build.SourcesDirectory)/Microsoft.Maui.sln'
   - name: AcesShared
     demands:
-        - ImageOverride -equals ACES_VM_SharedPool_Tahoe
+        - ImageOverride -equals $(AcesMacImageOverride)
     os: macOS
     buildScript: $(_buildScriptMacOS)
     sln: '$(Build.SourcesDirectory)/Microsoft.Maui-mac.slnf'
@@ -95,17 +107,20 @@ parameters:
         - ImageOverride -equals 1es-windows-2022-open
       os: windows
 
+# Apple compilation jobs require the Xcode 27 Aces image.
 - name: MacOSPool
   type: object
   default:
     internal:
-      name: Azure Pipelines
-      vmImage: $(HostedMacImage)
+      name: AcesShared
+      demands:
+        - ImageOverride -equals $(AcesMacImageOverride)
+      os: macOS
       label: macOS
     public:
       name: AcesShared
       demands:
-        - ImageOverride -equals ACES_VM_SharedPool_Tahoe
+        - ImageOverride -equals $(AcesMacImageOverride)
       label: macOS
 
 - name: AndroidPoolLinux
@@ -115,38 +130,39 @@ parameters:
     demands:
       - ImageOverride -equals 1ESPT-Ubuntu22.04
 
+# The .NET 11 iOS compatibility workload recommends Xcode 27.0.
+- name: previousXcodeVersion
+  type: string
+  default: '27.0'
 
 # Condition for MacOSPool comparison lanes (non-ARM64)
-# Runs on: (non-PR on main/net*.0/release/*/inflight/*) OR (PR targeting net*.0/release/*/inflight/*)
+# Additional comparison lanes remain disabled; the build, pack and ARM64
+# integration lanes provide public macOS coverage.
+# Original condition: or(and(ne(variables['Build.Reason'], 'PullRequest'), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), and(startsWith(variables['Build.SourceBranch'], 'refs/heads/net'), endsWith(variables['Build.SourceBranch'], '.0')), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/inflight/'))), and(eq(variables['Build.Reason'], 'PullRequest'), or(and(startsWith(variables['System.PullRequest.TargetBranch'], 'net'), endsWith(variables['System.PullRequest.TargetBranch'], '.0')), startsWith(variables['System.PullRequest.TargetBranch'], 'release/'), startsWith(variables['System.PullRequest.TargetBranch'], 'inflight/'))))
 - name: macOSPoolLaneCondition
   type: string
-  default: or(and(ne(variables['Build.Reason'], 'PullRequest'), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), and(startsWith(variables['Build.SourceBranch'], 'refs/heads/net'), endsWith(variables['Build.SourceBranch'], '.0')), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/inflight/'))), and(eq(variables['Build.Reason'], 'PullRequest'), or(and(startsWith(variables['System.PullRequest.TargetBranch'], 'net'), endsWith(variables['System.PullRequest.TargetBranch'], '.0')), startsWith(variables['System.PullRequest.TargetBranch'], 'release/'), startsWith(variables['System.PullRequest.TargetBranch'], 'inflight/'))))
+  default: false
 
 stages:
 
-- template: /eng/pipelines/arcade/stage-helix-tests.yml@self
+- template: /eng/pipelines/arcade/stage-unit-tests.yml@self
   parameters:
-    ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
-      helixPool: ${{ parameters.WindowsPool.public }}
-      runAsPublic: true
-      helixInternal: 'False'
-    ${{ else }}:
-      helixPool: ${{ parameters.WindowsPool.internal }}
-      runAsPublic: false
-      helixInternal: 'True'
-      HelixAccessToken: $(HelixApiAccessToken)
-    prepareSteps:
-    - template: /eng/pipelines/common/provision.yml@self
-      parameters:
-        checkoutDirectory: '$(System.DefaultWorkingDirectory)'
-        skipJdk: false
-        skipAndroidCommonSdks: false
-        skipAndroidPlatformApis: false
-        onlyAndroidPlatformDefaultApis: true
-        skipAndroidEmulatorImages: true
-        skipAndroidCreateAvds: true
-        skipProvisioning: true
-        skipXcode: false
+    buildConfigurations: ${{ parameters.BuildConfigurations }}
+    jobMatrix:
+    - name: windows
+      displayName: Windows unit tests
+      testOS: windows
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.WindowsPool.public }}
+      ${{ else }}:
+        pool: ${{ parameters.WindowsPool.internal }}
+    - name: macos
+      displayName: macOS unit tests
+      testOS: macos
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:
+        pool: ${{ parameters.MacOSPool.internal }}
 
 - template: /eng/pipelines/arcade/stage-pack.yml@self
   parameters:
@@ -192,6 +208,7 @@ stages:
         skipAndroidCreateAvds: true
         skipProvisioning: true
         skipXcode: false
+
 
 - template: /eng/pipelines/arcade/stage-integration-tests.yml@self
   parameters:
@@ -246,6 +263,15 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 240
       testCategory: Build
+      testFilter: 'Category=Build&DisplayName!~net11.0'
+    - name: mac_buildtemplate_previous_tests
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 240
+      testCategory: Build
+      testFilter: 'Category=Build&DisplayName~net11.0'
 
     - name: win_blazortemplate_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
@@ -281,7 +307,13 @@ stages:
       timeout: 120
       testCategory: MultiProject
 
-    # TODO: macOSTemplates category
+    - name: mac_mactemplate_tests
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 240
+      testCategory: macOSTemplates
 
     - name: win_aot_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
@@ -299,69 +331,66 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 240
       testCategory: AOT
-
-    - name: linux_runandroid_tests
+      testFilter: 'Category=AOT&DisplayName!~net11.0'
+    - name: mac_aot_previous_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
-        pool: ${{ parameters.AndroidPoolLinux }}
-      ${{ else }}:  
-        pool: ${{ parameters.AndroidPoolLinux }}
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 240
+      testCategory: AOT
+      testFilter: 'Category=AOT&DisplayName~net11.0'
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
+
+    # Android template integration tests (maui + maui-blazor build/install/run on emulator).
+    # Runs the Android templates with their default BuildProps across the supported .NET
+    # versions (net11/net12); the lane doesn't pin UseMonoRuntime, so it exercises whatever
+    # the template default runtime is for each version rather than asserting a specific runtime.
+    - name: linux_runandroid_tests
+      pool: ${{ parameters.AndroidPoolLinux }}
       timeout: 240
       testCategory: RunOnAndroid
 
-    # RunOniOS - Individual test methods run in parallel
-    # ARM64 (Apple Silicon) lanes - using MacOSPoolArm64
-    - name: mac_runios_maui_debug_arm64
+    # DotNetPrevious iOS template tests
+    - name: mac_runios_previous_maui_debug_arm64
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiDebug
+      testName: RunOniOS_Previous_MauiDebug
       arch: ARM64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
-    - name: mac_runios_maui_release_arm64
+    - name: mac_runios_previous_maui_release_arm64
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiRelease
+      testName: RunOniOS_Previous_MauiRelease
       arch: ARM64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
-    - name: mac_runios_maui_trim_arm64
+    - name: mac_runios_previous_blazor_debug_arm64
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiReleaseTrimFull
+      testName: RunOniOS_Previous_BlazorDebug
       arch: ARM64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
-    - name: mac_runios_blazor_debug_arm64
+    - name: mac_runios_previous_blazor_release_arm64
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_BlazorDebug
+      testName: RunOniOS_Previous_BlazorRelease
       arch: ARM64
-
-    - name: mac_runios_blazor_release_arm64
-      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
-        pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
-        pool: ${{ parameters.MacOSPool.internal }}
-      timeout: 45
-      testName: RunOniOS_BlazorRelease
-      arch: ARM64
-
-    # TODO: Re-enable once ASP.NET Core fixes trimmer warning IL2111 with Blazor Router.NotFoundPage
-    # Issue: https://github.com/dotnet/aspnetcore/issues/63951
-    # - name: mac_runios_blazor_trim_arm64
-    #   pool: ${{ parameters.MacOSPoolArm64 }}
-    #   timeout: 45
-    #   testName: RunOniOS_BlazorReleaseTrimFull
-    #   arch: ARM64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
     - name: mac_runios_nativeaot_arm64
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
@@ -372,64 +401,94 @@ stages:
       testName: RunOniOS_MauiNativeAOT
       arch: ARM64
 
+    # CoreCLR test variants - ARM64 (Apple Silicon) lanes
+    - name: mac_runios_maui_debug_coreclr_arm64
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:  
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 45
+      testName: RunOniOS_MauiDebug_CoreCLR
+      arch: ARM64
+
+    - name: mac_runios_maui_release_coreclr_arm64
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:  
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 45
+      testName: RunOniOS_MauiRelease_CoreCLR
+      arch: ARM64
+
+    - name: mac_runios_maui_trim_coreclr_arm64
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:  
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 45
+      testName: RunOniOS_MauiReleaseTrimFull_CoreCLR
+      arch: ARM64
+
+    - name: mac_runios_blazor_debug_coreclr_arm64
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:  
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 45
+      testName: RunOniOS_BlazorDebug_CoreCLR
+      arch: ARM64
+
+    - name: mac_runios_blazor_release_coreclr_arm64
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.MacOSPool.public }}
+      ${{ else }}:  
+        pool: ${{ parameters.MacOSPool.internal }}
+      timeout: 45
+      testName: RunOniOS_BlazorRelease_CoreCLR
+      arch: ARM64
+
     # MacOSPool lanes - comparison with ARM64 pool
     # Only run on: (non-PR on main/net*.0/release/*/inflight/*) OR (PR targeting net*.0/release/*/inflight/*)
-    - name: mac_runios_maui_debug
+    - name: mac_runios_previous_maui_debug
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiDebug
+      testName: RunOniOS_Previous_MauiDebug
       arch: x64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
 
-    - name: mac_runios_maui_release
+    - name: mac_runios_previous_maui_release
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiRelease
+      testName: RunOniOS_Previous_MauiRelease
       arch: x64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
 
-    - name: mac_runios_maui_trim
+    - name: mac_runios_previous_blazor_debug
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_MauiReleaseTrimFull
+      testName: RunOniOS_Previous_BlazorDebug
       arch: x64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
 
-    - name: mac_runios_blazor_debug
+    - name: mac_runios_previous_blazor_release
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
+      ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
-      testName: RunOniOS_BlazorDebug
+      testName: RunOniOS_Previous_BlazorRelease
       arch: x64
-      condition: ${{ parameters.macOSPoolLaneCondition }}
-
-    - name: mac_runios_blazor_release
-      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
-        pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
-        pool: ${{ parameters.MacOSPool.internal }}
-      timeout: 45
-      testName: RunOniOS_BlazorRelease
-      arch: x64
-      condition: ${{ parameters.macOSPoolLaneCondition }}
-
-    - name: mac_runios_nativeaot
-      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
-        pool: ${{ parameters.MacOSPool.public }}
-      ${{ else }}:  
-        pool: ${{ parameters.MacOSPool.internal }}
-      timeout: 45
-      testName: RunOniOS_MauiNativeAOT
-      arch: x64
+      xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}

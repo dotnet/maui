@@ -408,6 +408,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedStyleTriggersHaveIndependentSpecificity()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Triggers = {
+					new Trigger(typeof(Label)) {
+						Property = VisualElement.IsEnabledProperty,
+						Value = false,
+						Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = 2d } },
+					},
+					new Trigger(typeof(Label)) {
+						Property = VisualElement.IsVisibleProperty,
+						Value = false,
+						Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = 3d } },
+					},
+				}
+			};
+			var first = new Label { IsEnabled = false, IsVisible = false };
+			var second = new Label();
+			Assert.Null(first._triggerSpecificity);
+			Assert.Null(second._triggerSpecificity);
+
+			first.Style = second.Style = style;
+			Assert.Equal(2, first._triggerSpecificity.Count);
+			Assert.Equal(2, second._triggerSpecificity.Count);
+			Assert.NotSame(first._triggerSpecificity, second._triggerSpecificity);
+			Assert.Equal(3d, first.Scale);
+			Assert.Equal(1d, second.Scale);
+
+			second.IsEnabled = false;
+			Assert.Equal(2d, second.Scale);
+			Assert.Equal(3d, first.Scale);
+			first.IsVisible = true;
+			Assert.Equal(2d, first.Scale);
+
+			first.Style = null;
+			Assert.Empty(first._triggerSpecificity);
+			Assert.Equal(1d, first.Scale);
+			Assert.Equal(2, second._triggerSpecificity.Count);
+			Assert.Equal(2d, second.Scale);
+
+			first.Style = style;
+			Assert.Equal(2d, first.Scale);
+			Assert.Equal(2d, second.Scale);
+		}
+
+		[Fact]
 		//https://bugzilla.xamarin.com/show_bug.cgi?id=28556
 		public void TriggersAppliedAfterSetters()
 		{
@@ -577,6 +624,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			Assert.Equal("Foo", ((Label)view.Content).Text);
 			Assert.Equal(Colors.Red, ((Label)view.Content).TextColor);
+		}
+
+		[Fact]
+		public void PageImplicitStyleWinsOverApplicationImplicitStyleWhenSetAsMainPage()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = { new Setter { Property = Button.BackgroundColorProperty, Value = Colors.Blue } }
+			});
+			Application.Current = app;
+
+			var button = new Button();
+			var page = new ContentPage
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Button))
+					{
+						Setters = { new Setter { Property = Button.BorderColorProperty, Value = Colors.Red } }
+					}
+				},
+				Content = button
+			};
+			Assert.Equal(Colors.Red, button.BorderColor);
+
+#pragma warning disable CS0618 // Type or member is obsolete
+			app.MainPage = page;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Null(button.BackgroundColor);
 		}
 
 		[Fact]
@@ -1202,5 +1281,521 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Label.TextProperty.DefaultValue, label.Text);
 
 		}
+
+		[Fact]
+		public void InvalidateStyleReappliesMutatedSetter()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = {
+					new Setter { Property = Label.TextProperty, Value = "original" },
+				}
+			};
+
+			var label = new Label { Style = style };
+			Assert.Equal("original", label.Text);
+
+			// Mutate the setter in-place — the label should NOT update yet
+			style.Setters[0].Value = "mutated";
+			Assert.Equal("original", label.Text);
+
+			// After InvalidateStyle, the new value should be applied
+			label.InvalidateStyle();
+			Assert.Equal("mutated", label.Text);
+		}
+
+		[Fact]
+		public void InvalidateStyleReappliesMultipleSetters()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = {
+					new Setter { Property = Label.TextProperty, Value = "text" },
+					new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red },
+				}
+			};
+
+			var label = new Label { Style = style };
+			Assert.Equal("text", label.Text);
+			Assert.Equal(Colors.Red, label.BackgroundColor);
+
+			style.Setters[0].Value = "updated";
+			style.Setters[1].Value = Colors.Blue;
+
+			label.InvalidateStyle();
+			Assert.Equal("updated", label.Text);
+			Assert.Equal(Colors.Blue, label.BackgroundColor);
+		}
+
+		[Fact]
+		public void InvalidateStyleWithNoStyleDoesNotThrow()
+		{
+			var label = new Label();
+			var exception = Record.Exception(() => label.InvalidateStyle());
+			Assert.Null(exception);
+		}
+
+		#region Lazy/Trimmable Style Tests
+
+		[Fact]
+		public void LazyStyleIsNotInitializedUntilApplied()
+		{
+			bool initializerCalled = false;
+			var style = new Style(typeof(Label))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					initializerCalled = true;
+					if (target is not Label)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "lazy" });
+					return true;
+				}
+			};
+
+			Assert.False(initializerCalled);
+
+			var label = new Label { Style = style };
+
+			Assert.True(initializerCalled);
+			Assert.Equal("lazy", label.Text);
+		}
+
+		[Fact]
+		public void LazyStyleSettersAreAppliedCorrectly()
+		{
+			var style = new Style(typeof(Label))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Label)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "test" });
+					s.Setters.Add(new Setter { Property = Label.TextColorProperty, Value = Colors.Red });
+					return true;
+				}
+			};
+
+			var label = new Label { Style = style };
+
+			Assert.Equal("test", label.Text);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void LazyStyleCanBeAppliedToMatchingType()
+		{
+			var style = new Style(typeof(Label))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Label)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "works" });
+					return true;
+				}
+			};
+
+			var label = new Label { Style = style };
+			Assert.Equal("works", label.Text);
+		}
+
+		[Fact]
+		public void LazyStyleIsPopulatedOnlyOnce()
+		{
+			int callCount = 0;
+			var style = new Style(typeof(Label))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					if (target is not Label)
+						return false;
+					if (s is null)
+						return true;
+					callCount++;
+					s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "once" });
+					return true;
+				}
+			};
+
+			var label1 = new Label { Style = style };
+			var label2 = new Label { Style = style };
+			var label3 = new Label { Style = style };
+
+			Assert.Equal(1, callCount);
+			Assert.Equal("once", label1.Text);
+			Assert.Equal("once", label2.Text);
+			Assert.Equal("once", label3.Text);
+		}
+
+		[Fact]
+		public void LazyStyleCanBeAddedToResourceDictionary()
+		{
+			var style = new Style(typeof(Label))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Label)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "from RD" });
+					return true;
+				}
+			};
+
+			var rd = new ResourceDictionary();
+			rd.Add(style);
+
+			Assert.Contains("Microsoft.Maui.Controls.Label", rd.Keys);
+		}
+
+		[Fact]
+		public void LazyStyleWithBehaviors()
+		{
+			var behavior = new MockBehavior<Entry>();
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Entry.TextProperty, Value = "with behavior" });
+					s.Behaviors.Add(behavior);
+					return true;
+				}
+			};
+
+			var entry = new Entry { Style = style };
+
+			Assert.Equal("with behavior", entry.Text);
+			Assert.True(behavior.attached);
+		}
+
+		[Fact]
+		public void LazyStyleWithTriggers()
+		{
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = Entry.TextProperty, Value = "default" });
+					s.Triggers.Add(new Trigger(typeof(Entry))
+					{
+						Property = Entry.IsPasswordProperty,
+						Value = true,
+						Setters = { new Setter { Property = Entry.TextProperty, Value = "password mode" } }
+					});
+					return true;
+				}
+			};
+
+			var entry = new Entry { Style = style };
+
+			Assert.Equal("default", entry.Text);
+
+			entry.IsPassword = true;
+			Assert.Equal("password mode", entry.Text);
+		}
+
+		[Fact]
+		public void LazyStyleWithWrongFirstTargetInitializesForMatchingTarget()
+		{
+			var style = new Style(typeof(Button))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Button)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red });
+					return true;
+				}
+			};
+
+			var label = new Label { Style = style };
+			var button = new Button { Style = style };
+
+			Assert.Null(label.BackgroundColor);
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+		}
+
+		[Fact]
+		public void LazyStyleXamlSettersPrecedeSettersAddedInCode()
+		{
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = InputView.TextColorProperty, Value = Colors.Red });
+					s.Setters.Add(new Setter { Property = Entry.FontSizeProperty, Value = 20d });
+					return true;
+				}
+			};
+			var codeSetter = new Setter { Property = InputView.TextColorProperty, Value = Colors.Blue };
+			style.Setters.Add(codeSetter);
+
+			var entry = new Entry { Style = style };
+
+			Assert.Equal(20d, entry.FontSize);
+			Assert.Equal(Colors.Blue, entry.TextColor);
+			Assert.Same(codeSetter, style.Setters[2]);
+		}
+
+		[Fact]
+		public void LazyStyleXamlTriggersAndBehaviorsPrecedeItemsAddedInCode()
+		{
+			var xamlTrigger = new Trigger(typeof(Entry)) { Property = VisualElement.IsEnabledProperty, Value = false };
+			var xamlBehavior = new NamedBehavior("xaml");
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Triggers.Add(xamlTrigger);
+					s.Behaviors.Add(xamlBehavior);
+					return true;
+				}
+			};
+			var codeTrigger = new Trigger(typeof(Entry)) { Property = VisualElement.IsFocusedProperty, Value = true };
+			var codeBehavior = new NamedBehavior("code");
+			style.Triggers.Add(codeTrigger);
+			style.Behaviors.Add(codeBehavior);
+
+			_ = new Entry { Style = style };
+
+			Assert.Equal(new TriggerBase[] { xamlTrigger, codeTrigger }, style.Triggers);
+			Assert.Equal(new Behavior[] { xamlBehavior, codeBehavior }, style.Behaviors);
+		}
+
+		[Fact]
+		public void LazyStyleInitializerThatThrowsDoesNotLeavePartialContent()
+		{
+			var attempts = 0;
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					attempts++;
+					s.Setters.Add(new Setter { Property = InputView.TextColorProperty, Value = Colors.Red });
+					s.Triggers.Add(new Trigger(typeof(Entry)) { Property = VisualElement.IsEnabledProperty, Value = false });
+					s.Behaviors.Add(new NamedBehavior("xaml"));
+					if (attempts == 1)
+						throw new InvalidOperationException("Resource not found");
+					return true;
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => new Entry { Style = style });
+			Assert.Empty(style.Setters);
+			Assert.Empty(style.Triggers);
+			Assert.Empty(style.Behaviors);
+
+			var entry = new Entry { Style = style };
+
+			Assert.Equal(2, attempts);
+			Assert.Single(style.Setters);
+			Assert.Single(style.Triggers);
+			Assert.Single(style.Behaviors);
+			Assert.Equal(Colors.Red, entry.TextColor);
+		}
+
+		class NamedBehavior(string name) : Behavior<Entry>
+		{
+			public override string ToString() => name;
+		}
+
+		[Fact]
+		public void LazyStyleIsNotAppliedToIncompatibleTargets()
+		{
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = InputView.TextColorProperty, Value = Colors.Red });
+					return true;
+				}
+			};
+
+			var editorBeforeInitialization = new Editor { Style = style };
+			var entry = new Entry { Style = style };
+			var editorAfterInitialization = new Editor { Style = style };
+
+			Assert.Equal(Colors.Red, entry.TextColor);
+			Assert.Null(editorBeforeInitialization.TextColor);
+			Assert.Null(editorAfterInitialization.TextColor);
+			Assert.Equal(2, MockApplication.MockLogger.Messages.Count);
+			Assert.All(MockApplication.MockLogger.Messages, message => Assert.Equal(
+				"Style TargetType Microsoft.Maui.Controls.Entry is not compatible with element target type Microsoft.Maui.Controls.Editor. The style is not applied.",
+				message));
+		}
+
+		[Fact]
+		public void LazyStyleTargetTypeMismatchIsTracedWhenNoLoggerIsAvailable()
+		{
+			Application.ClearCurrent();
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = static (s, target) => target is Entry
+			};
+			var listener = new CapturingTraceListener();
+			System.Diagnostics.Trace.Listeners.Add(listener);
+			try
+			{
+				_ = new Editor { Style = style };
+			}
+			finally
+			{
+				System.Diagnostics.Trace.Listeners.Remove(listener);
+			}
+
+			Assert.Contains(
+				"Style TargetType Microsoft.Maui.Controls.Entry is not compatible with element target type Microsoft.Maui.Controls.Editor. The style is not applied.",
+				listener.Messages);
+		}
+
+		sealed class CapturingTraceListener : System.Diagnostics.TraceListener
+		{
+			readonly List<string> _messages = new();
+
+			public string[] Messages
+			{
+				get
+				{
+					lock (_messages)
+						return _messages.ToArray();
+				}
+			}
+
+			public override void Write(string message) => WriteLine(message);
+
+			public override void WriteLine(string message)
+			{
+				lock (_messages)
+					_messages.Add(message);
+			}
+		}
+
+		[Fact]
+		public void LazyStyleFirstAppliedToIncompatibleTargetAttachesTriggersAndBehaviorsOnlyToMatchingTargets()
+		{
+			var behavior = new MockBehavior<Entry>();
+			var style = new Style(typeof(Entry))
+			{
+				LazyInitialization = (s, target) =>
+				{
+					if (target is not Entry)
+						return false;
+					if (s is null)
+						return true;
+					s.Behaviors.Add(behavior);
+					s.Triggers.Add(new Trigger(typeof(Entry))
+					{
+						Property = Entry.IsPasswordProperty,
+						Value = true,
+						Setters = { new Setter { Property = Entry.TextProperty, Value = "password mode" } }
+					});
+					return true;
+				}
+			};
+
+			var editor = new Editor { Style = style };
+			var entry = new Entry();
+
+			Assert.Null(Record.Exception(() => entry.Style = style));
+			Assert.True(behavior.attached);
+			entry.IsPassword = true;
+			Assert.Equal("password mode", entry.Text);
+			Assert.Null(Record.Exception(() => editor.Style = null));
+		}
+
+		[Fact]
+		public void LazyStyleInitializerRunsOnceWhenStyleIsAppliedDuringInitialization()
+		{
+			var callCount = 0;
+			Label nestedLabel = null;
+			var style = new Style(typeof(Label));
+			style.LazyInitialization = (s, target) =>
+			{
+				if (target is not Label)
+					return false;
+				if (s is null)
+					return true;
+				callCount++;
+				if (nestedLabel is null)
+				{
+					nestedLabel = new Label();
+					nestedLabel.Style = s;
+				}
+				s.Setters.Add(new Setter { Property = Label.TextProperty, Value = "lazy" });
+				return true;
+			};
+
+			var label = new Label { Style = style };
+
+			Assert.Equal(1, callCount);
+			Assert.Single(style.Setters);
+			Assert.Equal("lazy", label.Text);
+			Assert.Equal("lazy", nestedLabel.Text);
+		}
+
+		[Fact]
+		public void LazyStyleKeepsSettersReplacedBeforeInitialization()
+		{
+			var style = new Style(typeof(Button))
+			{
+				LazyInitialization = static (s, target) =>
+				{
+					if (target is not Button)
+						return false;
+					if (s is null)
+						return true;
+					s.Setters.Add(new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red });
+					s.Setters.Add(new Setter { Property = Button.TextColorProperty, Value = Colors.Red });
+					s.Triggers.Add(new Trigger(typeof(Button)) { Property = VisualElement.IsEnabledProperty, Value = false });
+					return true;
+				}
+			};
+
+			// Hot Reload replaces the setters before the style was first applied: the TextColor setter
+			// was removed and BackgroundColor changed. The initializer's stale setters must not come back.
+			style.ReplaceSetters(new[] { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue } });
+			var button = new Button { Style = style };
+
+			Assert.Single(style.Setters);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+			Assert.Null(button.TextColor);
+			Assert.Single(style.Triggers);
+		}
+
+		#endregion
 	}
 }

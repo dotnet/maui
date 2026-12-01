@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
 using Xunit;
@@ -10,29 +13,22 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 	// Technically these tests are useless because they cannot test shipping code as they are
 	// none of the platforms. However, they sort of do test the test dispatcher...
 	[Category(TestCategory.Core, TestCategory.Dispatching)]
-	// DispatcherTests mutates the static DispatcherProvider.Current. Other test
-	// classes that build a MauiApp capture that singleton via DI (see
-	// AppHostBuilderExtensions.ConfigureDispatching's IDispatcherProvider factory)
-	// and the MainThreadBridgeInitializer / ApplicationDispatcherInitializer call
-	// IDispatcher resolution at MauiApp.Build() time. If DispatcherTests' Dispose
-	// runs concurrently and disposes its DispatcherProviderStub's ThreadLocal,
-	// those bystander tests throw ObjectDisposedException. Serialize via the
-	// shared MainThreadStaticState collection.
-	[Collection("MainThreadStaticState")]
+	// Serialize mutations of DispatcherProvider.Current with other tests that
+	// modify process-wide dispatcher/MainThread state.
+	[Collection(MainThreadStaticStateCollection.Name)]
 	public class DispatcherTests : IDisposable
 	{
-		DispatcherProviderStub _dispatcherProvider;
-
 		public DispatcherTests()
 		{
-			_dispatcherProvider = new DispatcherProviderStub();
-			DispatcherProvider.SetCurrent(_dispatcherProvider);
+			DispatcherProvider.SetCurrent(new NonDisposableDispatcherProviderStub());
 		}
 
 		public void Dispose()
 		{
+			// MauiApp service providers created by parallel tests may have captured this
+			// provider through DI. Clear the process-wide reference, but leave captured
+			// instances usable until their owning service providers are collected.
 			DispatcherProvider.SetCurrent(null);
-			_dispatcherProvider.Dispose();
 		}
 
 		// just a check to make sure the test dispatcher is working
@@ -69,10 +65,24 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 
 				await Task.Run(() =>
 				{
-					DispatcherProviderStubOptions.SkipDispatcherCreation = true;
+					// SkipDispatcherCreation is [ThreadStatic] and this delegate runs on a pooled
+					// thread. Reset it in a finally so the thread is returned to the pool clean.
+					// Otherwise the leaked flag makes Dispatcher.GetForCurrentThread() return null
+					// for a later test whose async continuation happens to resume on this same
+					// pooled thread, producing an intermittent NullReferenceException.
+					try
+					{
+						DispatcherProviderStubOptions.SkipDispatcherCreation = true;
 
-					var dispatcher = Dispatcher.GetForCurrentThread();
-					Assert.Null(dispatcher);
+						var dispatcher = Dispatcher.GetForCurrentThread();
+						Assert.Null(dispatcher);
+					}
+					finally
+					{
+						DispatcherProviderStubOptions.SkipDispatcherCreation = false;
+					}
+
+					Assert.NotNull(Dispatcher.GetForCurrentThread());
 				});
 			});
 
@@ -197,5 +207,103 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 				// If it's repeating, ticks will be greater than 1
 				Assert.True(ticks > 1);
 			});
+
+		[Fact]
+		public async Task CreateTimerQueuedCallbacksDoNotOverlapOrRunAfterStop()
+		{
+			var pendingCallbacks = new ConcurrentQueue<Action>();
+			var dispatcher = new DispatcherStub(null, pendingCallbacks.Enqueue);
+			var timer = dispatcher.CreateTimer();
+			timer.Interval = TimeSpan.FromMilliseconds(200);
+			timer.IsRepeating = true;
+
+			var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var overlappingTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var releaseFirst = new ManualResetEventSlim();
+			var ticks = 0;
+			var first = Task.CompletedTask;
+			var second = Task.CompletedTask;
+
+			timer.Tick += (_, _) =>
+			{
+				if (Interlocked.Increment(ref ticks) == 1)
+				{
+					firstEntered.SetResult();
+					if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
+						throw new TimeoutException("The first tick was not released.");
+					timer.Stop();
+				}
+				else
+				{
+					overlappingTick.SetResult();
+				}
+			};
+
+			try
+			{
+				timer.Start();
+				Assert.True(SpinWait.SpinUntil(() => pendingCallbacks.Count >= 2, TimeSpan.FromSeconds(5)));
+				Assert.True(pendingCallbacks.TryDequeue(out var firstCallback));
+				Assert.True(pendingCallbacks.TryDequeue(out var secondCallback));
+				first = Task.Factory.StartNew(firstCallback!, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				second = Task.Factory.StartNew(() =>
+				{
+					secondStarted.SetResult();
+					secondCallback!();
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				await Task.WhenAny(overlappingTick.Task, Task.Delay(200));
+				Assert.False(overlappingTick.Task.IsCompleted);
+			}
+			finally
+			{
+				releaseFirst.Set();
+				try
+				{
+					await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					timer.Stop();
+				}
+			}
+
+			Assert.Equal(1, ticks);
+			Assert.False(timer.IsRunning);
+		}
+
+#nullable enable
+		sealed class NonDisposableDispatcherProviderStub : IDispatcherProvider
+		{
+			readonly ConditionalWeakTable<Thread, DispatcherHolder> _dispatchers = new();
+
+			public IDispatcher? GetForCurrentThread()
+			{
+				if (DispatcherProviderStubOptions.SkipDispatcherCreation)
+					return null;
+
+				return _dispatchers.GetValue(
+					Thread.CurrentThread,
+					_ => new DispatcherHolder(
+						new DispatcherStub(
+							DispatcherProviderStubOptions.IsInvokeRequired,
+							DispatcherProviderStubOptions.InvokeOnMainThread)))
+					.Dispatcher;
+			}
+
+			sealed class DispatcherHolder
+			{
+				public DispatcherHolder(IDispatcher? dispatcher)
+				{
+					Dispatcher = dispatcher;
+				}
+
+				public IDispatcher? Dispatcher { get; }
+			}
+		}
+#nullable restore
 	}
 }

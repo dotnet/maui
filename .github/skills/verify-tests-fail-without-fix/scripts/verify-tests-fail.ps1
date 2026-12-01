@@ -98,6 +98,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot '../../../scripts/shared/XunitMtp.ps1')
 $RepoRoot = git rev-parse --show-toplevel
 
 # Normalize platform name (accept both "catalyst" and "maccatalyst")
@@ -288,7 +289,6 @@ $script:UnitTestProjectMap = @{
     "Essentials.UnitTests"             = "src/Essentials/test/UnitTests/Essentials.UnitTests.csproj"
     "Graphics.Tests"                   = "src/Graphics/tests/Graphics.Tests/Graphics.Tests.csproj"
     "Resizetizer.UnitTests"            = "src/SingleProject/Resizetizer/test/UnitTests/Resizetizer.UnitTests.csproj"
-    "Compatibility.Core.UnitTests"     = "src/Compatibility/Core/tests/Compatibility.UnitTests/Compatibility.Core.UnitTests.csproj"
 }
 
 # Maps device test project keys to the -Project parameter of Run-DeviceTests.ps1
@@ -521,15 +521,10 @@ function Invoke-TestRun {
             # FAILED. The gate verifies TEST BEHAVIOR, not API bookkeeping, so drop
             # warnings-as-errors here (matches Build-AndDeploy.ps1's deep-stage rationale).
             # Genuine CS-level compile ERRORS still fail the build.
-            $testArgs = @(
-                "test", $projectPath,
+            $testArgs = @(Get-XunitTestArguments -RepoRoot $RepoRoot -ProjectPath $projectPath -Filter $Filter) + @(
                 "--configuration", "Debug",
-                "--logger", "console;verbosity=normal",
                 "-p:TreatWarningsAsErrors=false"
             ) + $hostOnlyTargetFrameworkArgs
-            if ($Filter) {
-                $testArgs += @("--filter", $Filter)
-            }
 
             $scriptOutput = Invoke-WithoutGhTokens { & dotnet @testArgs 2>&1 }
             $scriptOutput | Out-File -FilePath $LogFile -Force -Encoding utf8
@@ -563,15 +558,10 @@ function Invoke-TestRun {
             # Drop warnings-as-errors so the product recompile's PublicAPI analyzer
             # bookkeeping (RS0016/RS0017 on a PR-added finalizer/public symbol) can't
             # false-FAIL the gate — see the XAML block above and Build-AndDeploy.ps1.
-            $testArgs = @(
-                "test", $projectPath,
+            $testArgs = @(Get-XunitTestArguments -RepoRoot $RepoRoot -ProjectPath $projectPath -Filter $Filter) + @(
                 "--configuration", "Debug",
-                "--logger", "console;verbosity=normal",
                 "-p:TreatWarningsAsErrors=false"
             ) + $hostOnlyTargetFrameworkArgs
-            if ($Filter) {
-                $testArgs += @("--filter", $Filter)
-            }
 
             $scriptOutput = Invoke-WithoutGhTokens { & dotnet @testArgs 2>&1 }
             $scriptOutput | Out-File -FilePath $LogFile -Force -Encoding utf8
@@ -1678,7 +1668,36 @@ function Get-TestResultFromOutput {
         # Filter specified but tests not found in output — fall through to general parsing
     }
 
-    # --- dotnet test output ---
+    # Microsoft.Testing.Platform uses succeeded/failed/skipped summary counters.
+    $mtpSummaries = [regex]::Matches($content, '(?ms)^Test run summary:\s*(?<outcome>Passed!|Failed!)[^\r\n]*\r?\n(?<body>.*?)(?=\r?\n\S|\z)')
+    if ($mtpSummaries.Count -gt 0) {
+        $summary = $mtpSummaries[$mtpSummaries.Count - 1]
+        $counts = @{}
+        foreach ($name in @('total', 'succeeded', 'failed', 'skipped')) {
+            $match = [regex]::Match($summary.Groups['body'].Value, "(?im)^\s*${name}:\s*(\d+)\s*$")
+            if (-not $match.Success) {
+                return @{ Passed = $false; EnvError = $true; Error = "Incomplete MTP summary: missing $name."; Total = 0; Failed = 0; Skipped = 0 }
+            }
+            $counts[$name] = [int]$match.Groups[1].Value
+        }
+        if ($counts.total -eq 0 -or ($counts.succeeded + $counts.failed) -eq 0) {
+            return @{ Passed = $false; EnvError = $true; Error = "No selected test executed."; Total = $counts.total; Failed = 0; Skipped = $counts.skipped }
+        }
+        if ($summary.Groups['outcome'].Value -eq 'Failed!' -and $counts.failed -eq 0) {
+            return @{ Passed = $false; EnvError = $true; Error = "MTP reported an infrastructure failure."; Total = $counts.total; Failed = 0; Skipped = $counts.skipped }
+        }
+        return @{
+            Passed = $counts.failed -eq 0
+            PassCount = $counts.succeeded
+            FailCount = $counts.failed
+            Failed = $counts.failed
+            Total = $counts.total
+            Skipped = $counts.skipped
+            NativeLibLoadFailure = $hasNativeLibLoadFailure
+        }
+    }
+
+    # --- historical VSTest output ---
     # Check for "Test Run Failed" (dotnet test)
     if ($content -match "Test Run Failed") {
         $failCount = 0
@@ -1768,7 +1787,7 @@ function Limit-ExpensiveGateTests {
         tests → 120-min timeout). This caps the expensive tests, prioritising
         the PR's own newly-added (fix-authored) regression tests. Dropped native
         groups are persisted as explicit coverage limitations in the report;
-        /review gate runs no subsequent sweep. Cheap unit/XAML tests are never capped
+        this verification phase runs no subsequent sweep. Cheap unit/XAML tests are never capped
         (they are fast). Caps are env-overridable via GATE_MAX_DEVICE_TESTS /
         GATE_MAX_UI_TESTS.
     #>
@@ -1811,13 +1830,13 @@ function Limit-ExpensiveGateTests {
     }
     if ($droppedDevice.Count -gt 0) {
         $droppedDeviceNames = @($droppedDevice | ForEach-Object { $_.TestName }) -join ', '
-        $deviceLimitation = "The A/B gate did not verify $($droppedDevice.Count) dropped DeviceTest group(s): $droppedDeviceNames. Separate device-test validation is required; /review gate does not run a subsequent sweep."
+        $deviceLimitation = "The A/B gate did not verify $($droppedDevice.Count) dropped DeviceTest group(s): $droppedDeviceNames. Separate device-test validation is required; this verification phase does not run a subsequent sweep."
         $script:GateCoverageLimitations += $deviceLimitation
         Write-Host "⚠️  $deviceLimitation" -ForegroundColor Yellow
     }
     if ($droppedUi.Count -gt 0) {
         $droppedUiNames = @($droppedUi | ForEach-Object { $_.TestName }) -join ', '
-        $uiLimitation = "The A/B gate did not verify $($droppedUi.Count) dropped UI test group(s): $droppedUiNames. Separate UI-test validation is required; /review gate does not run a subsequent category sweep."
+        $uiLimitation = "The A/B gate did not verify $($droppedUi.Count) dropped UI test group(s): $droppedUiNames. Separate UI-test validation is required; this verification phase does not run a subsequent category sweep."
         $script:GateCoverageLimitations += $uiLimitation
         Write-Host "⚠️  $uiLimitation" -ForegroundColor Yellow
     }
@@ -2476,11 +2495,11 @@ function Write-MarkdownReport {
     $hasFilterMismatch = (@($WithoutFixResultsList) + @($WithFixResultsList) | Where-Object { $_.FilterMismatch }).Count -gt 0
     $reportWithFixGenuineFailCount = 0
     foreach ($gt in $Tests) {
-        $woG = $WithoutFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
-        $wG  = $WithFixResultsList    | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
-        if (-not $woG -or -not $wG) { continue }
-        $wGInc = $wG.EnvError -or $wG.BuildError -or $wG.FilterMismatch
-        if ((-not $wGInc) -and (-not $wG.Passed)) { $reportWithFixGenuineFailCount++ }
+        $withoutFixGateResult = $WithoutFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
+        $withFixGateResult = $WithFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
+        if (-not $withoutFixGateResult -or -not $withFixGateResult) { continue }
+        $wGInc = $withFixGateResult.EnvError -or $withFixGateResult.BuildError -or $withFixGateResult.FilterMismatch
+        if ((-not $wGInc) -and (-not $withFixGateResult.Passed)) { $reportWithFixGenuineFailCount++ }
     }
     $reportWithFixGenuineFail = $reportWithFixGenuineFailCount -gt 0
     $reportWithFixOnlyBuildError = Test-HasWithFixOnlyBuildError `
@@ -2920,10 +2939,10 @@ function Write-MarkdownReport {
     # retry can clear, so those still fall through to the retry path.
     $abBothSidesEnv = $false; $abOneSidedEnv = $false
     foreach ($gt in $Tests) {
-        $woG = $WithoutFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
-        $wG  = $WithFixResultsList    | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
-        if (-not $woG -or -not $wG) { continue }
-        $woE = [bool]$woG.EnvError; $wE = [bool]$wG.EnvError
+        $withoutFixGateResult = $WithoutFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
+        $withFixGateResult = $WithFixResultsList | Where-Object { $_.TestName -eq $gt.TestName } | Select-Object -First 1
+        if (-not $withoutFixGateResult -or -not $withFixGateResult) { continue }
+        $woE = [bool]$withoutFixGateResult.EnvError; $wE = [bool]$withFixGateResult.EnvError
         if ($woE -and $wE) { $abBothSidesEnv = $true }
         elseif ($woE -or $wE) { $abOneSidedEnv = $true }
     }
@@ -3733,12 +3752,10 @@ for ($ri = 0; $ri -lt $withFixResults.Count; $ri++) {
     $buildExit = $LASTEXITCODE
     $combined = @($buildOut)
     if ($buildExit -eq 0) {
-        $testArgs = @(
-            "test", $projFull,
+        $testArgs = @(Get-XunitTestArguments -RepoRoot $RepoRoot -ProjectPath $projFull -Filter $retryEntry.Filter) + @(
             "-c", "Debug",
-            "--logger", "console;verbosity=normal",
             "-p:TreatWarningsAsErrors=false"
-        ) + $hostOnlyTargetFrameworkArgs + @("--filter", $retryEntry.Filter)
+        ) + $hostOnlyTargetFrameworkArgs
         $testOut = Invoke-WithoutGhTokens { & dotnet @testArgs 2>&1 }
         $combined += @($testOut)
     }

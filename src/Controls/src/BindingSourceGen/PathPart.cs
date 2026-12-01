@@ -11,8 +11,8 @@ public record MemberAccess(
 	TypeDescription? ContainingType = null,
 	TypeDescription? MemberType = null,
 	AccessorKind? Kind = null,
-	bool IsGetterInaccessible = false,
-	bool IsSetterInaccessible = false) : IPathPart
+	bool IsGetterAccessible = true,
+	bool IsSetterAccessible = true) : IPathPart
 {
 	public string PropertyName => MemberName;
 
@@ -20,7 +20,7 @@ public record MemberAccess(
 	/// Indicates whether this member has any inaccessible accessor (getter or setter).
 	/// Used to determine if UnsafeAccessor methods need to be generated.
 	/// </summary>
-	public bool HasInaccessibleAccessor => IsGetterInaccessible || IsSetterInaccessible;
+	public bool HasInaccessibleAccessor => !IsGetterAccessible || !IsSetterAccessible;
 
 	/// <summary>
 	/// Compares this MemberAccess with another IPathPart for equality.
@@ -53,11 +53,11 @@ public record MemberAccess(
 			return ContainingType == memberAccess.ContainingType
 				&& MemberType == memberAccess.MemberType
 				&& Kind == memberAccess.Kind
-				&& IsGetterInaccessible == memberAccess.IsGetterInaccessible
-				&& IsSetterInaccessible == memberAccess.IsSetterInaccessible;
+				&& IsGetterAccessible == memberAccess.IsGetterAccessible
+				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}
 
-		return true;
+		return MemberType is null || memberAccess.MemberType is null || MemberType == memberAccess.MemberType;
 	}
 }
 
@@ -66,7 +66,8 @@ public record MemberAccess(
 /// value-type element can be assigned through directly. An indexer property instead returns a copy,
 /// which must be updated locally and assigned back through the indexer - see <see cref="Setter"/>.
 /// </param>
-public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false) : IPathPart
+/// <param name="ResultType">The type of the element, when known. Like the extended metadata of <see cref="MemberAccess"/>, it is only compared when both sides have it.</param>
+public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false, TypeDescription? ResultType = null) : IPathPart
 {
 	public string? PropertyName => $"{DefaultMemberName}[{Index}]";
 
@@ -76,7 +77,8 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 			&& DefaultMemberName == indexAccess.DefaultMemberName
 			&& Index.Equals(indexAccess.Index)
 			&& IsValueType == indexAccess.IsValueType
-			&& IsArrayElement == indexAccess.IsArrayElement;
+			&& IsArrayElement == indexAccess.IsArrayElement
+			&& (ResultType is null || indexAccess.ResultType is null || ResultType == indexAccess.ResultType);
 	}
 }
 

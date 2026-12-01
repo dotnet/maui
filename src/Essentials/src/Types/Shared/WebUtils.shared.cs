@@ -7,7 +7,6 @@ namespace Microsoft.Maui
 {
 	static class WebUtils
 	{
-#if !NETSTANDARD
 		static readonly char[] s_queryOrFragmentDelimiters = new[] { '?', '#' };
 
 		internal static string RemovePossibleQueryString(string? url)
@@ -38,7 +37,6 @@ namespace Microsoft.Maui
 
 			return relativePath ?? string.Empty;
 		}
-#endif
 
 		internal static Dictionary<string, string> ParseQueryString(Uri uri, bool includeFragment = true)
 		{
@@ -68,6 +66,8 @@ namespace Microsoft.Maui
 		// 2. avoids the use of unsafe code
 		internal static void UnpackParameters(ReadOnlySpan<char> query, Dictionary<string, string> parameters)
 		{
+			Span<char> stackBuffer = stackalloc char[256];
+
 			while (!query.IsEmpty)
 			{
 				int delimeterIndex = query.IndexOf('&');
@@ -88,29 +88,27 @@ namespace Microsoft.Maui
 				if (!segment.IsEmpty)
 				{
 					var equalIndex = segment.IndexOf('=');
-					string name, value;
 
 					if (equalIndex >= 0)
 					{
-						name = segment.Slice(0, equalIndex).ToString();
+						var name = Uri.UnescapeDataString(segment.Slice(0, equalIndex));
+						var value = segment.Slice(equalIndex + 1);
 
-						var span = segment.Slice(equalIndex + 1);
-						var chars = new char[span.Length];
-
-						for (int i = 0; i < span.Length; i++)
-							chars[i] = span[i] == '+' ? ' ' : span[i];
-
-						value = new string(chars);
+						if (value.Contains('+'))
+						{
+							var buffer = value.Length <= stackBuffer.Length ? stackBuffer.Slice(0, value.Length) : new char[value.Length];
+							value.Replace(buffer, '+', ' ');
+							parameters[name] = Uri.UnescapeDataString(buffer);
+						}
+						else
+						{
+							parameters[name] = Uri.UnescapeDataString(value);
+						}
 					}
 					else
 					{
-						name = segment.ToString();
-						value = string.Empty;
+						parameters[Uri.UnescapeDataString(segment)] = string.Empty;
 					}
-
-					name = Uri.UnescapeDataString(name);
-
-					parameters[name] = Uri.UnescapeDataString(value);
 				}
 			}
 		}
@@ -126,6 +124,10 @@ namespace Microsoft.Maui
 
 		internal static bool CanHandleCallback(Uri expectedUrl, Uri callbackUrl)
 		{
+			if (expectedUrl is null || callbackUrl is null ||
+				!expectedUrl.IsAbsoluteUri || !callbackUrl.IsAbsoluteUri)
+				return false;
+
 			if (!callbackUrl.Scheme.Equals(expectedUrl.Scheme, StringComparison.OrdinalIgnoreCase))
 				return false;
 
@@ -133,7 +135,14 @@ namespace Microsoft.Maui
 			{
 				if (!callbackUrl.Host.Equals(expectedUrl.Host, StringComparison.OrdinalIgnoreCase))
 					return false;
+
+				if (callbackUrl.Port != expectedUrl.Port)
+					return false;
 			}
+
+			if (!string.IsNullOrEmpty(expectedUrl.AbsolutePath) && expectedUrl.AbsolutePath != "/" &&
+				!callbackUrl.AbsolutePath.Equals(expectedUrl.AbsolutePath, StringComparison.Ordinal))
+				return false;
 
 			return true;
 		}
@@ -147,7 +156,7 @@ namespace Microsoft.Maui
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Unable to create NSUrl from Original string, trying Absolute URI: {ex.Message}");
+                Debug.WriteLine($"Unable to create a native URL from the original value ({ex.GetType().Name}); retrying with the absolute value.");
                 return new Foundation.NSUrl(uri.AbsoluteUri);
             }
         }

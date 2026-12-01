@@ -26,6 +26,10 @@ namespace Tests
 		[InlineData("sub/deep/file.txt")]
 		[InlineData("./file.txt")]
 		[InlineData("sub/./file.txt")]
+		[InlineData("sub/")]
+		[InlineData("sub//file.txt")]
+		[InlineData(".../file.txt")]
+		[InlineData("sub/.")]
 		public void IsValidRelativePath_ValidRelative_ReturnsTrue(string path)
 		{
 			Assert.True(FileSystemUtils.IsValidRelativePath(path));
@@ -49,6 +53,11 @@ namespace Tests
 		[InlineData("sub/../../file.txt")]
 		[InlineData("..\\file.txt")]
 		[InlineData("sub\\..\\file.txt")]
+		[InlineData("..")]
+		[InlineData("sub/..")]
+		[InlineData("sub\\..")]
+		[InlineData("sub//../file.txt")]
+		[InlineData("sub/\\..\\file.txt")]
 		public void IsValidRelativePath_DotDotSegment_ReturnsFalse(string path)
 		{
 			Assert.False(FileSystemUtils.IsValidRelativePath(path));

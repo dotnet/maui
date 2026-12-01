@@ -1,7 +1,7 @@
+using System.Globalization;
 using System.IO;
 using SkiaSharp;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				tools.Resize(dpiPath, DestinationFilename);
 
 				AssertFileSize(DestinationFilename, exWidth, exHeight);
-				AssertFileMatches(DestinationFilename, new object[] { dpi.ToString("0.#"), fgScale.ToString("0.#"), bg, fg });
+				AssertFileMatches(DestinationFilename, new object[] { dpi.ToString("0.#", CultureInfo.InvariantCulture), fgScale.ToString("0.#", CultureInfo.InvariantCulture), bg, fg });
 			}
 
 			[Theory]

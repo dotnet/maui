@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using NSubstitute;
 using Xunit;
@@ -73,6 +74,170 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			var handler = ListenForInvalidation(grid);
 			grid.ColumnSpacing = 100;
+			AssertInvalidated(handler);
+		}
+
+		[Theory]
+		[InlineData("Spacing")]
+		[InlineData("Definition")]
+		[InlineData("VirtualChildRow")]
+		public void GridInvalidationNotifiesHandlerOnceAndPreservesEvents(string trigger)
+		{
+			var row = new RowDefinition(GridLength.Auto);
+			var virtualChild = Substitute.For<IView>();
+			var grid = new Grid { RowDefinitions = { row, new RowDefinition() } };
+			grid.Add(virtualChild);
+			var parent = new Grid { grid };
+
+			var gridHandler = ListenForInvalidation(grid);
+			var parentHandler = ListenForInvalidation(parent);
+			int gridEvents = 0, parentEvents = 0;
+			grid.MeasureInvalidated += (_, _) => gridEvents++;
+			parent.MeasureInvalidated += (_, _) => parentEvents++;
+
+			void Mutate()
+			{
+				switch (trigger)
+				{
+					case "Spacing": grid.RowSpacing = 10; break;
+					case "Definition": row.Height = new GridLength(60); break;
+					case "VirtualChildRow": grid.SetRow(virtualChild, 1); break;
+				}
+			}
+
+			Mutate();
+
+			gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			parentHandler.DidNotReceive().Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+			Assert.Equal(1, gridEvents);
+			Assert.Equal(1, parentEvents);
+
+			if (trigger != "VirtualChildRow")
+			{
+				Mutate();
+
+				gridHandler.Received(1).Invoke(nameof(IView.InvalidateMeasure), Arg.Any<object>());
+				Assert.Equal(1, gridEvents);
+				Assert.Equal(1, parentEvents);
+			}
+		}
+
+		[Theory]
+		[InlineData("Array")]
+		[InlineData("CopiedList")]
+		[InlineData("OwnedList")]
+		[InlineData("Converter")]
+		public void ChangingConstructedColumnWidthInvalidatesGrid(string construction)
+		{
+			var grid = new Grid
+			{
+				ColumnDefinitions = CreateColumnDefinitions(construction)
+			};
+
+			var handler = ListenForInvalidation(grid);
+			grid.ColumnDefinitions[0].Width = 0;
+			AssertInvalidated(handler);
+		}
+
+		[Theory]
+		[InlineData("Array")]
+		[InlineData("CopiedList")]
+		[InlineData("OwnedList")]
+		[InlineData("Converter")]
+		public void ChangingConstructedRowHeightInvalidatesGrid(string construction)
+		{
+			var definitions = new List<RowDefinition> { new RowDefinition(390) };
+			var grid = new Grid
+			{
+				RowDefinitions = construction switch
+				{
+					"Array" => new RowDefinitionCollection(definitions.ToArray()),
+					"CopiedList" => new RowDefinitionCollection(definitions, copy: true),
+					"OwnedList" => new RowDefinitionCollection(definitions, copy: false),
+					"Converter" => (RowDefinitionCollection)new RowDefinitionCollectionTypeConverter().ConvertFromInvariantString("390"),
+					_ => throw new ArgumentOutOfRangeException(nameof(construction))
+				}
+			};
+
+			var handler = ListenForInvalidation(grid);
+			grid.RowDefinitions[0].Height = 0;
+			AssertInvalidated(handler);
+		}
+
+		[Theory]
+		[InlineData("Array", false)]
+		[InlineData("CopiedList", false)]
+		[InlineData("OwnedList", false)]
+		[InlineData("Converter", false)]
+		[InlineData("Array", true)]
+		[InlineData("CopiedList", true)]
+		[InlineData("OwnedList", true)]
+		[InlineData("Converter", true)]
+		public void RemovedConstructedColumnDoesNotInvalidateGrid(string construction, bool clear)
+		{
+			var grid = new Grid
+			{
+				ColumnDefinitions = CreateColumnDefinitions(construction)
+			};
+			var definition = grid.ColumnDefinitions[0];
+
+			if (clear)
+				grid.ColumnDefinitions.Clear();
+			else
+				grid.ColumnDefinitions.Remove(definition);
+
+			var handler = ListenForInvalidation(grid);
+			definition.Width = 0;
+			handler.DidNotReceive().Invoke(Arg.Is(nameof(IView.InvalidateMeasure)), Arg.Any<object>());
+		}
+
+		static ColumnDefinitionCollection CreateColumnDefinitions(string construction)
+		{
+			var definitions = new List<ColumnDefinition> { new ColumnDefinition(390) };
+			return construction switch
+			{
+				"Array" => new ColumnDefinitionCollection(definitions.ToArray()),
+				"CopiedList" => new ColumnDefinitionCollection(definitions, copy: true),
+				"OwnedList" => new ColumnDefinitionCollection(definitions, copy: false),
+				"Converter" => (ColumnDefinitionCollection)new ColumnDefinitionCollectionTypeConverter().ConvertFromInvariantString("390"),
+				_ => throw new ArgumentOutOfRangeException(nameof(construction))
+			};
+		}
+
+		[Theory]
+		[InlineData("Row", false)]
+		[InlineData("RowSpan", false)]
+		[InlineData("Column", false)]
+		[InlineData("ColumnSpan", false)]
+		[InlineData("Row", true)]
+		[InlineData("RowSpan", true)]
+		[InlineData("Column", true)]
+		[InlineData("ColumnSpan", true)]
+		public void ChangingChildGridPositionInvalidatesParent(string property, bool childIsGrid)
+		{
+			var parent = new Grid();
+			View child = childIsGrid ? new Grid() : new Label();
+			parent.Add(child);
+			var handler = ListenForInvalidation(parent);
+
+			switch (property)
+			{
+				case "Row":
+					Grid.SetRow(child, 1);
+					break;
+				case "RowSpan":
+					Grid.SetRowSpan(child, 2);
+					break;
+				case "Column":
+					Grid.SetColumn(child, 1);
+					break;
+				case "ColumnSpan":
+					Grid.SetColumnSpan(child, 2);
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(property));
+			}
+
 			AssertInvalidated(handler);
 		}
 
@@ -215,17 +380,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			// Long-lived row, like from a Style in App.Resources
 			var row = new RowDefinition();
-			WeakReference reference;
-
-			{
-				var grid = new Grid();
-				grid.RowDefinitions.Add(row);
-				reference = new(grid);
-			}
+			var reference = CreateGridWithRow(row);
 
 			await TestHelpers.Collect();
 
 			Assert.False(await reference.WaitForCollect(), "Grid should not be alive!");
+			GC.KeepAlive(row);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateGridWithRow(RowDefinition row)
+		{
+			var grid = new Grid();
+			grid.RowDefinitions.Add(row);
+			return new(grid);
 		}
 	}
 }

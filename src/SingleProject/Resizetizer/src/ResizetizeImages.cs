@@ -31,12 +31,18 @@ namespace Microsoft.Maui.Resizetizer
 		[Output]
 		public ITaskItem[] CopiedResources { get; set; }
 
+		[Output]
+		public bool OutputsUpdated { get; set; }
+
 		public string IsMacEnabled { get; set; }
 
 		public ILogger Logger => this;
 
 		public override System.Threading.Tasks.Task ExecuteAsync()
 		{
+			OutputsUpdated = false;
+			CopiedResources = Array.Empty<ITaskItem>();
+
 			var inputImages = ResizeImageInfo.Parse(Images);
 			var images = RemoveDuplicates(inputImages);
 
@@ -93,17 +99,12 @@ namespace Microsoft.Maui.Resizetizer
 				}
 			});
 
-			if (PlatformType == "tizen")
-			{
-				var tizenResourceXmlGenerator = new TizenResourceXmlGenerator(IntermediateOutputPath, Logger);
-				var r = tizenResourceXmlGenerator.Generate();
-				if (r is not null)
-					resizedImages.Add(r);
-			}
-
 			var copiedResources = new List<TaskItem>();
 
-			foreach (var img in resizedImages)
+			foreach (var img in resizedImages
+				.OrderBy(img => img.Filename, StringComparer.Ordinal)
+				.ThenBy(img => img.Dpi.Path, StringComparer.Ordinal)
+				.ThenBy(img => img.Dpi.Scale))
 			{
 				var attr = new Dictionary<string, string>(StringComparer.Ordinal);
 				string itemSpec = Path.GetFullPath(img.Filename);
@@ -119,8 +120,12 @@ namespace Microsoft.Maui.Resizetizer
 				copiedResources.Add(new TaskItem(itemSpec, attr));
 				// Make sure the file is not readonly
 				Utils.SetWriteable(itemSpec);
-				// force the date time so we never update an image if its not changed.
-				File.SetLastWriteTimeUtc(itemSpec, DateTime.UtcNow);
+
+				if (!img.WasUpToDate)
+				{
+					OutputsUpdated = true;
+					File.SetLastWriteTimeUtc(itemSpec, DateTime.UtcNow);
+				}
 			}
 
 			CopiedResources = copiedResources.ToArray();
@@ -154,9 +159,9 @@ namespace Microsoft.Maui.Resizetizer
 			if (hasDuplicates)
 			{
 				if (ThrowsErrorOnDuplicateOutput)
-					Log.LogError(builder.ToString());
+					LogError(builder.ToString());
 				else
-					Log.LogMessage(builder.ToString());
+					LogMessage(builder.ToString());
 			}
 
 			return imagesPairs.Values;
@@ -178,7 +183,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				appIconName = appIconName.ToLowerInvariant();
 
-				var adaptiveIconGen = new AndroidAdaptiveIconGenerator(img, appIconName, IntermediateOutputPath, this);
+				var adaptiveIconGen = new AndroidAdaptiveIconGenerator(img, appIconName, IntermediateOutputPath, InputsFile, this);
 				var iconsGenerated = adaptiveIconGen.Generate();
 
 				foreach (var iconGenerated in iconsGenerated)
@@ -199,7 +204,7 @@ namespace Microsoft.Maui.Resizetizer
 			{
 				LogDebugMessage($"Windows Icon Generator");
 
-				var windowsIconGen = new WindowsIconGenerator(img, IntermediateOutputPath, this);
+				var windowsIconGen = new WindowsIconGenerator(img, IntermediateOutputPath, InputsFile, this);
 
 				resizedImages.Add(windowsIconGen.Generate());
 			}
@@ -207,6 +212,7 @@ namespace Microsoft.Maui.Resizetizer
 			LogDebugMessage($"Generating App Icon Bitmaps for DPIs");
 
 			var appTool = new SkiaSharpAppIconTools(img, this);
+			var appIconSourceFiles = GetAppIconSourceFiles(img);
 
 			LogDebugMessage($"App Icon: Intermediate Path " + IntermediateOutputPath);
 
@@ -216,15 +222,12 @@ namespace Microsoft.Maui.Resizetizer
 
 				var destination = Resizer.GetRasterFileDestination(img, dpi, IntermediateOutputPath)
 					.Replace("{name}", appIconName);
-				var (sourceExists, sourceModified) = Utils.FileExists(img.Filename);
-				var (destinationExists, destinationModified) = Utils.FileExists(destination);
 
 				LogDebugMessage($"App Icon Destination: " + destination);
 
-				if (destinationModified > sourceModified)
+				if (Resizer.IsUpToDate(appIconSourceFiles, destination, InputsFile, Logger, img.ItemSpec))
 				{
-					Logger.Log($"Skipping `{img.Filename}` => `{destination}` file is up to date.");
-					resizedImages.Add(new ResizedImageInfo() { Dpi = dpi, Filename = destination });
+					resizedImages.Add(new ResizedImageInfo() { Dpi = dpi, Filename = destination, WasUpToDate = true });
 					continue;
 				}
 
@@ -232,6 +235,9 @@ namespace Microsoft.Maui.Resizetizer
 				resizedImages.Add(r);
 			}
 		}
+
+		static string[] GetAppIconSourceFiles(ResizeImageInfo img) =>
+			new[] { img.Filename, img.ForegroundFilename };
 
 		void ProcessImageResize(ResizeImageInfo img, DpiPath[] dpis, ConcurrentBag<ResizedImageInfo> resizedImages)
 		{
@@ -262,7 +268,7 @@ namespace Microsoft.Maui.Resizetizer
 
 		void ILogger.Log(string message)
 		{
-			Log?.LogMessage(message);
+			LogMessage(message);
 		}
 	}
 }

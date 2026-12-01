@@ -1,10 +1,10 @@
-#nullable disable
+﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -18,8 +18,12 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	/// <remarks>The <see cref="BindableObject" /> class provides a data storage mechanism that enables the application developer to synchronize data between objects in response to changes, for example, between the View and View Model in the MVVM design pattern. All of the visual elements in the <c>Microsoft.Maui.Controls</c> namespace inherit from <see cref="BindableObject" /> class, so they can all be used to bind the data behind their user interface.</remarks>
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)]
-	public abstract class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
+	public abstract partial class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
 	{
+		// Keep common property-store snapshots off the pool; larger stores use a cleared rental below.
+		const int SmallStackedPropertyContexts = 8;
+		const int MaxStackedPropertyContexts = 32;
+
 		IDispatcher _dispatcher;
 
 		/// <summary>
@@ -39,7 +43,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal ushort _triggerCount = 0;
-		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity = new();
+		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
 		WeakReference _inheritedContext;
@@ -87,7 +91,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property.IsReadOnly)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 				return;
 			}
 
@@ -101,7 +105,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property.IsReadOnly)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 				return;
 			}
 
@@ -136,11 +140,11 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var newValue = bpcontext.Values.GetClearedValue(specificity);
-			var changed = !Equals(original.Value, newValue);
+			var changed = !IsSameValue(property, original.Value, newValue);
 			if (changed)
 			{
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
-				OnPropertyChanging(property.PropertyName);
+				NotifyPropertyChanging(property);
 			}
 
 			bpcontext.Values.Remove(specificity);
@@ -151,6 +155,13 @@ namespace Microsoft.Maui.Controls
 
 			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
 		}
+
+		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
+		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
+		static bool IsSameValue(BindableProperty property, object value, object original)
+			=> ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
+				? ReferenceEquals(value, original)
+				: Equals(value, original);
 
 		/// <summary>
 		/// Returns the value that is contained in the given bindable property.
@@ -307,20 +318,41 @@ namespace Microsoft.Maui.Controls
 
 			if (targetProperty.IsReadOnly && binding.Mode == BindingMode.OneWay)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot set the a OneWay Binding \"{targetProperty.PropertyName}\" because it is readonly.");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the a OneWay Binding \"{targetProperty.PropertyName}\" because it is readonly.");
 				return;
 			}
 
 			var context = GetOrCreateContext(targetProperty);
 
-			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied
+			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
+			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
 			var currentSpecificity = context.Values.GetSpecificity();
-			if (currentSpecificity > SetterSpecificity.FromBinding)
+			// Only a binding that will actually become effective can end a hold or a claim; one stored beneath a
+			// higher-priority binding must not veto the animation.
+			var bindingWillApply = context.Bindings.Count == 0 || specificity >= context.Bindings.GetSpecificity();
+			if (currentSpecificity == SetterSpecificity.Animation)
+				currentSpecificity = bindingWillApply ? PrepareBindingUnderAnimation(context, binding) : context.Values.GetClearedSpecificity();
+			else if (context.AnimationOwner is not null && bindingWillApply)
+				RelinquishClaimForBinding(context, binding);
+
+			if (currentSpecificity > SetterSpecificity.FromBinding && specificity >= SetterSpecificity.FromBinding)
 			{
-				var currentValue = context.Values.GetValue();
+				var currentValue = context.Values.GetValue(currentSpecificity);
 
 				context.Values.Remove(currentSpecificity);
-				context.Values[SetterSpecificity.FromBinding] = currentValue;
+				// Also remove any ManualValueSetter entries that might interfere with binding value comparison.
+				// This fixes issue #29459 where switching bindings didn't trigger propertyChanged.
+				//
+				// Intentional trade-off: if a higher-priority setter (e.g. Trigger, VisualStateSetter) was
+				// the active specificity while a ManualValueSetter entry also existed, both are cleaned up
+				// here. The manual fallback value is discarded when switching bindings. This is acceptable
+				// because keeping stale TwoWay write-back values would silently suppress propertyChanged
+				// notifications on subsequent binding switches, which is the original bug.
+				if (currentSpecificity != SetterSpecificity.ManualValueSetter)
+				{
+					context.Values.Remove(SetterSpecificity.ManualValueSetter);
+				}
+				context.Values.SetValue(SetterSpecificity.FromBinding, currentValue);
 			}
 
 			BindingBase oldBinding = null;
@@ -334,13 +366,13 @@ namespace Microsoft.Maui.Controls
 
 			if (oldBinding != null && specificity < oldSpecificity)
 			{
-				context.Bindings[specificity] = binding;
+				context.Bindings.SetValue(specificity, binding);
 				return;
 			}
 
 			oldBinding?.Unapply();
 
-			context.Bindings[specificity] = binding ?? throw new ArgumentNullException(nameof(binding));
+			context.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
@@ -369,13 +401,13 @@ namespace Microsoft.Maui.Controls
 			if (binding != null)
 			{
 				binding.Context = value;
-				bindable._inheritedContext = null;
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
 			}
 			else
 			{
-				bindable._inheritedContext = new WeakReference(value);
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
@@ -411,14 +443,73 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that has changed.</param>
 		protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-			=> PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+			=> PropertyChanged?.Invoke(this, ChangedEventArgsFor(propertyName));
 
 		/// <summary>
 		/// Raises the <see cref="PropertyChanging"/> event.
 		/// </summary>
 		/// <param name="propertyName">The name of the property that is changing.</param>
 		protected virtual void OnPropertyChanging([CallerMemberName] string propertyName = null)
-			=> PropertyChanging?.Invoke(this, new PropertyChangingEventArgs(propertyName));
+			=> PropertyChanging?.Invoke(this, ChangingEventArgsFor(propertyName));
+
+		// The BindableProperty currently being notified, if any. OnPropertyChanged/OnPropertyChanging take a name
+		// rather than a property, and they are public API that dozens of controls override, so the property cannot
+		// simply be passed down as an argument. Parking it here instead lets the args come straight off the property
+		// while the virtual is still dispatched exactly as before, so every override keeps working.
+		BindableProperty _notifyingProperty;
+
+		void NotifyPropertyChanged(BindableProperty property)
+		{
+			// Saved and restored rather than cleared, because a handler is free to set another property from inside
+			// this notification, and the outer one has to still be parked when that nested call returns.
+			var previous = _notifyingProperty;
+			_notifyingProperty = property;
+
+			try
+			{
+				OnPropertyChanged(property.PropertyName);
+			}
+			finally
+			{
+				_notifyingProperty = previous;
+			}
+		}
+
+		void NotifyPropertyChanging(BindableProperty property)
+		{
+			var previous = _notifyingProperty;
+			_notifyingProperty = property;
+
+			try
+			{
+				OnPropertyChanging(property.PropertyName);
+			}
+			finally
+			{
+				_notifyingProperty = previous;
+			}
+		}
+
+		// All three notification sites pass property.PropertyName itself, so the parked property is the right one
+		// exactly when the reference matches. An override that calls base.OnPropertyChanged with some other name —
+		// or any notification that never came from a BindableProperty at all — falls through to the keyed cache.
+		internal PropertyChangedEventArgs ChangedEventArgsFor(string propertyName)
+		{
+			var property = _notifyingProperty;
+
+			return property is not null && ReferenceEquals(property.PropertyName, propertyName)
+				? property.ChangedEventArgs
+				: BindableProperty.GetCachedPropertyChangedEventArgs(propertyName);
+		}
+
+		PropertyChangingEventArgs ChangingEventArgsFor(string propertyName)
+		{
+			var property = _notifyingProperty;
+
+			return property is not null && ReferenceEquals(property.PropertyName, propertyName)
+				? property.ChangingEventArgs
+				: BindableProperty.GetCachedPropertyChangingEventArgs(propertyName);
+		}
 
 		/// <summary>
 		/// Removes all current bindings from the current context.
@@ -524,7 +615,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property.IsReadOnly)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 				return;
 			}
 			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
@@ -552,7 +643,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property.IsReadOnly)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 				return;
 			}
 
@@ -566,6 +657,29 @@ namespace Microsoft.Maui.Controls
 
 			SetValueCore(propertyKey.BindableProperty, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, specificity);
 
+		}
+
+		/// <summary>
+		/// Sets <paramref name="value"/> like <see cref="SetValue(BindablePropertyKey, object)"/>, without boxing it when
+		/// that call would change nothing.
+		/// </summary>
+		/// <remarks>
+		/// The call changes nothing when the property already holds a manually set value with the same bits, and
+		/// nothing defers or intercepts the write: it raises no notifications and only stores an equal box.
+		/// </remarks>
+		internal void SetValueIfChanged(BindablePropertyKey propertyKey, double value)
+		{
+			var context = GetContext(propertyKey.BindableProperty);
+			if (context is not null
+				&& (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsDefaultValueCreated)) == 0
+				&& context.Values.GetSpecificityAndValue() is { Key: var specificity, Value: double current }
+				&& specificity == SetterSpecificity.ManualValueSetter
+				&& BitConverter.DoubleToInt64Bits(current) == BitConverter.DoubleToInt64Bits(value))
+			{
+				return;
+			}
+
+			SetValue(propertyKey, value);
 		}
 
 		/// <summary>
@@ -593,13 +707,13 @@ namespace Microsoft.Maui.Controls
 
 			if (!converted && !property.TryConvert(ref value))
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Cannot convert {value} to type '{property.ReturnType}'");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot convert {value} to type '{property.ReturnType}'");
 				return;
 			}
 
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<BindableObject>()?.LogWarning($"Value is an invalid value for {property.PropertyName}");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
 				return;
 			}
 
@@ -647,6 +761,37 @@ namespace Microsoft.Maui.Controls
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
+			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
+			bool holdLostToHandler = false;
+
+			// User input during a run's begin delay (owned, nothing shown yet) ends the run's claim as well.
+			if (specificity == SetterSpecificity.FromHandler && context.AnimationOwner is not null && originalSpecificity != SetterSpecificity.Animation)
+			{
+				// An echo of the displayed value is dropped, as during a hold: neither stored nor ending the claim.
+				if (IsSameValue(property, value, original))
+					return;
+
+				holdLostToHandler = true;
+			}
+
+			if (originalSpecificity == SetterSpecificity.Animation && specificity != SetterSpecificity.Animation)
+			{
+				if (specificity != SetterSpecificity.FromHandler)
+				{
+					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity);
+					return;
+				}
+
+				// A handler echoing the displayed value back neither ends the hold nor is stored.
+				if (IsSameValue(property, value, original))
+					return;
+
+				// User input beats animation: the hold ends and the handler's value stands. The animated value stays in
+				// place through PropertyChanging (subscribers read what was on screen) and is removed just before the
+				// handler's value is stored, below.
+				holdLostToHandler = true;
+			}
+
 			//if the last value was set from handler, override it
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler)
@@ -666,7 +811,7 @@ namespace Microsoft.Maui.Controls
 			//We keep setter of lower specificity so we can unapply
 			if (specificity < originalSpecificity)
 			{
-				context.Values[specificity] = value;
+				context.Values.SetValue(specificity, value);
 				return;
 			}
 
@@ -676,15 +821,37 @@ namespace Microsoft.Maui.Controls
 			// bool clearOneWayBindings = (attributes & SetValueFlags.ClearOneWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
-			bool sameValue = ReferenceEquals(context.Property, BindingContextProperty) ? ReferenceEquals(value, original) : Equals(value, original);
-			if (!silent && (!sameValue || raiseOnEqual))
+			bool sameValue = IsSameValue(context.Property, value, original);
+			if (holdLostToHandler)
+			{
+				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
+				// a PropertyChanging handler does can commit, release or reclaim through the ended hold; the animated value
+				// itself stays visible to those handlers. However PropertyChanging ends, the value goes and the former owner
+				// is told, so a throwing handler can't leave either behind.
+				var formerOwner = context.AnimationOwner;
+				context.AnimationOwner = null;
+				try
+				{
+					if (!silent && (!sameValue || raiseOnEqual))
+					{
+						property.PropertyChanging?.Invoke(this, original, value);
+						NotifyPropertyChanging(property);
+					}
+				}
+				finally
+				{
+					context.Values.Remove(SetterSpecificity.Animation);
+					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
+				}
+			}
+			else if (!silent && (!sameValue || raiseOnEqual))
 			{
 				property.PropertyChanging?.Invoke(this, original, value);
 
-				OnPropertyChanging(property.PropertyName);
+				NotifyPropertyChanging(property);
 			}
 
-			context.Values[specificity] = value;
+			context.Values.SetValue(specificity, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
@@ -698,7 +865,8 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				// Animated values are presentation only: they never reach a binding source.
+				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -711,24 +879,71 @@ namespace Microsoft.Maui.Controls
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
 			}
+
 		}
 
 		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
 			if (willFirePropertyChanged)
 			{
-				OnPropertyChanged(property.PropertyName);
+				NotifyPropertyChanged(property);
 				property.PropertyChanged?.Invoke(this, original, value);
 			}
 		}
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			var prop = _properties.Values.ToArray();
-
-			for (int i = 0, propLength = prop.Length; i < propLength; i++)
+			// With no bound context, ApplyBinding would be a no-op for every context and could not run
+			// user code, so skipping the snapshot is equivalent.
+			bool hasBinding = false;
+			foreach (var context in _properties.Values)
 			{
-				BindablePropertyContext context = prop[i];
+				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
+				{
+					hasBinding = true;
+					break;
+				}
+			}
+
+			if (!hasBinding)
+				return;
+
+			var propertyCount = _properties.Count;
+			if (propertyCount <= SmallStackedPropertyContexts)
+			{
+				SmallPropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			if (propertyCount <= MaxStackedPropertyContexts)
+			{
+				PropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			var propertyContexts = ArrayPool<BindablePropertyContext>.Shared.Rent(propertyCount);
+			try
+			{
+				ApplyBindings(propertyContexts, propertyCount, fromBindingContextChanged);
+			}
+			finally
+			{
+				ArrayPool<BindablePropertyContext>.Shared.Return(propertyContexts, clearArray: true);
+			}
+		}
+
+		void ApplyBindings(Span<BindablePropertyContext> propertyContexts, int propertyCount, bool fromBindingContextChanged)
+		{
+			// Snapshot every context: applying a binding can add contexts or bind an existing one.
+			var index = 0;
+			foreach (var propertyContext in _properties.Values)
+				propertyContexts[index++] = propertyContext;
+
+			for (int i = 0; i < propertyCount; i++)
+			{
+				BindablePropertyContext context = propertyContexts[i];
 				if (ReferenceEquals(context.Property, BindingContextProperty))
 				{
 					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
@@ -763,19 +978,18 @@ namespace Microsoft.Maui.Controls
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
 		{
+			// Applies to every BindingBase (Binding, TypedBinding, MultiBinding), not only Binding (#10792)
 			object context = bindable._inheritedContext?.Target;
-			var oldBinding = oldBindingBase as Binding;
-			var newBinding = newBindingBase as Binding;
 
-			if (context == null && oldBinding != null)
-				context = oldBinding.Context;
-			if (context != null && newBinding != null)
-				newBinding.Context = context;
+			if (context == null && oldBindingBase != null)
+				context = oldBindingBase.Context;
+			if (context != null && newBindingBase != null)
+				newBindingBase.Context = context;
 		}
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			bindable._inheritedContext = null;
+			WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 			bindable.ApplyBindings(fromBindingContextChanged: true);
 			bindable.OnBindingContextChanged();
 		}
@@ -785,7 +999,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var defaultValueCreator = property.DefaultValueCreator;
 			var context = new BindablePropertyContext { Property = property };
-			context.Values[SetterSpecificity.DefaultValue] = defaultValueCreator != null ? defaultValueCreator(this) : property.DefaultValue;
+			context.Values.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(this) : property.DefaultValue);
 
 			if (defaultValueCreator != null)
 				context.Attributes = BindableContextAttributes.IsDefaultValueCreated;
@@ -819,7 +1033,7 @@ namespace Microsoft.Maui.Controls
 				return; //used to fail;
 
 			var currentbinding = context.Bindings.GetValue();
-			var binding = context.Bindings[specificity];
+			var binding = context.Bindings.GetValue(specificity);
 			var isCurrent = binding == currentbinding;
 
 			if (isCurrent)
@@ -829,6 +1043,16 @@ namespace Microsoft.Maui.Controls
 				currentbinding = null;
 				if (count > 1)
 					currentbinding = context.Bindings.GetClearedValue();
+
+				// A TwoWay / OneWayToSource fallback promoted under an animation would read and write back the
+				// animated value; the hold or claim ends first, as it does when such a binding is set.
+				if (currentbinding is not null && context.AnimationOwner is not null)
+				{
+					if (context.Values.GetSpecificity() == SetterSpecificity.Animation)
+						PrepareBindingUnderAnimation(context, currentbinding);
+					else
+						RelinquishClaimForBinding(context, currentbinding);
+				}
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
@@ -900,11 +1124,26 @@ namespace Microsoft.Maui.Controls
 		{
 			public BindableContextAttributes Attributes;
 
-			public SetterSpecificityList<BindingBase> Bindings = new();
+			public SetterSpecificityList<BindingBase> Bindings;
 
 			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
-			public readonly SetterSpecificityList<object> Values = new(3);
+			public SetterSpecificityList<object> Values;
+
+			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
+			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+		}
+
+		[InlineArray(SmallStackedPropertyContexts)]
+		struct SmallPropertyContextBuffer
+		{
+			BindablePropertyContext _element;
+		}
+
+		[InlineArray(MaxStackedPropertyContexts)]
+		struct PropertyContextBuffer
+		{
+			BindablePropertyContext _element;
 		}
 
 

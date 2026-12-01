@@ -1,12 +1,8 @@
 #nullable disable
 using System;
 using System.ComponentModel;
-using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics.Drawables;
-using Android.Hardware.Lights;
-using Android.Runtime;
-using Android.Util;
 using Android.Views;
 using Android.Widget;
 using AndroidX.CoordinatorLayout.Widget;
@@ -15,8 +11,6 @@ using AndroidX.DrawerLayout.Widget;
 using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Layouts;
 using AView = Android.Views.View;
 using LP = Android.Views.ViewGroup.LayoutParams;
@@ -44,6 +38,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		AView _flyoutContentView;
 		ShellViewRenderer _contentView;
 		View _flyoutHeader;
+		View _flyoutFooter;
 		ContainerView _footerView;
 		int _actionBarHeight;
 		int _flyoutHeight;
@@ -115,7 +110,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						if (windowManager?.DefaultDisplay is not null)
 						{
 							var realMetrics = new global::Android.Util.DisplayMetrics();
+#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
 							windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
+#pragma warning restore CA1422
 							var screenHeight = realMetrics.HeightPixels;
 
 							// View does not reach the bottom safe area zone — no bottom padding needed
@@ -167,6 +164,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			MauiWindowInsetListener.SetupViewWithLocalListener(coordinator, new ShellFlyoutWindowInsetListener());
 
 			UpdateFlyoutHeaderBehavior();
+
 			_shellContext.Shell.PropertyChanged += OnShellPropertyChanged;
 
 			UpdateFlyoutBackground();
@@ -223,31 +221,51 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnShellPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
+			// When using the new ShellHandler (not the compatibility ShellRenderer),
+			// all these properties are already handled by the handler's property mapper.
+			// Responding to PropertyChanged here would cause double updates.
+			if (_shellContext.Shell.Handler is Handlers.ShellHandler)
+			{
+				return;
+			}
+
 			if (e.PropertyName == Shell.FlyoutHeaderBehaviorProperty.PropertyName)
+			{
 				UpdateFlyoutHeaderBehavior();
+			}
 			else if (e.IsOneOf(
 				Shell.FlyoutBackgroundColorProperty,
 				Shell.FlyoutBackgroundProperty,
 				Shell.FlyoutBackgroundImageProperty,
 				Shell.FlyoutBackgroundImageAspectProperty))
+			{
 				UpdateFlyoutBackground();
+			}
 			else if (e.Is(Shell.FlyoutVerticalScrollModeProperty))
+			{
 				UpdateVerticalScrollMode();
+			}
 			else if (e.IsOneOf(
 				Shell.FlyoutHeaderProperty,
 				Shell.FlyoutHeaderTemplateProperty))
+			{
 				UpdateFlyoutHeader();
+			}
 			else if (e.IsOneOf(
 				Shell.FlyoutFooterProperty,
 				Shell.FlyoutFooterTemplateProperty))
+			{
 				UpdateFlyoutFooter();
+			}
 			else if (e.IsOneOf(
 				Shell.FlyoutContentProperty,
 				Shell.FlyoutContentTemplateProperty))
+			{
 				UpdateFlyoutContent();
+			}
 		}
 
-		protected virtual void UpdateFlyoutContent()
+		public virtual void UpdateFlyoutContent()
 		{
 			if (!_rootView.IsAlive())
 				return;
@@ -317,7 +335,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return _contentView.PlatformView;
 		}
 
-		protected virtual void UpdateFlyoutHeader()
+		public virtual void UpdateFlyoutHeader()
 		{
 			if (_headerView != null)
 			{
@@ -329,10 +347,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				oldHeaderView.Dispose();
 			}
 
-			if (_flyoutHeader != null)
-			{
-				_flyoutHeader.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
-			}
+			_flyoutHeader?.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
 
 			_flyoutHeader = ((IShellController)_shellContext.Shell).FlyoutHeader;
 			if (_flyoutHeader != null)
@@ -369,19 +384,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateContentPadding();
 		}
 
-		protected virtual void UpdateFlyoutFooter()
+		public virtual void UpdateFlyoutFooter()
 		{
 			if (_footerView != null)
 			{
+				_footerView.LayoutChange -= OnFooterViewLayoutChange;
 				var oldFooterView = _footerView;
 				_rootView.RemoveView(_footerView);
 				_footerView = null;
 				oldFooterView.View = null;
 			}
 
-			var footer = ((IShellController)_shellContext.Shell).FlyoutFooter;
+			_flyoutFooter = ((IShellController)_shellContext.Shell).FlyoutFooter;
 
-			if (footer == null)
+			if (_flyoutFooter is null)
 			{
 				UpdateContentPadding();
 				return;
@@ -390,10 +406,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_flyoutWidth == 0)
 				return;
 
-			_footerView = new ContainerView(_shellContext.AndroidContext, footer, MauiContext)
+			_footerView = new ContainerView(_shellContext.AndroidContext, _flyoutFooter, MauiContext)
 			{
 				MatchWidth = true
 			};
+
+			_footerView.LayoutChange += OnFooterViewLayoutChange;
 
 			var footerViewLP = new CoordinatorLayout.LayoutParams(0, 0)
 			{
@@ -404,6 +422,19 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_rootView.AddView(_footerView, footerViewLP);
 
 			UpdateContentPadding();
+		}
+
+		void OnFooterViewLayoutChange(object sender, AView.LayoutChangeEventArgs e)
+		{
+			if (e.Bottom - e.Top == e.OldBottom - e.OldTop)
+				return;
+
+			if (UpdateContentPadding() &&
+				(_flyoutContentView ?? _contentView?.PlatformView) is AView contentView)
+			{
+				// A direct RequestLayout during layout can be cleared by the current pass.
+				PlatformInterop.RequestLayoutIfNeeded(contentView);
+			}
 		}
 
 		void UpdateFooterLayout()
@@ -469,10 +500,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					returnValue = true;
 				}
 
-				// For scrollable content we use padding so once it's all the way scrolled up
-				// the bottom of the view isn't obscured by the footer view
-				// If you try to use Margin the RecylcerView won't render anything.
-				if (flyoutView is AndroidX.Core.View.IScrollingView &&
+				// MauiScrollView already reserves the footer space through its bottom margin.
+				// Adding the same offset as padding creates an extra gap at the end of scrolling.
+				// Other scrolling views, including the default RecyclerView, still need padding.
+				if (flyoutView is not MauiScrollView &&
+					flyoutView is AndroidX.Core.View.IScrollingView &&
 					flyoutView is ViewGroup vg)
 				{
 					if (vg.PaddingBottom != bottomOffset)
@@ -552,7 +584,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		void UpdateVerticalScrollMode()
+		public virtual void UpdateVerticalScrollMode()
 		{
 			if (_flyoutContentView is RecyclerView rv && rv.GetLayoutManager() is ScrollLayoutManager lm)
 			{
@@ -560,10 +592,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		protected virtual void UpdateFlyoutBackground()
+		public virtual void UpdateFlyoutBackground()
 		{
 			var brush = _shellContext.Shell.FlyoutBackground;
-
 			if (Brush.IsNullOrEmpty(brush))
 			{
 				var color = _shellContext.Shell.FlyoutBackgroundColor;
@@ -642,7 +673,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			});
 		}
 
-		protected virtual void UpdateFlyoutHeaderBehavior()
+		public virtual void UpdateFlyoutHeaderBehavior()
 		{
 			if (_headerView == null)
 				return;
@@ -707,10 +738,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_shellContext?.Shell != null)
 				_shellContext.Shell.PropertyChanged -= OnShellPropertyChanged;
 
-			if (_flyoutHeader != null)
-				_flyoutHeader.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
+			_flyoutHeader?.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
 
 			_flyoutHeader = null;
+
+			_flyoutFooter = null;
+
+			if (_footerView != null)
+				_footerView.LayoutChange -= OnFooterViewLayoutChange;
 
 			_footerView?.View = null;
 
@@ -745,8 +780,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (View != null && View is ShellFlyoutLayout sfl)
 					sfl.LayoutChanging -= OnFlyoutViewLayoutChanging;
 
-				if (_headerView != null)
-					_headerView.LayoutChange -= OnHeaderViewLayoutChange;
+				_headerView?.LayoutChange -= OnHeaderViewLayoutChange;
 
 				_contentView?.View = null;
 
@@ -784,8 +818,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			void Initialize(View view)
 			{
-				if (view != null)
-					view.PropertyChanged += OnViewPropertyChanged;
+				view?.PropertyChanged += OnViewPropertyChanged;
 			}
 
 			void OnViewPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -844,11 +877,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			internal void Disconnect()
 			{
-				if (View != null)
-				{
-					View.PropertyChanged -= OnViewPropertyChanged;
-					View = null;
-				}
+				View?.PropertyChanged -= OnViewPropertyChanged;
+				View = null;
 			}
 
 			internal void SetFlyoutHeaderBehavior(FlyoutHeaderBehavior flyoutHeaderBehavior)

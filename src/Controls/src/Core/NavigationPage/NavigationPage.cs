@@ -12,10 +12,16 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Page"/> that manages the navigation and user-experience of a stack of other pages.</summary>
+#if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
+	[ElementHandler(typeof(NavigationViewHandler))]
+#endif
 	public partial class NavigationPage : Page, IPageContainer<Page>, IBarElement, IElementConfiguration<NavigationPage>, IStackNavigationView, IToolbarElement
 	{
 		/// <summary>Bindable property for attached property <c>BackButtonTitle</c>.</summary>
 		public static readonly BindableProperty BackButtonTitleProperty = BindableProperty.CreateAttached("BackButtonTitle", typeof(string), typeof(Page), null);
+
+		/// <summary>Bindable property for attached property <c>BackButtonAccessibilityLabel</c>.</summary>
+		public static readonly BindableProperty BackButtonAccessibilityLabelProperty = BindableProperty.CreateAttached("BackButtonAccessibilityLabel", typeof(string), typeof(Page), null);
 
 		/// <summary>Bindable property for attached property <c>HasNavigationBar</c>.</summary>
 		public static readonly BindableProperty HasNavigationBarProperty =
@@ -57,7 +63,25 @@ namespace Microsoft.Maui.Controls
 
 		partial void Init();
 
+		// Deferred NavigatedTo support (iOS/MacCatalyst only):
+		// On iOS, the handler connects (OnHandlerChangedCore) before the Window parents
+		// the page, so NavigationProxy.Inner is null at that point. If NavigatedTo fires
+		// immediately, any PushModalAsync called from a NavigatedTo handler will silently
+		// fail (NavigationProxy queues the request and returns Task.CompletedTask).
+		// With the renderer, OnHandlerChangedCore was skipped (IsShimmed()=true) and
+		// NavigatedTo fired later from the renderer's ViewDidAppear.
+		// These partial methods let iOS defer SendNavigated to OnControllerAppeared
+		// (ViewDidAppear), when Inner is wired. On Android/Windows these are no-ops
+		// because Inner is already set before the handler connects.
+		partial void ShouldDeferNavigatedTo(ref bool defer);
+		partial void FireDeferredNavigatedTo();
+		partial void OnHandlerDisconnected();
+
 #if IOS || MACCATALYST
+		// On iOS/MacCatalyst, default to legacy NavigationImpl (event-based).
+		// UseHandlerNavigation() is called when NavigationViewHandler connects,
+		// enabling MauiNavigationImpl (RequestNavigation-based).
+		// This ensures the renderer fallback works without any special handling.
 		const bool UseMauiHandler = false;
 #else
 		const bool UseMauiHandler = true;
@@ -90,6 +114,36 @@ namespace Microsoft.Maui.Controls
 
 			if (root != null)
 				PushPage(root);
+		}
+
+		/// <summary>
+		/// Switches from legacy NavigationImpl to MauiNavigationImpl.
+		/// Called when NavigationViewHandler connects on iOS/MacCatalyst.
+		/// </summary>
+		internal void UseHandlerNavigation()
+		{
+			if (!_setForMaui)
+			{
+				_setForMaui = true;
+
+				var oldInner = NavigationProxy?.Inner;
+				Navigation = new MauiNavigationImpl(this);
+				if (oldInner is not null)
+				{
+					NavigationProxy.Inner = oldInner;
+				}
+
+				// Child pages' NavigationProxy.Inner still references the old proxy.
+				// Re-wire them to the new one so PushModalAsync etc. route correctly.
+				var newProxy = NavigationProxy;
+				foreach (var child in InternalChildren)
+				{
+					if (child is NavigableElement nav)
+					{
+						nav.NavigationProxy.Inner = newProxy;
+					}
+				}
+			}
 		}
 
 		/// <summary>Gets or sets the background color for the bar at the top of the NavigationPage. This is a bindable property.</summary>
@@ -176,6 +230,14 @@ namespace Microsoft.Maui.Controls
 			return (string)page.GetValue(BackButtonTitleProperty);
 		}
 
+		/// <summary>Gets the accessibility label for the back button of the specified <paramref name="page"/>.</summary>
+		/// <param name="page">The <see cref="Microsoft.Maui.Controls.Page"/> whose back-button's accessibility label is being requested.</param>
+		/// <returns>The accessibility label read by screen readers for the back button, or <see langword="null"/> if not set.</returns>
+		public static string GetBackButtonAccessibilityLabel(BindableObject page)
+		{
+			return (string)page.GetValue(BackButtonAccessibilityLabelProperty);
+		}
+
 		/// <summary>Returns a value that indicates whether <paramref name="page"/> has a back button.</summary>
 		/// <param name="page">The page parameter.</param>
 		public static bool GetHasBackButton(Page page)
@@ -255,7 +317,7 @@ namespace Microsoft.Maui.Controls
 			}
 			catch (Exception e)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<NavigationPage>()?.LogWarning(e, null);
+				MauiLogger<NavigationPage>.Log(LogLevel.Warning, e, "");
 				CurrentNavigationTask = null;
 				tcs.SetCanceled();
 
@@ -355,6 +417,14 @@ namespace Microsoft.Maui.Controls
 			page.SetValue(BackButtonTitleProperty, value);
 		}
 
+		/// <summary>Sets the accessibility label for the back button of <paramref name="page"/>, allowing the text read by screen readers to differ from the visible back button title.</summary>
+		/// <param name="page">The page parameter.</param>
+		/// <param name="value">The accessibility label value to set.</param>
+		public static void SetBackButtonAccessibilityLabel(BindableObject page, string value)
+		{
+			page.SetValue(BackButtonAccessibilityLabelProperty, value);
+		}
+
 		/// <summary>Adds or removes a back button to <paramref name="page"/>, with optional animation.</summary>
 		/// <param name="page">The page parameter.</param>
 		/// <param name="value">The value to set.</param>
@@ -432,8 +502,10 @@ namespace Microsoft.Maui.Controls
 
 		void FireAppearing(Page page)
 		{
-			if (HasAppeared)
-				page?.SendAppearing();
+			// The page already appeared when it became the CurrentPage. If it isn't the CurrentPage anymore, its
+			// Appearing handler started another navigation and it shouldn't appear a second time.
+			if (HasAppeared && page is not null && page == CurrentPage)
+				page.SendAppearing();
 		}
 
 
@@ -596,6 +668,12 @@ namespace Microsoft.Maui.Controls
 						flyoutPage.Toolbar = null;
 					}
 
+					// The root of a modal stack also receives the toolbar we created
+					if (_toolbar.Parent is Page page && page.Toolbar == _toolbar)
+					{
+						page.Toolbar = null;
+					}
+
 					_toolbar.Disconnect();
 					_toolbar = null;
 				}
@@ -679,7 +757,13 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
+#if WINDOWS
+					// WinUI completes navigation inside Loaded; avoid running window closure or
+					// another navigation inline in that native callback.
+					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+#else
 					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
+#endif
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)
@@ -726,6 +810,19 @@ namespace Microsoft.Maui.Controls
 		{
 			base.OnHandlerChangedCore();
 
+#if IOS || MACCATALYST
+			// On iOS/MacCatalyst, enable handler-based navigation (MauiNavigationImpl)
+			// when NavigationViewHandler connects. Constructor defaults to legacy
+			// NavigationImpl on these platforms to support renderer fallback.
+			if (Handler is NavigationViewHandler && !_setForMaui)
+			{
+				UseHandlerNavigation();
+				// The legacy NavigationImpl may have set CurrentNavigationTask (e.g. PushAsync
+				// in a subclass constructor). Clear it so SendHandlerUpdateAsync can take over.
+				CurrentNavigationTask = null;
+			}
+#endif
+
 			if (Navigation is MauiNavigationImpl && InternalChildren.Count > 0)
 			{
 				var navStack = Navigation.NavigationStack;
@@ -735,23 +832,40 @@ namespace Microsoft.Maui.Controls
 
 				var navigationType = DetermineNavigationType();
 
+				// On iOS, ShouldDeferNavigatedTo sets defer=true when Inner is null.
+				// When deferred, SendNavigated is skipped here and fired later from
+				// OnControllerAppeared (ViewDidAppear) via FireDeferredNavigatedTo.
+				bool deferNavigatedTo = false;
+				ShouldDeferNavigatedTo(ref deferNavigatedTo);
+
 				SendHandlerUpdateAsync(false, null,
 				() =>
 				{
 					FireAppearing(CurrentPage);
 				},
-				() =>
+				deferNavigatedTo ? null : () =>
 				{
-					SendNavigated(null, navigationType);
+					// This initial navigation is for visiblePage. A navigation started meanwhile (a push made right after
+					// the handler connected) has already made another page current and sends that page's NavigatedTo
+					// itself, once its own navigation completes; reading CurrentPage here would raise it early instead.
+					if (ReferenceEquals(CurrentPage, visiblePage))
+					{
+						SendNavigated(null, navigationType);
+					}
 				})
 				.FireAndForget(Handler);
 			}
 
 			// If the handler is disconnected and we're still waiting for updates from the handler
 			// Just complete any waits
-			if (Handler == null && _waitingCount > 0)
+			if (Handler is null && _waitingCount > 0)
 			{
 				((IStackNavigation)this).NavigationFinished(this.NavigationStack);
+			}
+
+			if (Handler is null)
+			{
+				OnHandlerDisconnected();
 			}
 		}
 
@@ -938,7 +1052,7 @@ namespace Microsoft.Maui.Controls
 
 				if (page == Owner.CurrentPage)
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<NavigationPage>()?.LogWarning("RemovePage called for CurrentPage object. This can result in undesired behavior, consider calling PopAsync instead.");
+					MauiLogger<NavigationPage>.Log(LogLevel.Warning, "RemovePage called for CurrentPage object. This can result in undesired behavior, consider calling PopAsync instead.");
 					PopAsync();
 					return;
 				}

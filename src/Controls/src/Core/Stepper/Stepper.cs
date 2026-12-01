@@ -3,6 +3,7 @@ using System;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -14,6 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// The value is constrained between <see cref="Minimum"/> and <see cref="Maximum"/>.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+	[ElementHandler(typeof(StepperHandler))]
 	public partial class Stepper : View, IElementConfiguration<Stepper>, IStepper
 	{
 		// Stores the value that was requested by the user, before clamping
@@ -45,13 +47,15 @@ namespace Microsoft.Maui.Controls
 			coerceValue: (bindable, value) =>
 			{
 				var stepper = (Stepper)bindable;
+				var original = (double)value;
 				// Only store the requested value if the user is setting it (not during recoercion)
 				if (!stepper._isRecoercing)
 				{
-					stepper._requestedValue = (double)value;
+					stepper._requestedValue = original;
 					stepper._userSetValue = true;
 				}
-				return Math.Round(((double)value), stepper.digits).Clamp(stepper.Minimum, stepper.Maximum);
+				var coerced = Math.Round(original, stepper.digits).Clamp(stepper.Minimum, stepper.Maximum);
+				return coerced == original ? value : (object)coerced;
 			},
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{

@@ -1,4 +1,4 @@
-﻿{
+{
   "author": "Microsoft",
   "name": ".NET MAUI Blazor Hybride et Web App",
   "description": "Application à projets multiples permettant de créer une application .NET MAUI Blazor Hybrid avec un projet web Blazor avec une interface utilisateur partagée.",
@@ -22,6 +22,12 @@
   "symbols/InteractivityPlatform/choices/WebAssembly/description": "S’exécute dans le navigateur à l’aide de WebAssembly",
   "symbols/InteractivityPlatform/choices/Auto/displayName": "Automatique (Serveur et WebAssembly)",
   "symbols/InteractivityPlatform/choices/Auto/description": "Utilise le serveur lors du téléchargement des ressources WebAssembly, puis utilise WebAssembly",
+  "symbols/InteractivityLocation/displayName": "Interactivity _location",
+  "symbols/InteractivityLocation/description": "Chooses which components will have interactive rendering enabled",
+  "symbols/InteractivityLocation/choices/InteractivePerPage/displayName": "Per page/component",
+  "symbols/InteractivityLocation/choices/InteractivePerPage/description": "Interactivity is applied on a per-page or per-component basis",
+  "symbols/InteractivityLocation/choices/InteractiveGlobal/displayName": "Global",
+  "symbols/InteractivityLocation/choices/InteractiveGlobal/description": "Interactivity is applied at the root level",
   "symbols/IncludeSampleContent/displayName": "_Inclure des exemples de pages",
   "symbols/IncludeSampleContent/description": "Configure s'il faut ajouter des exemples de pages et de style pour illustrer les modèles d'utilisation de base.",
   "symbols/Empty/description": "Configure s'il faut omettre les exemples de pages et de style qui illustrent les modèles d'utilisation de base.",

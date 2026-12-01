@@ -1,10 +1,12 @@
 #nullable disable
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Handlers;
 
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
@@ -20,8 +22,27 @@ namespace Microsoft.Maui.Controls
 	/// Use the <see cref="GroupName"/> property or <see cref="RadioButtonGroup"/> to group radio buttons together.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[RadioButtonHandler]
+#else
+	[ElementHandler(typeof(RadioButtonHandler))]
+#endif
 	public partial class RadioButton : TemplatedView, IElementConfiguration<RadioButton>, ITextElement, IFontElement, IBorderElement, IRadioButton
 	{
+#if ANDROID
+		internal sealed class RadioButtonHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(RadioButtonHandler2);
+
+				return typeof(RadioButtonHandler);
+			}
+		}
+#endif
+
 		/// <summary>
 		/// The visual state name for when the radio button is checked.
 		/// </summary>
@@ -720,7 +741,7 @@ namespace Microsoft.Maui.Controls
 			// When ControlTemplate is set, View content IS supported (per documentation)
 			if (content is View && ResolveControlTemplate() == null)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<RadioButton>()?.LogWarning("Warning - {RuntimePlatform} does not support View as the {PropertyName} property of RadioButton; the return value of the ToString() method will be displayed instead.", DeviceInfo.Platform, ContentProperty.PropertyName);
+				MauiLogger<RadioButton>.Log(LogLevel.Warning, $"Warning - {DeviceInfo.Platform} does not support View as the {ContentProperty.PropertyName} property of RadioButton; the return value of the ToString() method will be displayed instead.");
 			}
 
 			return content?.ToString();
@@ -793,6 +814,17 @@ namespace Microsoft.Maui.Controls
 			{
 				throw new NotImplementedException();
 			}
+		}
+
+		internal override bool TrySetValue(string text)
+		{
+			if (bool.TryParse(text, out bool rbResult))
+			{
+				IsChecked = rbResult;
+				return true;
+			}
+
+			return false;
 		}
 	}
 }

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
@@ -9,6 +10,7 @@ using AndroidX.Activity.Result;
 using AndroidX.Activity.Result.Contract;
 using Microsoft.Maui.ApplicationModel;
 using Xunit;
+using ActivityFlags = Android.Content.ActivityFlags;
 using ActivityOptionsCompat = AndroidX.Core.App.ActivityOptionsCompat;
 using JavaObject = Java.Lang.Object;
 using JavaString = Java.Lang.String;
@@ -19,6 +21,70 @@ namespace Microsoft.Maui.Essentials.DeviceTests;
 [Category("ActivityStateManager")]
 public class ActivityStateManagerRecreation_Tests
 {
+	[Fact]
+	public Task RegisteredLauncher_SurvivesGarbageCollectionWithoutActivityRoot() =>
+		MainThread.InvokeOnMainThreadAsync(() =>
+		{
+			var request = new RecreationActivityForResultRequest();
+			var activityReference = RegisterUnrootedActivity(request);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Java.Lang.Runtime.GetRuntime()!.Gc();
+			Java.Lang.Runtime.GetRuntime()!.RunFinalization();
+			Java.Lang.Runtime.GetRuntime()!.Gc();
+
+			Assert.True(activityReference.TryGetTarget(out var activity),
+				"The registration must keep the activity and its launcher alive until ActivityDestroyed.");
+
+			try
+			{
+				using var input = new JavaString("after-gc");
+				var pending = request.Launch(activity!, input);
+				Assert.False(pending.IsCompleted,
+					"The launcher must remain usable after collection.");
+			}
+			finally
+			{
+				request.CancelPendingRequest(activity!);
+				request.ActivityDestroyed(activity!);
+				activity!.ResultRegistry.Dispose();
+				activity.Dispose();
+				GC.KeepAlive(request);
+			}
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DestroyedActivity_ReleasesLauncher(bool hasPendingRequest) =>
+		MainThread.InvokeOnMainThreadAsync(() =>
+		{
+			var request = new RecreationActivityForResultRequest();
+			using var activity = new ActivityResultRecreationActivity();
+			using var input = new JavaString("destroyed");
+			request.Register(activity, null);
+			Task<JavaString>? pending = hasPendingRequest ? request.Launch(activity, input) : null;
+
+			request.ActivityDestroyed(activity);
+
+			if (pending is not null)
+				Assert.True(pending.IsCanceled);
+			Assert.True(request.Launch(activity, input).IsCanceled,
+				"A destroyed activity must no longer have a registered launcher.");
+			activity.ResultRegistry.Dispose();
+		});
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference<ActivityResultRecreationActivity> RegisterUnrootedActivity(
+		RecreationActivityForResultRequest request)
+	{
+		var activity = new ActivityResultRecreationActivity();
+		request.Register(activity, null);
+		return new WeakReference<ActivityResultRecreationActivity>(activity);
+	}
+
 	[Fact]
 	public async Task PendingRequest_CompletesThroughRecreatedActivityCallback()
 	{
@@ -73,16 +139,16 @@ public class ActivityStateManagerRecreation_Tests
 		finally
 		{
 			recreatedActivity ??= manager.GetCurrentActivity() as ActivityResultRecreationActivity;
-			await MainThread.InvokeOnMainThreadAsync(() =>
+			try
 			{
-				if (recreatedActivity is { IsFinishing: false })
-					recreatedActivity.Finish();
-				if (originalActivity is { IsDestroyed: false, IsFinishing: false })
-					originalActivity.Finish();
-			});
-
-			manager.Dispose();
-			ActivityResultRecreationState.Reset();
+				await FinishActivityAsync(recreatedActivity);
+				await FinishActivityAsync(originalActivity);
+			}
+			finally
+			{
+				await MainThread.InvokeOnMainThreadAsync(manager.Dispose);
+				ActivityResultRecreationState.Reset();
+			}
 		}
 	}
 
@@ -125,14 +191,15 @@ public class ActivityStateManagerRecreation_Tests
 		finally
 		{
 			activity ??= manager.GetCurrentActivity() as ActivityResultRecreationActivity;
-			await MainThread.InvokeOnMainThreadAsync(() =>
+			try
 			{
-				if (activity is { IsDestroyed: false, IsFinishing: false })
-					activity.Finish();
-			});
-
-			manager.Dispose();
-			ActivityResultRecreationState.Reset();
+				await FinishActivityAsync(activity);
+			}
+			finally
+			{
+				await MainThread.InvokeOnMainThreadAsync(manager.Dispose);
+				ActivityResultRecreationState.Reset();
+			}
 		}
 	}
 
@@ -181,22 +248,41 @@ public class ActivityStateManagerRecreation_Tests
 		finally
 		{
 			activity ??= manager.GetCurrentActivity() as ActivityResultRecreationActivity;
-			await MainThread.InvokeOnMainThreadAsync(() =>
+			try
 			{
-				if (activity is { IsDestroyed: false, IsFinishing: false })
-					activity.FinishAndRemoveTask();
-			});
-
-			manager.Dispose();
-			ActivityResultRecreationState.Reset();
+				await FinishActivityAsync(activity, removeTask: true);
+			}
+			finally
+			{
+				await MainThread.InvokeOnMainThreadAsync(manager.Dispose);
+				ActivityResultRecreationState.Reset();
+			}
 		}
+	}
+
+	static async Task FinishActivityAsync(ActivityResultRecreationActivity? activity, bool removeTask = false)
+	{
+		if (activity is null)
+			return;
+
+		await MainThread.InvokeOnMainThreadAsync(() =>
+		{
+			if (activity.IsDestroyed || activity.IsFinishing)
+				return;
+
+			if (removeTask)
+				activity.FinishAndRemoveTask();
+			else
+				activity.Finish();
+		});
+		await activity.Destroyed.WaitAsync(TimeSpan.FromSeconds(15));
 	}
 
 	static ActivityManager.AppTask? FindTask(ActivityManager activityManager, int taskId)
 	{
 		foreach (var appTask in activityManager.AppTasks ?? [])
 		{
-			if (appTask.TaskInfo?.TaskId == taskId)
+			if (appTask.TaskInfo is { } taskInfo && PlatformUtils.GetTaskId(taskInfo) == taskId)
 				return appTask;
 		}
 
@@ -253,8 +339,10 @@ sealed class RecreationActivityResultRegistry : ActivityResultRegistry
 public sealed class ActivityResultRecreationActivity : ComponentActivity
 {
 	const string RegistryStateKey = "ActivityStateManagerRecreation.Registry";
+	readonly TaskCompletionSource _destroyed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	internal RecreationActivityResultRegistry ResultRegistry { get; } = new();
+	internal Task Destroyed => _destroyed.Task;
 
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
@@ -284,6 +372,7 @@ public sealed class ActivityResultRecreationActivity : ComponentActivity
 	{
 		ActivityResultRecreationState.OnActivityDestroyed(this);
 		base.OnDestroy();
+		_destroyed.TrySetResult();
 	}
 }
 

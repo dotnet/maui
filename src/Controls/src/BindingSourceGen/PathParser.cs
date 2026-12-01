@@ -75,8 +75,8 @@ internal class PathParser
 			ContainingType: containgType,
 			MemberType: memberType,
 			Kind: accessorKind,
-			IsGetterInaccessible: !isGetterAccessible,
-			IsSetterInaccessible: !isSetterAccessible);
+			IsGetterAccessible: isGetterAccessible,
+			IsSetterAccessible: isSetterAccessible);
 
 		result.Value.Add(part);
 		return Result<List<IPathPart>>.Success(result.Value);
@@ -99,8 +99,8 @@ internal class PathParser
 				ContainingType: containingType,
 				MemberType: memberType,
 				Kind: AccessorKind.Property,
-				IsGetterInaccessible: false, // Assume generated property is accessible
-				IsSetterInaccessible: true);  // Commands are typically read-only
+				IsGetterAccessible: true, // Assume generated property is accessible
+				IsSetterAccessible: false);  // Commands are typically read-only
 
 			return true;
 		}
@@ -118,8 +118,8 @@ internal class PathParser
 				ContainingType: containingType,
 				MemberType: memberType,
 				Kind: AccessorKind.Property,
-				IsGetterInaccessible: false, // Assume generated property is accessible
-				IsSetterInaccessible: false); // ObservableProperty properties have setters
+				IsGetterAccessible: true, // Assume generated property is accessible
+				IsSetterAccessible: true); // ObservableProperty properties have setters
 
 			return true;
 		}
@@ -173,7 +173,7 @@ internal class PathParser
 		var member = memberBinding.Name.Identifier.Text;
 		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
-		IPathPart part = new MemberAccess(member, !isReferenceType);
+		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable));
 		part = new ConditionalAccess(part);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
@@ -266,7 +266,7 @@ internal class PathParser
 		var name = elementAccessSymbol.GetIndexerName();
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
-		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement);
+		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable));
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
 	}

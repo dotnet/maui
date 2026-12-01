@@ -18,11 +18,13 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
 using IMenu = Android.Views.IMenu;
 using LP = Android.Views.ViewGroup.LayoutParams;
 using Orientation = Android.Widget.Orientation;
+using AndroidX.Core.View.Accessibility;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
 {
@@ -42,6 +44,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
 		{
 			_shellAppearance = appearance;
+			BottomNavigationViewUtils.UpdateActiveIndicatorColor(_bottomView);
 
 			if (appearance is not null)
 				SetAppearance(appearance);
@@ -220,7 +223,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			// handle the more tab
 			var items = ((IShellItemController)ShellItem).GetItems();
-			for (int i = _bottomView.MaxItemCount - 1; i < items.Count; i++)
+			var maxItems = Math.Min(_bottomView.MaxItemCount, BottomNavigationViewUtils.MaxBottomNavigationItems);
+			for (int i = maxItems - 1; i < items.Count; i++)
 			{
 				var closure_i = i;
 				var shellContent = items[i];
@@ -245,6 +249,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 
 				innerLayout.Click += clickCallback;
+				SetAutomationIdAccessibilityDelegate(innerLayout, GetAutomationId(shellContent));
 
 				var image = new ImageView(Context);
 				var lp = new LinearLayout.LayoutParams((int)Context.ToPixels(32), (int)Context.ToPixels(32))
@@ -485,13 +490,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.OnShellSectionPropertyChanged(sender, e);
 
-			if (e.IsOneOf(BaseShellItem.TitleProperty, BaseShellItem.IconProperty, BaseShellItem.IsEnabledProperty))
+			if (e.Is(ShellSection.CurrentItemProperty))
+			{
+				UpdateTabBarAutomationIds();
+			}
+			else if (e.IsOneOf(BaseShellItem.TitleProperty, BaseShellItem.IconProperty, BaseShellItem.IsEnabledProperty))
 			{
 				var shellSection = (ShellSection)sender;
 				var index = ((IShellItemController)ShellItem).GetItems().IndexOf(shellSection);
 
 				var itemCount = ((IShellItemController)ShellItem).GetItems().Count;
-				var maxItems = _bottomView.MaxItemCount;
+				var maxItems = Math.Min(_bottomView.MaxItemCount, BottomNavigationViewUtils.MaxBottomNavigationItems);
 				IMenuItem menuItem = null;
 
 				if (!(itemCount > maxItems && index > maxItems - 2))
@@ -531,6 +540,22 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						_updateMenuItemTitle = null;
 						_updateMenuItemSource = null;
 					}
+				}
+			}
+			else if (e.IsOneOf(BaseShellItem.BadgeTextProperty, BaseShellItem.BadgeColorProperty, BaseShellItem.BadgeTextColorProperty))
+			{
+				var shellSection = (ShellSection)sender;
+				var index = ((IShellItemController)ShellItem).GetItems().IndexOf(shellSection);
+
+				if (index < 0)
+					return;
+
+				var itemCount = ((IShellItemController)ShellItem).GetItems().Count;
+				var maxItems = _bottomView.MaxItemCount;
+
+				if (!(itemCount > maxItems && index > maxItems - 2))
+				{
+					UpdateShellSectionBadge(shellSection, index);
 				}
 			}
 		}
@@ -589,6 +614,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					_bottomView,
 					MauiContext,
 					menuItems => RegisterBottomMenuItems(menuItems, shellSections));
+
+				UpdateAllBadges();
 			}
 
 			UpdateTabBarVisibility();
@@ -692,6 +719,79 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				menuItem.SetEnabled(tabEnabled);
 		}
 
+		/// <summary>
+		/// Updates the badge on a bottom navigation tab for the given shell section.
+		/// </summary>
+		protected virtual void UpdateShellSectionBadge(ShellSection shellSection, int index)
+		{
+			if (_bottomView is null || !_bottomView.IsAlive())
+				return;
+
+			var badgeText = shellSection.BadgeText;
+			var menuItemId = index;
+
+			if (badgeText is null)
+			{
+				_bottomView.RemoveBadge(menuItemId);
+			}
+			else
+			{
+				var badgeColor = shellSection.BadgeColor;
+
+				// Remove and recreate badge when clearing color to reset to platform default
+				if (badgeColor is null)
+				{
+					_bottomView.RemoveBadge(menuItemId);
+				}
+
+				var badge = _bottomView.GetOrCreateBadge(menuItemId);
+				if (badgeText.Length > 0)
+					badge.Text = badgeText;
+				else
+					badge.ClearNumber(); // Empty string shows as dot indicator
+
+				if (badgeColor is not null)
+				{
+					badge.BackgroundColor = badgeColor.ToPlatform();
+				}
+
+				var badgeTextColor = shellSection.BadgeTextColor;
+				if (badgeTextColor is not null)
+				{
+					badge.BadgeTextColor = badgeTextColor.ToPlatform();
+				}
+			}
+		}
+
+		void UpdateAllBadges()
+		{
+			if (_bottomView is null || !_bottomView.IsAlive())
+				return;
+
+			var items = ((IShellItemController)ShellItem).GetItems();
+			var maxItems = _bottomView.MaxItemCount;
+
+			if (items.Count == 0 || maxItems <= 0)
+				return;
+
+			var hasOverflow = items.Count > maxItems;
+
+			// When overflow exists, index maxItems - 1 is the "More" tab.
+			// Only update badges for actual sections shown as tabs.
+			var lastIndexToUpdate = hasOverflow ? maxItems - 2 : Math.Min(items.Count, maxItems) - 1;
+
+			for (int i = 0; i <= lastIndexToUpdate; i++)
+			{
+				UpdateShellSectionBadge(items[i], i);
+			}
+
+			// Ensure the "More" tab itself does not display a badge
+			if (hasOverflow)
+			{
+				_bottomView.RemoveBadge(maxItems - 1);
+			}
+		}
+
 		void OnDisplayedElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
@@ -707,6 +807,50 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			using (var menu = _bottomView.Menu)
 				SetupMenu(menu, _bottomView.MaxItemCount, ShellItem);
+
+			if (ShellItem is TabBar && ShellItemController.ShowTabs)
+			{
+				UpdateTabBarAutomationIds();
+			}
+		}
+
+		void UpdateTabBarAutomationIds()
+		{
+			SetAutomationIdAccessibilityDelegate(_bottomView, ShellItem.AutomationId);
+
+			var shellItems = ((IShellItemController)ShellItem).GetItems();
+			var visibleItemCount = shellItems.Count > _bottomView.MaxItemCount
+				? _bottomView.MaxItemCount - 1
+				: shellItems.Count;
+
+			for (int i = 0; i < visibleItemCount; i++)
+			{
+
+				// Get the native view corresponding to this menu item
+				var itemView = _bottomView.FindViewById(i);
+
+				if (itemView is not null)
+				{
+					SetAutomationIdAccessibilityDelegate(itemView, GetAutomationId(shellItems[i]));
+				}
+			}
+		}
+
+		static string GetAutomationId(ShellSection shellSection) =>
+			shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId;
+
+		static void SetAutomationIdAccessibilityDelegate(AView view, string automationId)
+		{
+			var currentDelegate = ViewCompat.GetAccessibilityDelegate(view);
+			var originalDelegate = currentDelegate is AutomationIdAccessibilityDelegate automationIdDelegate
+				? automationIdDelegate.WrappedDelegate
+				: currentDelegate;
+
+			ViewCompat.SetAccessibilityDelegate(
+				view,
+				string.IsNullOrEmpty(automationId)
+					? originalDelegate
+					: new AutomationIdAccessibilityDelegate(automationId, originalDelegate));
 		}
 
 		protected virtual void UpdateTabBarVisibility()
@@ -736,6 +880,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				SetAppearance(_shellAppearance);
 			}
+		}
+	}
+	
+	sealed class AutomationIdAccessibilityDelegate : AccessibilityDelegateCompatWrapper
+	{
+		readonly string _automationId;
+
+		public AutomationIdAccessibilityDelegate(string automationId, AccessibilityDelegateCompat originalDelegate)
+			: base(originalDelegate)
+		{
+			_automationId = automationId;
+		}
+
+		public override void OnInitializeAccessibilityNodeInfo(
+			AView host,
+			AccessibilityNodeInfoCompat info)
+		{
+			base.OnInitializeAccessibilityNodeInfo(host, info);
+			info.ViewIdResourceName = $"{host.Context.PackageName}:id/{_automationId}";
 		}
 	}
 }

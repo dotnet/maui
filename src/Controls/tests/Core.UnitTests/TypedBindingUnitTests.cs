@@ -18,10 +18,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class TypedBindingUnitTests : BindingBaseUnitTests
 	{
+		readonly bool _enableDiagnosticsInitialState;
 
 		public TypedBindingUnitTests()
 		{
-
+			_enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 			ApplicationExtensions.CreateAndSetMockApplication();
 		}
 
@@ -29,6 +31,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			if (disposing)
 			{
+				RuntimeFeature.EnableMauiDiagnostics = _enableDiagnosticsInitialState;
 				Application.ClearCurrent();
 			}
 
@@ -1297,7 +1300,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			slider.SetBinding(Slider.ValueProperty, new TypedBinding<ComplexMockViewModel, ComplexMockViewModel>(mvm => (mvm.Model, true), null, null));
 
 			Assert.Equal(slider.Value, Slider.ValueProperty.DefaultValue);
-			Assert.True(MockApplication.MockLogger.Messages.Count == 1, "No error logged");
+			Assert.Single(MockApplication.MockLogger.Messages);
 		}
 
 		class NullViewModel : INotifyPropertyChanged
@@ -1449,7 +1452,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task BindingDoesNotStayAliveForDeadTarget()
 		{
 			var viewModel = new TestViewModel();
-			WeakReference bindingRef = null, buttonRef = null, proxyRef = null;
+			WeakReference bindingRef = null, buttonRef = null, subscriptionsRef = null;
 
 			int i = 0;
 			Action create = null;
@@ -1471,15 +1474,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				bindingRef = new WeakReference(binding);
 				buttonRef = new WeakReference(button);
 
-				// Access private members:
-				// WeakPropertyChangedProxy proxy = binding._handlers[0].Listener;
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var handlers = binding.GetType().GetField("_handlers", flags).GetValue(binding) as object[];
-				Assert.NotNull(handlers);
-				var handler = handlers[0];
-				var proxy = handler.GetType().GetProperty("Listener").GetValue(handler);
-				Assert.NotNull(proxy);
-				proxyRef = new WeakReference(proxy);
+				var subscriptions = typeof(TypedBindingBase).GetField("_subscriptions", flags).GetValue(binding);
+				Assert.NotNull(subscriptions);
+				subscriptionsRef = new WeakReference(subscriptions);
 			};
 
 			create();
@@ -1490,8 +1488,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await bindingRef.WaitForCollect(), "Binding should not be alive!");
 			Assert.False(await buttonRef.WaitForCollect(), "Button should not be alive!");
 
-			// WeakPropertyChangedProxy won't go away until the second GC, PropertyChangedProxy unsubscribes in its finalizer
-			Assert.False(await proxyRef.WaitForCollect(), "WeakPropertyChangedProxy should not be alive!");
+			Assert.False(await subscriptionsRef.WaitForCollect(), "TypedBindingSubscriptions should not be alive!");
 		}
 
 		[Fact]
@@ -1852,6 +1849,110 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Changing the NEW intermediate SHOULD fire the binding
 			child2.Text = "Child2Updated";
 			Assert.Equal("Child2Updated", (string)bindable.GetValue(property));
+		}
+
+		[Theory]
+		[InlineData(BindingMode.OneWay)]
+		[InlineData(BindingMode.OneTime)]
+		[InlineData(BindingMode.TwoWay)]
+		// https://github.com/dotnet/maui/issues/38667
+		public void TypedBinding_DoesNotInvokeGetter_WhenSourceBecomesNullOrWrongType(BindingMode mode)
+		{
+			var getterCalls = 0;
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "default", BindingMode.OneWay);
+			var binding = new TypedBinding<MockViewModel, string>(
+				vm =>
+				{
+					getterCalls++;
+					return (vm.Text, true);
+				},
+				null,
+				null)
+			{
+				Mode = mode
+			};
+
+			var bindable = new MockBindable();
+			binding.ApplyCore(new MockViewModel("first"), bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("first", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
+
+			binding.ApplyCore(null, bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("default", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
+
+			binding.ApplyCore(new MockViewModel("second"), bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("second", bindable.GetValue(property));
+			Assert.Equal(2, getterCalls);
+
+			binding.ApplyCore("wrong-type", bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("default", bindable.GetValue(property));
+			Assert.Equal(2, getterCalls);
+
+			binding.ApplyCore(new MockViewModel("third"), bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("third", bindable.GetValue(property));
+			Assert.Equal(3, getterCalls);
+		}
+
+		[Fact]
+		// https://github.com/dotnet/maui/issues/38667
+		public void TypedBinding_UsesFallbackValue_WhenSourceBecomesNullOrWrongType()
+		{
+			var getterCalls = 0;
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "default", BindingMode.OneWay);
+			var binding = new TypedBinding<MockViewModel, string>(
+				vm =>
+				{
+					getterCalls++;
+					return (vm.Text, true);
+				},
+				null,
+				null)
+			{
+				Mode = BindingMode.OneWay,
+				FallbackValue = "fallback"
+			};
+
+			var bindable = new MockBindable();
+			binding.ApplyCore(new MockViewModel("valid"), bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("valid", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
+
+			binding.ApplyCore(null, bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("fallback", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
+
+			binding.ApplyCore("wrong-type", bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("fallback", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
+		}
+
+		[Fact]
+		// https://github.com/dotnet/maui/issues/38667
+		public void TypedBinding_RecoversFromInitialWrongTypeContext()
+		{
+			var getterCalls = 0;
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "default", BindingMode.OneWay);
+			var bindable = new MockBindable();
+			var binding = new TypedBinding<MockViewModel, string>(
+				vm =>
+				{
+					getterCalls++;
+					return (vm.Text, true);
+				},
+				null,
+				null)
+			{
+				Mode = BindingMode.OneWay
+			};
+
+			binding.ApplyCore("wrong-type", bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("default", bindable.GetValue(property));
+			Assert.Equal(0, getterCalls);
+
+			binding.ApplyCore(new MockViewModel("valid"), bindable, property, false, SetterSpecificity.FromBinding);
+			Assert.Equal("valid", bindable.GetValue(property));
+			Assert.Equal(1, getterCalls);
 		}
 
 		[Fact]

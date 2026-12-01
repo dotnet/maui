@@ -8,12 +8,16 @@ using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Page"/> that manages two panes of information: a flyout that presents a menu or navigation, and a detail that presents the selected content.</summary>
 	[ContentProperty(nameof(Detail))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
+	[ElementHandler(typeof(FlyoutViewHandler))]
+#endif
 	public partial class FlyoutPage : Page, IFlyoutPageController, IElementConfiguration<FlyoutPage>, IFlyoutView
 	{
 		/// <summary>Bindable property for <see cref="IsGestureEnabled"/>.</summary>
@@ -125,7 +129,7 @@ namespace Microsoft.Maui.Controls
 
 				// TODO MAUI refine this to fire earlier
 				var previousFlyout = _flyout;
-				
+
 				// TODO MAUI refine this to fire earlier
 				previousFlyout?.SendNavigatingFrom(new NavigatingFromEventArgs(value, NavigationType.Replace));
 
@@ -141,7 +145,7 @@ namespace Microsoft.Maui.Controls
 					previousFlyout?.SendDisappearing();
 					_flyout?.SendAppearing();
 				}
-				
+
 				previousFlyout?.SendNavigatedFrom(new NavigatedFromEventArgs(_flyout, NavigationType.Replace));
 				_flyout?.SendNavigatedTo(new NavigatedToEventArgs(previousFlyout, NavigationType.Replace));
 			}
@@ -328,7 +332,8 @@ namespace Microsoft.Maui.Controls
 		public FlyoutPage()
 		{
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<FlyoutPage>>(() => new PlatformConfigurationRegistry<FlyoutPage>(this));
-			(this as IControlsVisualElement).WindowChanged += OnWindowChanged;
+			(this as IControlsVisualElement).WindowChanged += OnWindowOrHandlerChanged;
+			HandlerChanged += OnWindowOrHandlerChanged;
 			this.SizeChanged += OnSizeChanged;
 		}
 
@@ -349,15 +354,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void OnWindowChanged(object sender, EventArgs e)
+		void OnWindowOrHandlerChanged(object sender, EventArgs e)
 		{
+			DeviceDisplay.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+
 			if (Window is null)
 			{
 				SizeChanged -= OnSizeChanged;
 				SizeChanged += OnSizeChanged;
-				DeviceDisplay.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
 			}
-			else
+			else if (Handler is not null)
 			{
 				DeviceDisplay.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
 			}

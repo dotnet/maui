@@ -1,5 +1,6 @@
-﻿using System;
-using System.Runtime.Versioning;
+using System;
+using System.Collections.Generic;
+using System.IO;
 using Android.Content;
 using Android.Runtime;
 using Android.Webkit;
@@ -10,7 +11,6 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
-	[SupportedOSPlatform("android23.0")]
 	internal class WebKitWebViewClient : WebViewClient
 	{
 		// Using an IP address means that WebView doesn't wait for any DNS resolution,
@@ -85,7 +85,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			ActivityFlags.ExcludeStoppedPackages |
 			ActivityFlags.ClearTop |
 			ActivityFlags.SingleTop |
-			ActivityFlags.MatchExternal |
 			ActivityFlags.NewTask |
 			ActivityFlags.MultipleTask |
 			ActivityFlags.NewDocument |
@@ -93,6 +92,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			ActivityFlags.LaunchAdjacent;
 
 		private readonly BlazorWebViewHandler? _webViewHandler;
+		// Android does not store WebResourceResponse instances returned from ShouldInterceptRequest in Chromium's
+		// HTTP cache. Keep explicitly cacheable static responses in a bounded per-WebView cache instead.
+		private readonly StaticContentResponseCache _staticContentResponseCache = new();
 
 		public WebKitWebViewClient(BlazorWebViewHandler webViewHandler)
 		{
@@ -108,9 +110,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
-#pragma warning disable CA1416 // TODO: base.ShouldOverrideUrlLoading(,) is supported from Android 24.0
 			=> ShouldOverrideUrlLoadingCore(request) || base.ShouldOverrideUrlLoading(view, request);
-#pragma warning restore CA1416
 
 		private bool ShouldOverrideUrlLoadingCore(IWebResourceRequest? request)
 		{
@@ -161,7 +161,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				intent.AddCategory(Intent.CategoryBrowsable);
 				intent.SetComponent(null);
 				intent.Selector = null;
-				intent.SetFlags(intent.Flags & AllowedIntentFlags);
+				var allowedFlags = AllowedIntentFlags;
+				if (OperatingSystem.IsAndroidVersionAtLeast(28))
+					allowedFlags |= ActivityFlags.MatchExternal;
+				intent.SetFlags(intent.Flags & allowedFlags);
 			}
 
 			return intent;
@@ -190,7 +193,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				}
 
 				// 2. Check if the request is for a Blazor resource
-				response = GetResponse(requestUri, _webViewHandler?.Logger);
+				response = GetResponse(request, requestUri, _webViewHandler?.Logger);
 				if (response is not null)
 				{
 					return response;
@@ -203,9 +206,33 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return base.ShouldInterceptRequest(view, request);
 		}
 
-		private WebResourceResponse? GetResponse(string requestUri, ILogger? logger)
+		private WebResourceResponse? GetResponse(IWebResourceRequest request, string requestUri, ILogger? logger)
 		{
+			if (!Uri.TryCreate(requestUri, UriKind.Absolute, out var uri) || !AppOriginUri.IsBaseOf(uri))
+			{
+				return null;
+			}
+
+			StaticContentCacheRequestBehavior? cacheRequestBehavior = null;
+			if (_staticContentResponseCache.TryGet(requestUri, out var cachedResponse))
+			{
+				cacheRequestBehavior = StaticContentResponseCachePolicy.GetRequestBehavior(request.Method, request.RequestHeaders);
+				if (cacheRequestBehavior == StaticContentCacheRequestBehavior.Default)
+				{
+					var cachedRequestUri = QueryStringHelper.RemovePossibleQueryString(requestUri);
+					logger?.HandlingWebRequest(cachedRequestUri);
+					logger?.ResponseContentBeingSent(cachedRequestUri, cachedResponse.StatusCode);
+					return CreateWebResourceResponse(cachedResponse);
+				}
+
+				if (cacheRequestBehavior == StaticContentCacheRequestBehavior.Refresh)
+				{
+					_staticContentResponseCache.Remove(requestUri);
+				}
+			}
+
 			var allowFallbackOnHostPage = AppOriginUri.IsBaseOfPage(requestUri);
+			var originalRequestUri = requestUri;
 			requestUri = QueryStringHelper.RemovePossibleQueryString(requestUri);
 
 			logger?.HandlingWebRequest(requestUri);
@@ -217,7 +244,46 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			{
 				var contentType = headers["Content-Type"];
 
+				// Android WebView writes the mimeType argument as the Content-Type header and then appends every
+				// entry of responseHeaders, so leaving Content-Type in the map sends it twice ("text/css, text/css").
+				headers.Remove("Content-Type");
+
+				// By default local caching is disabled so that user scripts are always re-executed. Applications can
+				// opt specific resources into caching via BlazorWebView.StaticContentCacheControlProvider.
+				// The original (unstripped) URI is passed so the provider can act on query strings (e.g. img.png?v=2).
+				// See https://github.com/dotnet/maui/issues/8279
+				var cacheControlOverride = StaticContentCacheControl.ResolveOverride(_webViewHandler?.VirtualView, originalRequestUri, contentType, logger);
+				if (cacheControlOverride is not null)
+				{
+					headers["Cache-Control"] = cacheControlOverride;
+				}
+
 				logger?.ResponseContentBeingSent(requestUri, statusCode);
+
+				if (statusCode == 200 &&
+					headers.TryGetValue("Cache-Control", out var cacheControl) &&
+					StaticContentResponseCachePolicy.TryGetCacheLifetime(cacheControl, out var cacheLifetime))
+				{
+					cacheRequestBehavior ??= StaticContentResponseCachePolicy.GetRequestBehavior(request.Method, request.RequestHeaders);
+					if (cacheRequestBehavior != StaticContentCacheRequestBehavior.Disabled)
+					{
+						if (StaticContentResponseBuffer.TryBuffer(content, originalRequestUri, logger, out var cachedContent, out var responseContent))
+						{
+							var responseToCache = new StaticContentResponse(
+								originalRequestUri,
+								contentType,
+								statusCode,
+								statusMessage,
+								headers,
+								cachedContent,
+								StaticContentResponseCachePolicy.GetExpiration(cacheLifetime));
+
+							_staticContentResponseCache.Set(responseToCache);
+						}
+
+						return new WebResourceResponse(contentType, "UTF-8", statusCode, statusMessage, headers, responseContent);
+					}
+				}
 
 				return new WebResourceResponse(contentType, "UTF-8", statusCode, statusMessage, headers, content);
 			}
@@ -228,6 +294,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return null;
 		}
+
+		private static WebResourceResponse CreateWebResourceResponse(StaticContentResponse response)
+			=> new(
+				response.ContentType,
+				"UTF-8",
+				response.StatusCode,
+				response.StatusMessage,
+				new Dictionary<string, string>(response.Headers, StringComparer.OrdinalIgnoreCase),
+				new MemoryStream(response.Content, writable: false));
 
 		public override void OnPageFinished(AWebView? view, string? url)
 		{
@@ -271,11 +346,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		protected override void Dispose(bool disposing)
 		{
-			base.Dispose(disposing);
 			if (disposing)
 			{
-				//_webViewManager = null;
+				_staticContentResponseCache.Clear();
 			}
+
+			base.Dispose(disposing);
 		}
 
 		private class JavaScriptValueCallback : Java.Lang.Object, IValueCallback

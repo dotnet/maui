@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui;
@@ -17,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 #elif MACCATALYST
 	[SupportedOSPlatform(BlazorWebView.MacCatalystSupportedOSPlatformVersion)]
 #endif
-	public partial class BlazorWebViewHandler
+	public partial class BlazorWebViewHandler : IBlazorWebViewHandler
 	{
 		private const string UseBlockingDisposalSwitch = "BlazorWebView.UseBlockingDisposal";
 
@@ -52,6 +54,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 		}
 
+		IFileProvider IBlazorWebViewHandler.CreateFileProvider(string contentRootDir) =>
+			CreateFileProvider(contentRootDir);
+
+		Task<bool> IBlazorWebViewHandler.TryDispatchAsync(Action<IServiceProvider> workItem) =>
+			TryDispatchAsync(workItem);
+
 		internal BlazorWebViewDeveloperTools DeveloperTools => MauiContext!.Services.GetRequiredService<BlazorWebViewDeveloperTools>();
 
 		/// <summary>
@@ -61,7 +69,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="webView">The <see cref="IBlazorWebView"/>.</param>
 		public static void MapHostPage(BlazorWebViewHandler handler, IBlazorWebView webView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.HostPage = webView.HostPage;
 			handler.StartWebViewCoreIfPossible();
 #endif
@@ -74,19 +82,31 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="webView">The <see cref="IBlazorWebView"/>.</param>
 		public static void MapRootComponents(BlazorWebViewHandler handler, IBlazorWebView webView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.RootComponents = webView.RootComponents;
 			handler.StartWebViewCoreIfPossible();
 #endif
 		}
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		private string? HostPage { get; set; }
 
 		internal void UrlLoading(UrlLoadingEventArgs args) =>
 			VirtualView.UrlLoading(args);
 
+		internal void ProcessTerminated(WebProcessTerminatedEventArgs args) =>
+			VirtualView.ProcessTerminated(args);
+
 		private RootComponentsCollection? _rootComponents;
+
+		private void DisconnectRootComponents()
+		{
+			if (_rootComponents != null)
+			{
+				_rootComponents.CollectionChanged -= OnRootComponentsCollectionChanged;
+				_rootComponents = null;
+			}
+		}
 
 		private RootComponentsCollection? RootComponents
 		{

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
 using Xunit;
 using Xunit.Sdk;
 
@@ -68,6 +69,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				throw new XunitException("Changing the value in the dictionary did not fire the changed event.");
 			}
+		}
+
+		[Fact]
+		public void SourceDictionaryForwardsValueChanges()
+		{
+			var source = new ResourceDictionary
+			{
+				["foo"] = "FOO",
+			};
+			var dictionary = new ResourceDictionary();
+			dictionary.SetSource(new Uri("Source.xaml", UriKind.Relative), source);
+
+			ResourcesChangedEventArgs changed = null;
+			((IResourceDictionary)dictionary).ValuesChanged += (sender, e) => changed = e;
+
+			source["foo"] = "BAR";
+
+			Assert.NotNull(changed);
+			Assert.Equal(["foo"], changed.Keys);
+			Assert.Equal("BAR", changed.Values.Single().Value);
+		}
+
+		[Fact]
+		public void ReplacingSourceUnsubscribesFromOldRemovals()
+		{
+			var first = new ResourceDictionary { { "foo", "FIRST" } };
+			var second = new ResourceDictionary { { "foo", "SECOND" } };
+			var dictionary = new ResourceDictionary();
+			dictionary.SetSource(new Uri("First.xaml", UriKind.Relative), first);
+			dictionary.SetSource(new Uri("Second.xaml", UriKind.Relative), second);
+			var notifications = 0;
+			dictionary.ValuesRemoved += (sender, e) => notifications++;
+
+			first.Remove("foo");
+			Assert.Equal(0, notifications);
+			second.Remove("foo");
+			Assert.Equal(1, notifications);
 		}
 
 		[Fact]
@@ -169,6 +207,78 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void AssigningResourcesToElementDoesNotResolveLazyResources()
+		{
+			var invokeCount = 0;
+			var resources = new ResourceDictionary();
+			resources.AddFactory("unused-local-lazy-resource", () =>
+			{
+				invokeCount++;
+				return new Label();
+			}, shared: true);
+
+			Assert.Equal(0, invokeCount);
+
+			var element = new VisualElement();
+
+			element.Resources = resources;
+
+			Assert.Equal(0, invokeCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingResourcesDoesNotResolveUnusedLazyResources(bool sourceDictionary)
+		{
+			var calls = 0;
+			var first = new ResourceDictionary();
+			first.AddFactory("first", () => { calls++; return new Label(); }, shared: true);
+			var second = new ResourceDictionary();
+			second.AddFactory("second", () => { calls++; return new Label(); }, shared: true);
+			var element = new VisualElement();
+
+			if (sourceDictionary)
+			{
+				element.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), first);
+				element.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), second);
+			}
+			else
+			{
+				element.Resources = first;
+				element.Resources = second;
+			}
+
+			Assert.Equal(0, calls);
+		}
+
+		[Fact]
+		public void ParentSetDoesNotResolveLocalLazyResources()
+		{
+			var invokeCount = 0;
+			var child = new VisualElement();
+			child.Resources.AddFactory("unused-local-lazy-resource", () =>
+			{
+				invokeCount++;
+				return new Label();
+			}, shared: true);
+
+			Assert.Equal(0, invokeCount);
+
+			var parent = new VisualElement
+			{
+				Resources = new ResourceDictionary {
+					{ "parent-resource", "PARENT" },
+				}
+			};
+
+			child.Parent = parent;
+
+			Assert.Equal(0, invokeCount);
+		}
+
+
+		[Fact]
 		public void ResourcesChangedNotRaisedIfKeyExistsInCurrent()
 		{
 			var elt = new VisualElement
@@ -189,6 +299,115 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			((IElementDefinition)elt).AddResourcesChangedListener((sender, e) => throw new XunitException("Changing the value in the dictionary should not fire the changed event."));
 			parent.Resources["bar"] = "BAZ";
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingParentResourceDoesNotNotifyWhenLocallyShadowed(bool merged)
+		{
+			var local = new ResourceDictionary { { "foo", "LOCAL" } };
+			var resources = new ResourceDictionary();
+			if (merged)
+				resources.MergedDictionaries.Add(local);
+			else
+				resources = local;
+
+			var child = new VisualElement { Resources = resources };
+			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "PARENT" } } };
+			child.Parent = parent;
+			((IElementDefinition)child).AddResourcesChangedListener((sender, e) =>
+				throw new XunitException("A shadowed resource removal should not be propagated."), includeRemovals: true);
+
+			Assert.True(parent.Resources.Remove("foo"));
+		}
+
+		[Fact]
+		public void RemovingParentResourceNotifiesRemovalListeners()
+		{
+			var child = new VisualElement();
+			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "PARENT" } } };
+			child.Parent = parent;
+			var notifications = 0;
+			((IElementDefinition)child).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
+
+			parent.Resources.Remove("foo");
+			Assert.Equal(1, notifications);
+		}
+
+		[Fact]
+		public void ReparentingUnsubscribesFromResourceRemovals()
+		{
+			var first = new VisualElement { Resources = new ResourceDictionary { { "foo", "FIRST" } } };
+			var second = new VisualElement { Resources = new ResourceDictionary { { "foo", "SECOND" } } };
+			var child = new VisualElement { Parent = first };
+			child.Parent = second;
+			var notifications = 0;
+			((IElementDefinition)child).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
+
+			first.Resources.Remove("foo");
+			Assert.Equal(0, notifications);
+			second.Resources.Remove("foo");
+			Assert.Equal(1, notifications);
+		}
+
+		[Fact]
+		public void TemplateRemovalListenersCanUnsubscribeDuringNotification()
+		{
+			var template = new DataTemplate(() => new Label());
+			var definition = (IElementDefinition)template;
+			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "BAR" } } };
+			definition.Parent = parent;
+			Action<object, ResourcesChangedEventArgs> first = null;
+			first = (sender, e) => definition.RemoveResourcesChangedListener(first);
+			var secondNotifications = 0;
+			definition.AddResourcesChangedListener(first, includeRemovals: true);
+			definition.AddResourcesChangedListener((sender, e) => secondNotifications++, includeRemovals: true);
+
+			parent.Resources.Remove("foo");
+
+			Assert.Equal(1, secondNotifications);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingResourcesUnsubscribesFromOldRemovals(bool application)
+		{
+			IResourcesProvider owner = application ? new Application(false) : new VisualElement();
+			var old = new ResourceDictionary { { "old", "OLD" } };
+			var current = new ResourceDictionary { { "current", "CURRENT" } };
+			owner.Resources = old;
+			owner.Resources = current;
+			var notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
+
+			old.Remove("old");
+			Assert.Equal(0, notifications);
+			current.Remove("current");
+			Assert.Equal(1, notifications);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RecreatingResourcesDuringRemovalSubscribesOnlyOnce(bool application)
+		{
+			IResourcesProvider owner = application ? new Application(false) : new VisualElement();
+			owner.Resources = new ResourceDictionary { { "old", "OLD" } };
+			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) =>
+			{
+				if (e.IsRemoval)
+					_ = owner.Resources;
+			}, includeRemovals: true);
+
+			owner.Resources = null;
+			var notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
+			owner.Resources.Add("new", "NEW");
+			owner.Resources.Remove("new");
+
+			Assert.Equal(2, notifications);
 		}
 
 		[Fact]
@@ -578,8 +797,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		//this is to keep the alignment with resources removed from RD
-		public void RemovingMergedRDDoesntTriggersValueChanged()
+		public void RemovingMergedRDRetainsDynamicResourceValue()
 		{
 			var rd = new ResourceDictionary
 			{
@@ -599,6 +817,85 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			rd.MergedDictionaries.Clear();
 			Assert.Equal("Foo", label.Text);
+		}
+
+		[Theory]
+		[InlineData("Remove")]
+		[InlineData("Clear")]
+		[InlineData("MergedRemove")]
+		public void RemovingResourcesDoesNotNotifyValuesChangedObservers(string removal)
+		{
+			var inner = new ResourceDictionary { { "foo", "value" } };
+			var dictionary = inner;
+			if (removal == "MergedRemove")
+			{
+				dictionary = new ResourceDictionary();
+				dictionary.MergedDictionaries.Add(inner);
+			}
+
+			var notifications = 0;
+			((IResourceDictionary)dictionary).ValuesChanged += (sender, e) => notifications++;
+			switch (removal)
+			{
+				case "Remove":
+					dictionary.Remove("foo");
+					break;
+				case "Clear":
+					dictionary.Clear();
+					break;
+				case "MergedRemove":
+					dictionary.MergedDictionaries.Remove(inner);
+					break;
+			}
+
+			Assert.Equal(0, notifications);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingMergedDictionaryUnsubscribesFromItsRemovals(bool clear)
+		{
+			var inner = new ResourceDictionary { { "foo", "value" } };
+			var dictionary = new ResourceDictionary { inner };
+			var notifications = 0;
+			dictionary.ValuesRemoved += (sender, e) => notifications++;
+
+			if (clear)
+				dictionary.MergedDictionaries.Clear();
+			else
+				dictionary.MergedDictionaries.Remove(inner);
+			Assert.Equal(1, notifications);
+
+			inner.Remove("foo");
+			Assert.Equal(1, notifications);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingUnusedResourcesDoesNotResolveLazyFactories(bool merged)
+		{
+			var calls = 0;
+			var resources = new ResourceDictionary();
+			resources.AddFactory("unused", () =>
+			{
+				calls++;
+				return new Label();
+			});
+			var dictionary = new ResourceDictionary();
+			if (merged)
+				dictionary.MergedDictionaries.Add(resources);
+			else
+				dictionary = resources;
+
+			var button = new Button { Resources = dictionary };
+			if (merged)
+				dictionary.MergedDictionaries.Clear();
+			else
+				dictionary.Clear();
+
+			Assert.Equal(0, calls);
 		}
 
 		[Fact]
@@ -657,5 +954,222 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				return refs;
 			}
 		}
+
+		#region Lazy ResourceDictionary (AddFactory) Tests
+
+		[Fact]
+		public void AddFactory_SharedTrue_InvokesFactoryOnce()
+		{
+			var rd = new ResourceDictionary();
+			var invokeCount = 0;
+
+			rd.AddFactory("test", () =>
+			{
+				invokeCount++;
+				return "TestValue";
+			}, shared: true);
+
+			// First access
+			var value1 = rd["test"];
+			Assert.Equal("TestValue", value1);
+			Assert.Equal(1, invokeCount);
+
+			// Second access - should use cached value
+			var value2 = rd["test"];
+			Assert.Equal("TestValue", value2);
+			Assert.Equal(1, invokeCount); // Still 1, factory not invoked again
+		}
+
+		[Fact]
+		public void AddFactory_SharedFalse_InvokesFactoryEachTime()
+		{
+			var rd = new ResourceDictionary();
+			var invokeCount = 0;
+
+			rd.AddFactory("test", () =>
+			{
+				invokeCount++;
+				return $"Value{invokeCount}";
+			}, shared: false);
+
+			// First access
+			var value1 = rd["test"];
+			Assert.Equal("Value1", value1);
+			Assert.Equal(1, invokeCount);
+
+			// Second access - should invoke factory again
+			var value2 = rd["test"];
+			Assert.Equal("Value2", value2);
+			Assert.Equal(2, invokeCount);
+
+			// Third access
+			var value3 = rd["test"];
+			Assert.Equal("Value3", value3);
+			Assert.Equal(3, invokeCount);
+		}
+
+		[Fact]
+		public void AddFactory_TryGetValue_ResolvesFactory()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("test", () => "FactoryValue", shared: true);
+
+			Assert.True(rd.TryGetValue("test", out var value));
+			Assert.Equal("FactoryValue", value);
+		}
+
+		[Fact]
+		public void AddFactory_ContainsKey_ReturnsTrue()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("test", () => "Value", shared: true);
+
+			Assert.True(rd.ContainsKey("test"));
+		}
+
+		[Fact]
+		public void AddFactory_DuplicateKey_Throws()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("test", () => "Value1", shared: true);
+
+			var ex = Assert.Throws<ArgumentException>(() =>
+				rd.AddFactory("test", () => "Value2", shared: true));
+			Assert.Contains("test", ex.Message, StringComparison.InvariantCulture);
+		}
+
+		[Fact]
+		public void AddFactory_ImplicitStyle_UsesTargetTypeAsKey()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory(typeof(Label), () => new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			}, shared: true);
+
+			// Should be accessible via type's full name
+			Assert.True(rd.TryGetValue(typeof(Label).FullName, out var value));
+			Assert.IsType<Style>(value);
+			var style = (Style)value;
+			Assert.Equal(typeof(Label), style.TargetType);
+		}
+
+		[Fact]
+		public void AddFactory_Values_ResolvesLazyResources()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("lazy", () => "LazyValue", shared: true);
+			rd.Add("regular", "RegularValue");
+
+			var values = rd.Values.ToList();
+			Assert.Contains("LazyValue", values);
+			Assert.Contains("RegularValue", values);
+		}
+
+		[Fact]
+		public void AddFactory_Enumerate_ResolvesLazyResources()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("lazy", () => "LazyValue", shared: true);
+			rd.Add("regular", "RegularValue");
+
+			var dict = rd.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+			Assert.Equal("LazyValue", dict["lazy"]);
+			Assert.Equal("RegularValue", dict["regular"]);
+		}
+
+		[Fact]
+		public void AddFactory_DoesNotInvokeUntilAccessed()
+		{
+			var rd = new ResourceDictionary();
+			var invoked = false;
+
+			rd.AddFactory("test", () =>
+			{
+				invoked = true;
+				return "Value";
+			}, shared: true);
+
+			// Factory should not be invoked yet
+			Assert.False(invoked);
+
+			// Now access it
+			_ = rd["test"];
+			Assert.True(invoked);
+		}
+
+		[Fact]
+		public void AddFactory_SharedFalse_CreatesNewInstances()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("shape", () => new BoxView(), shared: false);
+
+			var shape1 = rd["shape"];
+			var shape2 = rd["shape"];
+
+			Assert.NotSame(shape1, shape2);
+		}
+
+		[Fact]
+		public void AddFactory_SharedTrue_ReturnsSameInstance()
+		{
+			var rd = new ResourceDictionary();
+			rd.AddFactory("shape", () => new BoxView(), shared: true);
+
+			var shape1 = rd["shape"];
+			var shape2 = rd["shape"];
+
+			Assert.Same(shape1, shape2);
+		}
+
+		[Fact]
+		public void AddFactory_ValuesChanged_ResolvesLazyResource()
+		{
+			// AddFactory fires ValuesChanged and when the value is accessed via
+			// the resolver function, it returns the resolved value (not the LazyResource wrapper).
+
+			var rd = new ResourceDictionary();
+			object eventValue = null;
+
+			((IResourceDictionary)rd).ValuesChanged += (sender, e) =>
+			{
+				eventValue = e.Values.First().Value;
+			};
+
+			rd.AddFactory("myColor", () => Colors.Red, shared: true);
+
+			// The event value should be properly resolved
+			Assert.NotNull(eventValue);
+
+			// The value should be the resolved color
+			Assert.Equal(Colors.Red, eventValue);
+
+			// The value IS correct when accessed directly
+			Assert.Equal(Colors.Red, rd["myColor"]);
+		}
+
+		[Fact]
+		public void AddFactory_DynamicResource_ResolvesCorrectly()
+		{
+			// When a DynamicResource binding exists and a lazy resource is added later,
+			// the element receives the resolved value (not the LazyResource wrapper).
+
+			var rd = new ResourceDictionary();
+			var label = new Label();
+
+			// Set up the page hierarchy so DynamicResource can find resources
+			var page = new ContentPage { Content = label };
+			page.Resources = rd;
+
+			// Set up DynamicResource binding BEFORE the resource exists
+			label.SetDynamicResource(Label.TextColorProperty, "myColor");
+
+			// Add the resource via factory - this fires ValuesChanged
+			rd.AddFactory("myColor", () => Colors.Blue, shared: true);
+
+			// The label's TextColor should be set to Colors.Blue
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+		#endregion
 	}
 }

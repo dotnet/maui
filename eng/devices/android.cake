@@ -128,7 +128,14 @@ Task("uitest-prepare")
 	.IsDependentOn("connectToDevice")
 	.Does(() =>
 	{
-		ExecutePrepareUITests(projectPath, testAppProjectPath, testAppPackageName, testDevice, testResultsPath, binlogDirectory, configuration, targetFramework, "", androidVersion, dotnetToolPath, testAppInstrumentation, headless);
+		var setupAttempt = 0;
+		RunUITestSetupWithRetry(() =>
+		{
+			// A failed boot wait otherwise leaves every retry waiting on the same wedged emulator.
+			if (setupAttempt++ > 0)
+				RestartEmulatorIfNotBooted("retrying UI test setup");
+			ExecutePrepareUITests(projectPath, testAppProjectPath, testAppPackageName, testDevice, testResultsPath, binlogDirectory, configuration, targetFramework, "", androidVersion, dotnetToolPath, testAppInstrumentation, headless);
+		});
 	});
 
 Task("uitest")
@@ -150,8 +157,7 @@ RunTarget(TARGET);
 void ExecuteBuild(string project, string device, string binDir, string config, string tfm, string toolPath, bool useCoreClr)
 {
 	var projectName = System.IO.Path.GetFileNameWithoutExtension(project);
-	bool isUsingCoreClr = useCoreClr.ToString().Equals("true", StringComparison.CurrentCultureIgnoreCase);
-	var monoRuntime = isUsingCoreClr ? "coreclr" : "mono";
+	var monoRuntime = useCoreClr ? "coreclr" : "mono";
 	var binlog = $"{binDir}/{projectName}-{config}-{monoRuntime}-android.binlog";
 
 	DotNetBuild(project, new DotNetBuildSettings
@@ -168,7 +174,7 @@ void ExecuteBuild(string project, string device, string binDir, string config, s
 			args.Append("/p:EmbedAssembliesIntoApk=true")
 				.Append("/bl:" + binlog);
 
-			if (isUsingCoreClr)
+			if (useCoreClr)
 			{
 				args.Append("/p:UseMonoRuntime=false");
 			}
@@ -181,54 +187,14 @@ void ExecuteTests(string project, string device, string appPackageName, string r
 {
 	CleanResults(resultsDir);
 
-	var testApp = GetTestApplications(project, device, config, tfm, "").FirstOrDefault();
-
-	if (string.IsNullOrEmpty(appPackageName))
-	{
-		var appFile = new FilePath(testApp);
-		appFile = appFile.GetFilenameWithoutExtension();
-		appPackageName = appFile.FullPath.Replace("-Signed", "");
-	}
-	if (string.IsNullOrEmpty(instrumentation))
-	{
-		instrumentation = appPackageName + ".TestInstrumentation";
-	}
-
-	Information("Test App: {0}", testApp);
-	Information("Test App Package Name: {0}", appPackageName);
 	Information("Test Results Directory: {0}", resultsDir);
-
 	PrepareDevice(waitDevice);
-
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ArgumentCustomization = args => args.Append("run xharness android test " +
-			$"--app=\"{testApp}\" " +
-			$"--package-name=\"{appPackageName}\" " +
-			$"--instrumentation=\"{instrumentation}\" " +
-			$"--device-arch=\"{deviceArch}\" " +
-			$"--output-directory=\"{resultsDir}\" " +
-			$"--verbosity=\"Debug\" ")
-	};
-
-	bool testsFailed = true;
-	try
-	{
-		DotNetTool("tool", settings);
-		testsFailed = false;
-	}
-	finally
-	{
-		if (testsFailed)
-		{
-			// uncomment if you want to copy the test app to the results directory for any reason
-			// CopyFile(testApp, new DirectoryPath(resultsDir).CombineWithFilePath(new FilePath(testApp).GetFilename()));
-		}
-
-		HandleTestResults(resultsDir, testsFailed, false);
-	}
-
+	var rid = deviceArch == "x86_64" ? "android-x64" : deviceArch == "x86" ? "android-x86" :
+		deviceArch == "armeabi-v7a" ? "android-arm" : "android-arm64";
+	var selectedDevice = !string.IsNullOrEmpty(DEVICE_UDID) ? DEVICE_UDID :
+		EnvironmentVariable("DEVICE_UDID") ?? EnvironmentVariable("ANDROID_SERIAL");
+	RunNativeTestWithLocalDotNet(project, config, tfm, rid, "android", testFilter, selectedDevice,
+		resultsDir, toolPath, useCoreClr);
 	Information("Testing completed.");
 }
 
@@ -268,6 +234,10 @@ void ExecutePrepareUITests(string project, string app, string appPackageName, st
 void ExecuteUITests(string project, string app, string appPackageName, string device, string resultsDir, string binDir, string config, string tfm, string rid, string ver, string toolPath, string instrumentation)
 {
 	string platform = "android";
+	var TEST_CONFIGURATION_ARGS = Argument("TEST_CONFIGURATION_ARGS", EnvironmentVariable("TEST_CONFIGURATION_ARGS") ?? "");
+	Information("TEST_CONFIGURATION_ARGS {0}", TEST_CONFIGURATION_ARGS);
+	SetEnvironmentVariable("TEST_CONFIGURATION_ARGS", TEST_CONFIGURATION_ARGS);
+
 	Information("Build UITests project {0}", project);
 
 	var name = System.IO.Path.GetFileNameWithoutExtension(project);
@@ -275,20 +245,82 @@ void ExecuteUITests(string project, string app, string appPackageName, string de
 	var resultsFileName = SanitizeTestResultsFilename($"{name}-{config}-{platform}-{testFilter}");
 	var appiumLog = $"{binDir}/appium_{platform}_{resultsFileName}.log";
 
-	DotNetBuild(project, new DotNetBuildSettings
+	RunUITestSetupWithRetry(() => DotNetBuild(project, new DotNetBuildSettings
 	{
 		Configuration = config,
 		ToolPath = toolPath,
 		ArgumentCustomization = args => args
 			.Append("/p:ExtraDefineConstants=ANDROID")
 			.Append("/bl:" + binlog)
-	});
+	}));
 
 	SetEnvironmentVariable("APPIUM_LOG_FILE", appiumLog);
 
 	Information("Run UITests  project {0}", project);
-	RunUITestsWithRetry(project, config, toolPath, resultsFileName, () => WriteLogCat());
+	RunUITestsWithRetry(project, config, toolPath, resultsFileName, () => WriteLogCat(),
+		() => EnsureDeviceForUITestAttempt(project, app, appPackageName, device, resultsDir, binDir, config, tfm, rid, ver, toolPath, instrumentation));
 	Information("UI Tests completed.");
+}
+
+void EnsureDeviceForUITestAttempt(string project, string app, string appPackageName, string device, string resultsDir, string binDir, string config, string tfm, string rid, string ver, string toolPath, string instrumentation)
+{
+	if (RestartEmulatorIfNotBooted("reinstalling the app before running UI tests"))
+		ExecutePrepareUITests(project, app, appPackageName, device, resultsDir, binDir, config, tfm, rid, ver, toolPath, instrumentation, headless);
+}
+
+bool RestartEmulatorIfNotBooted(string nextStep)
+{
+	var settings = new AdbToolSettings { SdkRoot = androidSdkRoot };
+	if (!string.IsNullOrEmpty(DEVICE_UDID))
+		settings.Serial = DEVICE_UDID;
+
+	if (SafeAdbShell("getprop sys.boot_completed", settings).FirstOrDefault() == "1")
+		return false;
+
+	if (emulatorProcess == null || !deviceBoot)
+	{
+		Warning("Could not confirm the Android device has booted; it was not started by this script, so continuing without recovery.");
+		return false;
+	}
+
+	Warning("The Android emulator is not booted; restarting it before {0}.", nextStep);
+	var lostEmulator = emulatorProcess;
+	try
+	{
+		CleanUpVirtualDevice(lostEmulator, avdSettings);
+	}
+	catch (Exception ex)
+	{
+		// Cleanup can throw before it kills the process; never restart the AVD while the old instance is alive.
+		Warning("Failed to clean up the lost emulator ({0}); killing its process directly.", ex.Message);
+		try
+		{
+			if (!System.Threading.Tasks.Task.Run(() => lostEmulator.Kill()).Wait(TimeSpan.FromSeconds(EmulatorKillTimeoutSeconds)))
+				Warning("Killing the lost emulator process timed out after {0} seconds.", EmulatorKillTimeoutSeconds);
+		}
+		catch (Exception killEx)
+		{
+			Warning("Failed to kill the lost emulator process: {0}", killEx.Message);
+		}
+	}
+
+	// Cleanup only warns when the kill or wait times out; restarting the AVD while the old instance runs would start a duplicate.
+	bool exited;
+	try
+	{
+		exited = System.Threading.Tasks.Task.Run(() => lostEmulator.WaitForExit()).Wait(TimeSpan.FromSeconds(EmulatorKillTimeoutSeconds));
+	}
+	catch (Exception waitEx)
+	{
+		Warning("Failed to confirm the lost emulator process exited: {0}", waitEx.Message);
+		exited = false;
+	}
+	if (!exited)
+		throw new InvalidOperationException($"The lost Android emulator process did not exit within {EmulatorKillTimeoutSeconds} seconds; not restarting the AVD while it may still be running.");
+
+	emulatorProcess = null;
+	HandleVirtualDevice(emuSettings, avdSettings, androidAvd, androidAvdImage, deviceSkin, deviceBoot).GetAwaiter().GetResult();
+	return true;
 }
 
 void ExecuteBuildUITestApp(string appProject, string device, string binDir, string config, string tfm, string rid, string toolPath)
@@ -591,27 +623,11 @@ void InstallApk(string testApp, string testAppPackageName, string testResultsDir
 	PrepareDevice(deviceBootWait);
 
 	//install apk on the emulator or device
-	Information("Install with xharness: {0}", testApp);
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ArgumentCustomization = args =>
-		{
-			args.Append("run xharness android install " +
-						$"--app=\"{testApp}\" " +
-						$"--package-name=\"{testAppPackageName}\" " +
-						$"--output-directory=\"{testResultsDirectory}\" " +
-						$"--verbosity=\"Debug\" ");
-
-			//if we specify a device we need to pass it to xharness
-			if (!string.IsNullOrEmpty(DEVICE_UDID))
-			{
-				args.Append($"--device-id=\"{DEVICE_UDID}\" ");
-			}
-
-			return args;
-		}
-	};
+	Information("Install APK: {0}", testApp);
+	var installArguments = new ProcessArgumentBuilder();
+	if (!string.IsNullOrEmpty(DEVICE_UDID))
+		installArguments.Append("-s").AppendQuoted(DEVICE_UDID);
+	installArguments.Append("install").Append("-r").AppendQuoted(testApp);
 
     Information("Use the Android emulators in a headless mode:");
     SetEnvironmentVariable("HEADLESS", headless.ToString());
@@ -643,7 +659,10 @@ void InstallApk(string testApp, string testAppPackageName, string testResultsDir
 		SetEnvironmentVariable("PLATFORM_VERSION", realApi);
 	}
 
-	DotNetTool("tool", settings);
+	var exitCode = StartProcess(System.IO.Path.Combine(androidSdkRoot, "platform-tools",
+		IsRunningOnWindows() ? "adb.exe" : "adb"), new ProcessSettings { Arguments = installArguments });
+	if (exitCode != 0)
+		throw new InvalidOperationException($"APK installation failed with exit code {exitCode}.");
 }
 
 void GetDevices(string version, string toolPath)
@@ -674,15 +693,8 @@ void GetDevices(string version, string toolPath)
 		}
 	}
 
-	//this will fail if there are no devices with this api attached
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ToolPath = toolPath,
-		ArgumentCustomization = args => args.Append("run xharness android device " +
-		$"--api-version=\"{version}\" ")
-	};
-	DotNetTool("tool", settings);
+	if (string.IsNullOrEmpty(DEVICE_UDID))
+		throw new InvalidOperationException($"No Android device was found for API version {version}.");
 }
 
 IEnumerable<string> SafeAdbShell(string command, AdbToolSettings settings, int timeoutSeconds = AdbCommandTimeoutSeconds)
@@ -805,6 +817,8 @@ void PrepareDevice(bool waitForBoot)
 			Warning("Failed to set Logcat properties: {0}", ex.Message);
 			// Continue without throwing - logcat setup is not critical for device function
 		}
+
+		DisablePlayStoreAutoUpdates(settings);
 	}
 
 	Information("Setting the ADB properties...");
@@ -824,6 +838,16 @@ void PrepareDevice(bool waitForBoot)
 		Warning("Failed to set ADB properties: {0}", ex.Message);
 		// Continue without throwing - property setup failure should not stop the process
 	}
+}
+
+// Play Store images auto-update Google Play services minutes after boot. Replacing that
+// package force-restarts every process that loaded its modules, including the app under test.
+void DisablePlayStoreAutoUpdates(AdbToolSettings settings)
+{
+	Information("Disabling Play Store auto-updates...");
+
+	var lines = SafeAdbShell("pm disable-user --user 0 com.android.vending", settings);
+	Information("{0}", string.Join("\n", lines));
 }
 
 void EnsureAdbKeys(AdbToolSettings settings)

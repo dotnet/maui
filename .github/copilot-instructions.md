@@ -6,6 +6,26 @@ description: "Guidance for GitHub Copilot when working on the .NET MAUI reposito
 
 This document provides specific guidance for GitHub Copilot when working on the .NET MAUI repository. It serves as context for understanding the project structure, development workflow, and best practices.
 
+## Select the pull request base first
+
+| Requested work | Initial PR base |
+| --- | --- |
+| New features, API changes, or .NET 12 work, including .NET 12 fixes | `main` |
+| .NET 11 servicing fixes | Literal `net11`, for review |
+| Older servicing or coordinated release/infrastructure/documentation work | The explicitly applicable branch |
+
+Start a new .NET 11 fix from `net11`, not next-major `main`. After approval,
+only a maintainer retargets it to the active inflight lane and merges it after
+CI validates that final base. Agents must not retarget or merge individual
+fixes, and must not merge them directly into `net11`.
+
+Read [AGENTS.md](../AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Resolve
+current roles from `eng/release-rollover.json`; never guess from the highest
+retained `netN.0` branch, confuse `net11.0` with `net11`, or hard-code an old
+inflight SR. If the issue's intended release is unclear, ask a maintainer
+before creating the PR. The selected branch's `global.json`, not its name or
+planned migration, determines the SDK.
+
 ## Code Review Instructions
 
 When performing a code review on PRs that change functional code, run the pr-finalize skill to verify that the PR title and description accurately match the actual implementation. This ensures proper documentation and helps maintain high-quality commit messages.
@@ -17,8 +37,8 @@ When performing a code review on PRs that change functional code, run the pr-fin
 ### Key Technologies
 
 - **.NET SDK** - Version is **ALWAYS** defined in `global.json` at repository root
-  - **main branch**: Latest stable .NET version
-  - **Feature branches**: Each `netN.0` branch targets the .NET N SDK. By convention, the highest `netN.0` branch is the current development branch for new features and API changes.
+  - **`main`**: New features and .NET 12 work for the configured transition; read its `global.json` for the currently required SDK.
+  - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
 - **Testing frameworks**:
@@ -70,6 +90,12 @@ Platform-specific files use naming conventions to control compilation:
 
 **Example**: If you have both `CollectionView.ios.cs` and `CollectionView.maccatalyst.cs`, both will compile for MacCatalyst builds. The `.maccatalyst.cs` file won't compile for iOS, but the `.ios.cs` file will compile for both iOS and MacCatalyst.
 
+### Handlers and Mappers
+
+- Built-in controls declare their default handler with the internal `[ElementHandler]` attribute on the control class, not with DI registrations. `ConfigureMauiHandlers`/`AddHandler` are for app and library overrides.
+- Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
+- When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
+
 ### Sample Projects
 
 - `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
@@ -89,6 +115,35 @@ Major test projects:
 
 Find all tests: `find . -name "*.UnitTests.csproj"`
 
+#### Runtime async and GC/leak tests
+
+Runtime async is enabled for the current .NET TFM in `Directory.Build.targets`.
+An async test frame can retain its target through a continuation after an
+`await`; a `{ }` scope or assigning a local to `null` does not reliably remove
+all such roots. A live `WeakReference` alone is not proof of a product leak.
+
+- Create the target in a separate synchronous `[MethodImpl(MethodImplOptions.NoInlining)]`
+  helper returning only weak references. If setup must await, isolate it in a
+  helper that completes before collection; do not keep the target in the async
+  method performing the leak assertions.
+- Call `GC.KeepAlive` on intended long-lived sources/owners **after** the leak
+  assertions (e.g. commands, shared collections, or the containing window).
+  Otherwise, collecting the source can make a real leak test pass incorrectly.
+  Do not keep the target itself alive.
+- Pass mutable structs by `ref` when a setup helper must modify the caller's
+  instance. Assert setup/removal actually occurred; mutating a copy can produce
+  a vacuous passing test.
+- Validate with runtime async enabled in both Debug and Release. An opt-out is
+  a diagnostic comparison, not a fix or proof that production code cannot leak.
+  Do not mask failures with longer delays or more GC retries.
+- Verify the test catches the real retention path (e.g. fails without the
+  product fix or with a deliberately retained reference). For unexplained
+  failures, inspect GC roots to distinguish test-frame roots from product roots.
+
+Examples: [WeakEventProxyTests](../src/Controls/tests/Core.UnitTests/WeakEventProxyTests.cs),
+[SetterSpecificityListTests](../src/Controls/tests/Core.UnitTests/SetterSpecificityListTests.cs),
+and [NavigationUnitTest](../src/Controls/tests/Core.UnitTests/NavigationUnitTest.cs).
+
 ### CI Pipelines (Azure DevOps)
 
 When referencing or triggering CI pipelines, use these current pipeline names:
@@ -102,10 +157,6 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 **⚠️ Old pipeline names** (e.g., `MAUI-UITests-public`, `MAUI-public`) are **outdated** and should NOT be used. Always use the names above.
 
 ### Investigating CI Failures
-
-For `/review tests` and the local `Review-Tests.ps1` runner, use only the
-`review-test-failures` skill. It owns failure attribution and the single structured
-comment; do not chain other review skills in that lane.
 
 For other CI investigations or merge-readiness assessments, **always use the
 `azdo-build-investigator` skill**. Its instructions direct you to invoke the
@@ -140,14 +191,6 @@ Always format code before committing:
 dotnet format Microsoft.Maui.sln --no-restore --exclude Templates/src --exclude-diagnostics CA1822
 ```
 
-### Performance PR Reviews
-
-The explicit `/review performance` PR command is a separate hosted entrypoint:
-`copilot-review-performance.md` runs isolated managed benchmarks and calls
-`perf-analysis`, then renders and validates one gh-aw safe-output comment. It does
-not run native devices; keep those coverage gaps explicit. Do not route this
-subcommand through the full `/review` pipeline or missed-command recovery.
-
 ## Contribution Guidelines
 
 ### Handling Existing PRs for Assigned Issues
@@ -177,8 +220,11 @@ When working with public API changes:
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
 
 ### Branching
-- `main` - For bug fixes without API changes
-- The highest `netN.0` branch (by convention) - For new features and API changes. To find it, run `git fetch origin` then: `git for-each-ref --sort=-version:refname --count=1 --format='%(refname:lstrip=3)' refs/remotes/origin/net*.0`
+- Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
+- Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
+- Agents must not automatically retarget or merge fix PRs. Required CI validates the final inflight base.
+- `main` is the next-major feature/API branch for the configured .NET 12 transition. Historical servicing and explicitly coordinated release work retain their own targets.
+- `net11` receives selected contents through the separate candidate integration before a release cut.
 
 ### Git Workflow (Copilot CLI Rules)
 
@@ -222,6 +268,14 @@ git commit -m "Fix: Description of the change"
 - Update XML documentation for public APIs
 - Follow existing code documentation patterns
 - Update relevant docs in `docs/` folder when needed
+
+### Code Comments
+- **Do NOT emit "fake region" banner/separator comments** — e.g. lines like
+  `// -----------------------------`, or a three-line block of dashes wrapping a section
+  label (`// ----` / `// Helpers` / `// ----`). These are `#region`/`#endregion` in disguise,
+  add noise, and are not wanted. Let the code structure speak for itself; use a plain one-line
+  `//` comment only where a specific piece of logic genuinely needs clarification.
+- Prefer XML doc comments (`///`) for public/internal members over banner comments.
 
 ### Opening PRs
 

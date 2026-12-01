@@ -44,13 +44,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						if (RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported)
 						{
 #pragma warning disable CS0618
-#if NET8_0
-#pragma warning disable IL2026 // FeatureGuardAttribute is not supported on .NET 8
-#endif
 							label.SetBinding(Label.TextProperty, SearchHandler.DisplayMemberName ?? ".");
-#if NET8_0
-#pragma warning restore IL2026 // FeatureGuardAttribute is not supported on .NET 8
-#endif
 #pragma warning restore CS0618
 						}
 						else
@@ -58,7 +52,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #pragma warning disable CS0618
 							if (SearchHandler.DisplayMemberName is not null)
 							{
-								Application.Current?.FindMauiContext()?.CreateLogger<ShellSearchResultsRenderer>()?.LogError(TrimmerConstants.SearchHandlerDisplayMemberNameNotSupportedWarning);
+								MauiLogger<ShellSearchResultsRenderer>.Log(LogLevel.Error, $"{TrimmerConstants.SearchHandlerDisplayMemberNameNotSupportedWarning}");
 								throw new InvalidOperationException(TrimmerConstants.SearchHandlerDisplayMemberNameNotSupportedWarning);
 							}
 #pragma warning restore CS0618

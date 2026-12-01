@@ -1157,6 +1157,68 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			collapsedView.DidNotReceive().Arrange(Arg.Any<Rect>());
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemeasuresWhenEmptyOrCollapsedGridGetsVisibleChild(bool initiallyCollapsed)
+		{
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto");
+			var view = CreateTestView(new Size(60, 40));
+
+			if (initiallyCollapsed)
+			{
+				view.Visibility.Returns(Visibility.Collapsed);
+				SubstituteChildren(grid, view);
+			}
+
+			var manager = new GridLayoutManager(grid);
+			var initialSize = manager.Measure(100, 100);
+			Assert.Equal(Size.Zero, initialSize);
+			manager.ArrangeChildren(new Rect(Point.Zero, initialSize));
+			view.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+			view.DidNotReceive().Arrange(Arg.Any<Rect>());
+
+			if (!initiallyCollapsed)
+			{
+				SubstituteChildren(grid, view);
+			}
+			view.Visibility.Returns(Visibility.Visible);
+			SetLocation(grid, view);
+
+			var measuredSize = manager.Measure(100, 100);
+			Assert.Equal(new Size(60, 40), measuredSize);
+			manager.ArrangeChildren(new Rect(Point.Zero, measuredSize));
+			AssertArranged(view, 0, 0, 60, 40);
+		}
+
+		[Fact]
+		public void RejectsNegativeChildCount()
+		{
+			var grid = CreateGridLayout();
+			grid.Count.Returns(-1);
+
+			var manager = new GridLayoutManager(grid);
+			Assert.Throws<OverflowException>(() => manager.Measure(100, 100));
+		}
+
+		[Fact]
+		public void ArrangeThrowsWhenChildrenChangeDuringArrange()
+		{
+			var first = CreateTestView(new Size(10, 10));
+			var second = CreateTestView(new Size(10, 10));
+			var children = new List<IView> { first, second };
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto", children: children);
+			grid.Count.Returns(_ => children.Count);
+			SetLocation(grid, first);
+			SetLocation(grid, second);
+
+			first.When(view => view.Arrange(Arg.Any<Rect>())).Do(_ => children.Remove(first));
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(100, 100);
+			Assert.Throws<InvalidOperationException>(() => manager.ArrangeChildren(new Rect(0, 0, 100, 100)));
+		}
+
 		[Fact]
 		public void DoesNotIgnoreHiddenViews()
 		{
@@ -1576,6 +1638,129 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			Assert.Equal(75, measure.Height);
 		}
 
+		static IView CreateConstraintFillingView()
+		{
+			var view = CreateTestView();
+			view.DesiredSize.Returns(Size.Zero);
+
+			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(args => new Size((double)args[0], (double)args[1]))
+				.AndDoes(args => view.DesiredSize.Returns(new Size((double)args[0], (double)args[1])));
+
+			return view;
+		}
+
+		[Fact]
+		public void AutoRowSpanningStarColumnIsSizedBeforeStarRows()
+		{
+			// https://github.com/dotnet/maui/issues/26426
+			var grid = CreateGridLayout(rows: "*, Auto", columns: "Auto, *");
+
+			var fillingView = CreateConstraintFillingView();
+			var autoRowView = CreateTestView(new Size(80, 50));
+
+			SubstituteChildren(grid, fillingView, autoRowView);
+			SetLocation(grid, fillingView, row: 0, col: 1);
+			SetLocation(grid, autoRowView, row: 1, col: 0, colSpan: 2);
+
+			var measure = MeasureAndArrangeFixed(grid, 400, 800);
+
+			// The * row only gets the space left over by the Auto row
+			Assert.Equal(800, measure.Height);
+			fillingView.Received().Measure(400, 750);
+			AssertArranged(fillingView, 0, 0, 400, 750);
+			AssertArranged(autoRowView, 0, 750, 400, 50);
+		}
+
+		[Fact]
+		public void AutoColumnSpanningStarRowIsSizedBeforeStarColumns()
+		{
+			var grid = CreateGridLayout(rows: "Auto, *", columns: "*, Auto");
+
+			var fillingView = CreateConstraintFillingView();
+			var autoColumnView = CreateTestView(new Size(50, 80));
+
+			SubstituteChildren(grid, fillingView, autoColumnView);
+			SetLocation(grid, fillingView, row: 1, col: 0);
+			SetLocation(grid, autoColumnView, row: 0, col: 1, rowSpan: 2);
+
+			var measure = MeasureAndArrangeFixed(grid, 400, 800);
+
+			// The * column only gets the space left over by the Auto column
+			Assert.Equal(400, measure.Width);
+			fillingView.Received().Measure(350, 800);
+			AssertArranged(fillingView, 0, 0, 350, 800);
+			AssertArranged(autoColumnView, 350, 0, 50, 800);
+		}
+
+		[Fact]
+		public void AutoRowInStarColumnIsSizedBeforeStarRows()
+		{
+			// https://github.com/dotnet/maui/issues/21974
+			var grid = CreateGridLayout(rows: "*, Auto", columns: "*, Auto");
+
+			var fillingView = CreateConstraintFillingView();
+			var autoRowView = CreateTestView(new Size(200, 50));
+
+			SubstituteChildren(grid, fillingView, autoRowView);
+			SetLocation(grid, fillingView, row: 0, col: 0);
+			SetLocation(grid, autoRowView, row: 1, col: 0);
+
+			var measure = MeasureAndArrangeFixed(grid, 500, 500);
+
+			// The * row only gets the space left over by the Auto row
+			Assert.Equal(500, measure.Height);
+			fillingView.Received().Measure(500, 450);
+			AssertArranged(fillingView, 0, 0, 500, 450);
+			AssertArranged(autoRowView, 0, 450, 500, 50);
+		}
+
+		[Fact]
+		public void StarRowGetsSpaceLeftByAutoRowWithCellInStarColumn()
+		{
+			// https://github.com/dotnet/maui/issues/23125
+			var grid = CreateGridLayout(rows: "Auto, *", columns: "*, Auto");
+
+			var autoRowView = CreateTestView(new Size(300, 254));
+			var autoColumnView = CreateTestView(new Size(100, 20));
+			var fillingView = CreateConstraintFillingView();
+
+			SubstituteChildren(grid, autoRowView, autoColumnView, fillingView);
+			SetLocation(grid, autoRowView, row: 0, col: 0);
+			SetLocation(grid, autoColumnView, row: 0, col: 1);
+			SetLocation(grid, fillingView, row: 1, col: 0);
+
+			var measure = MeasureAndArrangeFixed(grid, 400, 800);
+
+			// The * row only gets the space left over by the Auto row
+			Assert.Equal(800, measure.Height);
+			fillingView.Received().Measure(300, 546);
+			AssertArranged(autoRowView, 0, 0, 300, 254);
+			AssertArranged(autoColumnView, 300, 0, 100, 254);
+			AssertArranged(fillingView, 0, 254, 300, 546);
+		}
+
+		[Fact]
+		public void CellsWaitingInBothDirectionsKeepTheExistingMeasureOrder()
+		{
+			var grid = CreateGridLayout(rows: "Auto, *", columns: "Auto, *");
+
+			// The Auto row waits for the * columns, and the Auto column waits for the * rows
+			var autoRowView = CreateTestView(new Size(210, 44));
+			var autoColumnView = CreateTestView(new Size(100, 40));
+			var fillingView = CreateConstraintFillingView();
+
+			SubstituteChildren(grid, autoRowView, autoColumnView, fillingView);
+			SetLocation(grid, autoRowView, row: 0, col: 0, colSpan: 2);
+			SetLocation(grid, autoColumnView, row: 1, col: 0);
+			SetLocation(grid, fillingView, row: 1, col: 1);
+
+			MeasureAndArrangeFixed(grid, 400, 800);
+
+			// No order works for both, so the * sizes are resolved before either Auto cell is measured, as before
+			fillingView.Received(1).Measure(Arg.Any<double>(), Arg.Any<double>());
+			fillingView.Received().Measure(400, 800);
+		}
+
 		[Theory]
 		[InlineData(100, 200, 210, 200)]
 		[InlineData(200, 100, 210, 200)]
@@ -1936,6 +2121,73 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			Assert.Equal(10, measuredSize.Width);
 		}
+
+		[Fact("Reused manager reflects changed definitions, spans, visibility and children")]
+		public void ReusedManagerReflectsGridChanges()
+		{
+			var grid = CreateGridLayout(rows: "auto, auto", columns: "auto, auto");
+			var view0 = CreateTestView(new Size(20, 20));
+			var view1 = CreateTestView(new Size(30, 10));
+			SubstituteChildren(grid, view0, view1);
+			SetLocation(grid, view0);
+			SetLocation(grid, view1, row: 1, col: 1);
+
+			var manager = new GridLayoutManager(grid);
+			AssertMatchesFreshManager(grid, manager, view0, view1);
+
+			// Change spans and visibility, then add a third child and an extra row
+			var view2 = CreateTestView(new Size(15, 40));
+			SubRowDefs(grid, CreateTestRows("auto", "auto", "auto"));
+			SubstituteChildren(grid, view0, view1, view2);
+			SetLocation(grid, view0, colSpan: 2);
+			SetLocation(grid, view2, row: 2);
+			view1.Visibility.Returns(Visibility.Collapsed);
+			AssertMatchesFreshManager(grid, manager, view0, view2);
+
+			// Removing children and definitions must not keep stale cells or spans
+			view1.Visibility.Returns(Visibility.Visible);
+			SubRowDefs(grid, CreateTestRows("auto"));
+			SubColDefs(grid, CreateTestColumns("auto"));
+			SubstituteChildren(grid, view1);
+			SetLocation(grid, view1);
+			AssertMatchesFreshManager(grid, manager, view1);
+		}
+
+		[Fact("A throwing measure leaves the last complete measurement in place for arrange")]
+		public void ThrowingMeasureKeepsPreviousMeasurementForArrange()
+		{
+			var grid = CreateGridLayout(rows: "auto", columns: "auto");
+			var view = CreateTestView(new Size(100, 50));
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view);
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
+
+			view.When(v => v.Measure(Arg.Any<double>(), Arg.Any<double>())).Do(_ => throw new InvalidOperationException());
+			Assert.Throws<InvalidOperationException>(() => manager.Measure(double.PositiveInfinity, double.PositiveInfinity));
+
+			manager.ArrangeChildren(new Rect(0, 0, 100, 50));
+
+			AssertArranged(view, new Rect(0, 0, 100, 50));
+		}
+
+		static void AssertMatchesFreshManager(IGridLayout grid, GridLayoutManager reused, params IView[] views)
+		{
+			var reusedSize = reused.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			reused.ArrangeChildren(new Rect(Point.Zero, reusedSize));
+			var reusedFrames = views.Select(LastArrangedFrame).ToArray();
+
+			var fresh = new GridLayoutManager(grid);
+			var freshSize = fresh.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			fresh.ArrangeChildren(new Rect(Point.Zero, freshSize));
+
+			Assert.Equal(freshSize, reusedSize);
+			Assert.Equal(views.Select(LastArrangedFrame), reusedFrames);
+		}
+
+		static Rect LastArrangedFrame(IView view) =>
+			(Rect)view.ReceivedCalls().Last(call => call.GetMethodInfo().Name == nameof(IView.Arrange)).GetArguments()[0];
 
 		[Fact("ArrangeChildren should arrange within measured size")]
 		[Category(GridStarSizing)]
@@ -3235,48 +3487,48 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			AssertArranged(smallerView, new Rect(0, 0, expectedWidth, heightConstraint));
 			AssertArranged(largerView, new Rect(expectedWidth, 0, expectedWidth, heightConstraint));
 		}
-[Fact]
-public void SpannedCellMeasurementIncludesColumnSpacingIssue26633()
-{
-// Issue: https://github.com/dotnet/maui/issues/26633
-// Grid cells spanning multiple columns with ColumnSpacing > 0 have incorrect measurement
+		[Fact]
+		public void SpannedCellMeasurementIncludesColumnSpacingIssue26633()
+		{
+			// Issue: https://github.com/dotnet/maui/issues/26633
+			// Grid cells spanning multiple columns with ColumnSpacing > 0 have incorrect measurement
 
-var grid = CreateGridLayout(columns: "auto, *, auto", colSpacing: 6);
-var view = CreateTestView(new Size(50, 50));
+			var grid = CreateGridLayout(columns: "auto, *, auto", colSpacing: 6);
+			var view = CreateTestView(new Size(50, 50));
 
-SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
+			SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
 
-SubstituteChildren(grid, view);
-SetLocation(grid, view, row: 0, col: 0, colSpan: 3);
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, row: 0, col: 0, colSpan: 3);
 
-var manager = new GridLayoutManager(grid);
-var measure = manager.Measure(200, double.PositiveInfinity);
+			var manager = new GridLayoutManager(grid);
+			var measure = manager.Measure(200, double.PositiveInfinity);
 
-// Cell spans all 3 columns: should get full grid width of 200px
-// Without fix: gets 188px (missing spacing in calculation)
-view.Received().Measure(Arg.Is<double>(width => width == 200), Arg.Any<double>());
-}
+			// Cell spans all 3 columns: should get full grid width of 200px
+			// Without fix: gets 188px (missing spacing in calculation)
+			view.Received().Measure(Arg.Is<double>(width => width == 200), Arg.Any<double>());
+		}
 
-[Fact]
-public void SpannedCellMeasurementIncludesRowSpacingIssue26633()
-{
-// Issue: https://github.com/dotnet/maui/issues/26633  
-// Grid cells spanning multiple rows with RowSpacing > 0 have incorrect measurement
+		[Fact]
+		public void SpannedCellMeasurementIncludesRowSpacingIssue26633()
+		{
+			// Issue: https://github.com/dotnet/maui/issues/26633  
+			// Grid cells spanning multiple rows with RowSpacing > 0 have incorrect measurement
 
-var grid = CreateGridLayout(rows: "auto, *, auto", rowSpacing: 6);
-var view = CreateTestView(new Size(50, 50));
+			var grid = CreateGridLayout(rows: "auto, *, auto", rowSpacing: 6);
+			var view = CreateTestView(new Size(50, 50));
 
-SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
+			SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
 
-SubstituteChildren(grid, view);
-SetLocation(grid, view, row: 0, col: 0, rowSpan: 3);
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, row: 0, col: 0, rowSpan: 3);
 
-var manager = new GridLayoutManager(grid);
-var measure = manager.Measure(double.PositiveInfinity, 200);
+			var manager = new GridLayoutManager(grid);
+			var measure = manager.Measure(double.PositiveInfinity, 200);
 
-// Cell spans all 3 rows: should get full grid width of 200px
-// Without fix: gets 188px (missing spacing in calculation)
-view.Received().Measure(Arg.Any<double>(), Arg.Is<double>(height => height == 200));
-}
-}
+			// Cell spans all 3 rows: should get full grid width of 200px
+			// Without fix: gets 188px (missing spacing in calculation)
+			view.Received().Measure(Arg.Any<double>(), Arg.Is<double>(height => height == 200));
+		}
+	}
 }

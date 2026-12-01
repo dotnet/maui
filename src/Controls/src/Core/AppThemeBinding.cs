@@ -6,9 +6,7 @@ using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
 {
-#if NET11_0_OR_GREATER
 	public
-#endif
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
@@ -69,7 +67,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			_weakTarget = new WeakReference<BindableObject>(bindObj);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
@@ -84,7 +82,7 @@ namespace Microsoft.Maui.Controls
 			_appThemeProxy = null;
 
 			base.Unapply(fromBindingContextChanged);
-			_weakTarget = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
 		}
 
@@ -99,26 +97,31 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (dispatch)
-				target.Dispatcher.DispatchIfRequired(Set);
+				ApplyWithDispatch(target);
 			else
-				Set();
+				SetValue(target);
+		}
 
-			void Set()
+		void ApplyWithDispatch(BindableObject target)
+		{
+			// Keep the captured target in a separate method so synchronous applies don't allocate a closure.
+			target.Dispatcher.DispatchIfRequired(() => SetValue(target));
+		}
+
+		void SetValue(BindableObject target)
+		{
+			var value = GetValue();
+			if (value is DynamicResource dynamicResource)
+				target.SetDynamicResource(_targetProperty, dynamicResource.Key, specificity);
+			else
 			{
-				var value = GetValue();
-				if (value is DynamicResource dynamicResource)
-					target.SetDynamicResource(_targetProperty, dynamicResource.Key, specificity);
-				else
+				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
-					{
-						BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
-						return;
-					}
-					target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+					BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+					return;
 				}
+				target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 			}
-			;
 		}
 
 		object _light;

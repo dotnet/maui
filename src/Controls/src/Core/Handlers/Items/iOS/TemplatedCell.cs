@@ -10,6 +10,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
+	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use Microsoft.Maui.Controls.Handlers.Items2.TemplatedCell2 instead.")]
 	public abstract class TemplatedCell : ItemsViewCell, IPlatformMeasureInvalidationController
 	{
 		readonly WeakEventManager _weakEventManager = new();
@@ -35,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public DataTemplate CurrentTemplate
 		{
 			get => _currentTemplate is not null && _currentTemplate.TryGetTarget(out var target) ? target : null;
-			private set => _currentTemplate = value is null ? null : new(value);
+			private set => WeakReferenceExtensions.SetWeakTarget(ref _currentTemplate, value);
 		}
 
 		// Keep track of the cell size so we can verify whether a measure invalidation 
@@ -60,7 +61,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal IPlatformViewHandler PlatformHandler
 		{
 			get => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
-			set => _handler = value == null ? null : new(value);
+			set => WeakReferenceExtensions.SetWeakTarget(ref _handler, value);
 		}
 
 		public override void ConstrainTo(CGSize constraint)

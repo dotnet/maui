@@ -106,6 +106,23 @@ Expressions can combine multiple sources. Each part is resolved using the simple
 
 Each interpolation hole is analyzed and bound appropriately.
 
+**Ternaries inside interpolation holes** are supported and automatically parenthesized.
+In C#, the first top-level `:` inside an interpolation hole begins the format specifier,
+so a raw conditional fails to compile (`CS8361`). XEPR wraps the conditional in
+parentheses for you:
+
+```xml
+<!-- Authored: -->
+<Label Text="{$'You clicked {Count} {Count == 1 ? 'time' : 'times'}.'}" />
+
+<!-- Generated: $"You clicked {Count} {(Count == 1 ? "time" : "times")}." -->
+```
+
+This applies only to a ternary that is the *entire* hole expression. Null-coalescing
+(`??`), null-conditional (`?.`, `?[`) and format specifiers (`{value:F2}`) are not
+affected. To combine a ternary with an explicit format specifier or alignment, write the
+parentheses yourself: `{$'{(IsVip ? Gold : Base):C2}'}`.
+
 **Operators and Mixed Sources:**
 
 ```xml
@@ -224,6 +241,14 @@ Types in expressions are resolved using C# rules: global usings, project usings,
 The `prefix:Type` syntax is expanded to the fully qualified CLR type name before the expression is compiled. This reuses the same xmlns-to-namespace mappings already declared on the XAML document.
 
 **Note:** This is distinct from `{prefix:Name}` at the start of an expression, which is always interpreted as a markup extension (see [Disambiguation](#disambiguation)).
+
+**XAML element and markup-extension names** use separate global xmlns mappings. A C# namespace directive such as
+`global using MyApp.Controls;` adds types in that namespace from the current assembly to
+`http://schemas.microsoft.com/dotnet/maui/global`, the default when `xmlns` is omitted. This includes MSBuild- and
+SDK-generated global usings, but not ordinary output from other source generators in the same pass. Namespace/type
+aliases, extern-alias-qualified imports, `global using static`, and types from referenced assemblies are excluded.
+Existing explicit mappings can still expose referenced-assembly types. Explicit default namespaces such as
+`http://schemas.microsoft.com/dotnet/2021/maui` are unchanged; use a qualified namespace when needed.
 
 ## Disambiguation
 
@@ -425,6 +450,7 @@ There are no dedicated ABP-specific diagnostics yet. Invalid ABP expressions cur
 | Negate bool | `{!Flag}` |
 | Combine bools | `{A &amp;&amp; B}` or `{A \|\| B}` |
 | Ternary | `{IsVip ? 'Gold' : 'Standard'}` |
+| Ternary in interpolation | `{$'{Count} {Count == 1 ? 'item' : 'items'}'}` |
 | Null-coalesce | `{Value ?? 'Default'}` |
 | Format string | `{$'{Value:F2}'}` |
 | Handle event | `{(s, e) => Action()}` |

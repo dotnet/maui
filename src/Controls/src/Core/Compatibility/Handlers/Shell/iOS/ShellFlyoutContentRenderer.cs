@@ -54,7 +54,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_shellFlyoutContentManager = _tableViewController?.ShellFlyoutContentManager;
 			AddChildViewController(_tableViewController);
 
-			context.Shell.PropertyChanged += HandleShellPropertyChanged;
+			// Only the compatibility renderer subscribes here; handlers use mapper-driven updates.
+			if (context is not Handlers.ShellHandler)
+			{
+				context.Shell.PropertyChanged += HandleShellPropertyChanged;
+			}
 		}
 
 		protected virtual ShellTableViewController CreateShellTableViewController()
@@ -96,7 +100,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		void UpdateFlowDirection()
+		internal void UpdateFlowDirection()
 		{
 			if (_disposed || _tableViewController is null)
 				return;
@@ -106,7 +110,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_footerView?.UpdateFlowDirection(_shellContext.Shell);
 		}
 
-		void UpdateFlyoutHeader()
+		internal void UpdateFlyoutHeader()
 		{
 			if (_disposed || _tableViewController is null)
 				return;
@@ -148,7 +152,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_tableViewController.HeaderView = _headerView;
 		}
 
-		void UpdateFlyoutFooter()
+		internal void UpdateFlyoutFooter()
 		{
 			if (_disposed)
 				return;
@@ -288,7 +292,50 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		protected virtual void UpdateBackground()
+		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
+		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
+		{
+			base.TraitCollectionDidChange(previousTraitCollection);
+
+			if (previousTraitCollection is not null &&
+				previousTraitCollection.PreferredContentSizeCategory != TraitCollection.PreferredContentSizeCategory)
+			{
+				InvalidateFontsOnContentSizeChanged(_headerView?.View);
+				InvalidateFontsOnContentSizeChanged(_footer);
+				ReMeasureFooter();
+				_tableViewController?.ForEachCachedView(InvalidateFontsOnContentSizeChanged);
+				InvalidateFontsOnContentSizeChanged(_shellFlyoutContentManager?.Content);
+			}
+		}
+
+		static void InvalidateFontsOnContentSizeChanged(IView view)
+		{
+			if (view is null)
+			{
+				return;
+			}
+
+			if (view is ITextStyle { Font.AutoScalingEnabled: true } && view.Handler is not null)
+			{
+				view.Handler.UpdateValue(nameof(ITextStyle.Font));
+				view.InvalidateMeasure();
+			}
+
+			if (view is IVisualTreeElement visualTreeElement)
+			{
+				foreach (var child in visualTreeElement.GetVisualChildren())
+				{
+					if (child is IView childView)
+					{
+						InvalidateFontsOnContentSizeChanged(childView);
+					}
+				}
+			}
+		}
+
+		internal protected virtual void UpdateBackground()
 		{
 			if (_disposed)
 				return;
@@ -420,7 +467,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateFlowDirection();
 		}
 
-		void UpdateFlyoutContent()
+		internal void UpdateFlyoutContent()
 		{
 			if (_disposed || _shellFlyoutContentManager is null || _tableViewController is null)
 				return;
@@ -440,6 +487,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_uIViews[ContentIndex] = _shellFlyoutContentManager.ContentView;
 			AddViewInCorrectOrder(_uIViews[ContentIndex], previousIndex);
 			_shellFlyoutContentManager.UpdateHeaderSize();
+		}
+
+		internal void UpdateFlyoutHeaderBehavior()
+		{
+			_shellFlyoutContentManager.OnFlyoutHeaderBehaviorChanged();
+		}
+
+		internal void UpdateVerticalScrollMode()
+		{
+			_shellFlyoutContentManager.UpdateVerticalScrollMode();
 		}
 
 		public override void ViewWillAppear(bool animated)
