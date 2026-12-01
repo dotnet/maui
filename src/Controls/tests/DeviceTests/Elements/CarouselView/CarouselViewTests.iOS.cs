@@ -401,9 +401,10 @@ namespace Microsoft.Maui.DeviceTests
 		// UIScrollView's Tracking/Dragging/Decelerating are read-only, so the controller's user-scroll
 		// detection is overridden to emulate a drag interrupting an animated ScrollTo.
 		[Theory(DisplayName = "Animated ScrollTo Reports Pages The User Scrolls To")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo(bool loop)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo(bool loop, bool interruptAtOrigin)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -449,6 +450,13 @@ namespace Microsoft.Maui.DeviceTests
 					carouselView.ScrollTo(3);
 
 				controller.UserIsScrolling = true;
+				if (interruptAtOrigin)
+				{
+					controller.SetPosition(0);
+					Assert.Empty(positionChanges);
+					controller.UserIsScrolling = false;
+				}
+
 				controller.SetPosition(1);
 
 				Assert.Equal(new[] { (0, 1) }, positionChanges);
