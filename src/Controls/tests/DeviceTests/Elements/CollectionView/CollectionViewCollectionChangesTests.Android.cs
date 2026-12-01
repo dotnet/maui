@@ -440,6 +440,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("d")]
+		[InlineData("a")]
+		public Task IndexlessReplaceNotifiesChangedPosition(string replacement)
+		{
+			var items = new IndexlessAddEnumerable(new[] { "a", "b", "c" });
+			return WithRecyclerView(CreateCollectionView(items), (handler, adapter) =>
+			{
+				using var observer = new RecordingObserver(handler.PlatformView, adapter.ItemsSource, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.Replace(2, replacement);
+					Assert.Equal(new[] { $"change:2:1|a,b,{replacement}" }, observer.Events);
+					Layout(handler.PlatformView);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
 		[InlineData("add")]
 		[InlineData("remove")]
 		[InlineData("move")]
@@ -1135,6 +1159,13 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				_items.Insert(index, item);
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void Replace(int index, string item)
+			{
+				var previous = _items[index];
+				_items[index] = item;
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, previous));
 			}
 
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
