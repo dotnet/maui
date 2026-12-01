@@ -81,6 +81,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ExplicitHandlerAttachmentAppliesTabDisplayModeCustomization()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(new ContentPage())), async windowHandler =>
+			{
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var originalItems = nav.MenuItemsSource;
+				var originalToggleVisibility = nav.IsPaneToggleButtonVisible;
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var appeared = false;
+				tabs.Appearing += (_, _) => appeared = true;
+				var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+				mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (_, _) => nav.IsPaneToggleButtonVisible = true);
+				var handler = new TabbedViewHandler(mapper);
+				handler.SetMauiContext(windowHandler.MauiContext);
+				try
+				{
+					tabs.Handler = handler;
+					Assert.False(appeared);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+				}
+				finally
+				{
+					tabs.Handler = null;
+					nav.MenuItemsSource = originalItems;
+					nav.IsPaneToggleButtonVisible = originalToggleVisibility;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToSidebarTabbedPageRestoresAppearance()
 		{
 			int displayModeUpdates = 0;

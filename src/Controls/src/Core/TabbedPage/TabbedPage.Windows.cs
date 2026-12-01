@@ -290,6 +290,8 @@ namespace Microsoft.Maui.Controls
 			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
 			Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
 			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
+			if (!_hasDisappeared && OwnsNavigationViewItems())
+				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 
 			_navigationView.SelectionChanged += OnSelectedMenuItemChanged;
 
