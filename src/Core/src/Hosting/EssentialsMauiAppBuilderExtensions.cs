@@ -1037,7 +1037,7 @@ namespace Microsoft.Maui.Hosting
 					while (rootOwner.PreviousOwner is not null)
 						rootOwner = rootOwner.PreviousOwner;
 
-					implementation = rootOwner.Previous;
+					implementation = (ISecureStorage?)rootOwner.Previous;
 				}
 
 				return implementation is IPlatformSecureStorage &&
