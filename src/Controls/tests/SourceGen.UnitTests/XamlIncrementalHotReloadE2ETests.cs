@@ -174,9 +174,9 @@ public class XamlIncrementalHotReloadE2ETests
 		var generation = harness.Generate(xaml, updatedXaml);
 		var source = Assert.IsType<string>(generation[0].InitializeComponentSource);
 		var node = Regex.Match(source, @"XamlComponentRegistry\.Register\(this, ""([^""]+)""");
-		var templateNode = Regex.Match(source, @"XamlComponentRegistry\.RegisterTemplateComponent\(this, ""([^""]+)""");
+		var templateNodes = Regex.Matches(source, @"XamlComponentRegistry\.RegisterTemplateComponent\(this, ""([^""]+)""");
 		Assert.True(node.Success);
-		Assert.True(templateNode.Success);
+		Assert.NotEmpty(templateNodes);
 		Assert.Contains("XamlComponentRegistry.RegisterResourceKeys", source, StringComparison.Ordinal);
 		Assert.Contains("XamlComponentRegistry.Unregister(this,", generation[1].UpdateComponentSource, StringComparison.Ordinal);
 		var compiledLibrary = harness.Compile(generation[0]);
@@ -196,7 +196,7 @@ public class XamlIncrementalHotReloadE2ETests
 			Assert.True(page.Resources.ContainsKey("Accent"));
 
 			Assert.Equal(enabled, XamlComponentRegistry.TryGet(page, node.Groups[1].Value, out _));
-			Assert.Equal(enabled, XamlComponentRegistry.GetTemplateComponents(page, templateNode.Groups[1].Value).Contains(label));
+			Assert.Equal(enabled, templateNodes.Any(match => XamlComponentRegistry.GetTemplateComponents(page, match.Groups[1].Value).Contains(label)));
 			Assert.Equal(enabled, XamlComponentRegistry.GetResourceKeys(page).Contains("Accent"));
 		}
 		finally
