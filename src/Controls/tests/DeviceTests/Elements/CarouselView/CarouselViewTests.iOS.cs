@@ -214,7 +214,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			var items = new ObservableCollection<object> { new(), new(), new(), new(), new() };
 			const int targetIndex = 3;
-			var target = items[targetIndex];
 			var carousel = new CarouselView
 			{
 				Loop = true,
@@ -231,19 +230,53 @@ namespace Microsoft.Maui.DeviceTests
 				using var firstIndexPath = Foundation.NSIndexPath.FromItemSection(1, 0);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
 					collectionView.CellForItem(firstIndexPath) is TemplatedCell2,
 					message: "The looping carousel did not display the initial item.");
 				await WaitForQueuedInitialPositionPasses();
 
-				carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: animate);
+				var positions = new List<PositionChangedEventArgs>();
+				var currentItems = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positions.Add(args);
+				carousel.CurrentItemChanged += (_, args) => currentItems.Add(args);
 
-				using var targetIndexPath = Foundation.NSIndexPath.FromItemSection(targetIndex + 1, 0);
-				await AssertEventually(() => carousel.Position == targetIndex &&
-					ReferenceEquals(carousel.CurrentItem, target) &&
-					collectionView.CellForItem(targetIndexPath) is TemplatedCell2 cell &&
-					cell.PlatformHandler?.VirtualView is Label label &&
-					ReferenceEquals(label.BindingContext, target),
-					message: "The looping carousel did not display the requested item.");
+				await AssertSelection(0, targetIndex, 1, 2);
+				if (animate)
+				{
+					await AssertSelection(targetIndex, 0, 2, 1);
+					// The new target is an intermediate page of the previous request.
+					carousel.ScrollTo(items[4], position: ScrollToPosition.Center, animate: true);
+					await AssertSelection(0, 1);
+				}
+
+				async Task AssertSelection(int originIndex, int destinationIndex, params int[] intermediatePositions)
+				{
+					positions.Clear();
+					currentItems.Clear();
+					var destination = items[destinationIndex];
+					carousel.ScrollTo(destination, position: ScrollToPosition.Center, animate: animate);
+					if (animate)
+					{
+						// Force the exact-page callbacks without relying on animation frame timing.
+						foreach (var position in intermediatePositions)
+							controller.SetPosition(position);
+					}
+
+					using var indexPath = Foundation.NSIndexPath.FromItemSection(destinationIndex + 1, 0);
+					await AssertEventually(() => carousel.Position == destinationIndex &&
+						ReferenceEquals(carousel.CurrentItem, destination) &&
+						collectionView.CellForItem(indexPath) is TemplatedCell2 cell &&
+						cell.PlatformHandler?.VirtualView is Label label &&
+						ReferenceEquals(label.BindingContext, destination),
+						message: "The looping carousel did not display the requested item.");
+
+					var positionChange = Assert.Single(positions);
+					Assert.Equal(originIndex, positionChange.PreviousPosition);
+					Assert.Equal(destinationIndex, positionChange.CurrentPosition);
+					var itemChange = Assert.Single(currentItems);
+					Assert.Same(items[originIndex], itemChange.PreviousItem);
+					Assert.Same(destination, itemChange.CurrentItem);
+				}
 			});
 		}
 
@@ -317,8 +350,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		// UIScrollView's Tracking/Dragging/Decelerating are read-only, so the controller's user-scroll
 		// detection is overridden to emulate a drag interrupting an animated ScrollTo.
-		[Fact(DisplayName = "Animated ScrollTo Reports Pages The User Scrolls To")]
-		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo()
+		[Theory(DisplayName = "Animated ScrollTo Reports Pages The User Scrolls To")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo(bool loop)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -332,7 +367,7 @@ namespace Microsoft.Maui.DeviceTests
 			var items = new List<string> { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4" };
 			var carouselView = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				HeightRequest = 100,
 				WidthRequest = 300,
 				ItemsSource = items,
@@ -358,7 +393,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, carouselView.Position);
 				positionChanges.Clear();
 
-				carouselView.ScrollTo(3);
+				if (loop)
+					carouselView.ScrollTo(items[3]);
+				else
+					carouselView.ScrollTo(3);
 
 				controller.UserIsScrolling = true;
 				controller.SetPosition(1);

@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// over, so positions strictly between these bounds are transient and must not become Position.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
+		bool _isLoopItemScroll;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
@@ -124,6 +125,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
+			if (_isLoopItemScroll)
+				ClearScrollToRange();
+
 			DragStartPosition = ItemsView?.Position ?? -1;
 			ItemsView?.SetIsDragging(true);
 		}
@@ -610,14 +614,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (_scrollToTarget != -1 && position != _scrollToOrigin)
+			if (_scrollToTarget != -1)
 			{
-				if (position != _scrollToTarget && IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling())
-				{
+				if (ShouldSuppressScrollToPosition(position))
 					return;
-				}
 
-				ClearScrollToRange();
+				if (position != _scrollToOrigin || (_isLoopItemScroll && IsUserScrolling()))
+					ClearScrollToRange();
 			}
 
 			_lastSyncedPosition = position;
@@ -641,6 +644,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
+			SetScrollToRange(carousel, target);
+		}
+
+		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target)
+		{
+			ClearScrollToRange();
+
+			if (args.Mode != ScrollToMode.Element || !InitialPositionSet || ItemsView is not CarouselView carousel)
+				return;
+
+			// A valid new item request supersedes a pending Position/CurrentItem scroll.
+			_gotoPosition = -1;
+			if (args.IsAnimated)
+			{
+				SetScrollToRange(carousel, target);
+				_isLoopItemScroll = _scrollToTarget != -1;
+			}
+		}
+
+		internal bool ShouldSuppressLoopScrollToPosition(int position) =>
+			_isLoopItemScroll && ShouldSuppressScrollToPosition(position);
+
+		bool ShouldSuppressScrollToPosition(int position) =>
+			IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling();
+
+		void SetScrollToRange(CarouselView carousel, int target)
+		{
 			var origin = carousel.Position;
 
 			if (target < 0 || target >= ItemsSource.ItemCount || origin < 0 || Math.Abs(target - origin) < 2)
@@ -656,6 +686,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
+			_isLoopItemScroll = false;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>

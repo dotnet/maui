@@ -94,6 +94,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 #endif
 
+				carouselViewController2.PrepareLoopScrollTo(args, index);
 				Controller.CollectionView.ScrollToItem(goToIndexPath,
 					loopScrollPosition,
 					args.IsAnimated);
