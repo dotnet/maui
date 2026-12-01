@@ -1,0 +1,149 @@
+using System;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
+
+public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTestBase
+{
+	const string StandardNamespace = "http://schemas.microsoft.com/dotnet/2021/maui";
+	const string GlobalNamespace = "http://schemas.microsoft.com/dotnet/maui/global";
+
+	[Theory]
+	[InlineData("a&quot;b", """a\"b""")]
+	[InlineData(@"a\b", """a\\b""")]
+	public void PropertyElementReferenceEscapesStringIndexerKey(string pathKey, string escapedKey)
+	{
+		var generated = Generate($"""
+<Entry>
+	<Entry.Text>
+		<Binding Path="[{pathKey}]" Mode="TwoWay">
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Entry.Text>
+</Entry>
+""");
+		var access = $"source[\"{escapedKey}\"]";
+		Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"({access}, true)", generated, StringComparison.Ordinal);
+		Assert.Contains($"{access} = value;", generated, StringComparison.Ordinal);
+		Assert.Contains($"\"Item[{escapedKey}]\"", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("<Binding.Source><local:Settings /></Binding.Source>")]
+	[InlineData("<Binding.Source><local:DerivedSettings /></Binding.Source>")]
+	[InlineData("<Binding.Source><x:Static Member=\"local:Settings.Current\" /></Binding.Source>")]
+	public void MatchingPropertyElementSourceRetainsCompiledBinding(string source)
+	{
+		var generated = Generate($"<Label><Label.Text><Binding Path=\"Name\">{source}</Binding></Label.Text></Label>", "local:Settings");
+		Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MatchingStaticAttributeSourceRetainsCompiledBinding()
+	{
+		var generated = Generate("""<Label Text="{Binding Source={x:Static local:Settings.Current}, Path=Name}" />""", "local:Settings");
+		Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("local:Reference")]
+	public void CustomReferenceElementIsNotAnXReference(string? inheritedType)
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<Label x:Name="anchor" />
+	<Label>
+		<Label.Text>
+			<Binding Path="Text">
+				<Binding.Source><local:Reference Name="anchor" Text="Custom" /></Binding.Source>
+			</Binding>
+		</Label.Text>
+	</Label>
+</VerticalStackLayout>
+""", inheritedType);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.Label", generated, StringComparison.Ordinal);
+		if (inheritedType is null)
+			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		else
+			Assert.Contains("TypedBinding<global::Test.Reference, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(StandardNamespace, true, true)]
+	[InlineData(StandardNamespace, true, false)]
+	[InlineData(StandardNamespace, false, true)]
+	[InlineData(StandardNamespace, false, false)]
+	[InlineData(GlobalNamespace, true, true)]
+	[InlineData(GlobalNamespace, true, false)]
+	[InlineData(GlobalNamespace, false, true)]
+	[InlineData(GlobalNamespace, false, false)]
+	public void BindingLocalDataTypePrecedenceDependsOnSourceSyntax(string mauiNamespace, bool propertyElement, bool reference)
+	{
+		var source = (propertyElement, reference) switch
+		{
+			(true, true) => """<Binding.Source><x:Reference Name="page" /></Binding.Source>""",
+			(true, false) => """<Binding.Source><RelativeSource AncestorType="{x:Type local:TestPage}" /></Binding.Source>""",
+			(false, true) => """Source="{x:Reference page}" """,
+			(false, false) => """Source="{RelativeSource AncestorType={x:Type local:TestPage}}" """,
+		};
+		var binding = propertyElement
+			? $"""<Binding Path="Text" x:DataType="local:Reference">{source}</Binding>"""
+			: $"""<Binding Path="Text" x:DataType="local:Reference" {source}/>""";
+		var generated = Generate($"<Label><Label.Text>{binding}</Label.Text></Label>", mauiNamespace: mauiNamespace);
+		var expectedType = propertyElement ? "Reference" : "TestPage";
+		Assert.Contains($"TypedBinding<global::Test.{expectedType}, string>", generated, StringComparison.Ordinal);
+	}
+
+	string Generate(string content, string? inheritedType = null, string mauiNamespace = StandardNamespace)
+	{
+		var dataType = inheritedType is null ? "" : $"""x:DataType="{inheritedType}" """;
+		var xaml = $$"""
+<ContentPage xmlns="{{mauiNamespace}}"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage" x:Name="page" {{dataType}}>
+	{{content}}
+</ContentPage>
+""";
+		var code = """
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+[assembly: XmlnsDefinition("http://schemas.microsoft.com/dotnet/maui/global", "http://schemas.microsoft.com/dotnet/2021/maui")]
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public TestPage() => InitializeComponent();
+	public string Text => "Page";
+	public string this[string key] { get => key; set { } }
+}
+
+public class Settings
+{
+	public static Settings Current { get; } = new Settings();
+	public string Name => "Settings";
+}
+
+public class DerivedSettings : Settings
+{
+}
+
+public class Reference
+{
+	public string Name { get; set; }
+	public string Text { get; set; }
+}
+""";
+		var (result, generated) = RunGenerator(xaml, code);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		return generated;
+	}
+}
