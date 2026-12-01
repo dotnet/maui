@@ -71,8 +71,18 @@ namespace Microsoft.Maui.Controls
 			nameof(MinimumHeight), typeof(double), typeof(Window), Primitives.Dimension.Minimum);
 
 		/// <summary>Bindable property for <see cref="TitleBar"/>.</summary>
-		public static readonly BindableProperty TitleBarProperty = BindableProperty.Create(
-			nameof(TitleBar), typeof(TitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
+		public static readonly BindableProperty TitleBarProperty = BindableProperty.CreateReference(
+			nameof(TitleBar), new TitleBarReferenceType(), typeof(Window), null, propertyChanged: TitleBarChanged);
+
+		sealed class TitleBarReferenceType : BindableProperty.ReferenceType
+		{
+			public TitleBarReferenceType() : base(typeof(TitleBar))
+			{
+			}
+
+			[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)]
+			internal override Type TypeWithConstructor => typeof(TitleBar);
+		}
 
 		/// <summary>Bindable property for <see cref="IsMinimizable"/>.</summary>
 		public static readonly BindableProperty IsMinimizableProperty = BindableProperty.Create(nameof(IsMinimizable),

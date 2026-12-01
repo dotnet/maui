@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			object value = valueconverter.Convert(Value, Property.ReturnType, minforetriever, serviceProvider);
+			object value = valueconverter.Convert(Value, Property.ReturnTypeCore, minforetriever, serviceProvider);
 			Value = value;
 			return this;
 		}

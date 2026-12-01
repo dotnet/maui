@@ -607,7 +607,7 @@ namespace Microsoft.Maui.Controls
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
 
-			if (value is BindingBase binding && !property.ReturnType.IsAssignableFrom(typeof(BindingBase)))
+			if (value is BindingBase binding && !property.ReturnTypeCore.IsAssignableFrom(typeof(BindingBase)))
 			{
 				SetBinding(property, binding);
 				return;
@@ -707,7 +707,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!converted && !property.TryConvert(ref value))
 			{
-				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot convert {value} to type '{property.ReturnType}'");
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot convert {value} to type '{property.ReturnTypeCore}'");
 				return;
 			}
 

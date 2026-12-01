@@ -187,6 +187,16 @@ namespace Microsoft.Maui.Controls
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
 								 ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 								 CoerceValueDelegate coerceValue = null, BindablePropertyBindingChanging bindingChanging = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
+			: this(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, bindingChanging, isReadOnly, defaultValueCreator, returnType, null)
+		{
+			if (defaultValue == null && Nullable.GetUnderlyingType(returnType) == null && returnType.IsValueType)
+				DefaultValue = Activator.CreateInstance(returnType);
+		}
+
+		BindableProperty(string propertyName, Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode,
+								 ValidateValueDelegate validateValue, BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging,
+								 CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging, bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator,
+								 [DynamicallyAccessedMembers(ReturnTypeMembers)] Type preservedReturnType, ReferenceType referenceType)
 		{
 			if (propertyName == null)
 				throw new ArgumentNullException(nameof(propertyName));
@@ -201,9 +211,6 @@ namespace Microsoft.Maui.Controls
 			if (defaultBindingMode != BindingMode.Default && defaultBindingMode != BindingMode.OneWay && defaultBindingMode != BindingMode.OneWayToSource && defaultBindingMode != BindingMode.TwoWay && defaultBindingMode != BindingMode.OneTime)
 				throw new ArgumentException($"Not a valid type of BindingMode. Property: {returnType} {declaringType.Name}.{propertyName}. Default binding mode: {defaultBindingMode}", nameof(defaultBindingMode));
 
-			if (defaultValue == null && Nullable.GetUnderlyingType(returnType) == null && returnType.IsValueType)
-				defaultValue = Activator.CreateInstance(returnType);
-
 			if (defaultValue != null && !returnType.IsInstanceOfType(defaultValue))
 				throw new ArgumentException($"Default value did not match return type. Property: {returnType} {declaringType.Name}.{propertyName} Default value type: {defaultValue.GetType().Name}, ", nameof(defaultValue));
 
@@ -211,7 +218,9 @@ namespace Microsoft.Maui.Controls
 				defaultBindingMode = BindingMode.OneWay;
 
 			PropertyName = propertyName;
-			ReturnType = returnType;
+			ReturnTypeCore = returnType;
+			_preservedReturnType = preservedReturnType;
+			_referenceType = referenceType;
 			DeclaringType = declaringType;
 			DefaultValue = defaultValue;
 			DefaultBindingMode = defaultBindingMode;
@@ -243,7 +252,36 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets the type of the BindableProperty.</summary>
 		[DynamicallyAccessedMembers(ReturnTypeMembers)]
-		public Type ReturnType { get; }
+		public Type ReturnType => _referenceType?.TypeWithConstructor ?? _preservedReturnType;
+
+		// Framework operations inspect the type, but do not construct reference-type values.
+		internal Type ReturnTypeCore { get; }
+
+		[DynamicallyAccessedMembers(ReturnTypeMembers)]
+		readonly Type _preservedReturnType;
+		readonly ReferenceType _referenceType;
+
+		/// <summary>
+		/// Separates reference-type inspection from the constructor preservation promised by <see cref="ReturnType"/>.
+		/// Implementations must return the same type from both properties. Use a concrete override rather than a
+		/// delegate so its constructor dependency is only retained when the public <see cref="ReturnType"/> is used.
+		/// </summary>
+		internal abstract class ReferenceType
+		{
+			protected ReferenceType(Type type)
+			{
+				ArgumentNullException.ThrowIfNull(type);
+				if (type.IsValueType)
+					throw new ArgumentException("The property type must be a reference type.", nameof(type));
+
+				Type = type;
+			}
+
+			internal Type Type { get; }
+
+			[DynamicallyAccessedMembers(ReturnTypeMembers)]
+			internal abstract Type TypeWithConstructor { get; }
+		}
 
 		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
 
@@ -338,6 +376,21 @@ namespace Microsoft.Maui.Controls
 			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue,
 				defaultValueCreator: defaultValueCreator);
 		}
+
+		/// <summary>Creates a reference-type property whose constructor is preserved only through the public <see cref="ReturnType"/> contract.</summary>
+		internal static BindableProperty CreateReference(string propertyName, ReferenceType returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue = null, BindingMode defaultBindingMode = BindingMode.OneWay,
+											  ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
+											  CoerceValueDelegate coerceValue = null, CreateDefaultValueDelegate defaultValueCreator = null)
+		{
+			ArgumentNullException.ThrowIfNull(returnType);
+			return new BindableProperty(propertyName, returnType.Type, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue,
+				null, false, defaultValueCreator, null, returnType);
+		}
+
+		/// <summary>Copies a property's type and default for an attached sample without adding constructor dependencies.</summary>
+		internal static BindableProperty CreateAttached(string propertyName, BindableProperty sourceProperty, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType)
+			=> new BindableProperty(propertyName, sourceProperty.ReturnTypeCore, declaringType, sourceProperty.DefaultValue, BindingMode.OneWay,
+				null, null, null, null, null, false, null, sourceProperty._preservedReturnType, sourceProperty._referenceType);
 
 		/// <summary>Creates a new instance of the BindableProperty class for an attached property.</summary>
 		/// <param name="propertyName">The name of the BindableProperty.</param>
@@ -450,7 +503,7 @@ namespace Microsoft.Maui.Controls
 
 		internal bool TryConvert(ref object value)
 		{
-			Type returnType = ReturnType;
+			Type returnType = ReturnTypeCore;
 
 			if (value == null)
 				return !returnType.IsValueType || returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Nullable<>);

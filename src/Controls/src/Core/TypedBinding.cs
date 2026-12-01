@@ -97,7 +97,7 @@ namespace Microsoft.Maui.Controls.Internals
 		Type _lastReportedSourceType;
 		private protected object _cachedDefaultValue; // cached default value
 		private protected bool _hasDefaultValue;
-		bool _skipConvert; // true when TProperty matches property.ReturnType
+		bool _skipConvert; // true when TProperty matches property.ReturnTypeCore
 		private protected TypedBindingSubscriptions _subscriptions;
 
 		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
@@ -382,9 +382,9 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			// Skip TryConvert when types match and no converter
-			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnTypeCore, true))
 			{
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
+				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnTypeCore);
 				return;
 			}
 
@@ -603,7 +603,7 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			var value = property.GetDefaultValue(target);
 			_cachedDefaultValue = value;
-			_skipConvert = valueType == property.ReturnType && Converter == null;
+			_skipConvert = valueType == property.ReturnTypeCore && Converter == null;
 			_hasDefaultValue = true;
 			return value;
 		}
@@ -814,7 +814,7 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						(var retval, bool success) = _getter(source);
 						if (success) //if the getter failed, return the FallbackValue
-							value = GetSourceValue(retval, property.ReturnType);
+							value = GetSourceValue(retval, property.ReturnTypeCore);
 					}
 					catch (Exception ex)
 					{

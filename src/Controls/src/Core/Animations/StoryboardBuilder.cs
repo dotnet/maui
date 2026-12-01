@@ -67,8 +67,8 @@ namespace Microsoft.Maui.Controls.Animations
 
 			return Add(storyboard =>
 			{
-				if (!property.ReturnType.IsAssignableFrom(typeof(T)) && property.ReturnType != typeof(T))
-					throw new InvalidOperationException($"AddTrack<{typeof(T).Name}> doesn't match {property.PropertyName}, which is {property.ReturnType.Name}.");
+				if (!property.ReturnTypeCore.IsAssignableFrom(typeof(T)) && property.ReturnTypeCore != typeof(T))
+					throw new InvalidOperationException($"AddTrack<{typeof(T).Name}> doesn't match {property.PropertyName}, which is {property.ReturnTypeCore.Name}.");
 
 				// Each track keeps its own keyframes, so its easings never leak into another track at the same cue.
 				// Build sorts every keyframe by cue once the final duration is known.

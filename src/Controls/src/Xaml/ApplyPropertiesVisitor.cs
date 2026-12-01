@@ -656,17 +656,17 @@ namespace Microsoft.Maui.Controls.Xaml
 				};
 			else
 				minforetriever = () => property.DeclaringType.GetRuntimeProperties().FirstOrDefault(pi => pi.Name == property.PropertyName);
-			var convertedValue = value.ConvertTo(property.ReturnType, minforetriever, serviceProvider, out exception);
+			var convertedValue = value.ConvertTo(property.ReturnTypeCore, minforetriever, serviceProvider, out exception);
 			if (exception != null)
 				return false;
 
 			if (element is BindableObject bindable)
 			{
 				//SetValue doesn't throw on mismatching type, so check before to get a chance to try the property setting or the collection adding
-				var nullable = property.ReturnType.IsGenericType &&
-							   property.ReturnType.GetGenericTypeDefinition() == typeof(Nullable<>);
-				if ((convertedValue == null && (!property.ReturnType.IsValueType || nullable)) ||
-					(property.ReturnType.IsInstanceOfType(convertedValue)))
+				var nullable = property.ReturnTypeCore.IsGenericType &&
+							   property.ReturnTypeCore.GetGenericTypeDefinition() == typeof(Nullable<>);
+				if ((convertedValue == null && (!property.ReturnTypeCore.IsValueType || nullable)) ||
+					(property.ReturnTypeCore.IsInstanceOfType(convertedValue)))
 				{
 					try
 					{
@@ -860,14 +860,14 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			exception = null;
 
-			if (property?.ReturnType?.GenericTypeArguments == null)
+			if (property?.ReturnTypeCore?.GenericTypeArguments == null)
 				return false;
 
-			if (property.ReturnType.GenericTypeArguments.Length != 1 || !property.ReturnType.GenericTypeArguments[0].IsInstanceOfType(value))
+			if (property.ReturnTypeCore.GenericTypeArguments.Length != 1 || !property.ReturnTypeCore.GenericTypeArguments[0].IsInstanceOfType(value))
 				return false;
 
 			// This might be a collection we can add to; see if we can find an Add method
-			var addMethod = GetAllRuntimeMethods(property.ReturnType).FirstOrDefault(mi => mi.Name == "Add" && mi.GetParameters().Length == 1);
+			var addMethod = GetAllRuntimeMethods(property.ReturnTypeCore).FirstOrDefault(mi => mi.Name == "Add" && mi.GetParameters().Length == 1);
 			if (addMethod == null)
 				return false;
 

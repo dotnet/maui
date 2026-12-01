@@ -7,6 +7,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class TitleBarTests : BaseTestFixture
 	{
+		[Fact]
+		public void TitleBarPropertyRetainsConstructorAndTemplateCompatibility()
+		{
+			var window = new Window();
+			Assert.Null(window.TitleBar);
+			var titleBar = Assert.IsType<TitleBar>(Activator.CreateInstance(Window.TitleBarProperty.ReturnType));
+			Assert.Same(TitleBar.DefaultTemplate, titleBar.ControlTemplate);
+			window.TitleBar = titleBar;
+			Assert.Same(titleBar, window.TitleBar);
+			window.ClearValue(Window.TitleBarProperty);
+			Assert.Null(window.TitleBar);
+		}
+
 		[Fact, Category(TestCategory.Memory)]
 		public async Task TitleBarDoesNotLeak()
 		{
