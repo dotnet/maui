@@ -60,6 +60,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReenablingDeleteButtonRestoresCustomColumnWidth()
+		{
+			var searchBar = new SearchBarStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(deleteButton.Parent).ColumnDefinitions[Grid.GetColumn(deleteButton)];
+				var customWidth = new Microsoft.UI.Xaml.GridLength(32);
+				column.Width = customWidth;
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, false);
+				MauiTextBox.InvalidateAttachedProperties(platformView);
+				Assert.Equal(0d, column.Width.Value);
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, true);
+				Assert.Equal(customWidth, column.Width);
+			});
+		}
+
 		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
