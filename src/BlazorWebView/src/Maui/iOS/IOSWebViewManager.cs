@@ -163,7 +163,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				WKFrameInfo frame,
 				IntPtr completionHandlerBlock)
 			{
-				var completionHandler = ActionStringTrampolineBlock.Create(completionHandlerBlock);
+				// SAFETY: WebKit supplies a live Objective-C block with signature void (^)(NSString *).
+				// Create reuses a managed delegate or copies the block through TrampolineBlockBase
+				// before this callback returns, so the alert does not retain borrowed block storage.
+				var completionHandler = unsafe (ActionStringTrampolineBlock.Create(completionHandlerBlock));
 				PresentAlertController(
 					webView,
 					prompt,
@@ -246,12 +249,21 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 				Invoker invoker;
 
+				/// <safety>
+				/// block must be a live Objective-C block with the Invoker ABI for this call.
+				/// TrampolineBlockBase copies it and owns the copy until the wrapper is finalized.
+				/// </safety>
 				public unsafe ActionStringTrampolineBlock(BlockLiteral* block)
 					: base(block)
 				{
 					invoker = block->GetDelegateForBlock<Invoker>();
 				}
 
+				/// <safety>
+				/// A nonzero block must be a live Objective-C block taking one nullable NSString
+				/// and returning void. Its storage must remain valid until this method returns.
+				/// The returned delegate either reuses the managed target or owns a wrapper for a copy.
+				/// </safety>
 				[Preserve(Conditional = true)]
 				public unsafe static Action<string?>? Create(IntPtr block)
 				{
