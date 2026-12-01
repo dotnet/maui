@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls
 	{
 		internal static readonly ReadOnlyCollection<Element> EmptyChildren = new ReadOnlyCollection<Element>(Array.Empty<Element>());
 
-		static readonly object s_resourceNotFound = new();
+		static readonly object s_resourceNotFoundSentinel = new();
 
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
 		public static readonly BindableProperty AutomationIdProperty = BindableProperty.Create(nameof(AutomationId), typeof(string), typeof(Element), null);
@@ -1159,11 +1159,11 @@ namespace Microsoft.Maui.Controls
 
 				if (!resolvedResources.TryGetValue(resource.Key, out var resolved))
 				{
-					resolved = this.TryGetResource(resource.Key, out var value) ? value : s_resourceNotFound;
+					resolved = this.TryGetResource(resource.Key, out var value) ? value : s_resourceNotFoundSentinel;
 					resolvedResources.Add(resource.Key, resolved);
 				}
 
-				if (!ReferenceEquals(resolved, s_resourceNotFound))
+				if (!ReferenceEquals(resolved, s_resourceNotFoundSentinel))
 					OnResourceChanged(resource.Property, resolved, resource.Specificity);
 				else
 					ClearValue(resource.Property, resource.Specificity);
