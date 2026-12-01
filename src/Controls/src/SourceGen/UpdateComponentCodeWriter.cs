@@ -2155,10 +2155,13 @@ static class UpdateComponentCodeWriter
 			return true;
 		}
 
+		var property = nodeType is null ? null : FindProperty(nodeType, propName, compilation, rootType);
+		var canAssign = property is null || (property.SetMethod is { IsInitOnly: false } setter
+			&& compilation.IsSymbolAccessibleWithin(setter, rootType, throughType: nodeType));
 		if (propDiff.NewNode != null)
 		{
 			// Markup values (bindings, resources) can also target a bindable property directly.
-			if (nodeType != null && !HasSettableProperty(nodeType, propName, compilation, rootType)
+			if (nodeType != null && !canAssign
 				&& !TryResolveBindablePropertyFieldFqn(nodeType, propName, out _, qualifyWithOwnerType: true))
 				return false;
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
@@ -2167,11 +2170,11 @@ static class UpdateComponentCodeWriter
 			return true;
 		}
 
-		if (nodeType != null && !HasSettableProperty(nodeType, propName, compilation, rootType))
+		if (!canAssign)
 			return false;
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
-		var valueExpr = BuildValueExpression(rawValue, nodeType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var valueExpr = property is null ? null : BuildValueExpression(rawValue, property, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 
 		if (valueExpr == null)
 		{
@@ -2183,18 +2186,6 @@ static class UpdateComponentCodeWriter
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, varName, nodeType, propName);
 		codeWriter.WriteLine($"{castPrefix}{propName} = {valueExpr};");
-		return true;
-	}
-
-	static bool HasSettableProperty(INamedTypeSymbol type, string propertyName, Compilation compilation, INamedTypeSymbol rootType)
-	{
-		for (var current = type; current != null; current = current.BaseType)
-		{
-			var property = current.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault(p => !p.IsStatic && !p.IsIndexer);
-			if (property != null)
-				return property.SetMethod is { IsInitOnly: false } setter
-					&& compilation.IsSymbolAccessibleWithin(setter, rootType, throughType: type);
-		}
 		return true;
 	}
 
@@ -2869,13 +2860,21 @@ static class UpdateComponentCodeWriter
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem)
 	{
-		if (nodeType == null)
-			return null;
+		return nodeType != null && FindProperty(nodeType, propertyName) is { } property
+			? BuildValueExpression(rawXamlValue, property, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem)
+			: null;
+	}
 
-		var property = FindProperty(nodeType, propertyName);
-		if (property == null)
-			return null;
-
+	static string? BuildValueExpression(
+		string rawXamlValue,
+		IPropertySymbol property,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
 		// Build a lightweight SourceGenContext for the converter pipeline
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 
@@ -2941,14 +2940,15 @@ static class UpdateComponentCodeWriter
 		return false;
 	}
 
-	static IPropertySymbol? FindProperty(INamedTypeSymbol type, string name)
+	static IPropertySymbol? FindProperty(INamedTypeSymbol type, string name, Compilation? compilation = null, INamedTypeSymbol? rootType = null)
 	{
 		var current = (ITypeSymbol)type;
 		while (current != null)
 		{
 			foreach (var member in current.GetMembers(name))
 			{
-				if (member is IPropertySymbol prop)
+				if (member is IPropertySymbol prop && (compilation is null || (rootType is not null
+					&& !prop.IsStatic && !prop.IsIndexer && compilation.IsSymbolAccessibleWithin(prop, rootType, throughType: type))))
 					return prop;
 			}
 			current = current.BaseType!;

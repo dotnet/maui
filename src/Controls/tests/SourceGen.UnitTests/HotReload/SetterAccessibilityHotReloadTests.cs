@@ -6,6 +6,42 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 public class SetterAccessibilityHotReloadTests
 {
 	[MetadataUpdateFact]
+	public void InaccessibleHidingProperty_UsesInheritedSetterAndConversion()
+	{
+		const string source = """
+			using Microsoft.Maui.Controls;
+			namespace TestSetterAccessibility;
+			public partial class MainPage : ContentPage
+			{
+				public MainPage() => InitializeComponent();
+			}
+			public class CustomLabel : Label
+			{
+				private new int Text => 42;
+			}
+			""";
+		static string Xaml(string text, int opacity) => $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestSetterAccessibility"
+			             x:Class="TestSetterAccessibility.MainPage">
+			    <local:CustomLabel Text="{{text}}" Opacity="{{opacity}}" />
+			</ContentPage>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(InaccessibleHidingProperty_UsesInheritedSetterAndConversion),
+			"TestSetterAccessibility.MainPage", source);
+		var generation = harness.Generate(Xaml("before", 1), Xaml("after", 0));
+		harness.RunLive(generation, live =>
+		{
+			var label = Assert.IsAssignableFrom<Label>(live.GetInstance<ContentPage>().Content);
+			Assert.Equal("before", label.Text);
+			Assert.Same(label, live.ApplyUpdate<ContentPage>(1).Content);
+			Assert.Equal("after", label.Text);
+			Assert.Equal(0d, label.Opacity);
+		});
+	}
+
+	[MetadataUpdateFact]
 	public void ChildWithInternalSetter_UpdatesAlongsideAnotherProperty()
 	{
 		const string source = """
