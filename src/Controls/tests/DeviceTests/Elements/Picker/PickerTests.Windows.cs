@@ -58,9 +58,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task PickerPrefersNearestScopedComboBoxStyle()
+		public Task PickerPrefersNearestScopedComboBoxStyle() =>
+			VerifyApplicationStylePrecedence(explicitStyle: false);
+
+		[Fact]
+		public Task PickerPreservesExplicitApplicationComboBoxStyle() =>
+			VerifyApplicationStylePrecedence(explicitStyle: true);
+
+		Task VerifyApplicationStylePrecedence(bool explicitStyle)
 		{
-			await InvokeOnMainThreadAsync(async () =>
+			return InvokeOnMainThreadAsync(async () =>
 			{
 				var resources = UI.Xaml.Application.Current.Resources;
 				var hasOriginalStyle = resources.TryGetValue(typeof(ComboBox), out var originalStyle);
@@ -82,13 +89,16 @@ namespace Microsoft.Maui.DeviceTests
 					});
 					var picker = new Picker { Items = { "One" } };
 					var handler = CreateHandler<PickerHandler>(picker);
+					if (explicitStyle)
+						handler.PlatformView.Style = applicationStyle;
 					var host = new StackPanel { Children = { handler.PlatformView } };
 					host.Resources[typeof(ComboBox)] = scopedStyle;
 
 					await host.AttachAndRun(async () =>
 					{
 						await AssertEventually(() => handler.PlatformView.IsLoaded);
-						Assert.Equal(new UI.Xaml.CornerRadius(24), handler.PlatformView.CornerRadius);
+						Assert.Same(explicitStyle ? applicationStyle : scopedStyle, handler.PlatformView.Style);
+						Assert.Equal(new UI.Xaml.CornerRadius(explicitStyle ? 12 : 24), handler.PlatformView.CornerRadius);
 					}, MauiContext);
 				}
 				finally
