@@ -18,6 +18,8 @@ This is the primary mechanism for associating views with handlers. It is trimmer
 
 `HybridWebView` follows the same pattern, so applications that never use it do not retain its handler or JavaScript bridge through startup registration. Its internal `IHybridWebViewTaskManager` remains a scoped DI service: the factory runs only when the service is resolved, and handlers in the same scope share it. No task-manager lifetime or callback behavior changes are required for attribute-based handler resolution.
 
+Controls startup still calls `ConfigureMauiHandlers(configureDelegate: null)` so `IMauiHandlersFactory` and `IMauiHandlersCollection` remain available when the app was created with Core defaults disabled. The null delegate registers only those services; it does not restore a DI mapping for `HybridWebView` or any other built-in control.
+
 The former DI exception predated [HybridWebView's AOT-safe source generator](https://github.com/dotnet/maui/pull/35626): its handler used dynamic JSON serialization, so an attribute reference prevented ILC from eliminating it behind the old feature switch. That restriction no longer applies.
 
 The attribute is declared with `Inherited = false`, so each view type must explicitly declare it. However, `MauiHandlersFactory` walks the type's base class hierarchy (`Type.BaseType`) when looking for the attribute, so a base class attribute acts as a fallback for derived types that don't declare their own.

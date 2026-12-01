@@ -75,6 +75,9 @@ public static partial class AppHostBuilderExtensions
 		builder.ConfigureImageSourceHandlers();
 		builder.EnableElementHandlerDefaults();
 
+		// Core defaults may be disabled, so register the handler services even though the default is attribute-based.
+		builder.ConfigureMauiHandlers(configureDelegate: null);
+
 		builder.Services.AddScoped<IHybridWebViewTaskManager>(_ => new HybridWebViewTaskManager());
 
 		builder.ConfigureMauiControlsDiagnostics();

@@ -80,12 +80,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.IsType<HybridWebViewHandler>(handlers.GetHandler(typeof(DerivedHybridWebView)));
 		}
 
+		[Fact]
+		public void UseMauiAppRegistersHandlerServicesWhenCoreDefaultsAreDisabled()
+		{
+			using var mauiApp = MauiApp.CreateBuilder(useDefaults: false)
+				.UseMauiApp<ApplicationStub>()
+				.Build();
+
+			var collection = mauiApp.Services.GetRequiredService<IMauiHandlersCollection>();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.Same(collection, handlers.GetCollection());
+			Assert.DoesNotContain(collection, descriptor => descriptor.ServiceType == typeof(HybridWebView));
+			Assert.Equal(typeof(HybridWebViewHandler), handlers.GetHandlerType(typeof(HybridWebView)));
+			Assert.IsType<HybridWebViewHandler>(handlers.GetHandler(typeof(HybridWebView)));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void HybridWebViewHandlerOverrideWinsRegardlessOfRegistrationOrder(bool registerBeforeDefaults)
 		{
-			var builder = MauiApp.CreateBuilder();
+			var builder = MauiApp.CreateBuilder(useDefaults: false);
 			if (registerBeforeDefaults)
 				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<HybridWebView>(static _ => new HybridWebViewHandlerStub()));
 
@@ -99,6 +115,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(handlers.GetHandlerType(typeof(HybridWebView)));
 			Assert.IsType<HybridWebViewHandlerStub>(handlers.GetHandler(typeof(HybridWebView)));
 			Assert.IsType<HybridWebViewHandlerStub>(handlers.GetHandler(typeof(DerivedHybridWebView)));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void HybridWebViewTryAddHandlerDoesNotReplaceEnabledDefault(bool registerBeforeDefaults)
+		{
+			var builder = MauiApp.CreateBuilder(useDefaults: false);
+			if (registerBeforeDefaults)
+				builder.ConfigureMauiHandlers(handlers => handlers.TryAddHandler<HybridWebView>(static _ => new HybridWebViewHandlerStub()));
+
+			builder.UseMauiApp<ApplicationStub>();
+			if (!registerBeforeDefaults)
+				builder.ConfigureMauiHandlers(handlers => handlers.TryAddHandler<HybridWebView>(static _ => new HybridWebViewHandlerStub()));
+
+			using var mauiApp = builder.Build();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.DoesNotContain(handlers.GetCollection(), descriptor => descriptor.ServiceType == typeof(HybridWebView));
+			Assert.Equal(typeof(HybridWebViewHandler), handlers.GetHandlerType(typeof(HybridWebView)));
+			Assert.IsType<HybridWebViewHandler>(handlers.GetHandler(typeof(HybridWebView)));
+			Assert.IsType<HybridWebViewHandler>(handlers.GetHandler(typeof(DerivedHybridWebView)));
 		}
 
 		[Fact]
