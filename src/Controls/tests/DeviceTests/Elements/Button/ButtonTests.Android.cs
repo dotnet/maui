@@ -239,8 +239,10 @@ namespace Microsoft.Maui.DeviceTests
 					var expectedTop = platform.PaddingTop + (height - platform.PaddingTop - platform.PaddingBottom - groupHeight) *
 						(vertical == TextAlignment.Start ? 0 : vertical == TextAlignment.End ? 1 : 0.5);
 					// Glyph ink excludes the font's leading and descent, unlike native text layout bounds.
-					Assert.InRange(Math.Abs(left - expectedLeft), 0, platform.TextSize);
-					Assert.InRange(Math.Abs(top - expectedTop), 0, platform.TextSize);
+					if (horizontal.HasValue)
+						Assert.InRange(Math.Abs(left - expectedLeft), 0, platform.TextSize);
+					if (vertical.HasValue)
+						Assert.InRange(Math.Abs(top - expectedTop), 0, platform.TextSize);
 					var gap = position switch
 					{
 						Button.ButtonContentLayout.ImagePosition.Top => text.Top - image.Bottom,
@@ -248,8 +250,62 @@ namespace Microsoft.Maui.DeviceTests
 						_ => (position == Button.ButtonContentLayout.ImagePosition.Left) != rtl
 							? text.Left - image.Right : image.Left - text.Right
 					};
-					Assert.InRange(gap, platform.IconPadding, platform.IconPadding + platform.TextSize);
+					if (position is Button.ButtonContentLayout.ImagePosition.Left or Button.ButtonContentLayout.ImagePosition.Right
+						? horizontal.HasValue : vertical.HasValue)
+						Assert.InRange(gap, platform.IconPadding, platform.IconPadding + platform.TextSize);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalImageAndTextAlignmentPreservesNativeVerticalCoordinates()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Button, ButtonHandler>()));
+			var button = new Button
+			{
+				Text = "Title",
+				ImageSource = "red.png",
+				TextColor = Colors.Blue,
+				BackgroundColor = Colors.White,
+				FontSize = 14,
+				WidthRequest = 300,
+				HeightRequest = 260,
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 8)
+			};
+			await CreateHandlerAndAddToWindow(button, async () =>
+			{
+				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Width > 0 && platform.Height > 0);
+				platform.Gravity = (platform.Gravity & ~GravityFlags.VerticalGravityMask) | GravityFlags.Top;
+				platform.IconSize = (int)(platform.TextSize * 3);
+				var width = platform.Width;
+				var height = platform.Height;
+
+				(Rect Image, Rect Text) Capture()
+				{
+					platform.Measure(
+						global::Android.Views.View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						global::Android.Views.View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+					platform.Layout(0, 0, width, height);
+					using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!)!;
+					using var canvas = new global::Android.Graphics.Canvas(bitmap);
+					platform.Draw(canvas);
+					var pixels = new int[width * height];
+					bitmap.GetPixels(pixels, 0, width, 0, 0, width, height);
+					return (FindDrawnContent(pixels, width, height, 0xFF0000), FindDrawnContent(pixels, width, height, 0x0000FF));
+				}
+
+				var baseline = Capture();
+				Assert.True(baseline.Image.Height > baseline.Text.Height);
+				button.HorizontalTextAlignment = TextAlignment.Start;
+				var horizontal = Capture();
+				Assert.Equal((baseline.Image.Top, baseline.Text.Top), (horizontal.Image.Top, horizontal.Text.Top));
+
+				button.VerticalTextAlignment = TextAlignment.End;
+				Assert.NotEqual(baseline.Text.Top, Capture().Text.Top);
+				button.ClearValue(Button.VerticalTextAlignmentProperty);
+				var restored = Capture();
+				Assert.Equal((baseline.Image.Top, baseline.Text.Top), (restored.Image.Top, restored.Text.Top));
 			});
 		}
 

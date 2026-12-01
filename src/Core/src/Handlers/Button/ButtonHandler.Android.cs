@@ -154,7 +154,8 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (platformView is MauiMaterialButton mauiButton)
 			{
-				mauiButton.AlignTextAndImage = _horizontalTextAlignmentSet || _verticalTextAlignmentSet;
+				mauiButton.AlignTextAndImageHorizontally = _horizontalTextAlignmentSet;
+				mauiButton.AlignTextAndImageVertically = _verticalTextAlignmentSet;
 			}
 
 			platformView.Invalidate();

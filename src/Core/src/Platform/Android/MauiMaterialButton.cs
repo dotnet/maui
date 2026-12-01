@@ -23,7 +23,8 @@ namespace Microsoft.Maui.Platform
 		internal const int IconGravityBottom = 0x1000;
 		global::Android.Graphics.Rect? _alignmentIconBounds;
 
-		internal bool AlignTextAndImage { get; set; }
+		internal bool AlignTextAndImageHorizontally { get; set; }
+		internal bool AlignTextAndImageVertically { get; set; }
 
 		public MauiMaterialButton(Context context)
 			: base(MauiMaterialContextThemeWrapper.Create(context))
@@ -100,7 +101,8 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnDraw(global::Android.Graphics.Canvas canvas)
 		{
-			if (!AlignTextAndImage || Icon is not { } icon || Layout is not { } layout || Length() == 0)
+			if ((!AlignTextAndImageHorizontally && !AlignTextAndImageVertically) ||
+				Icon is not { } icon || Layout is not { } layout || Length() == 0)
 			{
 				base.OnDraw(canvas);
 				return;
@@ -175,14 +177,17 @@ namespace Microsoft.Maui.Platform
 
 			var bounds = _alignmentIconBounds ??= new global::Android.Graphics.Rect();
 			icon.CopyBounds(bounds);
-			var left = (int)Math.Round(imageLeft - nativeImageLeft);
-			var top = (int)Math.Round(imageTop - nativeImageTop);
+			var left = AlignTextAndImageHorizontally ? (int)Math.Round(imageLeft - nativeImageLeft) : bounds.Left;
+			var top = AlignTextAndImageVertically ? (int)Math.Round(imageTop - nativeImageTop) : bounds.Top;
+			var right = AlignTextAndImageHorizontally ? left + imageWidth : bounds.Right;
+			var bottom = AlignTextAndImageVertically ? top + imageHeight : bounds.Bottom;
 
 			var saveCount = canvas.Save();
 			try
 			{
-				SetDrawBounds(icon, left, top, left + imageWidth, top + imageHeight);
-				canvas.Translate(targetLeft - groupLeft, targetTop - groupTop);
+				SetDrawBounds(icon, left, top, right, bottom);
+				canvas.Translate(AlignTextAndImageHorizontally ? targetLeft - groupLeft : 0,
+					AlignTextAndImageVertically ? targetTop - groupTop : 0);
 				base.OnDraw(canvas);
 			}
 			finally
