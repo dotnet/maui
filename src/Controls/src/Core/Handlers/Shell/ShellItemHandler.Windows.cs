@@ -248,16 +248,23 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
 		{
-			// WinUI invokes the item before changing selection on a tab switch.
 			if (VirtualView is not { CurrentItem: { } currentSection } shellItem ||
-				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem } ||
-				!ReferenceEquals(invokedItem, sender.SelectedItem))
+				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem })
 			{
 				return;
 			}
 
-			if (ReferenceEquals(invokedItem.Data, currentSection) ||
-				ReferenceEquals(invokedItem.Data, currentSection.CurrentItem))
+			var selectedItem = sender.SelectedItem;
+			// WinUI invokes the header before moving selection away from its active child.
+			var reselectedHeader = ReferenceEquals(invokedItem.Data, currentSection) &&
+				selectedItem is NavigationViewItemViewModel { Data: ShellContent selectedContent } selectedChild &&
+				ReferenceEquals(selectedContent, currentSection.CurrentItem) &&
+				invokedItem.MenuItemsSource?.Contains(selectedChild) == true;
+
+			if (reselectedHeader ||
+				(ReferenceEquals(invokedItem, selectedItem) &&
+					(ReferenceEquals(invokedItem.Data, currentSection) ||
+						ReferenceEquals(invokedItem.Data, currentSection.CurrentItem))))
 			{
 				shellItem.SendTabReselectedAsync(currentSection).FireAndForget(this);
 			}
