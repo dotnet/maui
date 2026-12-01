@@ -73,6 +73,50 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(String)");
 		}
 
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+		public void ResetEmptyViewProperties_WhenReopeningOptions_ClearsPreviousConfiguration()
+		{
+			ApplyOptions(
+				"EmptyViewString",
+				"EmptyViewTemplateGrid",
+				"HeaderString",
+				"FooterString",
+				"ItemsLayoutVerticalGrid",
+				"ItemTemplateGrid",
+				"IsGroupedTrue",
+				"ItemsSourceEmptyGroupedList",
+				"FlowDirectionRightToLeft");
+
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			App.WaitForElement("CollectionView Footer(String)");
+
+			App.WaitForElement("Options");
+			App.Tap("Options");
+			App.WaitForElement("Apply");
+			App.Tap("Apply");
+
+			App.WaitForNoElement("No Items Available(String)");
+			App.WaitForNoElement("No Template Items Available(Grid View)");
+			App.WaitForNoElement("CollectionView Header(String)");
+			App.WaitForNoElement("CollectionView Footer(String)");
+
+			ApplyOptions("EmptyViewGrid", "ItemsSourceEmptyObservableCollection");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForNoElement("No Template Items Available(Grid View)");
+			App.WaitForNoElement("CollectionView Header(String)");
+			App.WaitForNoElement("CollectionView Footer(String)");
+
+			App.WaitForElement("Options");
+			App.Tap("Options");
+			App.WaitForElement("Apply");
+			App.Tap("Apply");
+			App.WaitForNoElement("No Items Available(Grid View)");
+		}
+#endif
+
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 7)]
 		public void ValidateCustomEmptyViewDisplayed()
