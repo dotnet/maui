@@ -67,21 +67,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task SelectionDuringHeightOnlyResizeStillAnimates(bool loop, bool useCurrentItem)
+		[InlineData(false, false, 0)]
+		[InlineData(false, true, 0)]
+		[InlineData(true, false, 0)]
+		[InlineData(true, true, 0)]
+		[InlineData(false, false, 20)]
+		[InlineData(false, true, 20)]
+		[InlineData(true, false, 20)]
+		[InlineData(true, true, 20)]
+		public async Task SelectionDuringHeightOnlyResizeStillAnimates(bool loop, bool useCurrentItem, int horizontalPeek)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var carousel = new CarouselView
 			{
 				Loop = loop,
-				WidthRequest = 200,
+				WidthRequest = 300,
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
+				PeekAreaInsets = new Thickness(horizontalPeek, 0),
 				ItemsSource = items,
 				IsScrollAnimated = true,
 				ItemTemplate = new DataTemplate(() => new Label())

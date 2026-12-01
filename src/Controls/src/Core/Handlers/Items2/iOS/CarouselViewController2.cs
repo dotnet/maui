@@ -176,7 +176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (!_isRotating && !_pagingAxisChanged && _animateBoundsSelection && carousel.PeekAreaInsets == Thickness.Zero)
+			if (!_isRotating && !_pagingAxisChanged && _animateBoundsSelection)
 			{
 				// The layout is replaying the latest selection; don't replay it again from the Position mapper.
 				_scrollDebounce?.Cancel();
