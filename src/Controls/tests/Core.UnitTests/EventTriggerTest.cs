@@ -346,15 +346,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task ReflectionEventTriggerDoesNotRetainOwnerOfForwardedEvent()
+		{
+			var inner = new MockViewWithEvent();
+			var (ownerReference, triggerReference) = CreateForwardedEventSubscription(inner);
+
+			Assert.False(await ownerReference.WaitForCollect());
+			Assert.False(await triggerReference.WaitForCollect());
+
+			inner.FireEvent();
+			GC.KeepAlive(inner);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference Owner, WeakReference Trigger) CreateForwardedEventSubscription(MockViewWithEvent inner)
+		{
+			var owner = new MockViewWithExternalForwardedEvent(inner);
+			var trigger = new EventTrigger
+			{
+				Event = nameof(MockViewWithExternalForwardedEvent.Forwarded),
+				Actions = { new CountingTriggerAction() }
+			};
+			owner.Triggers.Add(trigger);
+			inner.FireEvent();
+			Assert.Equal(1, ((CountingTriggerAction)trigger.Actions[0]).InvokeCount);
+			return (new WeakReference(owner), new WeakReference(trigger));
+		}
+
+		sealed class MockViewWithExternalForwardedEvent(MockViewWithEvent inner) : View
+		{
+			public event EventHandler Forwarded
+			{
+				add => inner.MockEvent += value;
+				remove => inner.MockEvent -= value;
+			}
+		}
+
+		[Fact]
 		public void ReflectionEventTriggerPassesForwardedBindableSender()
 		{
 			var owner = new MockViewWithForwardedEvent();
 			var action = new CaptureEventSenderAction();
-			owner.Triggers.Add(new EventTrigger
+			var counter = new CountingTriggerAction();
+			var trigger = new EventTrigger
 			{
 				Event = nameof(MockViewWithForwardedEvent.Forwarded),
-				Actions = { action }
-			});
+				Actions = { action, counter }
+			};
+			owner.Triggers.Add(trigger);
 
 			owner.Inner.FireEvent();
 
@@ -390,6 +429,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Fact]
 		public async Task StaticCreatedEventTriggerDoesNotRetainOwners()
+			Assert.Equal(1, counter.InvokeCount);
+
+			owner.Triggers.Remove(trigger);
+			owner.Inner.FireEvent();
+			Assert.Equal(1, counter.InvokeCount);
 		{
 			var source = new TestStaticEventSource();
 			var (viewReference, triggerReference) = CreateStaticEventSubscription(source);

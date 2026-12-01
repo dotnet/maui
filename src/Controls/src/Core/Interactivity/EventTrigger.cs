@@ -279,7 +279,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				object eventTarget = eventInfo.AddMethod?.IsStatic == true ? null : bindable;
-				var registration = new HandlerRegistration(eventInfo, eventTarget, handler);
+				var registration = new HandlerRegistration(eventInfo, eventTarget is null ? null : new WeakReference<object>(eventTarget), handler);
 				callback.Registration = registration;
 				try
 				{
@@ -306,18 +306,23 @@ namespace Microsoft.Maui.Controls
 			static void LogAttachmentFailure(EventTrigger trigger, BindableObject bindable)
 				=> MauiLogger<EventTrigger>.Log(LogLevel.Warning, $"Cannot attach EventTrigger to {bindable.GetType()}.{trigger.Event}. Check if the handler exists and if the signature is right.");
 
-			sealed class HandlerRegistration(EventInfo eventInfo, object eventTarget, Delegate handler)
+			// The event publisher roots this registration through the handler, and a forwarded event's publisher
+			// can outlive the associated element, so an instance event target is only weakly referenced.
+			sealed class HandlerRegistration(EventInfo eventInfo, WeakReference<object> weakEventTarget, Delegate handler)
 			{
 				int _detached;
 
 				public EventInfo EventInfo { get; } = eventInfo;
-				public object EventTarget { get; } = eventTarget;
 				public Delegate Handler { get; } = handler;
 
 				public void Detach()
 				{
+					object eventTarget = null;
+					if (weakEventTarget is not null && !weakEventTarget.TryGetTarget(out eventTarget))
+						return;
+
 					if (Interlocked.Exchange(ref _detached, 1) == 0)
-						EventInfo.RemoveEventHandler(EventTarget, Handler);
+						EventInfo.RemoveEventHandler(eventTarget, Handler);
 				}
 			}
 
