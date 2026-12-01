@@ -354,6 +354,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ContentRoleRechecksDescendantVisibilityChangedByItsMapper()
+	{
+		var button = new Button { Text = "Action", IsVisible = false };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<HidesChildContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(button.IsVisible);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = true;
+			Assert.False(button.IsVisible);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class HidesChildContentViewHandler : ContentViewHandler
+	{
+		public HidesChildContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (_, view) =>
+			{
+				if (view.PresentedContent is Button button)
+					button.IsVisible = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedOpacity()
 	{
 		var button = new Button { Text = "Action" };

@@ -57,7 +57,10 @@ namespace Microsoft.Maui.Platform
 					if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved))
 					{
 						if (saved.IsRefreshingMapper)
+						{
+							saved.NeedsRoleRefresh = true;
 							break;
+						}
 						(_hosts ??= new()).Add(ancestor);
 					}
 				}
@@ -327,16 +330,27 @@ namespace Microsoft.Maui.Platform
 			{
 				// The active walk will continue past this host after its mapper finishes.
 				if (saved.IsRefreshingMapper)
+				{
+					saved.NeedsRoleRefresh = true;
 					return false;
+				}
 
 				saved.IsRefreshingMapper = true;
 				try
 				{
 					handler.UpdateValue(nameof(IView.Semantics));
+					// Replay once with the final descendant state, preserving app mapper overrides.
+					// A mapper which repeatedly mutates the tree must not cause an endless refresh.
+					if (saved.NeedsRoleRefresh)
+					{
+						saved.NeedsRoleRefresh = false;
+						handler.UpdateValue(nameof(IView.Semantics));
+					}
 				}
 				finally
 				{
 					saved.IsRefreshingMapper = false;
+					saved.NeedsRoleRefresh = false;
 				}
 			}
 
@@ -452,6 +466,7 @@ namespace Microsoft.Maui.Platform
 
 			public bool HasSemanticHeading { get; private set; }
 			public bool IsRefreshingMapper { get; set; }
+			public bool NeedsRoleRefresh { get; set; }
 
 			public void SetContent(IContentView view, bool isHeading)
 			{
