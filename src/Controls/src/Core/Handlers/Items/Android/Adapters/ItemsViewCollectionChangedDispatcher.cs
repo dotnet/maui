@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly Action _drain;
 		readonly Queue<Action> _pending = new();
 		RecyclerView? _recyclerView;
+		internal Action? ItemsInsertedWithReset { get; set; }
 		bool _scheduled;
 		volatile bool _hasPendingChanges;
 		bool _disposed;
@@ -101,6 +102,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pending.Clear();
 				_hasPendingChanges = false;
 				_recyclerView = null;
+				ItemsInsertedWithReset = null;
 				_scheduled = false;
 			}
 		}

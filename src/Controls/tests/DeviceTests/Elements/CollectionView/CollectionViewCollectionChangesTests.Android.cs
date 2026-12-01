@@ -363,10 +363,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task IndexlessAddKeepsItemsInViewScrollBehavior()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task IndexlessAddKeepsItemsInViewScrollBehavior(bool ambiguous)
 		{
 			var initialItems = Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray();
+			if (ambiguous)
+				initialItems[1] = initialItems[0];
 			var items = new IndexlessAddEnumerable(initialItems);
 			var view = CreateCollectionView(items);
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
@@ -386,9 +390,44 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Assert.False(recyclerView.IsComputingLayout);
-					items.Add("tail");
+					items.Insert(ambiguous ? 0 : 100, ambiguous ? initialItems[0] : "tail");
+					Assert.Equal(new[] { ambiguous ? "reset|count=101" : "insert:100:1|count=101" }, observer.Events);
+					Assert.Equal(ambiguous ? initialItems[0] : "tail", source.GetItem(ambiguous ? 0 : 100));
+					Layout(recyclerView);
+					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public Task GroupedIndexlessAddKeepsItemsInViewScrollBehavior()
+		{
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(first);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			view.AnchorMode = ScrollAnchorMode.None;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				view.ScrollTo(40, groupIndex: 0, position: ScrollToPosition.Start, animate: false);
+				Layout(recyclerView);
+				Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+
+				using var observer = new RecordingObserver(recyclerView, adapter.ItemsSource, 1, recordItems: false);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.AddWithoutIndex(new ObservableCollection<string> { "tail" });
 					Assert.Equal(new[] { "insert:100:1|count=101" }, observer.Events);
-					Assert.Equal("tail", source.GetItem(100));
 					Layout(recyclerView);
 					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
 				}
@@ -1092,9 +1131,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
-			public void Add(string item)
+			public void Insert(int index, string item)
 			{
-				_items.Add(item);
+				_items.Insert(index, item);
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
 			}
 
@@ -1108,6 +1147,13 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public RangeObservableCollection(params T[] items) : base(items)
 			{
+			}
+
+			public void AddWithoutIndex(T item)
+			{
+				CheckReentrancy();
+				Items.Add(item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
 			}
 
 			public void InsertRange(int index, params T[] items)

@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual TItemsViewSource CreateItemsSource()
 		{
-			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView.ItemsSource, ItemsView, new AdapterNotifier(this), CollectionChangedDispatcher);
+			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView.ItemsSource, ItemsView, new AdapterNotifier(this, CollectionChangedDispatcher), CollectionChangedDispatcher);
 		}
 
 		protected virtual void ItemsViewPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs property)

@@ -124,6 +124,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -139,13 +140,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					_notifier.NotifyDataSetChanged();
+					_notifier.NotifyDataSetChanged(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
 			// A snapshot refresh may still represent an Add or Replace to CarouselView.
-			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 			CollectionItemsSourceChanged?.Invoke(this, logicalChange ?? args);
 		}
 

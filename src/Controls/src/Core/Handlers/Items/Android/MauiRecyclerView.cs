@@ -359,7 +359,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchorObserver.Stop(oldItemViewAdapter);
 
 			ItemsViewAdapter = CreateAdapter();
-			ItemsViewAdapter?.CollectionChangedDispatcher.Attach(this);
+			if (ItemsViewAdapter is { } adapter)
+			{
+				var dispatcher = adapter.CollectionChangedDispatcher;
+				dispatcher.Attach(this);
+				dispatcher.ItemsInsertedWithReset = () =>
+				{
+					// The native reset already handled the other scroll modes.
+					if (ItemsViewAdapter == adapter && _itemsUpdateScrollObserver.Observing &&
+						ItemsView?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
+						AdjustScrollForItemUpdate(itemsInserted: true);
+				};
+			}
 			_accessibilityMetadata?.ObserveAdapter(ItemsViewAdapter);
 
 			if (_scrollAnchor is not null && ItemsViewAdapter is not null)

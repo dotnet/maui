@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_dispatcher = dispatcher;
 			if (dispatcher != null && groupSource is INotifyCollectionChanged)
 			{
-				_groupSource = new MarshalingObservableCollection(groupSource, dispatcher);
+				_groupSource = new MarshalingObservableCollection(groupSource, dispatcher, recoverIndexlessAdd: true);
 				_disposeGroupSource = true;
 			}
 			else
@@ -178,7 +178,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// This class can then translate their local changes into global positions for upstream notification 
 		// (e.g., to the actual RecyclerView.Adapter, so that it can notify the RecyclerView and handle animating
 		// the changes)
-		public void NotifyDataSetChanged()
+		public void NotifyDataSetChanged(bool itemsInserted = false)
 		{
 			Reload();
 		}

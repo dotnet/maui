@@ -54,10 +54,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.IsGrouped && source != null)
 			{
-				return new ObservableGroupedSource(itemsView, new AdapterNotifier(adapter), dispatcher);
+				return new ObservableGroupedSource(itemsView, new AdapterNotifier(adapter, dispatcher as ItemsViewCollectionChangedDispatcher), dispatcher);
 			}
 
-			return new UngroupedItemsSource(Create(itemsView.ItemsSource, itemsView, new AdapterNotifier(adapter), dispatcher));
+			return new UngroupedItemsSource(Create(itemsView.ItemsSource, itemsView, new AdapterNotifier(adapter, dispatcher as ItemsViewCollectionChangedDispatcher), dispatcher));
 		}
 	}
 }
