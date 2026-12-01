@@ -300,9 +300,15 @@ static class SetPropertyHelpers
 				var registrations = new List<(string NodeId, ILocalValue Value)>();
 				foreach (var entry in lambdaContext.Variables)
 				{
+					// Skip values a markup extension provided in place of the node (e.g. the Color from
+					// x:Static): patches cast registrations to the node's XAML type.
 					if (entry.Key is ElementNode element
 						&& context.TryGetNodeId(element, out var nodeId)
-						&& !string.IsNullOrEmpty(nodeId))
+						&& !string.IsNullOrEmpty(nodeId)
+						&& element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var nodeType)
+						&& nodeType is not null
+						&& entry.Value.Type is { } valueType
+						&& (valueType.InheritsFrom(nodeType, context) || valueType.Implements(nodeType)))
 						registrations.Add((nodeId, entry.Value));
 				}
 				registrations.Sort((left, right) => StringComparer.Ordinal.Compare(left.NodeId, right.NodeId));

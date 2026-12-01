@@ -84,4 +84,36 @@ public class Maui39985Tests
 			Assert.Equal(Colors.Blue, second.Color);
 		});
 	}
+
+	[MetadataUpdateFact]
+	public void LazyStaticExtensionEdit_DoesNotPatchItsProvidedColorAsAnExtension()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(LazyStaticExtensionEdit_DoesNotPatchItsProvidedColorAsAnExtension),
+			"Test39985.Styles", DictionarySource);
+		var generation = harness.GenerateDocuments(Array.ConvertAll(new[] { "Red", "Blue" }, color =>
+			(IReadOnlyDictionary<string, XamlHotReloadDocument>)new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    xmlns:graphics="clr-namespace:Microsoft.Maui.Graphics;assembly=Microsoft.Maui.Graphics"
+					                    x:Class="Test39985.Styles">
+					    <x:Static x:Key="Color" Member="graphics:Colors.{{color}}" />
+					    <SolidColorBrush x:Key="Accent" Color="{{color}}" />
+					</ResourceDictionary>
+					""", LazyRD: true),
+			}));
+
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			Assert.Equal(Colors.Red, Assert.IsType<Color>(dictionary["Color"]));
+			var brush = Assert.IsType<SolidColorBrush>(dictionary["Accent"]);
+
+			live.ApplyUpdate<MauiResourceDictionary>(1);
+
+			Assert.Equal(Colors.Blue, brush.Color);
+		});
+	}
+
 }
