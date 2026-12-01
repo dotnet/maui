@@ -1392,6 +1392,66 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task FirstGestureMenuUsesChildrenOfReboundSubmenu(bool useCustomHandler)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers =>
+			{
+				if (useCustomHandler)
+					handlers.AddHandler<MenuFlyoutSubItem, NativeActionSubmenuHandler>();
+			});
+			var oldItem = new MenuFlyoutItem { Text = "Old action" };
+			var oldSubmenu = new MenuFlyoutSubItem { Text = "Group" };
+			oldSubmenu.Add(oldItem);
+			var replacement = new MenuFlyoutSubItem { Text = "Group" };
+			replacement.Add(new MenuFlyoutItem { Text = "New action" });
+			var flyout = new MenuFlyout { oldSubmenu };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, flyout);
+
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				var controller = GetContextFlyoutPresentingController(platformView);
+				MenuFlyoutSubItemHandler submenuHandler;
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					submenuHandler = Assert.IsAssignableFrom<MenuFlyoutSubItemHandler>(oldSubmenu.Handler);
+					Assert.Equal("Old action", Assert.IsType<UIAction>(submenuHandler.PlatformView.Children[0]).Title);
+					Assert.Null(flyout.Handler);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(platformView);
+					await AssertEventually(() => !platformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any() &&
+						controller.PresentedViewController is null);
+				}
+
+				var oldItemHandler = oldItem.Handler;
+				Assert.NotNull(oldItemHandler);
+				Assert.True(flyout.Remove(oldSubmenu));
+				flyout.Add(replacement);
+				submenuHandler.SetVirtualView(replacement);
+				Assert.Same(submenuHandler, replacement.Handler);
+				Assert.Same(oldItemHandler, oldItem.Handler);
+
+				var interaction = Assert.Single(platformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+				using var configuration = interaction.GetConfigurationForMenu();
+				Assert.NotNull(configuration);
+				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+				var branch = Assert.IsType<UIMenu>(Assert.Single(root.Children));
+				var expectedTitles = useCustomHandler ? new[] { "New action", "Native action" } : new[] { "New action" };
+				Assert.Equal(expectedTitles, branch.Children.Cast<UIAction>().Select(action => action.Title));
+				GC.KeepAlive(oldSubmenu);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren(bool changeNestedItems)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))

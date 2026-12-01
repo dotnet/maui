@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Handlers
 		bool _contextHasSource;
 		bool _contextMenu;
 		bool _childrenChanged;
+		WeakReference<IMenuFlyoutSubItem>? _contextChildrenSource;
 
 		internal static bool RefreshContextChildren(IList<IMenuElement> elements, IMauiContext context)
 		{
@@ -27,7 +28,8 @@ namespace Microsoft.Maui.Handlers
 						{
 							changed = true;
 						}
-						else if (handler._childrenChanged || descendantChanged)
+						else if (handler._childrenChanged || descendantChanged ||
+							(handler._contextMenu && !handler.HasContextChildrenFrom(submenu)))
 						{
 							handler.RefreshContextMenuChildren(submenu, context);
 							changed = true;
@@ -55,7 +57,22 @@ namespace Microsoft.Maui.Handlers
 			using var contents = submenu.ToPlatformMenu(context);
 			PlatformView = PlatformView.GetMenuByReplacingChildren(contents.Children);
 			_childrenChanged = false;
+			SetContextChildrenSource(submenu);
 			_mapper.UpdateProperties(this, VirtualView);
+		}
+
+		bool HasContextChildrenFrom(IMenuFlyoutSubItem submenu) =>
+			_contextChildrenSource is not null &&
+			_contextChildrenSource.TryGetTarget(out var source) &&
+			ReferenceEquals(source, submenu);
+
+		void SetContextChildrenSource(IMenuFlyoutSubItem submenu)
+		{
+			// Handler rebinding can change the submenu without a collection command.
+			if (_contextChildrenSource is null)
+				_contextChildrenSource = new(submenu);
+			else
+				_contextChildrenSource.SetTarget(submenu);
 		}
 
 		internal bool RefreshContextMetadata()
@@ -112,9 +129,11 @@ namespace Microsoft.Maui.Handlers
 					UIMenuIdentifier.None, UIMenuOptions.SingleSelection, contents.Children);
 				_contextText = VirtualView.Text;
 				_contextHasSource = VirtualView.Source is not null;
+				SetContextChildrenSource(VirtualView);
 				return contextMenu;
 			}
 
+			_contextChildrenSource = null;
 			var menuBar = VirtualView.FindParentOfType<IMenuBar>();
 
 			IUIMenuBuilder? uIMenuBuilder = null;
