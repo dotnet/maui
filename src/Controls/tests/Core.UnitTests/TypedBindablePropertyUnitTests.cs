@@ -717,6 +717,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ManualPropertyChangedForOuterTypedSetDefersHandlerUpdate()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			bool nest = true;
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Opacity))
+				{
+					log.Add("changed:Opacity");
+					if (nest)
+					{
+						nest = false;
+						button.Scale = 2;
+						log.Add("returned:Scale");
+					}
+				}
+				else if (e.PropertyName == nameof(VisualElement.Scale))
+				{
+					button.Raise(nameof(VisualElement.Opacity));
+				}
+			};
+
+			button.Opacity = 0.5;
+
+			Assert.Equal(new[] { "changed:Opacity", "changed:Opacity", "handler:Scale", "returned:Scale", "handler:Opacity" }, log);
+		}
+
+		[Fact]
 		public void ManualPropertyChangedUpdatesHandlerAfterAThrowingTypedNotification()
 		{
 			var log = new List<string>();
