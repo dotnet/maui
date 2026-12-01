@@ -310,6 +310,60 @@ public class ExplicitEventTarget : global::Microsoft.Maui.Controls.View, IChange
 		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("void", "int*[]", true)]
+	[InlineData("void", "int*[,][]", true)]
+	[InlineData("void", "delegate*<void>[]", true)]
+	[InlineData("void", "global::System.Collections.Generic.List<int*[]>", true)]
+	[InlineData("int*[]", "int", false)]
+	public void PointerArrayEventUsesReflectionOnlyForParameters(string returnType, string parameterType, bool expectsFallback)
+	{
+		var targetCode = $$"""
+namespace Test;
+
+public unsafe delegate {{returnType}} ChangedHandler({{parameterType}} values);
+
+public class EventTarget : global::Microsoft.Maui.Controls.View
+{
+	public event ChangedHandler Changed;
+}
+""";
+
+		var xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<local:EventTarget>
+		<local:EventTarget.Triggers>
+			<EventTrigger Event="Changed" />
+		</local:EventTarget.Triggers>
+	</local:EventTarget>
+</ContentPage>
+""";
+
+		var compilation = (CSharpCompilation)CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(targetCode, cancellationToken: TestContext.Current.CancellationToken));
+		compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		var generatedCode = GetGeneratedCode(result);
+		if (expectsFallback)
+		{
+			Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+			Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
+			Assert.Contains("eventTrigger.Event = \"Changed\";", generatedCode, StringComparison.Ordinal);
+			Assert.DoesNotContain("EventTrigger.Create<", generatedCode, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+			Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::Test.ChangedHandler>", generatedCode, StringComparison.Ordinal);
+		}
+	}
+
 	static string GetGeneratedCode(GeneratorDriverRunResult result)
 		=> result.GeneratedTrees
 			.Single(tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal))

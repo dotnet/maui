@@ -54,7 +54,7 @@ static class EventTriggerSourceGen
 			|| eventSymbol.AddMethod is null
 			|| eventSymbol.RemoveMethod is null
 			|| invoke.Parameters.Any(parameter => !TryGetParameterPrefix(parameter.RefKind, out _)
-				|| parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer))
+				|| RequiresUnsafeTypeSyntax(parameter.Type)))
 		{
 			ReportFallback(node, context, eventName, $"delegate '{eventSymbol.Type.ToFQDisplayString()}' has an unsupported signature");
 			return false;
@@ -246,6 +246,15 @@ static class EventTriggerSourceGen
 				writer.WriteLine("return default!;");
 		}
 	}
+
+	static bool RequiresUnsafeTypeSyntax(ITypeSymbol type) => type switch
+	{
+		{ TypeKind: TypeKind.Pointer or TypeKind.FunctionPointer } => true,
+		IArrayTypeSymbol array => RequiresUnsafeTypeSyntax(array.ElementType),
+		INamedTypeSymbol named => named.TypeArguments.Any(RequiresUnsafeTypeSyntax)
+			|| (named.ContainingType is { } containingType && RequiresUnsafeTypeSyntax(containingType)),
+		_ => false,
+	};
 
 	static bool TryGetParameterPrefix(RefKind refKind, out string prefix)
 	{
