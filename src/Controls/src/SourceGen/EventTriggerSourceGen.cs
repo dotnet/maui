@@ -63,9 +63,12 @@ static class EventTriggerSourceGen
 		var targetTypeName = targetType.ToFQDisplayString();
 		var eventHandlerTypeName = delegateType!.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
 		var eventMemberName = GeneratorHelpers.EscapeIdentifier(eventSymbol.Name);
+		var declaringTypeName = eventSymbol.ContainingType.ToFQDisplayString();
 		var eventReceiver = eventSymbol.IsStatic
-			? eventSymbol.ContainingType.ToFQDisplayString()
-			: "target";
+			? declaringTypeName
+			: !HasInterveningMember(targetType, eventSymbol)
+				? "target"
+				: $"(({declaringTypeName})target)";
 		var variableName = NamingHelpers.CreateUniqueVariableName(context, type);
 
 		writer.WriteLine($"var {variableName} = global::Microsoft.Maui.Controls.EventTrigger.Create<{targetTypeName}, {eventHandlerTypeName}>(");
@@ -177,9 +180,19 @@ static class EventTriggerSourceGen
 				candidate.CanBeReferencedByName
 				&& candidate.AddMethod is not null
 				&& candidate.RemoveMethod is not null
-				&& context.Compilation.IsSymbolAccessibleWithin(candidate, context.RootType)
+				&& context.Compilation.IsSymbolAccessibleWithin(candidate, context.RootType,
+					HasInterveningMember(targetType, candidate) ? candidate.ContainingType : targetType)
 				&& candidate.Type is INamedTypeSymbol { DelegateInvokeMethod: not null })!;
 		return eventSymbol is not null;
+	}
+
+	static bool HasInterveningMember(ITypeSymbol targetType, IEventSymbol eventSymbol)
+	{
+		for (var type = targetType; type is not null && !SymbolEqualityComparer.Default.Equals(type, eventSymbol.ContainingType); type = type.BaseType)
+			if (type.GetMembers(eventSymbol.Name).Length != 0)
+				return true;
+
+		return false;
 	}
 
 	static bool InheritsFromBindableObject(ITypeSymbol type, SourceGenContext context)

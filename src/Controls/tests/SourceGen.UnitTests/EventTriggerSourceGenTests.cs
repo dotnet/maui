@@ -50,6 +50,11 @@ public class ShadowingEventTarget : DerivedEventTarget
 	public new event global::System.Action? Changed;
 }
 
+public class PropertyShadowingEventTarget : DerivedEventTarget
+{
+	public new int Changed { get; set; }
+}
+
 public class GenericEventTarget<T> : global::Microsoft.Maui.Controls.View
 {
 	public event global::System.Action<T, T, T>? Triplet;
@@ -111,6 +116,13 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 				</EventTrigger>
 			</local:ShadowingEventTarget.Triggers>
 		</local:ShadowingEventTarget>
+		<local:PropertyShadowingEventTarget>
+			<local:PropertyShadowingEventTarget.Triggers>
+				<EventTrigger Event="Changed">
+					<local:TestAction />
+				</EventTrigger>
+			</local:PropertyShadowingEventTarget.Triggers>
+		</local:PropertyShadowingEventTarget>
 	</VerticalStackLayout>
 </ContentPage>
 """;
@@ -135,6 +147,8 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 		Assert.Contains("EventTrigger.Create<global::Test.GenericEventTarget<string>, global::System.Action<string, string, string>>", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("EventTrigger.Create<global::Test.TestPage, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("EventTrigger.Create<global::Test.ShadowingEventTarget, global::System.Action>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("((global::Test.DerivedEventTarget)target).Changed += handler", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("((global::Test.DerivedEventTarget)target).Changed -= handler", generatedCode, StringComparison.Ordinal);
 		Assert.DoesNotContain("var eventTrigger = new global::Microsoft.Maui.Controls.EventTrigger();", generatedCode, StringComparison.Ordinal);
 	}
 
