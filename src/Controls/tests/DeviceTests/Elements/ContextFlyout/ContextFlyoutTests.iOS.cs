@@ -936,9 +936,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			protected override UIMenuElement CreatePlatformElement()
 			{
-				var action = Assert.IsType<UIAction>(base.CreatePlatformElement());
-				action.Title = "Created title";
-				return action;
+				var element = base.CreatePlatformElement();
+				if (element is UIAction action)
+					action.Title = "Created title";
+				return element;
 			}
 
 			protected override void ConnectHandler(UIMenuElement platformView)
@@ -963,6 +964,39 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(config);
 				var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
 				Assert.Equal(new[] { "Created title", "Connected title" }, root.Children.Cast<UIAction>().Select(action => action.Title));
+			});
+		}
+
+		[Fact]
+		public async Task ProgrammaticAppleMenuKeepsCreatedTitleWhenConvertingMenuBarItem()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers => handlers.AddHandler<MenuFlyoutItem, LegacyContextTitleHandler>());
+			var item = new MenuFlyoutItem { Text = "Moved item" };
+			var menuBarItem = new MenuBarItem { Text = "ContextFlyoutTestMenu" };
+			menuBarItem.Add(item);
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			{
+				var itemHandler = item.ToHandler(handler.MauiContext);
+				Assert.IsType<UICommand>(itemHandler.PlatformView);
+				Assert.True(menuBarItem.Remove(item));
+				FlyoutBase.SetContextFlyout(label, new MenuFlyout { item });
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.Same(itemHandler, item.Handler);
+					var action = Assert.IsType<UIAction>(itemHandler.PlatformView);
+					Assert.Equal("Created title", action.Title);
+					item.Text = "Updated title";
+					Assert.Equal("Updated title", action.Title);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
+				}
 			});
 		}
 

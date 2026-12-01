@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		internal static Dictionary<int, IMenuElement> menus = new Dictionary<int, IMenuElement>();
 		bool _convertedToContextAction;
+		bool _initializingContextAction;
 
 		bool IsInContextFlyout()
 		{
@@ -33,7 +34,15 @@ namespace Microsoft.Maui.Handlers
 			// handler without detaching it or mutating the command in the previous menu.
 			PlatformView = action;
 			_convertedToContextAction = true;
-			_mapper.UpdateProperties(this, VirtualView);
+			_initializingContextAction = true;
+			try
+			{
+				_mapper.UpdateProperties(this, VirtualView);
+			}
+			finally
+			{
+				_initializingContextAction = false;
+			}
 			return true;
 		}
 
@@ -84,8 +93,9 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapContextText(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
 		{
-			// Creation and connection already initialized this action, possibly with an app's title.
-			if (handler.PlatformView is UIAction action && !handler.IsConnectingHandler())
+			// Connection and conversion already initialized this action, possibly with an app's title.
+			if (handler.PlatformView is UIAction action && !handler.IsConnectingHandler() &&
+				handler is not MenuFlyoutItemHandler { _initializingContextAction: true })
 				action.Title = view.Text;
 		}
 
