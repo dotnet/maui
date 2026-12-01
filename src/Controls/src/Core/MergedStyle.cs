@@ -156,7 +156,7 @@ namespace Microsoft.Maui.Controls
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
 		internal bool TryRefreshImplicitSettersAbove(Style owner, Action refreshOwner)
-			=> _implicitStyle is Style implicitStyle && implicitStyle != owner &&
+			=> _implicitStyle is Style implicitStyle &&
 				implicitStyle.ContainsStyle(owner, Target) &&
 				implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner);
 

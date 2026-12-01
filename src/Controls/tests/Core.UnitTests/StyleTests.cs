@@ -1487,6 +1487,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(keepDeeperBaseInAnotherClass ? 30d : 20d, label.FontSize);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingImplicitBasePreservesHigherTriggerAndClassAncestor(bool removeBase)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				Style = new Style(typeof(Label)) { Triggers = { ColorTrigger(Colors.Green) } }
+			};
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", shared },
+					new Style(typeof(Label)) { BaseResourceKey = "base", Triggers = { ColorTrigger(Colors.Red) } },
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			parent.Resources["base"] = removeBase ? null : new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 20d } }
+			};
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			static Trigger ColorTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
 		[Fact]
 		public void ReplacingNestedImplicitBasePreservesOuterSetters()
 		{
