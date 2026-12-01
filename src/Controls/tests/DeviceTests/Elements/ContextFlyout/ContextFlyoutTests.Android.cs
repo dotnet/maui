@@ -253,6 +253,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ProgrammaticPopupClosesWhenCompatibilityRendererDisconnects()
+		{
+			SetupBuilder(handlers => handlers.AddHandler<ContextFlyoutRendererTarget, ContextFlyoutTargetRenderer>());
+			var view = new ContextFlyoutRendererTarget { WidthRequest = 150, HeightRequest = 50 };
+			FlyoutBase.SetContextFlyout(view, new MenuFlyout { new MenuFlyoutItem { Text = "Action" } });
+			await CreateHandlerAndAddToWindow<ContextFlyoutTargetRenderer>(view, async renderer =>
+			{
+				var target = Assert.IsAssignableFrom<AView>(((IElementHandler)renderer).PlatformView);
+				try
+				{
+					FlyoutBase.ShowContextFlyout(view);
+					using var popupHelper = GetPopupHelper(GetProgrammaticPopup(target));
+					await AssertEventually(() => IsPopupHelperShowing(popupHelper));
+
+					((IElementHandler)renderer).DisconnectHandler();
+
+					Assert.True(target.IsAttachedToWindow);
+					Assert.False(GetProgrammaticPopupRegistry().TryGetValue(target, out _));
+					await AssertEventually(() => !IsPopupHelperShowing(popupHelper));
+				}
+				finally
+				{
+					MauiContextMenu.Remove(target);
+				}
+			});
+		}
+
+		class ContextFlyoutRendererTarget : View
+		{
+		}
+
+		class ContextFlyoutTargetRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<ContextFlyoutRendererTarget>
+		{
+			public ContextFlyoutTargetRenderer(Context context) : base(context)
+			{
+			}
+		}
+
 		static ConditionalWeakTable<AView, MauiContextMenu> GetProgrammaticPopupRegistry()
 		{
 			var registryField = typeof(MauiContextMenu).GetField("s_menus", BindingFlags.Static | BindingFlags.NonPublic);

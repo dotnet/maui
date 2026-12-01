@@ -1424,6 +1424,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ProgrammaticPresenterRemovedOnCompatibilityRendererDisconnect()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers => handlers.AddHandler<ContextFlyoutRendererTarget, ContextFlyoutTargetRenderer>());
+			var view = new ContextFlyoutRendererTarget { WidthRequest = 150, HeightRequest = 50 };
+			FlyoutBase.SetContextFlyout(view, CreateContextFlyout());
+			await CreateHandlerAndAddToWindow<ContextFlyoutTargetRenderer>(view, renderer =>
+			{
+				try
+				{
+					FlyoutBase.ShowContextFlyout(view);
+					Assert.Single(renderer.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+					Assert.NotNull(renderer.Window);
+
+					((IElementHandler)renderer).DisconnectHandler();
+
+					Assert.NotNull(renderer.Window);
+					Assert.Empty(renderer.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+					Assert.Empty(renderer.Subviews.OfType<UIButton>());
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(renderer);
+				}
+			});
+		}
+
+		class ContextFlyoutRendererTarget : View
+		{
+		}
+
+		class ContextFlyoutTargetRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<ContextFlyoutRendererTarget>
+		{
+		}
+
 		static Label CreateContextFlyoutTarget()
 		{
 			var label = new Label { Text = "Context menu", WidthRequest = 150, HeightRequest = 50 };
