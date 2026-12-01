@@ -37,19 +37,15 @@ namespace Microsoft.Maui.Resizetizer
 
 		public static WindowsStaleOutputDeletionSession TryOpen(string rootPath, out string error)
 		{
-			SafeFileHandle handle;
-			unsafe
-			{
-				// SAFETY: Both optional pointers are null; the marshaler owns the path for the call.
-				handle = CreateFile(
-					rootPath,
-					FileListDirectory | FileReadAttributes,
-					FileShareRead | FileShareWrite,
-					IntPtr.Zero,
-					OpenExisting,
-					FileFlagBackupSemantics,
-					IntPtr.Zero);
-			}
+			// SAFETY: Both optional pointers are null; the marshaler owns the path for the call.
+			var handle = unsafe (CreateFile(
+				rootPath,
+				FileListDirectory | FileReadAttributes,
+				FileShareRead | FileShareWrite,
+				IntPtr.Zero,
+				OpenExisting,
+				FileFlagBackupSemantics,
+				IntPtr.Zero));
 
 			if (handle.IsInvalid)
 			{
