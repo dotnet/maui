@@ -96,6 +96,14 @@ Platform-specific files use naming conventions to control compilation:
 - Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
 - When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
 
+### Memory Safety and Native Interop
+
+Prefer safe managed APIs and the narrowest `unsafe(expression)` where supported;
+keep minimal blocks where statement syntax or shared lifetimes require them.
+For raw memory, native interop, layout, generated interop, or memory-safety build
+settings, follow [the memory-safety instructions](instructions/memory-safety.instructions.md).
+Preserve enabled safety rules and diagnostics; compilation alone is not a safety proof.
+
 ### Sample Projects
 
 - `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
