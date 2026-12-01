@@ -532,6 +532,11 @@ namespace Test
 
 		Assert.Contains("global::Test.Emphasis.LevelKey", output, StringComparison.Ordinal);
 		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2002");
+		var stub = Assert.Single(GetStubs(result));
+		Assert.Contains("ReadLevel(", stub, StringComparison.Ordinal);
+		Assert.Contains("WriteLevel(", stub, StringComparison.Ordinal);
+		Assert.DoesNotContain("GetLevel(", stub, StringComparison.Ordinal);
+		Assert.DoesNotContain("SetLevel(", stub, StringComparison.Ordinal);
 	}
 
 	[Theory]
