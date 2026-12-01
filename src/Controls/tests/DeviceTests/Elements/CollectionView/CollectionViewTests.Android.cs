@@ -789,8 +789,8 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "CollectionView items keep touch feedback when unselected and after the selection is cleared")]
-		public async Task TouchFeedbackDoesNotDependOnSelection()
+		[Fact]
+		public async Task UnselectedTouchFeedbackRequiresOptingInToItemTapped()
 		{
 			SetupBuilder();
 
@@ -806,12 +806,63 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<CollectionViewHandler>(collectionView);
 				var itemView = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
 
+				Assert.True(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+
+				var original = new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Red);
+				itemView.Foreground = original;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				collectionView.ItemTapped += OnItemTapped;
+
 				Assert.NotNull(itemView.Foreground);
+				Assert.NotSame(original, itemView.Foreground);
 
 				itemView.PerformClick();
 
 				Assert.Null(collectionView.SelectedItem);
 				Assert.NotNull(itemView.Foreground);
+
+				collectionView.ItemTapped -= OnItemTapped;
+				Assert.True(itemView.Clickable);
+				Assert.Same(original, itemView.Foreground);
+			});
+		}
+
+		[Fact]
+		public async Task GroupedTapCapturesTheFilteredPositionBeforeSelectionChangesTheSource()
+		{
+			SetupBuilder();
+			var firstGroup = new[] { "A" };
+			var tappedGroup = new[] { "B" };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new object[] { "ignored", firstGroup, tappedGroup },
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) =>
+			{
+				Assert.Null(collectionView.ItemsSource);
+				taps.Add(args);
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = handler.PlatformView;
+				LayoutAndGetViewHolder(platform);
+				collectionView.SelectionChanged += (_, _) => collectionView.ItemsSource = null;
+
+				var holder = platform.FindViewHolderForAdapterPosition(1);
+				Assert.NotNull(holder);
+				Assert.True(holder.ItemView.PerformClick());
+
+				Assert.Null(collectionView.ItemsSource);
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(tappedGroup, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
 			});
 		}
 

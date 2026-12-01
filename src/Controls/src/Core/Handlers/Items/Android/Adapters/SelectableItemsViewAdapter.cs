@@ -264,7 +264,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						indexInGroup--;
 					}
 
-					return ItemsView.CreateItemTappedEventArgs(item, groupableSource.GetGroup(groupIndex), groupIndex, indexInGroup);
+					// The shared resolver uses filtered group indices, like GetGroupAndIndex.
+					return ItemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup);
 				}
 			}
 
