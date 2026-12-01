@@ -160,6 +160,13 @@ namespace Microsoft.Maui.Handlers
 					RefreshAncestorContentRoles();
 				return;
 			}
+
+			if (this is IViewHandler roleHandler && property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName)
+			{
+				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
+				Platform.SemanticExtensions.ContentChanged(roleHandler);
+				return;
+			}
 #endif
 			_mapper?.UpdateProperty(this, VirtualView, property);
 #if __IOS__ || MACCATALYST

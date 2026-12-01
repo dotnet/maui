@@ -309,6 +309,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 
 
 	[Fact]
+	public async Task AncestorRoleUsesFinalMappedExclusion()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExposesExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetExcludedWithChildren(button, true);
+			Assert.False(buttonHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class ExposesExcludedButtonHandler : ButtonHandler
+	{
+		public ExposesExcludedButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName,
+				(handler, _) => handler.PlatformView.AccessibilityElementsHidden = false);
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedAutomationInclusion()
 	{
 		var button = new Button { Text = "Action" };
