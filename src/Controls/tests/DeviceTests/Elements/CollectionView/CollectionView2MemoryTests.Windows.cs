@@ -11,6 +11,9 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
+using WItemContainer = Microsoft.UI.Xaml.Controls.ItemContainer;
+using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -348,6 +351,111 @@ public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
 		static ElementWrapper GetFirstRow(CollectionViewHandler2 handler) =>
 			((MauiItemsView)handler.PlatformView).ItemsRepeaterControl?.TryGetElement(0) is
 				Microsoft.UI.Xaml.Controls.ItemContainer { Child: ElementWrapper wrapper } ? wrapper : null;
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingSourceOrTemplatePreservesNestedItemsViewRows(bool replaceTemplate)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<TemplatedCollectionView, TemplatedNativeItemsViewHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var outer = new TemplatedCollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 240,
+			ItemsSource = new[] { "Outer item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+		var nested = new CollectionView
+		{
+			ItemsSource = new[] { "Nested item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<TemplatedNativeItemsViewHandler>(outer, async handler =>
+		{
+			var platformView = handler.PlatformView;
+			var host = Assert.IsType<WGrid>(platformView.GetDescendantByName<WGrid>("NestedHost"));
+			var nestedPlatformView = Assert.IsAssignableFrom<WItemsView>(nested.ToPlatform(handler.MauiContext));
+			host.Children.Add(nestedPlatformView);
+			try
+			{
+				await AssertEventually(() => FindRow("Outer item") is not null && FindRow("Nested item") is not null);
+				var oldOuterRow = FindRow("Outer item");
+				var oldOuterView = Assert.IsType<Label>(oldOuterRow.VirtualView);
+				// Find the nested row using the same traversal as the outer cleanup.
+				var nestedRow = FindRow("Nested item");
+				var nestedView = Assert.IsType<Label>(nestedRow.VirtualView);
+				var nestedContent = nestedRow.Content;
+				var nestedHandler = Assert.IsAssignableFrom<LabelHandler>(nestedView.Handler);
+
+				if (replaceTemplate)
+					outer.ItemTemplate = new DataTemplate(() => new Label { Text = "New template", HeightRequest = 40 });
+				else
+					outer.ItemsSource = new[] { "Replacement item" };
+
+				Assert.Null(oldOuterRow.VirtualView);
+				Assert.Null(oldOuterRow.Content);
+				Assert.Null(oldOuterView.Handler);
+				Assert.DoesNotContain(oldOuterView, outer.LogicalChildrenInternal);
+				Assert.Same(nestedView, nestedRow.VirtualView);
+				Assert.Same(nestedContent, nestedRow.Content);
+				Assert.Same(nestedHandler, nestedView.Handler);
+
+				await AssertEventually(() => replaceTemplate
+					? FindRow("Outer item")?.VirtualView is Label { Text: "New template" }
+					: FindRow("Replacement item") is not null);
+				Assert.Same(nestedRow, FindRow("Nested item"));
+			}
+			finally
+			{
+				host.Children.Remove(nestedPlatformView);
+				nested.DisconnectHandlers();
+			}
+
+			ElementWrapper FindRow(string item) => platformView.GetChildren<WItemContainer>()
+				.Select(container => container.Child)
+				.OfType<ElementWrapper>()
+				.SingleOrDefault(wrapper => wrapper.Content is not null && wrapper.VirtualView is Label label &&
+					Equals(label.BindingContext, item));
+		});
+	}
+
+	sealed class TemplatedCollectionView : CollectionView
+	{
+	}
+
+	sealed class TemplatedNativeItemsViewHandler : CollectionViewHandler2
+	{
+		protected override WItemsView CreatePlatformView() => new()
+		{
+			Layout = new Microsoft.UI.Xaml.Controls.StackLayout(),
+			Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+				<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+					TargetType="controls:ItemsView">
+					<Grid>
+						<Grid.RowDefinitions>
+							<RowDefinition Height="*" />
+							<RowDefinition Height="80" />
+						</Grid.RowDefinitions>
+						<controls:ScrollView x:Name="PART_ScrollView">
+							<controls:ItemsRepeater x:Name="PART_ItemsRepeater"
+								ItemsSource="{TemplateBinding ItemsSource}"
+								ItemTemplate="{TemplateBinding ItemTemplate}"
+								Layout="{TemplateBinding Layout}" />
+						</controls:ScrollView>
+						<Grid x:Name="NestedHost" Grid.Row="1" />
+					</Grid>
+				</ControlTemplate>
+				""")
+		};
 	}
 
 	sealed class CustomNativeItemsViewHandler : CollectionViewHandler2
