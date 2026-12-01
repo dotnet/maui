@@ -22,18 +22,18 @@ public partial class BindingDiagnosticsTests : ContentPage
 #else
 	public class Tests : BaseTestFixture
 	{
-		bool enableDiagnosticsInitialState;
+		bool enableMauiDiagnosticsInitialState;
 
 		protected internal override void Setup()
 		{
 			base.Setup();
-			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 		}
 
 		protected internal override void TearDown()
 		{
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
 			base.TearDown();
 		}
 

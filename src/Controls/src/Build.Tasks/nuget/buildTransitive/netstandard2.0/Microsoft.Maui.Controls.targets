@@ -22,8 +22,6 @@
     <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == ''">Legacy</MauiXamlHotReload>
 
     <EnableMauiXamlDiagnostics Condition=" '$(EnableMauiXamlDiagnostics)' == '' ">$(EnableMauiDiagnostics)</EnableMauiXamlDiagnostics>
-    <EnableMauiXamlDiagnostics Condition=" '$(EnableMauiXamlDiagnostics)' == '' And '$(Configuration)' == 'Debug' ">$(EnableDiagnostics)</EnableMauiXamlDiagnostics>
-    <EnableMauiXamlDiagnostics Condition=" '$(EnableMauiXamlDiagnostics)' == '' And '$(Configuration)' == 'Debug' ">true</EnableMauiXamlDiagnostics>
     
     <MauiXamlNoWarn Condition=" '$(MauiXamlNoWarn)' != '' ">$(MauiXamlNoWarn.Replace(';', ','))</MauiXamlNoWarn>
     
@@ -292,8 +290,6 @@
       <!-- EnableDiagnostics and _MauiBindingInterceptorsSupport are also read outside MAUI's feature switches, so resolve their switch values into private properties. -->
       <_MauiEnableDiagnosticsFeature Condition="'$(EnableDiagnostics)' == ''">false</_MauiEnableDiagnosticsFeature>
       <_MauiBindingInterceptorsFeature Condition="'$(_MauiBindingInterceptorsSupport)' == ''">true</_MauiBindingInterceptorsFeature>
-      <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">$(EnableDiagnostics)</EnableMauiDiagnostics>
-      <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">false</EnableMauiDiagnostics>
       <!-- FIXME: https://github.com/xamarin/xamarin-macios/issues/22065 -->
       <MobileAggressiveAttributeTrimming Condition="'$(PublishAot)' == 'true' and '$(MobileAggressiveAttributeTrimming)' == ''">false</MobileAggressiveAttributeTrimming>
     </PropertyGroup>
@@ -337,10 +333,6 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.EnableDiagnostics"
                                       Condition="'$(_MauiEnableDiagnosticsFeature)' != ''"
                                       Value="$(_MauiEnableDiagnosticsFeature)"
-                                      Trim="true" />
-      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics"
-                                      Condition="'$(EnableMauiDiagnostics)' != ''"
-                                      Value="$(EnableMauiDiagnostics)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled"
                                       Condition="'$(UseMaterial3)' != ''"

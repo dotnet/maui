@@ -13,15 +13,14 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class RuntimeFeatureBuildDefaultsTests
 {
 	[Theory]
-	[InlineData("false", "partial", true, "", "", null, null)]
-	[InlineData("false", "partial", true, "", "true", null, null)]
-	[InlineData("true", "", false, "", "", "false", "false")]
-	[InlineData("true", "", true, "", "", "true", "false")]
-	[InlineData("", "full", false, "", "", "false", "false")]
-	[InlineData("", "full", true, "", "", "true", "false")]
-	[InlineData("", "full", false, "true", "true", "true", "true")]
-	[InlineData("true", "", true, "false", "true", "false", "true")]
-	public async Task CssAndDiagnosticsRespectBuildDefaults(string publishAot, string trimMode, bool hasCss, string css, string diagnostics, string? expectedCss, string? expectedDiagnostics)
+	[InlineData("false", "partial", true, "", null)]
+	[InlineData("true", "", false, "", "false")]
+	[InlineData("true", "", true, "", "true")]
+	[InlineData("", "full", false, "", "false")]
+	[InlineData("", "full", true, "", "true")]
+	[InlineData("", "full", false, "true", "true")]
+	[InlineData("true", "", true, "false", "false")]
+	public async Task CssRespectsBuildDefaults(string publishAot, string trimMode, bool hasCss, string css, string? expectedCss)
 	{
 		var directory = Path.Combine(Path.GetTempPath(), $"maui-feature-defaults-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directory);
@@ -36,7 +35,6 @@ public class RuntimeFeatureBuildDefaultsTests
 				    <PublishAot>{publishAot}</PublishAot>
 				    <TrimMode>{trimMode}</TrimMode>
 				    <MauiCssEnabled>{css}</MauiCssEnabled>
-				    <EnableDiagnostics>{diagnostics}</EnableDiagnostics>
 				  </PropertyGroup>
 				  <ItemGroup>
 				    <MauiCss Include="styles.css" Condition="'{hasCss}' == 'True'" />
@@ -69,7 +67,6 @@ public class RuntimeFeatureBuildDefaultsTests
 			using var json = JsonDocument.Parse(text);
 			var options = json.RootElement.GetProperty("Items").GetProperty("RuntimeHostConfigurationOption").EnumerateArray().ToArray();
 			AssertOption("IsCssEnabled", expectedCss);
-			AssertOption("EnableMauiDiagnostics", expectedDiagnostics);
 
 			void AssertOption(string name, string? expected)
 			{

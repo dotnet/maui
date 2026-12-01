@@ -14,8 +14,8 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
 | _MauiBindingInterceptorsSupport | Microsoft.Maui.RuntimeFeature.AreBindingInterceptorsSupported | When disabled, MAUI won't intercept any calls to `SetBinding` methods and try to compile them. Enabled by default. |
 | MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime XAML inflation |
-| EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostic for the running app |
-| EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
+| EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostics for the running app |
+| EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables visual-tree, binding, and native element diagnostics. Enabled by default in unoptimized builds; honors EnableDiagnostics when set |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
 | MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
 | UseMaterial3 | Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled | Enables Android Material 3 handlers. Defaults to `false`; NativeAOT and full-trim builds fix the default at build time so inactive handlers can be removed. |
@@ -89,20 +89,15 @@ but Material 3 handler selection only affects Android.
 
 ## Build-time values in NativeAOT and full-trim builds
 
-For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), every MAUI
-`RuntimeFeature` switch is passed to the trimmer with `Trim="true"`. Unset MSBuild
-properties resolve to their optimized-build defaults at build time, so the guarded code can
-be removed. CSS defaults to disabled when no `MauiCss` items are present, and enabled otherwise.
-This applies to `MauiCssEnabled`, `MauiNamescopesSupported`,
-`_MauiBindingInterceptorsSupport`, `MauiEnableXamlCBindingWithSourceCompilation`, `EnableDiagnostics`, `EnableMauiDiagnostics`,
+For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), MAUI passes
+feature switches to the trimmer with `Trim="true"` so it can remove disabled
+code paths. This includes `MauiCssEnabled`, `MauiNamescopesSupported`,
+`_MauiBindingInterceptorsSupport`, `EnableDiagnostics`, `EnableMauiDiagnostics`,
 `UseWindowsCollectionView2Handler`, `UseiOSShellHandler`,
-`MauiAndroidSystemBarsUseMauiChrome` and `MauiImageDownsamplingEnabled`.
-Changing the AppContext switch after publishing has no effect on these builds;
-set the MSBuild property instead.
-
-The `RuntimeFeature` properties are getter-only so that the trimmer can treat
-them as feature switches. Tests that need a different value call
-`AppContext.SetSwitch` with the switch name directly.
+`MauiAndroidSystemBarsUseMauiChrome`, and `MauiImageDownsamplingEnabled`.
+CSS defaults to disabled when no `MauiCss` items are present, and enabled otherwise.
+Set the MSBuild property before publishing; changing the AppContext switch cannot
+restore trimmed code.
 
 ## Runtime settings
 
@@ -262,19 +257,23 @@ As of NET10.0, the default is `true` so full compatibility is maintained, but mi
 
 Turn on various diagnostics at runtime and Maui level.
 
-Defaults to `false`
+Defaults to `false`.
 
 ## EnableMauiDiagnostics
 
-Enable VisualDiagnostics and BindingDiagnostics
+Enable visual-tree, binding, and native element diagnostics.
 
-Defaults to `EnableDiagnostics`. In Native AOT and full-trimming builds, it defaults to `$(EnableDiagnostics)` or `false`, so the trimmer can remove diagnostics code when it is disabled.
+Defaults to `EnableDiagnostics` when that property is set. Otherwise, enabled when `Optimize` is not `true` (including Debug builds), and disabled in optimized builds. The value is passed to the trimmer so visual-tree diagnostics, binding diagnostics, and native element diagnostics can be removed when disabled.
 
-The build-time switch also controls `VisualDiagnostics.IsEnabled`. When diagnostics
-are fixed to `false` by trimming or NativeAOT, the environment variable
-`ENABLE_XAML_DIAGNOSTICS_SOURCE_INFO=1` cannot restore the removed code. Debug and
-non-trimmed builds retain the environment-variable opt-in and runtime AppContext
-overrides.
+To keep diagnostics available in an optimized build, explicitly enable them in the app project:
+
+```xml
+<PropertyGroup>
+  <EnableMauiDiagnostics>true</EnableMauiDiagnostics>
+</PropertyGroup>
+```
+
+`ENABLE_XAML_DIAGNOSTICS_SOURCE_INFO=1` no longer overrides this switch. Enable diagnostics in the project before publishing; setting an environment variable cannot restore code that has been trimmed.
 
 ## _EnableMauiAspire
 
