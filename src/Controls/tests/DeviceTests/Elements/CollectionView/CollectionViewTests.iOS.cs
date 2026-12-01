@@ -1507,5 +1507,29 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(exception);
 			});
 		}
+
+		[Fact(DisplayName = "Vertical grid estimates unmeasured items with the measured item height")]
+		public async Task VerticalGridEstimatesUnmeasuredItemsWithMeasuredHeight()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 200 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				// This item is far from the visible area, so it only has the estimated height
+				await AssertEventually(() => nativeCollectionView.CollectionViewLayout
+					.LayoutAttributesForItem(NSIndexPath.FromItemSection(299, 0))?.Frame.Height == 200);
+			});
+		}
 	}
 }
