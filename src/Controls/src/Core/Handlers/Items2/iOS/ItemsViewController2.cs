@@ -326,6 +326,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (CollectionView?.Window != null)
 			{
+				AttachToHostingController();
 				AttachingToWindow();
 			}
 			else
