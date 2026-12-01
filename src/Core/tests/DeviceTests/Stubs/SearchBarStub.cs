@@ -4,7 +4,7 @@ using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.DeviceTests.Stubs
 {
-	public partial class SearchBarStub : StubBase, ISearchBar, ISearchBarClearButtonVisibility, ITextInputStub
+	public partial class SearchBarStub : StubBase, ISearchBar, ITextInputStub
 	{
 		string _text;
 
@@ -26,8 +26,6 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 		public Color TextColor { get; set; }
 
 		public Color CancelButtonColor { get; set; }
-
-		public ClearButtonVisibility ClearButtonVisibility { get; set; } = ClearButtonVisibility.WhileEditing;
 
 		public Color SearchIconColor { get; set; }
 
@@ -56,5 +54,10 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 		public ReturnType ReturnType { get; set; }
 
 		public void SearchButtonPressed() { }
+	}
+
+	public class SearchBarVisibilityStub : SearchBarStub, ISearchBarClearButtonVisibility
+	{
+		public ClearButtonVisibility ClearButtonVisibility { get; set; } = ClearButtonVisibility.WhileEditing;
 	}
 }

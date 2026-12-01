@@ -155,6 +155,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacySearchBarShowsClearButtonWithTextWithoutFocus(bool material3)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarStub { Text = "search" };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				Assert.False(searchBar.IsFocused);
+				Assert.True(IsClearButtonVisible(handler));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, ClearButtonVisibility.Never)]
 		[InlineData(false, ClearButtonVisibility.WhileEditing)]
 		[InlineData(true, ClearButtonVisibility.Never)]

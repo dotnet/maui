@@ -236,7 +236,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ClearButtonVisibility.Never)]
 		public async Task ClearButtonVisibilityUpdatesAtRuntime(ClearButtonVisibility visibility)
 		{
-			var searchBar = new SearchBarStub { Text = "search", ClearButtonVisibility = visibility };
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = visibility };
 
 			await AttachAndRun(searchBar, handler =>
 			{
@@ -270,7 +270,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task ClearButtonModeFollowsVisibilityChanges()
 		{
-			var searchBar = new SearchBarStub { Text = "search" };
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
 
 			await AttachAndRun(searchBar, handler =>
 			{
@@ -310,7 +310,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task ClearButtonIsHiddenWhenInitializedWithoutCancelButton()
 		{
-			var searchBar = new SearchBarStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
 
 			await AttachAndRun(searchBar, handler =>
 			{
@@ -325,8 +325,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task ReusedHandlerTracksTheCurrentSearchBarVisibility()
 		{
-			var original = new SearchBarStub { Text = "original" };
-			var replacement = new SearchBarStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.Never };
+			var original = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.Never };
 
 			await AttachAndRun(original, handler =>
 			{
@@ -354,7 +354,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var searchBar = new SearchBarStub { Text = "search" };
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
 				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper)
 				{
 					[nameof(ISearchBar.CancelButtonColor)] = (_, _) => { }
@@ -371,6 +371,27 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(handler.PlatformView.ShowsCancelButton);
 					Assert.Equal(UITextFieldViewMode.Never, handler.QueryEditor.ClearButtonMode);
 				});
+			});
+		}
+
+		[Fact]
+		public async Task ReusedHandlerRestoresLegacyClearButtonMode()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, handler =>
+			{
+				Assert.False(legacy.IsFocused);
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				editor.ClearButtonMode = UITextFieldViewMode.Always;
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+
+				handler.SetVirtualView(legacy);
+				Assert.Equal(UITextFieldViewMode.Always, editor.ClearButtonMode);
+				Assert.True(handler.PlatformView.ShowsCancelButton);
 			});
 		}
 
