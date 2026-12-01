@@ -226,6 +226,14 @@ When working with public API changes:
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
 
+### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
+
+MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
+
+- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
+- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
+- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
+
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
 - Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
