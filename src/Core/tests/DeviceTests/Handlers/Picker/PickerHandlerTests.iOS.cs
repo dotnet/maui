@@ -12,11 +12,13 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
-		[Fact]
-		public async Task MenuPresentationOpensAndDismissesWithoutChangingSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MenuPresentationOpensAndDismissesWithoutChangingSelection(bool openWithFocus)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
-				return;
+			bool supportsProgrammaticOpen = OperatingSystem.IsIOSVersionAtLeast(17, 4) ||
+				OperatingSystem.IsMacCatalystVersionAtLeast(17, 4);
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -31,11 +33,29 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await handler.PlatformView.AttachAndRun(async () =>
 					{
-						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
-						button.PerformPrimaryAction();
-						await AssertHelpers.AssertEventually(() => picker.IsOpen);
-						button.ContextMenuInteraction.DismissMenu();
+						if (openWithFocus)
+						{
+							var request = new FocusRequest();
+							handler.Invoke(nameof(IPicker.Focus), request);
+							Assert.Equal(supportsProgrammaticOpen, request.Result);
+						}
+						else
+						{
+							picker.IsOpen = true;
+							handler.UpdateValue(nameof(IPicker.IsOpen));
+						}
+
+						if (!supportsProgrammaticOpen)
+						{
+							Assert.False(picker.IsOpen);
+							Assert.False(picker.IsFocused);
+							return;
+						}
+
+						await AssertHelpers.AssertEventually(() => picker.IsOpen && picker.IsFocused);
+						handler.Invoke(nameof(IPicker.Unfocus), null);
 						await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+						Assert.False(picker.IsFocused);
 						Assert.Equal(1, picker.SelectedIndex);
 					});
 				}
@@ -67,6 +87,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(handler.PlatformView.ShouldBeginEditing(handler.PlatformView));
 					Assert.Equal("Two", button.AccessibilityValue);
 					Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(button.Menu.Children[1]).State);
+
+					picker.AutomationId = "picker-menu";
+					handler.UpdateValue(nameof(IView.AutomationId));
+					Assert.Equal("picker-menu", button.AccessibilityIdentifier);
 
 					picker.SelectedIndex = 0;
 					handler.UpdateValue(nameof(IPicker.SelectedIndex));

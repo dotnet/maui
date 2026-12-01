@@ -52,6 +52,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisabledMenuOpenResetsVirtualState(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				picker.IsOpen = true;
+				handler.UpdateValue(nameof(IPicker.IsOpen));
+				Assert.False(picker.IsOpen);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuOpenWaitsForAnchorDuringHandlerInitialization(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new PickerStub { IsOpen = true, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				Assert.False(picker.IsFocused);
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					picker.PresentationMode = PickerPresentationMode.Default;
+					handler.UpdateValue(nameof(IPicker.PresentationMode));
+					await AssertHelpers.AssertEventually(() => !picker.IsFocused && !picker.IsOpen);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		[Fact(DisplayName = "Title Initializes Correctly")]
 		public async Task TitleInitializesCorrectly()
 		{
