@@ -55,7 +55,7 @@ This guidance assumes:
 
 In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
 errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
-before improvising: provision `./.dotnet` with `./build.sh -restore`, rebuild BuildTasks,
+before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
 and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
