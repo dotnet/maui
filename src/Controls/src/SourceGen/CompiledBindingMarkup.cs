@@ -116,6 +116,20 @@ internal struct CompiledBindingMarkup
 		}
 
 		var localName = propertyName.LocalName;
+		if (localName == "Value"
+			&& parentVariable.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter")
+		{
+			if (parent.Properties.TryGetValue("Property", out var setterProperty)
+				&& setterProperty is ValueNode { Value: string property } valueNode)
+			{
+				bindableProperty = valueNode.GetBindableProperty(_context);
+				displayName = property.Contains('.') || bindableProperty is null
+					? property
+					: $"{bindableProperty.ContainingType.Name}.{property}";
+			}
+			return bindableProperty is not null;
+		}
+
 		bindableProperty = parentVariable.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out var attached, _context, node);
 		displayName = attached ? propertyName.LocalName : $"{parentVariable.Type.Name}.{localName}";
 		return bindableProperty is not null;

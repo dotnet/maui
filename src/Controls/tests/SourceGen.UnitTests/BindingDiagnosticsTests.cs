@@ -714,6 +714,35 @@ public class TextConverter : IMultiValueConverter
 			Assert.All(diagnostics, d => Assert.Contains(expectedMode, d.GetMessage(), StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData("Entry", true)]
+	[InlineData("Label", false)]
+	public void BindingToSourceWithoutPublicSetter_UsesSetterProperty(string target, bool expectsWarning)
+	{
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:test="clr-namespace:Test"
+             x:Class="Test.TestPage">
+	<ContentPage.Resources>
+		<Style TargetType="{{target}}">
+			<Setter Property="Text" Value="{Binding ReadOnlyText, x:DataType=test:ViewModel}" />
+		</Style>
+	</ContentPage.Resources>
+</ContentPage>
+""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		if (expectsWarning)
+			Assert.Contains("TwoWay (default for Entry.Text)", Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046").GetMessage(), StringComparison.Ordinal);
+		else
+			Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2046");
+	}
+
 	const string NotWritableSourceCode =
 """
 using Microsoft.Maui.Controls;
