@@ -294,6 +294,25 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(StandardNamespace)]
+	[InlineData(GlobalNamespace)]
+	public void PropertyElementReferenceUsesPropertyElementPath(string mauiNamespace)
+	{
+		var generated = Generate("""
+<Label>
+	<Label.Text>
+		<Binding>
+			<Binding.Path>Text</Binding.Path>
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", mauiNamespace: mauiNamespace);
+		Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source.Text, true)", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
