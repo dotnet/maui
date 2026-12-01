@@ -744,6 +744,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			Page loadedDestination = null;
 			try
 			{
 				Interlocked.Increment(ref _waitingCount);
@@ -783,13 +784,13 @@ namespace Microsoft.Maui.Controls
 
 #if IOS || MACCATALYST
 					if (fireNavigatedEvents is not null && Handler is NavigationViewHandler &&
-						CurrentPage is Page destinationPage && destinationPage.HasPendingPlatformLoadedEvent)
+						CurrentPage is Page destinationPage && ReferenceEquals(destinationPage, immutableNavigationStack[^1]) &&
+						destinationPage.HasPendingPlatformLoadedEvent)
 					{
 						// A Loaded handler can start another navigation. Pin the destination and
-						// finish notifying it before allowing the next native request to run.
+						// refresh Loaded before the next native request can replace it.
+						loadedDestination = destinationPage;
 						destinationPage.RefreshPlatformLoadedStatus();
-						fireNavigatedEvents(destinationPage);
-						return;
 					}
 #endif
 				}
@@ -805,8 +806,8 @@ namespace Microsoft.Maui.Controls
 				SemaphoreSlim.Release();
 			}
 
-			// Send navigated event to currently visible pages and associated navigation event
-			fireNavigatedEvents?.Invoke(null);
+			// Invoke navigation callbacks after releasing the semaphore so they can navigate again.
+			fireNavigatedEvents?.Invoke(loadedDestination);
 		}
 
 		private protected override void OnHandlerChangedCore()
@@ -851,9 +852,9 @@ namespace Microsoft.Maui.Controls
 					// This initial navigation is for visiblePage. A navigation started meanwhile (a push made right after
 					// the handler connected) has already made another page current and sends that page's NavigatedTo
 					// itself, once its own navigation completes; reading CurrentPage here would raise it early instead.
-					if (ReferenceEquals(CurrentPage, visiblePage))
+					if (ReferenceEquals(destinationPage ?? CurrentPage, visiblePage))
 					{
-						SendNavigated(null, navigationType);
+						SendNavigated(null, navigationType, visiblePage);
 					}
 				})
 				.FireAndForget(Handler);
