@@ -727,10 +727,16 @@ public class TextConverter : IMultiValueConverter
 	}
 
 	[Theory]
-	[InlineData("Entry", true)]
-	[InlineData("Label", false)]
-	public void BindingToSourceWithoutPublicSetter_UsesSetterProperty(string target, bool expectsWarning)
+	[InlineData("Entry", false, true)]
+	[InlineData("Label", false, false)]
+	[InlineData("Entry", true, true)]
+	[InlineData("Label", true, false)]
+	[InlineData("Entry", true, false, " Mode=\"OneWay\"")]
+	public void BindingToSourceWithoutPublicSetter_UsesSetterProperty(string target, bool implicitValue, bool expectsWarning, string modeAttribute = "")
 	{
+		var setter = implicitValue
+			? $$"""<Setter Property="Text"><Binding Path="ReadOnlyText" x:DataType="test:ViewModel"{{modeAttribute}} /></Setter>"""
+			: """<Setter Property="Text" Value="{Binding ReadOnlyText, x:DataType=test:ViewModel}" />""";
 		var xaml =
 $$"""
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -739,7 +745,7 @@ $$"""
              x:Class="Test.TestPage">
 	<ContentPage.Resources>
 		<Style TargetType="{{target}}">
-			<Setter Property="Text" Value="{Binding ReadOnlyText, x:DataType=test:ViewModel}" />
+			{{setter}}
 		</Style>
 	</ContentPage.Resources>
 </ContentPage>
@@ -753,6 +759,29 @@ $$"""
 			Assert.Contains("TwoWay (default for Entry.Text)", Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046").GetMessage(), StringComparison.Ordinal);
 		else
 			Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2046");
+	}
+
+	[Fact]
+	public void BindingToSourceWithoutPublicSetter_UsesBindableContentProperty()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:test="clr-namespace:Test"
+             x:Class="Test.TestPage" x:DataType="test:ViewModel">
+	<test:TwoWayControl>
+		<Binding Path="ReadOnlyText" />
+	</test:TwoWayControl>
+</ContentPage>
+""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2046");
+		Assert.Contains("TwoWay (default for TwoWayControl.Text)", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
 	const string NotWritableSourceCode =
@@ -779,6 +808,7 @@ public class User
 	public string Email { get; set; } = string.Empty;
 }
 
+[ContentProperty(nameof(Text))]
 public class TwoWayControl : View
 {
 	public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(TwoWayControl), null, BindingMode.TwoWay);

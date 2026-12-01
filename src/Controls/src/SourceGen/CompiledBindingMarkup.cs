@@ -108,14 +108,28 @@ internal struct CompiledBindingMarkup
 		bindableProperty = null;
 		displayName = null;
 		if (node.Parent is not ElementNode parent
-			|| !node.TryGetPropertyName(parent, out var propertyName)
-			|| string.IsNullOrEmpty(propertyName.LocalName)
 			|| !_context.Variables.TryGetValue(parent, out var parentVariable))
 		{
 			return false;
 		}
 
+		if (!node.TryGetPropertyName(parent, out var propertyName))
+		{
+			// Implicit content is stored with collection items, but dictionary entries aren't property assignments.
+			if (!parent.IsCollectionItem(node)
+				|| parent.IsResourceDictionary(_context)
+				|| parentVariable.Type.GetContentPropertyName(_context) is not { } contentProperty)
+			{
+				return false;
+			}
+
+			propertyName = new XmlName(node.NamespaceURI, contentProperty);
+		}
+
 		var localName = propertyName.LocalName;
+		if (string.IsNullOrEmpty(localName))
+			return false;
+
 		if (localName == "Value"
 			&& parentVariable.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter")
 		{
