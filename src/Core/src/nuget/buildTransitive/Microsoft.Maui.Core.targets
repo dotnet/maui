@@ -7,8 +7,7 @@
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.Before.targets" />
 
   <PropertyGroup>
-    <!-- Resolve late app overrides before the Android SDK consumes its R8 defaults. -->
-    <AfterMicrosoftNETSdkTargets>$(MSBuildThisFileDirectory)Microsoft.Maui.Core.Android.targets;$(AfterMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Core.After.targets</AfterMicrosoftNETSdkTargets>
+    <AfterMicrosoftNETSdkTargets>$(AfterMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Core.After.targets</AfterMicrosoftNETSdkTargets>
   </PropertyGroup>
 
 </Project>

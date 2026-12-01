@@ -1,9 +1,0 @@
-<Project>
-
-  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android' and '$(PublishAot)' == 'true'">
-    <!-- The Android SDK disables retained-typemap trimming when runtime remapping is selected. -->
-    <_AndroidEnableTypemapR8Trimming Condition="'$(_AndroidEnableTypemapR8Trimming)' == ''">true</_AndroidEnableTypemapR8Trimming>
-    <AndroidR8ObfuscationMode Condition="'$(AndroidApplication)' == 'true' and '$(AndroidR8ObfuscationMode)' == '' and '$(PublishTrimmed)' != 'false' and ('$(AndroidLinkTool)' == '' or '$(AndroidLinkTool)' == 'r8')">runtime-remapping</AndroidR8ObfuscationMode>
-  </PropertyGroup>
-
-</Project>

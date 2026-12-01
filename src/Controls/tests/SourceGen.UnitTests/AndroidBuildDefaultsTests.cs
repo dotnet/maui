@@ -21,27 +21,6 @@ public class AndroidBuildDefaultsTests
 	[InlineData("android", "", "<PublishAot>true</PublishAot>", "true")]
 	[InlineData("android", "true", "<PublishAot>false</PublishAot>", "")]
 	public async Task TypemapR8TrimmingHonorsRuntimeAndLateOverrides(string platform, string publishAot, string overrides, string expected)
-		=> await AssertDefault(platform, publishAot, overrides, "_AndroidEnableTypemapR8Trimming", expected);
-
-	[Theory]
-	[InlineData("android", "true", "", "runtime-remapping")]
-	[InlineData("android", "false", "", "")]
-	[InlineData("android", "", "", "")]
-	[InlineData("ios", "true", "", "")]
-	[InlineData("", "true", "", "")]
-	[InlineData("android", "true", "<AndroidR8ObfuscationMode>private-members</AndroidR8ObfuscationMode>", "private-members")]
-	[InlineData("android", "true", "<AndroidR8ObfuscationMode>disabled</AndroidR8ObfuscationMode>", "disabled")]
-	[InlineData("android", "true", "<AndroidR8ObfuscationMode>runtime-remapping</AndroidR8ObfuscationMode>", "runtime-remapping")]
-	[InlineData("android", "", "<PublishAot>true</PublishAot>", "runtime-remapping")]
-	[InlineData("android", "true", "<PublishAot>false</PublishAot>", "")]
-	[InlineData("android", "true", "<AndroidApplication>false</AndroidApplication>", "")]
-	[InlineData("android", "true", "<PublishTrimmed>false</PublishTrimmed>", "")]
-	[InlineData("android", "true", "<AndroidLinkTool>d8</AndroidLinkTool>", "")]
-	[InlineData("android", "true", "<AndroidLinkTool>r8</AndroidLinkTool>", "runtime-remapping")]
-	public async Task R8RuntimeRemappingHonorsEligibilityAndLateOverrides(string platform, string publishAot, string overrides, string expected)
-		=> await AssertDefault(platform, publishAot, overrides, "AndroidR8ObfuscationMode", expected);
-
-	static async Task AssertDefault(string platform, string publishAot, string overrides, string property, string expected)
 	{
 		var directory = Path.Combine(Path.GetTempPath(), $"maui-android-defaults-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directory);
@@ -62,8 +41,6 @@ public class AndroidBuildDefaultsTests
 				    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
 				    <TargetPlatformIdentifier>{platform}</TargetPlatformIdentifier>
 				    <PublishAot>{publishAot}</PublishAot>
-				    <AndroidApplication>true</AndroidApplication>
-				    <AfterMicrosoftNETSdkTargets>{SecurityElement.Escape(Path.Combine(directory, "AndroidSdk.targets"))}</AfterMicrosoftNETSdkTargets>
 				  </PropertyGroup>
 				  <Import Project="{SecurityElement.Escape(core)}" />
 				  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
@@ -71,9 +48,6 @@ public class AndroidBuildDefaultsTests
 				""", TestContext.Current.CancellationToken);
 			await File.WriteAllTextAsync(Path.Combine(directory, "Directory.Build.targets"),
 				$"<Project><PropertyGroup>{overrides}</PropertyGroup></Project>", TestContext.Current.CancellationToken);
-			await File.WriteAllTextAsync(Path.Combine(directory, "AndroidSdk.targets"),
-				$"<Project><PropertyGroup><ValueAtSdkImport>$({property})</ValueAtSdkImport></PropertyGroup></Project>",
-				TestContext.Current.CancellationToken);
 
 			var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
 			{
@@ -81,7 +55,7 @@ public class AndroidBuildDefaultsTests
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,
 			};
-			foreach (var argument in new[] { "msbuild", project, "-nologo", "-getProperty:ValueAtSdkImport" })
+			foreach (var argument in new[] { "msbuild", project, "-nologo", "-getProperty:_AndroidEnableTypemapR8Trimming" })
 				start.ArgumentList.Add(argument);
 			using var process = Process.Start(start)!;
 			var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
