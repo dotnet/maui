@@ -11,7 +11,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly Action _drain;
 		readonly Queue<Action> _pending = new();
 		RecyclerView? _recyclerView;
-		volatile bool _scheduled;
+		bool _scheduled;
+		volatile bool _hasPendingChanges;
 		bool _disposed;
 
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
@@ -20,7 +21,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_drain = Drain;
 		}
 
-		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _scheduled || _recyclerView?.IsComputingLayout == true;
+		// Once Drain takes the last queued change, observer-triggered changes can run inline again.
+		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _hasPendingChanges || _recyclerView?.IsComputingLayout == true;
 
 		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
 		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
@@ -32,6 +34,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_disposed)
 					return false;
 
+				// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
+				_hasPendingChanges = true;
 				_pending.Enqueue(action);
 				if (_scheduled)
 					return true;
@@ -70,6 +74,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					action = _pending.Dequeue();
+					_hasPendingChanges = _pending.Count != 0;
 				}
 
 				try
@@ -94,6 +99,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_disposed = true;
 				_pending.Clear();
+				_hasPendingChanges = false;
 				_recyclerView = null;
 				_scheduled = false;
 			}

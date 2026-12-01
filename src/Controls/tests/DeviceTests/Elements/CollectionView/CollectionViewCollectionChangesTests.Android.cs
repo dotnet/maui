@@ -794,6 +794,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MainThreadObserverChangeIsSynchronousOnlyWithoutQueuedChanges(bool hasBacklog)
+		{
+			var items = new ObservableCollection<string> { "a", "b" };
+			await WithRecyclerView(CreateCollectionView(items), async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var countAfterAdd = 0;
+				var notificationsAfterAdd = 0;
+				using var observer = new RecordingObserver(recyclerView, adapter.ItemsSource, hasBacklog ? 3 : 2, onFirstInsert: recording =>
+				{
+					items.Add("e");
+					countAfterAdd = adapter.ItemCount;
+					notificationsAfterAdd = recording.Events.Count;
+				});
+				// RecyclerView notifies in reverse registration order; its observer must process C before D.
+				recyclerView.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+					if (hasBacklog)
+					{
+						var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+						{
+							Assert.True(recyclerView.IsComputingLayout);
+							items.Add("c");
+							items.Add("d");
+						});
+						recyclerView.SetLayoutManager(manager);
+						Layout(recyclerView);
+						Assert.True(manager.Invoked);
+					}
+					else
+					{
+						Layout(recyclerView);
+						await Task.Run(() => items.Add("c"));
+					}
+
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(hasBacklog ? 3 : 4, countAfterAdd);
+					Assert.Equal(hasBacklog ? 1 : 2, notificationsAfterAdd);
+					Assert.Equal(hasBacklog
+						? new[] { "insert:2:1|a,b,c", "insert:3:1|a,b,c,d", "insert:4:1|a,b,c,d,e" }
+						: new[] { "insert:2:1|a,b,c", "insert:3:1|a,b,c,e" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recyclerView);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{
@@ -1002,16 +1059,19 @@ namespace Microsoft.Maui.DeviceTests
 			readonly IItemsViewSource _source;
 			readonly int _expectedCount;
 			readonly bool _recordItems;
+			Action<RecordingObserver> _onFirstInsert;
 			public List<string> Events { get; } = new();
 			public TaskCompletionSource<bool> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool NotifiedDuringLayout { get; private set; }
 
-			public RecordingObserver(RecyclerView recyclerView, IItemsViewSource source, int expectedCount, bool recordItems = true)
+			public RecordingObserver(RecyclerView recyclerView, IItemsViewSource source, int expectedCount, bool recordItems = true,
+				Action<RecordingObserver> onFirstInsert = null)
 			{
 				_recyclerView = recyclerView;
 				_source = source;
 				_expectedCount = expectedCount;
 				_recordItems = recordItems;
+				_onFirstInsert = onFirstInsert;
 			}
 
 			void Record(string change)
@@ -1023,7 +1083,13 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			public override void OnChanged() => Record("reset");
-			public override void OnItemRangeInserted(int positionStart, int itemCount) => Record($"insert:{positionStart}:{itemCount}");
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+			{
+				Record($"insert:{positionStart}:{itemCount}");
+				var callback = _onFirstInsert;
+				_onFirstInsert = null;
+				callback?.Invoke(this);
+			}
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Record($"remove:{positionStart}:{itemCount}");
 			public override void OnItemRangeChanged(int positionStart, int itemCount) => Record($"change:{positionStart}:{itemCount}");
 			public override void OnItemRangeChanged(int positionStart, int itemCount, Java.Lang.Object payload) => OnItemRangeChanged(positionStart, itemCount);
