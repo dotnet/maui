@@ -174,7 +174,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         if (handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
         {
             platformView.UpdateCloseButtonVisibility(
-                searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.EditText?.Text));
+                searchBar.AllowsCancelButton() && platformView.EditText?.Length() > 0);
         }
     }
 
