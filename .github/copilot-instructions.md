@@ -90,6 +90,19 @@ Platform-specific files use naming conventions to control compilation:
 
 **Example**: If you have both `CollectionView.ios.cs` and `CollectionView.maccatalyst.cs`, both will compile for MacCatalyst builds. The `.maccatalyst.cs` file won't compile for iOS, but the `.ios.cs` file will compile for both iOS and MacCatalyst.
 
+### Handlers and Mappers
+
+- Built-in controls declare their default handler with the internal `[ElementHandler]` attribute on the control class, not with DI registrations. `ConfigureMauiHandlers`/`AddHandler` are for app and library overrides.
+- Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
+- When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
+
+### Memory Safety and Unsafe Code
+
+- Preserve `MauiUpdatedMemorySafetyRules`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
+- Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
+- Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
+- Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
+
 ### Sample Projects
 
 - `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
@@ -108,6 +121,35 @@ Major test projects:
 - **XAML**: `src/Controls/tests/Xaml.UnitTests/Controls.Xaml.UnitTests.csproj`
 
 Find all tests: `find . -name "*.UnitTests.csproj"`
+
+#### Runtime async and GC/leak tests
+
+Runtime async is enabled for the current .NET TFM in `Directory.Build.targets`.
+An async test frame can retain its target through a continuation after an
+`await`; a `{ }` scope or assigning a local to `null` does not reliably remove
+all such roots. A live `WeakReference` alone is not proof of a product leak.
+
+- Create the target in a separate synchronous `[MethodImpl(MethodImplOptions.NoInlining)]`
+  helper returning only weak references. If setup must await, isolate it in a
+  helper that completes before collection; do not keep the target in the async
+  method performing the leak assertions.
+- Call `GC.KeepAlive` on intended long-lived sources/owners **after** the leak
+  assertions (e.g. commands, shared collections, or the containing window).
+  Otherwise, collecting the source can make a real leak test pass incorrectly.
+  Do not keep the target itself alive.
+- Pass mutable structs by `ref` when a setup helper must modify the caller's
+  instance. Assert setup/removal actually occurred; mutating a copy can produce
+  a vacuous passing test.
+- Validate with runtime async enabled in both Debug and Release. An opt-out is
+  a diagnostic comparison, not a fix or proof that production code cannot leak.
+  Do not mask failures with longer delays or more GC retries.
+- Verify the test catches the real retention path (e.g. fails without the
+  product fix or with a deliberately retained reference). For unexplained
+  failures, inspect GC roots to distinguish test-frame roots from product roots.
+
+Examples: [WeakEventProxyTests](../src/Controls/tests/Core.UnitTests/WeakEventProxyTests.cs),
+[SetterSpecificityListTests](../src/Controls/tests/Core.UnitTests/SetterSpecificityListTests.cs),
+and [NavigationUnitTest](../src/Controls/tests/Core.UnitTests/NavigationUnitTest.cs).
 
 ### CI Pipelines (Azure DevOps)
 
@@ -183,6 +225,14 @@ When working with public API changes:
 - **Always add correct API entries** to PublicAPI.Unshipped.txt files
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
+
+### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
+
+MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
+
+- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
+- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
+- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
 
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.

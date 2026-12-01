@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Layouts
 	public class GridLayoutManager : LayoutManager
 	{
 		GridStructure? _gridStructure;
+		GridStructure? _spareGridStructure;
 
 		public GridLayoutManager(IGridLayout layout) : base(layout)
 		{
@@ -21,20 +22,40 @@ namespace Microsoft.Maui.Layouts
 
 		public override Size Measure(double widthConstraint, double heightConstraint)
 		{
-			_gridStructure = new GridStructure(Grid, widthConstraint, heightConstraint);
+			// Measure into a spare structure, never the current one: if a child's Measure throws, the last
+			// complete structure stays in use and the partially initialized one is discarded; a reentrant
+			// Measure finds no spare (it was taken here) and allocates its own.
+			var gridStructure = _spareGridStructure ?? new GridStructure(Grid);
+			_spareGridStructure = null;
 
-			var measuredWidth = _gridStructure.MeasuredGridWidth();
-			var measuredHeight = _gridStructure.MeasuredGridHeight();
+			gridStructure.Initialize(widthConstraint, heightConstraint);
+
+			var previous = _gridStructure;
+			_gridStructure = gridStructure;
+			if (previous is not null)
+			{
+				previous.ReleaseChildren();
+				_spareGridStructure = previous;
+			}
+
+			var measuredWidth = gridStructure.MeasuredGridWidth();
+			var measuredHeight = gridStructure.MeasuredGridHeight();
 
 			return new Size(measuredWidth, measuredHeight);
 		}
 
 		public override Size ArrangeChildren(Rect bounds)
 		{
-			_gridStructure ??= new GridStructure(Grid, bounds.Width, bounds.Height);
+			if (_gridStructure is null)
+			{
+				var gridStructure = new GridStructure(Grid);
+				gridStructure.Initialize(bounds.Width, bounds.Height);
+				_gridStructure = gridStructure;
+			}
 
 			_gridStructure.PrepareForArrange(bounds.Size);
 
+			// Preserve the collection's fail-fast behavior if a child changes it during arrange.
 			foreach (var view in Grid)
 			{
 				if (view.Visibility == Visibility.Collapsed)
@@ -54,37 +75,46 @@ namespace Microsoft.Maui.Layouts
 		class GridStructure
 		{
 			readonly IGridLayout _grid;
-			readonly double _gridWidthConstraint;
-			readonly double _gridHeightConstraint;
+			double _gridWidthConstraint;
+			double _gridHeightConstraint;
 
-			readonly double _explicitGridHeight;
-			readonly double _explicitGridWidth;
-			readonly double _gridMaxHeight;
-			readonly double _gridMinHeight;
-			readonly double _gridMaxWidth;
-			readonly double _gridMinWidth;
+			double _explicitGridHeight;
+			double _explicitGridWidth;
+			double _gridMaxHeight;
+			double _gridMinHeight;
+			double _gridMaxWidth;
+			double _gridMinWidth;
 
-			readonly bool _isStarWidthPrecomputable;
-			readonly bool _isStarHeightPrecomputable;
+			bool _isStarWidthPrecomputable;
+			bool _isStarHeightPrecomputable;
 
-			readonly double _rowStarCount;
-			readonly double _columnStarCount;
+			double _rowStarCount;
+			double _columnStarCount;
 
-			Definition[] _rows { get; }
-			Definition[] _columns { get; }
+			Definition[] _rows = Array.Empty<Definition>();
+			Definition[] _columns = Array.Empty<Definition>();
 
-			readonly IView[] _childrenToLayOut;
-			Cell[] _cells { get; }
+			IView[] _childrenToLayOut = Array.Empty<IView>();
+			Cell[] _cells = Array.Empty<Cell>();
 
-			readonly Thickness _padding;
-			readonly double _rowSpacing;
-			readonly double _columnSpacing;
+			Thickness _padding;
+			double _rowSpacing;
+			double _columnSpacing;
 
-			readonly Dictionary<SpanKey, Span> _spans = new();
+			Dictionary<SpanKey, double>? _spans;
 
-			public GridStructure(IGridLayout grid, double widthConstraint, double heightConstraint)
+			public GridStructure(IGridLayout grid)
 			{
 				_grid = grid;
+			}
+
+			// Drops view references held by a structure that is no longer current; Initialize overwrites every element.
+			public void ReleaseChildren() => Array.Clear(_childrenToLayOut, 0, _childrenToLayOut.Length);
+
+			public void Initialize(double widthConstraint, double heightConstraint)
+			{
+				var grid = _grid;
+				_spans?.Clear();
 
 				_explicitGridHeight = _grid.Height;
 				_explicitGridWidth = _grid.Width;
@@ -103,8 +133,8 @@ namespace Microsoft.Maui.Layouts
 				_columnSpacing = grid.ColumnSpacing;
 				_rowSpacing = grid.RowSpacing;
 
-				_rows = GridStructure.InitializeRows(grid.RowDefinitions);
-				_columns = GridStructure.InitializeColumns(grid.ColumnDefinitions);
+				_rows = GridStructure.InitializeRows(grid.RowDefinitions, _rows);
+				_columns = GridStructure.InitializeColumns(grid.ColumnDefinitions, _columns);
 
 				_rowStarCount = CountStars(_rows);
 				_columnStarCount = CountStars(_columns);
@@ -115,54 +145,68 @@ namespace Microsoft.Maui.Layouts
 				_isStarHeightPrecomputable = IsStarHeightPrecomputable();
 				_isStarWidthPrecomputable = IsStarWidthPrecomputable();
 
-				// We could work out the _childrenToLayOut array (with the Collapsed items filtered out) with a Linq 1-liner
-				// but doing it the hard way means we don't allocate extra enumerators, especially if we're in the 
-				// happy path where _none_ of the children are Collapsed.
+				// Capture non-collapsed children without allocating an enumerator or an array when there are none.
 				var gridChildCount = _grid.Count;
+				if (gridChildCount < 0)
+				{
+					throw new OverflowException("The grid child count cannot be negative.");
+				}
 
-				_childrenToLayOut = new IView[gridChildCount];
-				int currentChild = 0;
+				int visibleChildCount = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
 					if (_grid[n].Visibility != Visibility.Collapsed)
 					{
-						_childrenToLayOut[currentChild] = _grid[n];
+						visibleChildCount += 1;
+					}
+				}
+
+				// Reuse the previous exact-size buffers; every element is overwritten below.
+				if (_childrenToLayOut.Length != visibleChildCount)
+				{
+					_childrenToLayOut = visibleChildCount == 0 ? Array.Empty<IView>() : new IView[visibleChildCount];
+				}
+
+				int currentChild = 0;
+				for (int n = 0; n < gridChildCount && currentChild < visibleChildCount; n++)
+				{
+					var child = _grid[n];
+					if (child.Visibility != Visibility.Collapsed)
+					{
+						_childrenToLayOut[currentChild] = child;
 						currentChild += 1;
 					}
 				}
 
-				if (currentChild < gridChildCount)
-				{
-					Array.Resize(ref _childrenToLayOut, currentChild);
-				}
-
 				// We'll ignore any collapsed child views during layout
-				_cells = new Cell[_childrenToLayOut.Length];
+				if (_cells.Length != visibleChildCount)
+				{
+					_cells = visibleChildCount == 0 ? Array.Empty<Cell>() : new Cell[visibleChildCount];
+				}
 
 				InitializeCells();
 
 				MeasureCells();
 			}
 
-			static Definition[] Implied()
+			static Definition[] Implied(Definition[] existing)
 			{
-				return
-				[
-					new Definition(GridLength.Star)
-				];
+				var definitions = existing.Length == 1 ? existing : new Definition[1];
+				definitions[0] = new Definition(GridLength.Star);
+				return definitions;
 			}
 
-			static Definition[] InitializeRows(IReadOnlyList<IGridRowDefinition> rowDefinitions)
+			static Definition[] InitializeRows(IReadOnlyList<IGridRowDefinition> rowDefinitions, Definition[] existing)
 			{
 				int count = rowDefinitions.Count;
 
 				if (count == 0)
 				{
 					// Since no rows are specified, we'll create an implied row 0 
-					return Implied();
+					return Implied(existing);
 				}
 
-				var rows = new Definition[count];
+				var rows = existing.Length == count ? existing : new Definition[count];
 
 				for (int n = 0; n < count; n++)
 				{
@@ -173,17 +217,17 @@ namespace Microsoft.Maui.Layouts
 				return rows;
 			}
 
-			static Definition[] InitializeColumns(IReadOnlyList<IGridColumnDefinition> columnDefinitions)
+			static Definition[] InitializeColumns(IReadOnlyList<IGridColumnDefinition> columnDefinitions, Definition[] existing)
 			{
 				int count = columnDefinitions.Count;
 
 				if (count == 0)
 				{
 					// Since no columns are specified, we'll create an implied column 0 
-					return Implied();
+					return Implied(existing);
 				}
 
-				var definitions = new Definition[count];
+				var definitions = existing.Length == count ? existing : new Definition[count];
 
 				for (int n = 0; n < count; n++)
 				{
@@ -225,13 +269,12 @@ namespace Microsoft.Maui.Layouts
 						rowGridLengthType |= ToGridLengthType(_rows[rowIndex].GridLength.GridUnitType);
 					}
 
-					var cell = new Cell(n, row, column, rowSpan, columnSpan, columnGridLengthType, rowGridLengthType);
+					ref var cell = ref _cells[n];
+					cell = new Cell(n, row, column, rowSpan, columnSpan, columnGridLengthType, rowGridLengthType);
 
 					// We may have enough info at this point to determine some of the measurement constraints for cells
-					DetermineCellMeasureWidth(cell);
-					DetermineCellMeasureHeight(cell);
-
-					_cells[n] = cell;
+					DetermineCellMeasureWidth(ref cell);
+					DetermineCellMeasureHeight(ref cell);
 				}
 
 				if (_isStarWidthPrecomputable)
@@ -400,7 +443,7 @@ namespace Microsoft.Maui.Layouts
 				MinimizeStarsForMeasurement();
 			}
 
-			Size MeasureCell(Cell cell, double width, double height)
+			Size MeasureCell(in Cell cell, double width, double height)
 			{
 				var child = _childrenToLayOut[cell.ViewIndex];
 				var result = child.Measure(width, height);
@@ -411,7 +454,7 @@ namespace Microsoft.Maui.Layouts
 			{
 				for (int n = 0; n < _cells.Length; n++)
 				{
-					var cell = _cells[n];
+					ref var cell = ref _cells[n];
 
 					bool treatCellHeightAsAuto = TreatCellHeightAsAuto(cell);
 					bool treatCellWidthAsAuto = TreatCellWidthAsAuto(cell);
@@ -436,7 +479,7 @@ namespace Microsoft.Maui.Layouts
 						}
 						else
 						{
-							TrackSpan(new Span(cell.Column, cell.ColumnSpan, true, measure.Width));
+							TrackSpan(new SpanKey(cell.Column, cell.ColumnSpan, true), measure.Width);
 						}
 					}
 
@@ -448,7 +491,7 @@ namespace Microsoft.Maui.Layouts
 						}
 						else
 						{
-							TrackSpan(new Span(cell.Row, cell.RowSpan, false, measure.Height));
+							TrackSpan(new SpanKey(cell.Row, cell.RowSpan, false), measure.Height);
 						}
 					}
 				}
@@ -482,8 +525,10 @@ namespace Microsoft.Maui.Layouts
 
 			void SecondMeasurePass(bool onlyCellsWithKnownConstraints = false)
 			{
-				foreach (var cell in _cells)
+				for (int i = 0; i < _cells.Length; i++)
 				{
+					ref var cell = ref _cells[i];
+
 					if (!cell.NeedsSecondPass)
 					{
 						continue;
@@ -533,7 +578,7 @@ namespace Microsoft.Maui.Layouts
 
 					if (cell.IsColumnSpanStar && cell.ColumnSpan > 1)
 					{
-						TrackSpan(new Span(cell.Column, cell.ColumnSpan, true, measure.Width));
+						TrackSpan(new SpanKey(cell.Column, cell.ColumnSpan, true), measure.Width);
 					}
 					else if (cell.ColumnSpan == 1)
 					{
@@ -545,7 +590,7 @@ namespace Microsoft.Maui.Layouts
 
 					if (cell.IsRowSpanStar && cell.RowSpan > 1)
 					{
-						TrackSpan(new Span(cell.Row, cell.RowSpan, false, measure.Height));
+						TrackSpan(new SpanKey(cell.Row, cell.RowSpan, false), measure.Height);
 					}
 					else if (cell.RowSpan == 1)
 					{
@@ -557,33 +602,35 @@ namespace Microsoft.Maui.Layouts
 				}
 			}
 
-			void TrackSpan(Span span)
+			void TrackSpan(SpanKey key, double requested)
 			{
-				if (_spans.TryGetValue(span.Key, out Span? otherSpan))
+				_spans ??= new Dictionary<SpanKey, double>();
+
+				// This span may replace an equivalent but smaller span
+				if (!_spans.TryGetValue(key, out double otherRequested) || requested > otherRequested)
 				{
-					// This span may replace an equivalent but smaller span
-					if (span.Requested > otherSpan.Requested)
-					{
-						_spans[span.Key] = span;
-					}
-				}
-				else
-				{
-					_spans[span.Key] = span;
+					_spans[key] = requested;
 				}
 			}
 
 			void ResolveSpans()
 			{
-				foreach (var span in _spans.Values)
+				if (_spans is null)
 				{
-					if (span.IsColumn)
+					return;
+				}
+
+				foreach (var span in _spans)
+				{
+					var key = span.Key;
+
+					if (key.IsColumn)
 					{
-						ResolveSpan(_columns, span.Start, span.Length, _columnSpacing, span.Requested);
+						ResolveSpan(_columns, key.Start, key.Length, _columnSpacing, span.Value);
 					}
 					else
 					{
-						ResolveSpan(_rows, span.Start, span.Length, _rowSpacing, span.Requested);
+						ResolveSpan(_rows, key.Start, key.Length, _rowSpacing, span.Value);
 					}
 				}
 			}
@@ -702,8 +749,10 @@ namespace Microsoft.Maui.Layouts
 					starSize = availableSpace / starCount;
 				}
 
-				foreach (var definition in defs)
+				for (int n = 0; n < defs.Length; n++)
 				{
+					ref var definition = ref defs[n];
+
 					if (definition.IsStar)
 					{
 						// Give the star row/column the appropriate portion of the space based on its weight
@@ -725,11 +774,13 @@ namespace Microsoft.Maui.Layouts
 
 				ResolveStars(_columns, availableSpace, cellCheck, getDimension, _columnStarCount);
 
-				foreach (var cell in _cells)
+				for (int n = 0; n < _cells.Length; n++)
 				{
+					ref var cell = ref _cells[n];
+
 					if (double.IsNaN(cell.MeasureWidth))
 					{
-						UpdateKnownMeasureWidth(cell);
+						UpdateKnownMeasureWidth(ref cell);
 					}
 				}
 			}
@@ -747,11 +798,13 @@ namespace Microsoft.Maui.Layouts
 
 				ResolveStars(_rows, availableSpace, cellCheck, getDimension, _rowStarCount);
 
-				foreach (var cell in _cells)
+				for (int n = 0; n < _cells.Length; n++)
 				{
+					ref var cell = ref _cells[n];
+
 					if (double.IsNaN(cell.MeasureHeight))
 					{
-						UpdateKnownMeasureHeight(cell);
+						UpdateKnownMeasureHeight(ref cell);
 					}
 				}
 			}
@@ -769,7 +822,7 @@ namespace Microsoft.Maui.Layouts
 
 				for (int n = 0; n < _cells.Length; n++)
 				{
-					var cell = _cells[n];
+					ref var cell = ref _cells[n];
 
 					if (!cell.IsRowSpanStar)
 					{
@@ -793,7 +846,7 @@ namespace Microsoft.Maui.Layouts
 
 				for (int n = 0; n < _cells.Length; n++)
 				{
-					var cell = _cells[n];
+					ref var cell = ref _cells[n];
 
 					if (!cell.IsColumnSpanStar)
 					{
@@ -889,8 +942,10 @@ namespace Microsoft.Maui.Layouts
 
 			static void MinimizeStars(Definition[] defs)
 			{
-				foreach (var def in defs)
+				for (int n = 0; n < defs.Length; n++)
 				{
+					ref var def = ref defs[n];
+
 					if (def.IsStar)
 					{
 						def.Size = def.MinimumSize;
@@ -919,7 +974,7 @@ namespace Microsoft.Maui.Layouts
 			{
 				for (int n = 0; n < definitions.Length; n++)
 				{
-					var def = definitions[n];
+					ref var def = ref definitions[n];
 					if (!def.IsStar)
 					{
 						continue;
@@ -980,8 +1035,10 @@ namespace Microsoft.Maui.Layouts
 					// targetStarSize, that means we have enough room to expand all of our star rows/columns
 					// to their full size.
 
-					foreach (var definition in defs)
+					for (int n = 0; n < defs.Length; n++)
 					{
+						ref var definition = ref defs[n];
+
 						if (definition.IsStar)
 						{
 							definition.Size = targetStarSize * definition.GridLength.Value;
@@ -1008,8 +1065,10 @@ namespace Microsoft.Maui.Layouts
 					}
 				}
 
-				foreach (var definition in defs)
+				for (int n = 0; n < defs.Length; n++)
 				{
+					ref var definition = ref defs[n];
+
 					if (definition.IsStar)
 					{
 						// Skip the star rows/columns whose minimums are at or higher than the target sizes
@@ -1064,7 +1123,7 @@ namespace Microsoft.Maui.Layouts
 				return !AnyAuto(_rows);
 			}
 
-			void UpdateKnownMeasureWidth(Cell cell)
+			void UpdateKnownMeasureWidth(ref Cell cell)
 			{
 				double measureWidth = 0;
 				for (int column = cell.Column; column < cell.Column + cell.ColumnSpan; column++)
@@ -1080,7 +1139,7 @@ namespace Microsoft.Maui.Layouts
 				cell.MeasureWidth = measureWidth;
 			}
 
-			void UpdateKnownMeasureHeight(Cell cell)
+			void UpdateKnownMeasureHeight(ref Cell cell)
 			{
 				double measureHeight = 0;
 				for (int row = cell.Row; row < cell.Row + cell.RowSpan; row++)
@@ -1096,11 +1155,11 @@ namespace Microsoft.Maui.Layouts
 				cell.MeasureHeight = measureHeight;
 			}
 
-			void DetermineCellMeasureWidth(Cell cell)
+			void DetermineCellMeasureWidth(ref Cell cell)
 			{
 				if (cell.ColumnGridLengthType == GridLengthType.Absolute)
 				{
-					UpdateKnownMeasureWidth(cell);
+					UpdateKnownMeasureWidth(ref cell);
 				}
 				else if (TreatCellWidthAsAuto(cell))
 				{
@@ -1110,11 +1169,11 @@ namespace Microsoft.Maui.Layouts
 				// For all other situations, we'll have to wait until we've measured the Auto columns
 			}
 
-			void DetermineCellMeasureHeight(Cell cell)
+			void DetermineCellMeasureHeight(ref Cell cell)
 			{
 				if (cell.RowGridLengthType == GridLengthType.Absolute)
 				{
-					UpdateKnownMeasureHeight(cell);
+					UpdateKnownMeasureHeight(ref cell);
 				}
 				else if (TreatCellHeightAsAuto(cell))
 				{
@@ -1124,7 +1183,7 @@ namespace Microsoft.Maui.Layouts
 				// For all other situations, we'll have to wait until we've measured the Auto rows
 			}
 
-			bool TreatCellWidthAsAuto(Cell cell)
+			bool TreatCellWidthAsAuto(in Cell cell)
 			{
 				if (cell.IsColumnSpanStar)
 				{
@@ -1135,7 +1194,7 @@ namespace Microsoft.Maui.Layouts
 				return cell.IsColumnSpanAuto;
 			}
 
-			bool TreatCellHeightAsAuto(Cell cell)
+			bool TreatCellHeightAsAuto(in Cell cell)
 			{
 				if (cell.IsRowSpanStar)
 				{
@@ -1163,39 +1222,19 @@ namespace Microsoft.Maui.Layouts
 			}
 		}
 
-		// Dictionary key for tracking a Span
-		record SpanKey(int Start, int Length, bool IsColumn);
+		// Dictionary key for tracking a Span; the dictionary value is the requested size of the span
+		readonly record struct SpanKey(int Start, int Length, bool IsColumn);
 
-		class Span
+		struct Cell
 		{
-			public int Start { get; }
-			public int Length { get; }
-			public bool IsColumn { get; }
-			public double Requested { get; }
-
-			public SpanKey Key { get; }
-
-			public Span(int start, int length, bool isColumn, double requestedLength)
-			{
-				Start = start;
-				Length = length;
-				IsColumn = isColumn;
-				Requested = requestedLength;
-
-				Key = new SpanKey(Start, Length, IsColumn);
-			}
-		}
-
-		class Cell
-		{
+			// Group fields by size to reduce padding in the per-child array.
+			public double MeasureWidth { get; set; }
+			public double MeasureHeight { get; set; }
 			public int ViewIndex { get; }
 			public int Row { get; }
 			public int Column { get; }
 			public int RowSpan { get; }
 			public int ColumnSpan { get; }
-			public double MeasureWidth { get; set; } = double.NaN;
-			public double MeasureHeight { get; set; } = double.NaN;
-			public bool NeedsSecondPass { get; set; }
 
 			/// <summary>
 			/// A combination of all the measurement types in the columns this cell spans
@@ -1207,6 +1246,8 @@ namespace Microsoft.Maui.Layouts
 			/// </summary>
 			public GridLengthType RowGridLengthType { get; }
 
+			public bool NeedsSecondPass { get; set; }
+
 			public Cell(int viewIndex, int row, int column, int rowSpan, int columnSpan,
 				GridLengthType columnGridLengthType, GridLengthType rowGridLengthType)
 			{
@@ -1217,12 +1258,15 @@ namespace Microsoft.Maui.Layouts
 				ColumnSpan = columnSpan;
 				ColumnGridLengthType = columnGridLengthType;
 				RowGridLengthType = rowGridLengthType;
+				MeasureWidth = double.NaN;
+				MeasureHeight = double.NaN;
+				NeedsSecondPass = false;
 			}
 
-			public bool IsColumnSpanAuto => HasFlag(ColumnGridLengthType, GridLengthType.Auto);
-			public bool IsRowSpanAuto => HasFlag(RowGridLengthType, GridLengthType.Auto);
-			public bool IsColumnSpanStar => HasFlag(ColumnGridLengthType, GridLengthType.Star);
-			public bool IsRowSpanStar => HasFlag(RowGridLengthType, GridLengthType.Star);
+			public readonly bool IsColumnSpanAuto => HasFlag(ColumnGridLengthType, GridLengthType.Auto);
+			public readonly bool IsRowSpanAuto => HasFlag(RowGridLengthType, GridLengthType.Auto);
+			public readonly bool IsColumnSpanStar => HasFlag(ColumnGridLengthType, GridLengthType.Star);
+			public readonly bool IsRowSpanStar => HasFlag(RowGridLengthType, GridLengthType.Star);
 
 			static bool HasFlag(GridLengthType a, GridLengthType b)
 			{
@@ -1251,7 +1295,9 @@ namespace Microsoft.Maui.Layouts
 			};
 		}
 
-		class Definition
+		// Definitions and cells are structs stored in arrays and mutated in place (via the array element or a ref local)
+		// to avoid allocating an object per row, column and child on every measure pass.
+		struct Definition
 		{
 			readonly GridLength _gridLength;
 			private double _size;
@@ -1261,7 +1307,7 @@ namespace Microsoft.Maui.Layouts
 			/// </summary>
 			public double Size
 			{
-				get => _size;
+				readonly get => _size;
 				set
 				{
 					_size = value;
@@ -1287,20 +1333,22 @@ namespace Microsoft.Maui.Layouts
 				}
 			}
 
-			public bool IsAuto => _gridLength.IsAuto;
-			public bool IsStar => _gridLength.IsStar;
-			public bool IsAbsolute => _gridLength.IsAbsolute;
+			public readonly bool IsAuto => _gridLength.IsAuto;
+			public readonly bool IsStar => _gridLength.IsStar;
+			public readonly bool IsAbsolute => _gridLength.IsAbsolute;
 
-			public GridLength GridLength => _gridLength;
+			public readonly GridLength GridLength => _gridLength;
 
 			public Definition(GridLength gridLength)
 			{
+				_gridLength = gridLength;
+				_size = 0;
+				MinimumSize = 0;
+
 				if (gridLength.IsAbsolute)
 				{
 					Size = gridLength.Value;
 				}
-
-				_gridLength = gridLength;
 			}
 		}
 	}

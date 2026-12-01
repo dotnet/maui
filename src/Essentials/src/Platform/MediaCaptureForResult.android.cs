@@ -23,8 +23,8 @@ internal abstract class MediaCaptureForResult<TContract> : ActivityForResultRequ
 		=> base.Launch(input);
 
 	protected override void OnActivityResultForActiveLaunch(JavaBoolean result)
-		=> MediaPickerRecoveryManager.RecordCaptureCallbackResult(resultKind, result?.BooleanValue() == true);
+		=> MediaPickerActivityResults.CaptureResult(resultKind, result?.BooleanValue() == true, isOrphaned: false);
 
 	protected override void OnActivityResultForOrphanedLaunch(JavaBoolean result)
-		=> MediaPickerRecoveryManager.RecoverOrphanedCaptureResult(resultKind, result?.BooleanValue() == true);
+		=> MediaPickerActivityResults.CaptureResult(resultKind, result?.BooleanValue() == true, isOrphaned: true);
 }

@@ -59,9 +59,8 @@ namespace Microsoft.Maui
 			_graphicsView.IsHitTestVisible = false;
 			_graphicsView.Visibility = UI.Xaml.Visibility.Collapsed;
 
-			_panel.AddOverlay(_graphicsView);
-
 			IsPlatformViewInitialized = true;
+			Invalidate();
 			return IsPlatformViewInitialized;
 		}
 
@@ -70,6 +69,11 @@ namespace Microsoft.Maui
 		{
 			if (_graphicsView is null)
 				return;
+
+			// Collapsed Win2D controls still receive Loaded and register native application
+			// lifecycle callbacks. Keep an unused overlay out of the tree entirely.
+			if (WindowElements.Count > 0 && _panel is not null)
+				_panel.AddOverlay(_graphicsView);
 
 			// Hide the visibility of the graphics view if there are no drawn elements.
 			// This way, the In-App Toolbar will work as expected.
@@ -83,19 +87,25 @@ namespace Microsoft.Maui
 		void DeinitializePlatformDependencies()
 		{
 			if (_frame != null)
+			{
 				_frame.Navigating -= FrameNavigating;
+				_frame = null;
+			}
 			if (_platformElement is not null && _platformElement.TryGetTarget(out var platformElement))
 			{
 				platformElement.Tapped -= ViewTapped;
 				platformElement.PointerMoved -= PointerMoved;
 			}
+			_platformElement = null;
 			if (_graphicsView != null)
 			{
+				_graphicsView.Drawable = null;
 				_graphicsView.Tapped -= ViewTapped;
 				_graphicsView.PointerMoved -= PointerMoved;
 				_panel?.RemoveOverlay(_graphicsView);
 				_graphicsView = null;
 			}
+			_panel = null;
 			IsPlatformViewInitialized = false;
 		}
 

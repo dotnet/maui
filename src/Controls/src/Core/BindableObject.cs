@@ -1,10 +1,10 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -20,6 +20,10 @@ namespace Microsoft.Maui.Controls
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)]
 	public abstract partial class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
 	{
+		// Keep common property-store snapshots off the pool; larger stores use a cleared rental below.
+		const int SmallStackedPropertyContexts = 8;
+		const int MaxStackedPropertyContexts = 32;
+
 		IDispatcher _dispatcher;
 
 		/// <summary>
@@ -397,13 +401,13 @@ namespace Microsoft.Maui.Controls
 			if (binding != null)
 			{
 				binding.Context = value;
-				bindable._inheritedContext = null;
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
 			}
 			else
 			{
-				bindable._inheritedContext = new WeakReference(value);
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
@@ -656,6 +660,29 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
+		/// Sets <paramref name="value"/> like <see cref="SetValue(BindablePropertyKey, object)"/>, without boxing it when
+		/// that call would change nothing.
+		/// </summary>
+		/// <remarks>
+		/// The call changes nothing when the property already holds a manually set value with the same bits, and
+		/// nothing defers or intercepts the write: it raises no notifications and only stores an equal box.
+		/// </remarks>
+		internal void SetValueIfChanged(BindablePropertyKey propertyKey, double value)
+		{
+			var context = GetContext(propertyKey.BindableProperty);
+			if (context is not null
+				&& (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsDefaultValueCreated)) == 0
+				&& context.Values.GetSpecificityAndValue() is { Key: var specificity, Value: double current }
+				&& specificity == SetterSpecificity.ManualValueSetter
+				&& BitConverter.DoubleToInt64Bits(current) == BitConverter.DoubleToInt64Bits(value))
+			{
+				return;
+			}
+
+			SetValue(propertyKey, value);
+		}
+
+		/// <summary>
 		/// Method for internal use to set the value of the specified property.
 		/// </summary>
 		/// <param name="property">The bindable property to assign a value to.</param>
@@ -866,11 +893,57 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			var prop = _properties.Values.ToArray();
-
-			for (int i = 0, propLength = prop.Length; i < propLength; i++)
+			// With no bound context, ApplyBinding would be a no-op for every context and could not run
+			// user code, so skipping the snapshot is equivalent.
+			bool hasBinding = false;
+			foreach (var context in _properties.Values)
 			{
-				BindablePropertyContext context = prop[i];
+				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
+				{
+					hasBinding = true;
+					break;
+				}
+			}
+
+			if (!hasBinding)
+				return;
+
+			var propertyCount = _properties.Count;
+			if (propertyCount <= SmallStackedPropertyContexts)
+			{
+				SmallPropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			if (propertyCount <= MaxStackedPropertyContexts)
+			{
+				PropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			var propertyContexts = ArrayPool<BindablePropertyContext>.Shared.Rent(propertyCount);
+			try
+			{
+				ApplyBindings(propertyContexts, propertyCount, fromBindingContextChanged);
+			}
+			finally
+			{
+				ArrayPool<BindablePropertyContext>.Shared.Return(propertyContexts, clearArray: true);
+			}
+		}
+
+		void ApplyBindings(Span<BindablePropertyContext> propertyContexts, int propertyCount, bool fromBindingContextChanged)
+		{
+			// Snapshot every context: applying a binding can add contexts or bind an existing one.
+			var index = 0;
+			foreach (var propertyContext in _properties.Values)
+				propertyContexts[index++] = propertyContext;
+
+			for (int i = 0; i < propertyCount; i++)
+			{
+				BindablePropertyContext context = propertyContexts[i];
 				if (ReferenceEquals(context.Property, BindingContextProperty))
 				{
 					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
@@ -916,7 +989,7 @@ namespace Microsoft.Maui.Controls
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			bindable._inheritedContext = null;
+			WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 			bindable.ApplyBindings(fromBindingContextChanged: true);
 			bindable.OnBindingContextChanged();
 		}
@@ -1059,6 +1132,18 @@ namespace Microsoft.Maui.Controls
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+		}
+
+		[InlineArray(SmallStackedPropertyContexts)]
+		struct SmallPropertyContextBuffer
+		{
+			BindablePropertyContext _element;
+		}
+
+		[InlineArray(MaxStackedPropertyContexts)]
+		struct PropertyContextBuffer
+		{
+			BindablePropertyContext _element;
 		}
 
 

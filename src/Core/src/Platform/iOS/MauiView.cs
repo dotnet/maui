@@ -706,6 +706,11 @@ namespace Microsoft.Maui.Platform
 
 			CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
 
+			// Measuring descendants can invalidate them (for example when a BindableLayout adds items),
+			// which latches the flag again while the result above is cached as valid. Reset it, or the
+			// next invalidation that actually changes our size would stop here and never reach ancestors.
+			_measureInvalidatedPropagated = false;
+
 			return crossPlatformSize.ToCGSize();
 		}
 
@@ -878,8 +883,35 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			_measureInvalidatedPropagated = true;
+			// A hidden view is skipped by its parent's measure and arrange, so SizeThatFits and
+			// LayoutSubviews would never run to reset the flag. Don't latch it while hidden,
+			// or the invalidation raised when the view becomes visible again would be swallowed.
+			if (!Hidden)
+			{
+				_measureInvalidatedPropagated = true;
+			}
+
 			return true;
+		}
+
+		/// <summary>
+		/// Gets or sets whether the view is hidden.
+		/// Changing the value resets the measure invalidation propagation state, because a view
+		/// that was hidden (or collapsed) has not been measured or laid out by its parent since,
+		/// so the next measure invalidation must reach its ancestors.
+		/// </summary>
+		public override bool Hidden
+		{
+			get => base.Hidden;
+			set
+			{
+				if (base.Hidden != value)
+				{
+					_measureInvalidatedPropagated = false;
+				}
+
+				base.Hidden = value;
+			}
 		}
 
 		/// <summary>

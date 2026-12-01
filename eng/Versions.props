@@ -117,7 +117,6 @@
     <MicrosoftAspNetCoreMetadataPreviousPackageVersion>$(MicrosoftAspNetCorePackageVersion)</MicrosoftAspNetCoreMetadataPreviousPackageVersion>
     <MicrosoftJSInteropPreviousPackageVersion>$(MicrosoftAspNetCorePackageVersion)</MicrosoftJSInteropPreviousPackageVersion>
     <!-- Other packages -->
-    <MicrosoftCodeAnalysisNetAnalyzersVersion>9.0.0-preview*</MicrosoftCodeAnalysisNetAnalyzersVersion>
     <MicrosoftCodeAnalysisPublicApiAnalyzersVersion>4.14.0</MicrosoftCodeAnalysisPublicApiAnalyzersVersion>
     <MicrosoftCodeAnalysisBannedApiAnalyzersVersion>5.6.0</MicrosoftCodeAnalysisBannedApiAnalyzersVersion>
     <MicrosoftIoRecyclableMemoryStreamVersion>3.0.1</MicrosoftIoRecyclableMemoryStreamVersion>
@@ -125,8 +124,10 @@
     <SystemMemoryPackageVersion>4.6.3</SystemMemoryPackageVersion>
     <SystemBuffersPackageVersion>4.6.1</SystemBuffersPackageVersion>
     <SystemRuntimeCompilerServicesUnsafePackageVersion>6.1.2</SystemRuntimeCompilerServicesUnsafePackageVersion>
-    <MicrosoftBuildFrameworkPackageVersion>17.9.5</MicrosoftBuildFrameworkPackageVersion>
-    <MicrosoftBuildUtilitiesCorePackageVersion>17.9.5</MicrosoftBuildUtilitiesCorePackageVersion>
+    <!-- MSBuild 18.6+ is required for IMultiThreadableTask and TaskEnvironment; keep at or below the SDK's minimumMSBuildVersion. -->
+    <MicrosoftBuildFrameworkPackageVersion>18.7.1</MicrosoftBuildFrameworkPackageVersion>
+    <MicrosoftBuildUtilitiesCorePackageVersion>18.7.1</MicrosoftBuildUtilitiesCorePackageVersion>
+    <MicrosoftBuildTaskAuthoringAnalyzerPackageVersion>18.13.0-1.26522.101</MicrosoftBuildTaskAuthoringAnalyzerPackageVersion>
     <MonoApiToolsMSBuildTasksPackageVersion>0.6.0</MonoApiToolsMSBuildTasksPackageVersion>
     <!--
       SKIASHARP & HARFBUZZSHARP - the various things must be kept in sync with maui graphics:
@@ -139,10 +140,7 @@
     <_HarfBuzzSharpVersion>14.2.1.1</_HarfBuzzSharpVersion>
     <_SkiaSharpNativeAssetsVersion>0.0.0-commit.e57e2a11dac4ccc72bea52939dede49816842005.1728</_SkiaSharpNativeAssetsVersion>
     <MicrosoftTemplateEngineTasksVersion>7.0.120</MicrosoftTemplateEngineTasksVersion>
-    <MicrosoftDotNetXHarnessTestRunnersCommonVersion>11.0.0-prerelease.26569.1</MicrosoftDotNetXHarnessTestRunnersCommonVersion>
-    <MicrosoftDotNetXHarnessTestRunnersXunitVersion>11.0.0-prerelease.26569.1</MicrosoftDotNetXHarnessTestRunnersXunitVersion>
-    <MicrosoftDotNetXHarnessCLIVersion>11.0.0-prerelease.26569.1</MicrosoftDotNetXHarnessCLIVersion>
-    <SvgSkiaPackageVersion>5.2.3</SvgSkiaPackageVersion>
+    <SvgSkiaPackageVersion>5.2.4</SvgSkiaPackageVersion>
     <FizzlerPackageVersion>1.3.0</FizzlerPackageVersion>
     <ExCSSPackageVersion>4.3.1</ExCSSPackageVersion>
     <SystemDrawingCommonPackageVersion>9.0.0</SystemDrawingCommonPackageVersion>
@@ -158,12 +156,11 @@
   </PropertyGroup>
   <PropertyGroup>
     <MicrosoftNETTestSdkPackageVersion>17.6.0</MicrosoftNETTestSdkPackageVersion>
-    <XunitPackageVersion>2.9.3</XunitPackageVersion>
-    <XunitRunnerVisualStudioPackageVersion>2.8.2</XunitRunnerVisualStudioPackageVersion>
-    <XunitExtensibilityExecutionPackageVersion>$(XunitPackageVersion)</XunitExtensibilityExecutionPackageVersion>
+    <XunitPackageVersion>4.0.2</XunitPackageVersion>
     <XunitAssertPackageVersion>$(XunitPackageVersion)</XunitAssertPackageVersion>
     <XUnitAnalyzersPackageVersion>1.18.0</XUnitAnalyzersPackageVersion>
-    <XunitAbstractionsPackageVersion>2.0.3</XunitAbstractionsPackageVersion>
+    <MicrosoftTestingPlatformVersion>2.5.1</MicrosoftTestingPlatformVersion>
+    <MicrosoftTestingExtensionsCodeCoverageVersion>18.1.0</MicrosoftTestingExtensionsCodeCoverageVersion>
     <NSubstitutePackageVersion>5.1.0</NSubstitutePackageVersion>
     <CoverletCollectorPackageVersion>6.0.0</CoverletCollectorPackageVersion>
     <!-- Additional packages for cgmanifest.json -->
@@ -215,8 +212,6 @@
     <!-- xunit -->
     <XUnitVersion>$(XunitPackageVersion)</XUnitVersion>
     <XUnitAnalyzersVersion>$(XUnitAnalyzersPackageVersion)</XUnitAnalyzersVersion>
-    <XUnitRunnerConsoleVersion>$(XunitPackageVersion)</XUnitRunnerConsoleVersion>
-    <XUnitRunnerVisualStudioVersion>$(XunitRunnerVisualStudioPackageVersion)</XUnitRunnerVisualStudioVersion>
   </PropertyGroup>
   <PropertyGroup>
     <VersionBand Condition=" '$(VersionBand)' == '' ">$([System.Text.RegularExpressions.Regex]::Match($(MicrosoftDotnetSdkInternalPackageVersion), `^\d+\.\d+\.\d`))00</VersionBand>

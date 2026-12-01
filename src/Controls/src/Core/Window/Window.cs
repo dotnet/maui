@@ -13,6 +13,7 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	[ContentProperty(nameof(Page))]
+	[ElementHandler(typeof(WindowHandler))]
 	public partial class Window : NavigableElement, IWindow, IToolbarElement, IMenuBarElement, IFlowDirectionController, IWindowController
 	{
 		static readonly BindablePropertyKey IsActivatedPropertyKey =
@@ -601,6 +602,10 @@ namespace Microsoft.Maui.Controls
 			Application?.RemoveWindow(this);
 
 			var mauiContext = Handler?.MauiContext as MauiContext;
+#if WINDOWS
+			// Native navigation can deliver Loaded after closure; detach it before disposing its services.
+			Page?.DisconnectHandlers();
+#endif
 			Handler?.DisconnectHandler();
 
 			// On Android, preserve window scope to enable reuse when Activity is recreated

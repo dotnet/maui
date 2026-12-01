@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml;
 using NSubstitute;
 using Xunit;
 
@@ -58,6 +59,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.GoToAsync(new ShellNavigationState("//two/tabfour/"));
 
 			Assert.Equal("//one/tabone/content", shell.CurrentState.Location.ToString());
+		}
+
+		[Fact]
+		// https://github.com/dotnet/maui/issues/30190
+		public async Task NavigationRecoversAfterPageWithMissingStaticResourceThrows()
+		{
+			Routing.RegisterRoute("brokenpage", new MissingStaticResourcePageFactory());
+
+			var shell = new TestShell
+			{
+				Items = { CreateShellItem<FlyoutItem>() }
+			};
+
+			await Assert.ThrowsAsync<XamlParseException>(() => shell.GoToAsync("brokenpage"));
+			Assert.False(shell.NavigationManager.AccumulateNavigatedEvents);
+
+			int navigatingCount = 0;
+			shell.Navigating += (_, _) => navigatingCount++;
+			shell.NavigatedCount = 0;
+
+			var nextPage = new ContentPage();
+			await shell.Navigation.PushAsync(nextPage);
+
+			Assert.Equal(1, navigatingCount);
+			Assert.Equal(1, shell.NavigatedCount);
+			Assert.Same(nextPage, shell.CurrentPage);
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+		}
+
+		class MissingStaticResourcePageFactory : RouteFactory
+		{
+			public override Element GetOrCreate() => new ContentPage().LoadFromXaml("""
+				<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+						xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+					<Label Text="test" Style="{StaticResource DefaultText}" />
+				</ContentPage>
+				""");
+			public override Element GetOrCreate(IServiceProvider services) => GetOrCreate();
 		}
 
 		[Fact]
@@ -135,7 +174,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.Items[0].Items[0].Items.Add(navigatingToShellContent);
 
 			bool executed = false;
-			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>();
+			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			ShellContent contentActiveBeforeCompletingDeferral = null;
 			shell.Navigating += (_, args) =>
@@ -167,7 +206,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.Items[0].Items[0].Items.Add(navigatingToShellContent);
 
 			bool executed = false;
-			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>();
+			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			ShellContent contentActiveBeforeCompletingDeferral = null;
 
@@ -240,7 +279,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				_token.Complete();
 			};
 
-			var source = new TaskCompletionSource<object>();
+			// Navigated is raised before Shell resets the implicit page routes. xUnit v3 has no async
+			// test synchronization context, so an inline continuation would let this test (and the
+			// next ones) run inside that callback and have their routes reset underneath them.
+			var source = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 			shell.Navigated += (_, args) =>
 			{
 				source.SetResult(true);

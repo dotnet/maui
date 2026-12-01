@@ -12,11 +12,46 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
 | _MauiBindingInterceptorsSupport | Microsoft.Maui.RuntimeFeature.AreBindingInterceptorsSupported | When disabled, MAUI won't intercept any calls to `SetBinding` methods and try to compile them. Enabled by default. |
-| MauiEnableXamlCBindingWithSourceCompilation | Microsoft.Maui.RuntimeFeature.XamlCBindingWithSourceCompilationEnabled | When enabled, MAUI will compile all bindings, including those where the `Source` property is used. |
-| MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime and XamlC XAML inflators |
+| MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime XAML inflation |
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostics for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables visual-tree, binding, and native element diagnostics. Enabled by default in unoptimized builds; honors EnableDiagnostics when set |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
+| MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
+| UseMaterial3 | Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled | Enables Android Material 3 handlers. Defaults to `false`; NativeAOT and full-trim builds fix the default at build time so inactive handlers can be removed. |
+| MauiImageDownsamplingEnabled | Microsoft.Maui.RuntimeFeature.IsImageDownsamplingEnabled | When enabled (the default), on iOS and Mac Catalyst large images shown by an `Image` are decoded at the size they are displayed at, which uses much less memory. Images are decoded again (from the cache) when their view grows. Stream images and images with caching disabled cannot be read again, so they are only decoded smaller when the `Image` has an explicit `WidthRequest` and `HeightRequest`, and keep that resolution if the size later grows. Set to `false` to always decode images at their full size, for example when they are zoomed in. (Android already decodes images at the size of the view.) |
+
+## MauiEnableHotReload
+
+Hot Reload is a development-only feature. `MauiEnableHotReload=false` disables both
+legacy Hot Reload and incremental XAML Hot Reload, including when
+`EnableMauiIncrementalHotReload=true`. With trimming enabled, the corresponding
+runtime paths can be removed. Untrimmed Release builds disable the hooks but still
+contain the library IL. Debug builds retain Hot Reload by default; setting
+`EnableMauiIncrementalHotReload=false` alone still allows legacy Hot Reload.
+
+An untrimmed, non-AOT optimized build can explicitly opt back in with
+`MauiEnableHotReload=true` for a development scenario. Hot Reload still requires
+runtime metadata-update support; it is not supported with NativeAOT.
+
+Defaults are resolved after `Directory.Build.targets` so overrides there (including
+`Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
+
+## UseMaterial3
+
+Material 3 handlers are Android-specific. Set `<UseMaterial3>true</UseMaterial3>` in
+the app project to enable them, or `false` to use the default handlers.
+
+For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), an unset
+`UseMaterial3` resolves to `false` at build time, matching the runtime default.
+An explicit `true` or `false` is preserved. The selected value lets the trimmer or
+AOT compiler remove the inactive handler paths; changing the AppContext switch
+or runtime configuration after publishing cannot restore those paths. Select
+Material 3 with the MSBuild property before publishing.
+
+Other builds leave the switch unspecified when `UseMaterial3` is unset, preserving
+runtime configuration and `AppContext.SetSwitch` support (set the switch before
+handlers are created). The build property is accepted on all target frameworks,
+but Material 3 handler selection only affects Android.
 
 ## Runtime settings
 
@@ -41,7 +76,6 @@ Controls how XAML files are processed and compiled. Starting with .NET 11, the d
 **Available Values:**
 - `SourceGen` (default) - XAML is compiled to C# at build time using a source generator. This provides the best performance and debugging experience, including full XAML Hot Reload support.
 - `Runtime` - XAML is inflated at runtime. This has negative performance impact and is deprecated.
-- `XamlC` - XAML is compiled using the XamlC IL weaver after compilation. This prevents some debugging capabilities like XAML Hot Reload and is deprecated.
 
 **Example:**
 ```xml
@@ -67,7 +101,10 @@ You can override the inflator for individual XAML files using item metadata:
 - The `[XamlCompilation]` attribute is deprecated (produces warning) but still functional.
 
 **Changes in .NET 12:**
-- The `[XamlCompilation]` attribute will be obsolete with `error: true` and becomes a no-op. Use MSBuild properties or item metadata instead.
+- XamlC, its IL weaver, and its post-compilation validation pass are removed. Setting `MauiXamlInflator` or per-file `Inflator` metadata to `XamlC` (including in a list of inflators) fails with `MAUI1004`.
+- Remove `MauiXamlInflator=XamlC` and `Inflator="XamlC"` overrides to use SourceGen. Explicit `Inflator="Runtime"` continues to embed and load XAML at runtime, without XamlC validation.
+- The `[XamlCompilation]` attribute and `XamlCompilationOptions` remain for compatibility, but no longer select compilation behavior. In .NET 12 they are obsolete with `error: true`. Use MSBuild properties or item metadata instead.
+- XamlC-only build properties such as `MauiXamlCValidateOnly`, `_MauiForceXamlCForDebug`, and `MauiKeepXamlResources` no longer have an effect.
 
 ### Source-generated XAML line information
 
@@ -102,7 +139,9 @@ When this feature is disabled, any value set to [`SearchHandler.DisplayMemberNam
 
 For `partial` classes, the Controls source generator turns `[QueryProperty(...)]` attributes into an explicit implementation of `IQueryAttributable` at build time. The generated code sets the properties and converts the values without reflection.
 
-Classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail when their query properties are applied. The generator also skips classes with a handwritten `IQueryAttributable` implementation: remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. Existing implementations must also implement the new `ApplyQueryProperties` method.
+In .NET 12, classes that aren't `partial`, including subclasses that inherit `[QueryProperty]` attributes, or that the generator can't handle (for example properties with `init` setters or ambiguous property names), fail the build with the `MAUI1200` error. There is no runtime assignment or validation fallback. When adding `partial` to editable declarations is sufficient, the IDE offers a "Make type partial" code fix (including Fix All) that adds it to every declaration of the class and its containing types, across files.
+
+The generator also skips classes with a handwritten `IQueryAttributable` implementation. Remove their `[QueryProperty]` attributes and handle the properties in the existing implementation instead. This is a .NET 12 breaking change for precompiled libraries and other referenced binaries that relied on runtime reflection: rebuild them as partial with the .NET MAUI 12 source generator enabled, or remove the attributes and handle the values in `IQueryAttributable.ApplyQueryAttributes`. The source generator does not inspect referenced types, and .NET MAUI does not retry or recover query-property generation at runtime.
 
 The `MAUI1201` analyzer warning reports classes that combine `[QueryProperty]` attributes with a handwritten `IQueryAttributable` implementation, including inherited implementations and attributes. The source generator skips these classes; handle their query properties manually or remove the interface implementation to use generated setters. Implementations emitted by the Controls source generator do not trigger this warning.
 
@@ -120,11 +159,11 @@ _Note: Prefer using the `TypeConverterAttribute` as it can help the trimmer achi
 
 When enabled, MAUI will enable a source generator which will identify calls to the `SetBinding<TSource, TProperty>(this BindableObject target, BindableProperty property, Func<TSource, TProperty> getter, ...)` methods and generate optimized bindings based on the lambda expression passed as the `getter` parameter.
 
+The BindingSourceGen assembly is still loaded as a dependency of the Controls source generator when this feature is disabled, but it emits no binding interceptor implementations.
+
 This feature is a counterpart of [XAML Compiled bindings](https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings).
 
 It is necessary to use this feature instead of the string-based bindings in NativeAOT apps and in apps with full trimming enabled.
-
-## MauiEnableXamlCBindingWithSourceCompilation
 
 ### Example use-case
 
@@ -146,16 +185,9 @@ Compiled binding in XAML:
 <Label Text="{Binding Customer.Name}" x:DataType="local:PageViewModel" />
 ```
 
-XamlC skipped compilation of bindings with the `Source` property set to any value in previous releases. Some bindings might start producing build errors or start failing at runtime after this feature is enabled. After enabling this feature, make sure all bindings have the right `x:DataType` so they are compiled correctly. For bindings which should not be compiled, clear the data type like this:
-```
-{Binding MyProperty, Source={x:Reference MyTarget}, x:DataType={x:Null}}
-```
-
-This feature is disabled by default, unless `TrimMode=true` or `PublishAot=true`. For fully trimmed and NativeAOT apps, the feature is enabled.
-
 ## MauiNamescopesSupported
 
-With (upcoming) sourcegen XAML inflation, the xaml infrastructure no longer need Namescopes. Some apps that want to keep XamlC or Runtime inflation, use FindByName in code, or have MarkupExtensions depending on `IReferenceProvider` will want to turn this back on.
+With source-generated XAML inflation, the XAML infrastructure no longer needs Namescopes. Apps that use Runtime inflation, use FindByName in code, or have MarkupExtensions depending on `IReferenceProvider` will want to turn this back on.
 
 Having this off reduce method body size, making them faster to JIT, and release the pressure on the GC as there are way less allocations.
 

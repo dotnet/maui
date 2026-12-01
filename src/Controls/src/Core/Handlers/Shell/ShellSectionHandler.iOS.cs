@@ -1727,6 +1727,9 @@ namespace Microsoft.Maui.Controls.Handlers
                 });
             }
 
+            [System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
+            [System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
+            [System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
             public override void TraitCollectionDidChange(UITraitCollection? previousTraitCollection)
             {
                 base.TraitCollectionDidChange(previousTraitCollection);
@@ -1908,7 +1911,7 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             if (moreNavigationController.Delegate is ShellItemHandler.MoreNavigationDelegate { RunsPageTransition: true }
                 && moreNavigationController.GetTransitionCoordinator() is { } coordinator
-                && coordinator.AnimateAlongsideTransition(null!, _ => complete()))
+                && coordinator.AnimateAlongsideTransition(_ => { }, _ => complete()))
             {
                 return;
             }

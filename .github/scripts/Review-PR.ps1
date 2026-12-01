@@ -96,6 +96,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'shared/XunitMtp.ps1')
+. (Join-Path $PSScriptRoot 'shared/Test-MauiBuildTasksReady.ps1')
 
 if ($LogFile) {
     # When running with -Phase, each phase is a separate process writing to the same log.
@@ -1972,8 +1974,9 @@ if ($risksData -and ($risksData.result -eq 'REVERT' -or $risksData.result -eq 'O
                     { $_ -eq 'UnitTest' -or $_ -eq 'XamlUnitTest' } {
                         if ($t.ProjectPath) {
                             $resolvedProj = Join-Path $RepoRoot $t.ProjectPath
-                            Write-Host "    🧪 Running: dotnet test $($t.ProjectPath) --filter `"$($t.Filter)`"" -ForegroundColor Cyan
-                            $testOutput = Invoke-WithoutGhTokens { dotnet test $resolvedProj --filter $t.Filter --logger "console;verbosity=minimal" 2>&1 }
+                            $testArguments = @(Get-XunitTestArguments -RepoRoot $RepoRoot -ProjectPath $resolvedProj -Filter $t.Filter)
+                            Write-Host "    🧪 Running: dotnet $($testArguments -join ' ')" -ForegroundColor Cyan
+                            $testOutput = Invoke-WithoutGhTokens { & dotnet @testArguments 2>&1 }
                             $testExitCode = $LASTEXITCODE
                             $testOutput | Select-Object -Last 20 | ForEach-Object { Write-Host "    $_" }
                         } else {
@@ -2720,9 +2723,7 @@ try {
     if (Test-Path -LiteralPath $rawBuildTasks) {
         try {
             Copy-Item -LiteralPath $rawBuildTasks -Destination $candidateBuildTasks -Recurse -Force -ErrorAction Stop
-            $prPlusBuildTasksReady =
-                (Test-Path -LiteralPath (Join-Path $candidateBuildTasks 'Microsoft.Maui.Controls.Build.Tasks.dll')) -and
-                (Test-Path -LiteralPath (Join-Path $candidateBuildTasks 'Microsoft.Maui.Resizetizer.dll'))
+            $prPlusBuildTasksReady = Test-MauiBuildTasksReady -BuildTasksPath $candidateBuildTasks -RepoRoot $prPlusSandboxRoot
         } catch {
             Write-Host "  ⚠️ Could not seed candidate .buildtasks; candidate setup must rebuild them if needed: $($_.Exception.Message)" -ForegroundColor Yellow
         }

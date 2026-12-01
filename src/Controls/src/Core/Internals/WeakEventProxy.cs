@@ -4,10 +4,7 @@ using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
 
-// NOTE: warning disabled for netstandard projects
-#pragma warning disable 0436
 using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute;
-#pragma warning restore 0436
 
 namespace Microsoft.Maui.Controls
 {
@@ -50,12 +47,13 @@ namespace Microsoft.Maui.Controls
 
 		public virtual void Subscribe(TSource source, TEventHandler handler)
 		{
-			_source = new WeakReference<TSource>(source);
-			_handler = new WeakReference<TEventHandler>(handler);
+			WeakReferenceExtensions.SetWeakTarget(ref _source, source);
+			WeakReferenceExtensions.SetWeakTarget(ref _handler, handler);
 		}
 
 		public virtual void Unsubscribe()
 		{
+			// This can run from an owner's finalizer after the weak-reference handles have been finalized.
 			_source = null;
 			_handler = null;
 		}
@@ -202,6 +200,21 @@ namespace Microsoft.Maui.Controls
 
 			base.Unsubscribe();
 		}
+	}
+
+	/// <summary>
+	/// A <see cref="WeakNotifyPropertyChangedProxy"/> that also tracks how many times the same source was subscribed.
+	/// Keeping the count on the proxy lets callers use a reference-typed dictionary value instead of a
+	/// value tuple, which avoids a separate generic instantiation under Native AOT.
+	/// </summary>
+	sealed class RefCountedNotifyPropertyChangedProxy : WeakNotifyPropertyChangedProxy
+	{
+		public RefCountedNotifyPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+			: base(source, handler)
+		{
+		}
+
+		public int Count { get; set; } = 1;
 	}
 
 	/// <summary>

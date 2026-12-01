@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -7,6 +8,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public partial class ShellRouteTemplatesTests : ShellTestBase
 	{
+		[Theory]
+		[InlineData("{sku}", "sku")]
+		[InlineData("{*path}", "path")]
+		[InlineData("{id:int}", "id")]
+		[InlineData("{id=5}", "id")]
+		[InlineData("{id?}", "id")]
+		[InlineData("{id:int=5}", "id")]
+		[InlineData("{*}", null)]
+		[InlineData("{?}", null)]
+		[InlineData("{:int}", null)]
+		[InlineData("product-{sku}", "sku")]
+		[InlineData("product-{sku:alpha}-x", "sku")]
+		[InlineData("p{id=1}", "id")]
+		[InlineData("p{:x}", null)]
+		[InlineData("p{}", null)]
+		[InlineData("p}{x", null)]
+		[InlineData("plain", null)]
+		[InlineData("", null)]
+		[InlineData(null, null)]
+		public void GetSegmentParameterName(string segment, string expected)
+		{
+			Assert.Equal(expected, RouteTemplate.GetSegmentParameterName(segment));
+		}
+
 		[QueryProperty(nameof(Sku), "sku")]
 		public partial class ProductPage : ContentPage
 		{
@@ -237,8 +262,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				ReceivedQuery = new Dictionary<string, object>(query);
 			}
-
-			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) { }
 		}
 
 		[Fact]
@@ -638,14 +661,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(t);
 		}
 
-		[Fact]
-		public void SatisfiesConstraint_Int()
+		public static TheoryData<string> Cultures => new()
+		{
+			"en-US",
+			"cs-CZ",
+			"fr-FR",
+			"de-DE",
+			"tr-TR",
+			"ar-SA",
+			"th-TH",
+		};
+
+		static void WithCulture(string culture, Action action)
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			try
+			{
+				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+				action();
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+			}
+		}
+
+		[Theory]
+		[MemberData(nameof(Cultures))]
+		public void SatisfiesConstraint_Int(string culture) => WithCulture(culture, () =>
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("int", "42"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "abc"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "3.14"));
-		}
+		});
 
 		[Fact]
 		public void SatisfiesConstraint_Bool()
@@ -678,21 +727,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(RouteTemplate.SatisfiesConstraint("guid", ""));
 		}
 
-		[Fact]
-		public void SatisfiesConstraint_Long()
+		[Theory]
+		[MemberData(nameof(Cultures))]
+		public void SatisfiesConstraint_Long(string culture) => WithCulture(culture, () =>
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("long", "9999999999"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("long", "-1"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("long", "abc"));
-		}
+		});
 
-		[Fact]
-		public void SatisfiesConstraint_Double()
+		[Theory]
+		[MemberData(nameof(Cultures))]
+		public void SatisfiesConstraint_Double(string culture) => WithCulture(culture, () =>
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("double", "3.14"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("double", "-0.5"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("double", "not-a-number"));
-		}
+		});
 
 		// ===== Multi-param and combination tests =====
 

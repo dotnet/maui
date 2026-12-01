@@ -65,7 +65,7 @@ Two mechanisms drive the `Inputs`/`Outputs` up-to-date checks:
 |------|--------|-----------|
 | `mauifont.outputs` | Font processing (`ProcessMauiFonts`) | Output manifest |
 | `mauisplash.outputs` | Splash screen processing (`ProcessMauiSplashScreens`) | Output manifest |
-| `mauiimage.stamp` + `mauiimage.outputs` | Image resizing (`ResizetizeImages`) | Stamp + output manifest |
+| `mauiimage.outputs` + `mauiimage.stamp` | Image resizing (`ResizetizeImages`) | Build-state output manifest + downstream content stamp |
 | `mauimanifest.stamp` | Platform manifest generation | Stamp |
 
 Each processing target (except `mauimanifest.stamp`) has a companion `.inputs` file containing serialized metadata for change detection.
@@ -81,8 +81,12 @@ Each processing target (except `mauimanifest.stamp`) has a companion `.inputs` f
 Now if any generated file disappears, the read target invalidates the manifest, MSBuild sees
 the missing output, and re-runs *only* that target. The target does not re-stamp unchanged
 generated assets, so downstream consumers such as Android aapt2 avoid unnecessary work.
-`ProcessMauiFonts` / `ProcessMauiSplashScreens` use this pattern; `ResizetizeImages` keeps
-its legacy stamp alongside its own `mauiimage.outputs`.
+`ProcessMauiFonts` / `ProcessMauiSplashScreens` use this pattern; `ResizetizeImages` uses
+`mauiimage.outputs` as its sole MSBuild target output and `_ReadResizetizeImagesOutputs`
+invalidates that manifest when any listed generated file or the content stamp is missing.
+`mauiimage.stamp` remains a compatibility signal for Android consumers, but advances only when
+generated outputs, the output set, or cleanup changed the resource tree. A task run that generated
+nothing must not re-stamp unchanged images or downstream resource directories.
 
 ## Target Pipeline
 
