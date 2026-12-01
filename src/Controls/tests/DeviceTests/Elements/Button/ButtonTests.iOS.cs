@@ -197,6 +197,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ImageUpdateDoesNotReplayInheritedUnsetAlignment(bool clearAlignmentFirst)
+		{
+			var button = new Button { Text = "Initial title", ImageSource = "red.png" };
+			var handler = await CreateHandlerAsync<InheritedTextAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platform = handler.PlatformView;
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null);
+				if (clearAlignmentFirst)
+				{
+					button.HorizontalTextAlignment = TextAlignment.Center;
+					button.VerticalTextAlignment = TextAlignment.Center;
+					button.ClearValue(Button.HorizontalTextAlignmentProperty);
+					button.ClearValue(Button.VerticalTextAlignmentProperty);
+				}
+
+				platform.HorizontalAlignment = UIControlContentHorizontalAlignment.Trailing;
+				platform.VerticalAlignment = UIControlContentVerticalAlignment.Bottom;
+				button.ImageSource = null;
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is null);
+				Assert.Equal(UIControlContentHorizontalAlignment.Trailing, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+
+				button.ImageSource = "red.png";
+				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null);
+				Assert.Equal(UIControlContentHorizontalAlignment.Trailing, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+			});
+		}
+
 #if IOS && !MACCATALYST
 		[Fact]
 		public async Task NativeAlignmentIsNotRewrittenWhenUnset()

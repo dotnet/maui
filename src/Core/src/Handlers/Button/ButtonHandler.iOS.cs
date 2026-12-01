@@ -394,8 +394,14 @@ namespace Microsoft.Maui.Handlers
 				// Instead, the image is set internally and only applied to ImageView when the button is rendered.
 				// To ensure SizeThatFits is correct, and avoid race conditions, we have to force a layout.
 				button.LayoutIfNeeded();
-				Handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
-				Handler.UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
+				if (Handler is ButtonHandler handler && handler.VirtualView is { } view)
+				{
+					if (handler.OwnsHorizontalTextAlignment || view is IButtonTextAlignment { HasHorizontalTextAlignment: true })
+						handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
+					if (handler.VirtualView is { } current &&
+						(handler.OwnsVerticalTextAlignment || current is IButtonTextAlignment { HasVerticalTextAlignment: true }))
+						handler.UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
+				}
 			}
 		}
 	}

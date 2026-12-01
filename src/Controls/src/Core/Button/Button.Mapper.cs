@@ -7,7 +7,7 @@ using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
-	public partial class Button
+	public partial class Button : IButtonTextAlignment
 	{
 		// IButton does not include the ContentType property, so we map it here to handle Image Positioning
 		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
@@ -60,6 +60,9 @@ namespace Microsoft.Maui.Controls
 
 		bool HasTextAlignment(BindableProperty property) =>
 			!string.IsNullOrEmpty(Text) && IsSetExplicitly(property);
+
+		bool IButtonTextAlignment.HasHorizontalTextAlignment => HasTextAlignment(HorizontalTextAlignmentProperty);
+		bool IButtonTextAlignment.HasVerticalTextAlignment => HasTextAlignment(VerticalTextAlignmentProperty);
 
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 		static void UpdateTextAlignmentAfterTextChange(IButtonHandler handler, Button button)
