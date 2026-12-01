@@ -4,6 +4,8 @@ using Android.Graphics.Drawables;
 using Android.Views;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Content;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
 using AView = Android.Views.View;
 using AppCompatAlertDialog = AndroidX.AppCompat.App.AlertDialog;
 
@@ -15,6 +17,8 @@ namespace Microsoft.Maui.Platform
 		readonly Action _clearSelection;
 		readonly Action _refreshClearButton;
 		readonly PickerClearButtonClickListener _clickListener;
+		PickerClearAccessibilityCommand? _accessibilityCommand;
+		int _accessibilityActionId = AView.NoId;
 		Drawable? _drawable;
 		Drawable?[]? _originalDrawables;
 		IPicker? _picker;
@@ -65,6 +69,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_visible = visible;
+			UpdateAccessibilityAction(visible && picker.IsEnabled && _view.Enabled);
 			if (!visible || !picker.IsEnabled)
 				_trackingTouch = false;
 
@@ -99,10 +104,43 @@ namespace Microsoft.Maui.Platform
 
 		internal void ClearSelection()
 		{
-			if (_picker is not { IsEnabled: true } picker || !picker.ShouldShowClearButton())
-				return;
+			if (_picker is { IsEnabled: true } picker && picker.ShouldShowClearButton())
+				_clearSelection();
+		}
+
+		bool TryClearFromAccessibility()
+		{
+			if (!_visible ||
+				!_view.Enabled ||
+				_picker is not { IsEnabled: true } picker ||
+				!picker.ShouldShowClearButton())
+			{
+				return false;
+			}
 
 			_clearSelection();
+			return true;
+		}
+
+		void UpdateAccessibilityAction(bool available)
+		{
+			if (available == (_accessibilityActionId != AView.NoId))
+				return;
+
+			if (available)
+			{
+				var context = _view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
+				using var label = new Java.Lang.String(context.GetString(Resource.String.maui_picker_clear_selection));
+				_accessibilityActionId = ViewCompat.AddAccessibilityAction(
+					_view,
+					label,
+					_accessibilityCommand ??= new PickerClearAccessibilityCommand(this));
+			}
+			else
+			{
+				ViewCompat.RemoveAccessibilityAction(_view, _accessibilityActionId);
+				_accessibilityActionId = AView.NoId;
+			}
 		}
 
 		bool TryConsumeClearTouch(MotionEvent? motion)
@@ -184,6 +222,7 @@ namespace Microsoft.Maui.Platform
 				button.SetOnClickListener(null);
 			}
 			_dialog = null;
+			UpdateAccessibilityAction(false);
 			if (_visible)
 			{
 				_view.SetCompoundDrawablesRelative(
@@ -193,8 +232,17 @@ namespace Microsoft.Maui.Platform
 			_drawable?.Dispose();
 			_drawable = null;
 			_clickListener.Dispose();
+			_accessibilityCommand?.Dispose();
+			_accessibilityCommand = null;
 		}
 
+		sealed class PickerClearAccessibilityCommand(PickerClearButtonManager manager) : Java.Lang.Object, IAccessibilityViewCommand
+		{
+			readonly WeakReference<PickerClearButtonManager> _manager = new(manager);
+
+			public bool Perform(AView? view, AccessibilityViewCommandCommandArguments? arguments) =>
+				_manager.TryGetTarget(out var manager) && manager.TryClearFromAccessibility();
+		}
 	}
 
 	internal sealed class PickerClearButtonClickListener : Java.Lang.Object, AView.IOnClickListener

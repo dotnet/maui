@@ -6,12 +6,15 @@ using Android.Widget;
 using Android.Content;
 using Android.Views;
 using AndroidX.AppCompat.Widget;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -227,6 +230,65 @@ namespace Microsoft.Maui.DeviceTests
 					downTime = now;
 				using var motion = MotionEvent.Obtain(downTime, now, action, touchX, touchY, 0);
 				platformPicker.DispatchTouchEvent(motion);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearButtonIsExposedAsAccessibilityAction(bool material)
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 1, IsClearButtonVisible = true };
+			if (material)
+			{
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker,
+					handler => VerifyAction(picker, handler.PlatformView.Picker));
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<PickerHandler>(picker,
+					handler => VerifyAction(picker, handler.PlatformView));
+			}
+
+			static Task VerifyAction(Picker picker, AppCompatEditText platformPicker)
+			{
+				var context = platformPicker.Context!;
+				var label = context.GetString(context.Resources!.GetIdentifier("maui_picker_clear_selection", "string", context.PackageName));
+				var actionId = FindClearAction(platformPicker, label);
+				Assert.NotEqual(AView.NoId, actionId);
+				Assert.True(PerformAction(platformPicker, actionId));
+				Assert.Equal(-1, picker.SelectedIndex);
+				Assert.Null(picker.SelectedItem);
+				Assert.False(picker.IsOpen);
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+
+				picker.SelectedIndex = 0;
+				actionId = FindClearAction(platformPicker, label);
+				Assert.NotEqual(AView.NoId, actionId);
+				picker.IsEnabled = false;
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+				Assert.False(PerformAction(platformPicker, actionId));
+				picker.IsEnabled = true;
+				picker.IsClearButtonVisible = false;
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+				Assert.Equal(0, picker.SelectedIndex);
+				return Task.CompletedTask;
+			}
+
+			static bool PerformAction(AppCompatEditText platformPicker, int actionId) =>
+#pragma warning disable CS0618 // Invoke the advertised action through the native accessibility delegate bridge.
+				ViewCompat.PerformAccessibilityAction(platformPicker, actionId, null);
+#pragma warning restore CS0618
+
+			static int FindClearAction(AppCompatEditText platformPicker, string label)
+			{
+				using var info = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+				foreach (var action in info.ActionList)
+				{
+					if (action.Label?.ToString() == label)
+						return action.Id;
+				}
+				return AView.NoId;
 			}
 		}
 
