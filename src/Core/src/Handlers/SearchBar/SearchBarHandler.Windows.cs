@@ -171,8 +171,6 @@ namespace Microsoft.Maui.Handlers
 
 				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
 			}
-			else if (!showCancelButton)
-				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 		}
 
 		static void RestoreDeleteButtonEnabled(AutoSuggestBox platformView)
@@ -223,6 +221,17 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			SetQueryTextBox(PlatformView?.GetFirstDescendant<TextBox>());
+			RefreshClearButtonVisibility();
+		}
+
+		void RefreshClearButtonVisibility()
+		{
+			// New template parts have not received an already-false attached value.
+			if (((IViewHandler)this).VirtualView is ISearchBarClearButtonVisibility &&
+				PlatformView is { IsLoaded: true } platformView &&
+				!MauiTextBox.GetIsDeleteButtonEnabled(platformView))
+				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
@@ -262,7 +271,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			editor.LayoutUpdated -= OnQueryTemplateLayout;
-			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			RefreshClearButtonVisibility();
 		}
 
 		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e)
