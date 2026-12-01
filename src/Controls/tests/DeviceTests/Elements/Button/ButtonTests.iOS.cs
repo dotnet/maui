@@ -92,6 +92,27 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		class CustomizedConfiguredPaddingHandler : ConfiguredAlignmentButtonHandler
+		{
+			public CustomizedConfiguredPaddingHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(Button.Padding), (handler, button) =>
+				{
+					if (handler.PlatformView.Configuration is { } config)
+					{
+						config.ContentInsets = new NSDirectionalEdgeInsets(64, 64, 64, 64);
+						handler.PlatformView.Configuration = config;
+					}
+				});
+				return mapper;
+			}
+		}
+
 		class ImageGroupCustomizedAlignmentButtonHandler : ButtonHandler
 		{
 			public ImageGroupCustomizedAlignmentButtonHandler() : base(CreateMapper())
@@ -274,6 +295,38 @@ namespace Microsoft.Maui.DeviceTests
 				((ICrossPlatformLayout)button).CrossPlatformArrange(bounds);
 				Assert.Equal(NSDirectionalRectEdge.Top, platform.Configuration.ImagePlacement);
 				Assert.Equal(32d, (double)platform.Configuration.ImagePadding);
+			});
+		}
+
+		[Fact]
+		public async Task ConfiguredPaddingMapperCustomizationSurvivesArrange()
+		{
+			var button = new Button
+			{
+				Text = "Title",
+				Padding = new Thickness(40),
+				BorderWidth = 0,
+				HorizontalTextAlignment = TextAlignment.Start
+			};
+			var handler = await CreateHandlerAsync<CustomizedConfiguredPaddingHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layout = (ICrossPlatformLayout)button;
+				var bounds = new Rect(0, 0, 300, 180);
+				var customInsets = new NSDirectionalEdgeInsets(64, 64, 64, 64);
+				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+
+				var configuration = handler.PlatformView.Configuration;
+				configuration.ContentInsets = new NSDirectionalEdgeInsets(1, 2, 3, 4);
+				handler.PlatformView.Configuration = configuration;
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+
+				button.Padding = new Thickness(20);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
 			});
 		}
 
