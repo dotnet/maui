@@ -180,7 +180,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the changes)
 		public void NotifyDataSetChanged(bool itemsInserted = false)
 		{
-			Reload();
+			if (_dispatcher == null)
+				Reload();
+			else
+				// The child snapshot is current; rebuilding siblings would discard their queued changes.
+				_notifier.NotifyDataSetChanged(itemsInserted);
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)

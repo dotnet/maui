@@ -439,6 +439,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task QueuedChildResetPreservesFollowingSiblingInsertion()
+		{
+			var first = new ObservableCollection<string> { "a" };
+			var second = new ObservableCollection<string> { "b" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				using var observer = new RecordingObserver(recyclerView, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						first.Clear();
+						second.Add("x");
+						AssertItems(source, "a", "b");
+						Assert.Empty(observer.Events);
+					});
+					recyclerView.SetLayoutManager(manager);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new[] { "reset|b", "insert:1:1|b,x" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recyclerView);
+					Assert.NotNull(recyclerView.FindViewHolderForAdapterPosition(1));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("d")]
 		[InlineData("a")]
