@@ -2459,17 +2459,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, first.ListenerCount + second.ListenerCount);
 		}
 
+		[Theory, MemberData(nameof(Shapes))]
+		public void RefreshFromADiagnosticHandlerIsNotOverwritten(Shape shape) =>
+			AssertDiagnosticRefreshIsNotOverwritten(shape, TextProperty);
+
+		[Theory, MemberData(nameof(Shapes))]
+		public void RefreshFromADiagnosticHandlerIsNotOverwrittenOnATypedTarget(Shape shape) =>
+			AssertDiagnosticRefreshIsNotOverwritten(shape, TypedTextProperty);
+
 		// Observing the new object throws, and a handler of the diagnostic replaces it, which refreshes the binding. The
 		// apply that reported the diagnostic doesn't overwrite the refreshed value.
-		[Theory, MemberData(nameof(Shapes))]
-		public void RefreshFromADiagnosticHandlerIsNotOverwritten(Shape shape)
+		static void AssertDiagnosticRefreshIsNotOverwritten(Shape shape, BindableProperty property)
 		{
 			var first = new Node { Name = "first" };
 			var second = new Node { Name = "second" };
 			var third = new Node { Name = "third" };
 			var vm = new Node { Child = first };
 			var binding = ChildName(shape);
-			var bindable = Bind(binding, vm);
+			var bindable = new MockBindable();
+			binding.Mode = BindingMode.OneWay;
+			bindable.SetBinding(property, binding);
+			bindable.BindingContext = vm;
+			Assert.Equal("first", bindable.GetValue(property));
 			second.BeforeSubscribe = () =>
 			{
 				second.BeforeSubscribe = null;
@@ -2483,11 +2494,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 
 			Assert.Single(failures);
-			Assert.Equal("third", bindable.GetValue(TextProperty));
+			Assert.Equal("third", bindable.GetValue(property));
 			Assert.Equal(0, second.ListenerCount);
 			Assert.Equal(1, third.ListenerCount);
 			third.Name = "changed";
-			Assert.Equal("changed", bindable.GetValue(TextProperty));
+			Assert.Equal("changed", bindable.GetValue(property));
 		}
 
 		// Releasing the end of a shorter path invokes a remove accessor that restores the original child with a new leaf.
