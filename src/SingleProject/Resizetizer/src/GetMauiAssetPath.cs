@@ -50,7 +50,9 @@ namespace Microsoft.Maui.Resizetizer
 						: Normalize(link);
 					if (Path.IsPathRooted(path))
 					{
-						path = Path.GetFullPath(new AbsolutePath(path).Value);
+						// On Windows, rooted paths are not always fully qualified (\Assets\foo.mp3, C:foo.mp3),
+						// so resolve them through the task environment instead of constructing an AbsolutePath.
+						path = Path.GetFullPath(TaskEnvironment.GetAbsolutePath(path).Value);
 						var project = Normalize(item.GetMetadata("ProjectDirectory"));
 						if (!MakeRelative(project, ref path) && !MakeRelative(ProjectDirectory, ref path))
 						{
