@@ -632,6 +632,43 @@ $"""
 		Assert.Contains("TwoWay (default for Slider.Value)", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void BindingToSourceWithoutPublicSetter_ExternalPropertyDefaultIsUnknown()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:test="clr-namespace:Test"
+             xmlns:external="clr-namespace:External;assembly=ExternalControls"
+             x:Class="Test.TestPage" x:DataType="test:ViewModel">
+	<external:CustomView Text="{Binding ReadOnlyText}" />
+</ContentPage>
+""";
+		const string externalCode =
+"""
+using Microsoft.Maui.Controls;
+
+namespace External;
+
+public class CustomView : View
+{
+	public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(CustomView));
+	public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
+}
+""";
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var externalCompilation = CreateMauiCompilation("ExternalControls")
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(externalCode, cancellationToken: cancellationToken));
+		var compilation = CreateMauiCompilation()
+			.AddReferences(externalCompilation.ToMetadataReference())
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode, cancellationToken: cancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error || d.Id == "MAUIG2046");
+		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("CreateTypedBindingFrom_", StringComparison.Ordinal));
+	}
+
 	const string NotWritableSourceCode =
 """
 using Microsoft.Maui.Controls;

@@ -124,6 +124,10 @@ static class BindablePropertyDefaultBindingMode
 		if (field.DeclaringSyntaxReferences[0].GetSyntax(CancellationToken.None) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer })
 			return null;
 
+		// Compilation references can expose syntax that belongs to a different project.
+		if (!compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+			return null;
+
 		var operation = compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer, CancellationToken.None);
 		while (operation is IConversionOperation conversion)
 			operation = conversion.Operand;
