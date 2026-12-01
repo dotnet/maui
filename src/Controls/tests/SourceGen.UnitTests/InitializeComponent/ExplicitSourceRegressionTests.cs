@@ -49,15 +49,17 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("""new(static source => source, "class")""", generated, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void NumericPathKeepsBoxedIntegerKeyForObjectIndexer()
+	[Theory]
+	[InlineData("ObjectKeys")]
+	[InlineData("OverloadedKeys")]
+	public void NumericPathKeepsBoxedIntegerKeyForObjectIndexer(string type)
 	{
-		var generated = Generate("""
-<Entry x:DataType="local:ObjectKeys" Text="{Binding Path=[123], Mode=TwoWay}">
-	<Entry.BindingContext><local:ObjectKeys /></Entry.BindingContext>
+		var generated = Generate($$"""
+<Entry x:DataType="local:{{type}}" Text="{Binding Path=[123], Mode=TwoWay}">
+	<Entry.BindingContext><local:{{type}} /></Entry.BindingContext>
 </Entry>
 """);
-		Assert.Contains("TypedBinding<global::Test.ObjectKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"TypedBinding<global::Test.{type}, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("(source[123], true)", generated, StringComparison.Ordinal);
 		Assert.Contains("source[123] = value;", generated, StringComparison.Ordinal);
 	}
@@ -322,6 +324,12 @@ public class HiddenSettings : Settings
 
 public class ObjectKeys : ObjectKeysBase
 {
+}
+
+public class OverloadedKeys : Label
+{
+	public string this[object key] { get => "Object"; set { } }
+	public string this[string key] { get => "String"; set { } }
 }
 
 public class ObjectKeysBase : Label

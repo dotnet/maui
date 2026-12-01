@@ -465,6 +465,22 @@ internal struct CompiledBindingMarkup
 					// Try enum indexer before object: Dictionary<TEnum,TValue> also implements the non-generic
 					// IDictionary (object indexer), which would otherwise match first and generate incorrect code.
 					indexer ??= previousPartType
+					// Before string keys were quoted, C# resolved a numeric argument to the
+					// callable object overload even when discovery found the string indexer.
+					if (isNumericIndex && !_useStringObjectIndexerKeys
+						&& indexer?.Parameters[0].Type.SpecialType == SpecialType.System_String)
+					{
+						var context = _context;
+						indexer = previousPartType.GetAllProperties(_context).FirstOrDefault(property =>
+							property.IsIndexer && property.GetMethod is { IsStatic: false }
+							&& property.Parameters.Length == 1
+							&& property.Parameters[0].Type.SpecialType == SpecialType.System_Object
+							&& property.ExplicitInterfaceImplementations.IsEmpty
+							&& (previousPartType.TypeKind == TypeKind.Interface || property.ContainingType.TypeKind != TypeKind.Interface)
+							&& context.Compilation.IsSymbolAccessibleWithin(property.GetMethod, context.RootType, previousPartType))
+							?? indexer;
+					}
+
 						.GetAllProperties(indexerName, _context)
 						.FirstOrDefault(property =>
 							property.GetMethod != null
