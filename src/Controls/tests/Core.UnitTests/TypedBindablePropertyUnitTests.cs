@@ -452,6 +452,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(8, target.Value);
 		}
 
+		[Theory]
+		[InlineData(BindingMode.TwoWay)]
+		[InlineData(BindingMode.OneWayToSource)]
+		public void CompiledBindingWithConverterConvertsBackFromMatchingTypedTarget(BindingMode mode)
+		{
+			var source = new Source { Number = 4 };
+			var target = new Target { BindingContext = source };
+			var binding = NumberBinding(mode);
+			binding.Converter = new DoublingConverter();
+			target.SetBinding(Target.ValueProperty, binding);
+
+			target.Value = 10;
+
+			Assert.Equal(5, source.Number);
+		}
+
 		[Fact]
 		public void CompiledBindingWithFallbackUsesFallbackOnMatchingTypedTarget()
 		{
