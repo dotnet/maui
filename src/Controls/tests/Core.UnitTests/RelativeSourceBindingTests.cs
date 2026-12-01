@@ -603,6 +603,100 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(label2.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorBindingInTreeBuiltBottomUpFollowsReparenting(bool typed)
+		{
+			var label = new Label();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (ContentPage page) => page.Title, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(ContentPage.Title), source: source));
+
+			// As XAML builds trees: the label first, then each of its ancestors.
+			var inner = new Grid { label };
+			var middle = new Grid { inner };
+			var outer = new VerticalStackLayout { middle };
+			Assert.Null(label.Text);
+
+			var page1 = new ContentPage { Title = "Page 1", Content = outer };
+			Assert.Equal("Page 1", label.Text);
+
+			outer.Remove(middle);
+			Assert.Null(label.Text);
+
+			var page2 = new ContentPage { Title = "Page 2", Content = new Grid { middle } };
+			Assert.Equal("Page 2", label.Text);
+
+			// The chain still tracks the ancestors that were added to it.
+			page1.Title = "Changed";
+			page2.Title = "Page 2 changed";
+			Assert.Equal("Page 2 changed", label.Text);
+		}
+
+		[Fact]
+		public void AncestorBindingWithLevelInTreeBuiltBottomUp()
+		{
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, new Binding(nameof(StackLayout.StyleId), source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout), ancestorLevel: 2)));
+
+			var inner = new StackLayout { StyleId = "inner" };
+			inner.Add(label);
+			var grid = new Grid { inner };
+			Assert.Null(label.Text);
+
+			var outer = new StackLayout { StyleId = "outer" };
+			outer.Add(grid);
+			Assert.Equal("outer", label.Text);
+
+			var outermost = new StackLayout { StyleId = "outermost" };
+			outermost.Add(outer);
+			Assert.Equal("outer", label.Text);
+		}
+
+		[Fact]
+		public void AncestorBindingContextBindingInTreeBuiltBottomUp()
+		{
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, new Binding(nameof(PersonViewModel.Name), source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PersonViewModel))));
+
+			var grid = new Grid { new Grid { label } };
+			var stack = new StackLayout { grid };
+			Assert.Null(label.Text);
+
+			stack.BindingContext = new PersonViewModel { Name = "Person" };
+			Assert.Equal("Person", label.Text);
+		}
+
+		[Fact]
+		public void TemplatedParentBindingsInNestedTemplatesResolveToTheirTemplatedViews()
+		{
+			Label inOuterTemplate = null, presentedByInner = null, inInnerTemplate = null;
+			var innerTemplate = new ControlTemplate(() =>
+			{
+				inInnerTemplate = new Label();
+				inInnerTemplate.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
+				return new VerticalStackLayout { inInnerTemplate, new ContentPresenter() };
+			});
+			var outerTemplate = new ControlTemplate(() =>
+			{
+				inOuterTemplate = new Label();
+				inOuterTemplate.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
+				presentedByInner = new Label();
+				presentedByInner.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
+				var inner = new ContentView { StyleId = "inner", ControlTemplate = innerTemplate, Content = new Grid { presentedByInner } };
+				return new Grid { new VerticalStackLayout { inOuterTemplate, inner } };
+			});
+
+			var outer = new ContentView { StyleId = "outer", ControlTemplate = outerTemplate };
+
+			Assert.Equal("outer", inOuterTemplate.Text);
+			Assert.Equal("outer", presentedByInner.Text);
+			Assert.Equal("inner", inInnerTemplate.Text);
+		}
+
 		internal class PersonViewModel
 		{
 			public string Name { get; set; }
