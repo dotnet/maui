@@ -407,6 +407,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
+				// Position 0 is the new source's baseline, including when a CurrentItem
+				// listener starts an animation that has not updated Position before detach.
+				_lastSyncedPosition = 0;
 				scrollTarget = NotifyReset(CarouselView.PositionProperty, 0);
 
 				// PositionChanged runs before the mapper and can redirect the replacement.
@@ -444,12 +447,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						}
 					});
 				}
-
-				// A new items source means a fresh baseline. Reset the tracked position so the next
-				// re-attach treats a subsequent source swap as a reset (Position 0) rather than a
-				// detached position change. This keeps a new ItemsSource/ViewModel resetting to the
-				// first item, matching Android behavior.
-				_lastSyncedPosition = 0;
 
 				int NotifyReset(BindableProperty property, object value)
 				{

@@ -2098,6 +2098,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReattachPreservesCurrentItemRedirectFromReplacementPositionReset()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[4]));
+
+				bool redirected = false;
+				carousel.PositionChanged += (_, e) =>
+				{
+					if (!redirected && e.CurrentPosition == 0 && carousel.CurrentItem is null)
+					{
+						redirected = true;
+						carousel.CurrentItem = replacement[3];
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(replacement[3], carousel.CurrentItem);
+
+				var platformView = handler.PlatformView;
+				var parent = platformView.Superview;
+				Assert.NotNull(parent);
+				platformView.RemoveFromSuperview();
+				Assert.False(controller.InitialPositionSet);
+				parent.AddSubview(platformView);
+
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]));
+			});
+		}
+
 		// Reproduces https://github.com/dotnet/maui/issues/36602:
 		// While a CarouselView using CarouselViewHandler2 is detached (navigated away from),
 		// replacing its ItemsSource and setting a new CurrentItem must NOT be overridden by the
