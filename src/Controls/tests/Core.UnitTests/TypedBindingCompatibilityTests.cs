@@ -1145,6 +1145,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, vm.HandlerCount);
 		});
 
+		[Theory]
+		[InlineData(Shape.Legacy, false)]
+		[InlineData(Shape.Legacy, true)]
+		[InlineData(Shape.Subscriber, false)]
+		[InlineData(Shape.Subscriber, true)]
+		public Task BindingMovedAfterCompactionDoesNotReceiveOldNotification(Shape shape, bool returnToSource) => DispatcherTest.Run(() =>
+		{
+			// A fresh thread fills the four-slot shared list before the next join compacts it.
+			var source = new Node { Name = "before" };
+			var destination = new Node { Name = "destination" };
+			var movedGets = 0;
+			var move = false;
+			MockBindable moved = new();
+			MockBindable? added = null;
+			var own = Bind(NodeName(shape), source);
+			var first = Bind(NodeName(shape, () =>
+			{
+				if (!move)
+					return;
+
+				move = false;
+				added = Bind(NodeName(shape), source);
+				moved.BindingContext = destination;
+				if (returnToSource)
+					moved.BindingContext = source;
+			}), source);
+			var removed1 = Bind(NodeName(shape), source);
+			var removed2 = Bind(NodeName(shape), source);
+			moved.SetBinding(TextProperty, NodeName(shape, () => movedGets++));
+			moved.BindingContext = source;
+			removed1.RemoveBinding(TextProperty);
+			removed2.RemoveBinding(TextProperty);
+			Assert.Equal(2, source.ListenerCount);
+			Assert.Equal(1, movedGets);
+
+			move = true;
+			source.Name = "changed";
+
+			Assert.NotNull(added);
+			// Returning may install another handler; the first binding keeps the old shared handler attached.
+			if (!returnToSource)
+				Assert.Equal(2, source.ListenerCount);
+			Assert.Equal((returnToSource ? 3 : 2, returnToSource ? "changed" : "destination"), (movedGets, moved.GetValue(TextProperty)));
+
+			(returnToSource ? source : destination).Name = "next";
+			Assert.Equal((returnToSource ? 4 : 3, "next"), (movedGets, moved.GetValue(TextProperty)));
+			foreach (var target in new[] { own, first, moved, added })
+				target.RemoveBinding(TextProperty);
+			Assert.Equal((0, 0), (source.ListenerCount, destination.ListenerCount));
+		});
+
 		[Theory, MemberData(nameof(Shapes))]
 		public void BindingAddedBeforeSharedHandlerStartsCanReceiveCurrentNotification(Shape shape)
 		{

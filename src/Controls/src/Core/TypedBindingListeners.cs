@@ -457,6 +457,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			// The shared subscription that the listener is in, or whose removal threw.
 			SharedSubscription? _shared;
+			long _sharedGeneration;
 			EventHandler? _bindingContextChanged;
 			byte _state;
 			byte _mode;
@@ -480,6 +481,11 @@ namespace Microsoft.Maui.Controls.Internals
 
 			// The position of the listener in the list of its shared subscription.
 			public int Slot { get; set; }
+
+			public long SharedGeneration => Volatile.Read(ref _sharedGeneration);
+
+			// Old snapshots can still contain this listener after its current slot is removed.
+			public void InvalidateSharedSlot() => Interlocked.Increment(ref _sharedGeneration);
 
 			// Another listener of the object registered a handler, which the listener shares when it observes an object again.
 			public void ShareNextTime()
@@ -595,10 +601,18 @@ namespace Microsoft.Maui.Controls.Internals
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			public void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
 			{
-				var propertyName = e.PropertyName;
-				if (string.IsNullOrEmpty(propertyName) || string.Equals(propertyName, PropertyName, StringComparison.Ordinal))
+				if (MatchesProperty(e.PropertyName))
 					OnChanged(sender);
 			}
+
+			public void OnSharedPropertyChanged(object? sender, PropertyChangedEventArgs e, long generation)
+			{
+				if (MatchesProperty(e.PropertyName) && generation == SharedGeneration)
+					OnChanged(sender);
+			}
+
+			bool MatchesProperty(string? propertyName) =>
+				string.IsNullOrEmpty(propertyName) || string.Equals(propertyName, PropertyName, StringComparison.Ordinal);
 
 			void OnBindingContextChanged(object? sender, EventArgs e) => OnChanged(sender);
 
@@ -689,8 +703,15 @@ namespace Microsoft.Maui.Controls.Internals
 			// that was replaced no longer grows, so a notification reads a consistent list and count.
 			sealed class ListenerList(int length)
 			{
-				public readonly Listener?[] Items = new Listener?[length];
+				public readonly ListenerSlot[] Items = new ListenerSlot[length];
 				public int Count;
+			}
+
+			// While the registration is live a slot is appended once; removal only clears its reference.
+			struct ListenerSlot(Listener listener, long generation)
+			{
+				public Listener? Listener = listener;
+				public readonly long Generation = generation;
 			}
 
 			// An event may still hold a snapshot of a removed delegate. A distinct target identifies each registration
@@ -766,9 +787,10 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					var slot = listener.Slot;
 					var list = _list;
-					if ((uint)slot < (uint)list.Count && ReferenceEquals(list.Items[slot], listener))
+					if ((uint)slot < (uint)list.Count && ReferenceEquals(list.Items[slot].Listener, listener))
 					{
-						list.Items[slot] = null;
+						listener.InvalidateSharedSlot();
+						Volatile.Write(ref list.Items[slot].Listener, null);
 						_live--;
 					}
 
@@ -807,7 +829,7 @@ namespace Microsoft.Maui.Controls.Internals
 				WasShared = wasShared;
 				listener.Enter(this, _source);
 				listener.Slot = 0;
-				_list.Items[0] = listener;
+				_list.Items[0] = new(listener, listener.SharedGeneration);
 				_list.Count = 1;
 				_live = 1;
 				var registration = new Registration(this);
@@ -857,9 +879,9 @@ namespace Microsoft.Maui.Controls.Internals
 					count = 0;
 					foreach (var entry in list.Items)
 					{
-						if (entry is not null)
+						if (entry.Listener is { } member)
 						{
-							entry.Slot = count;
+							member.Slot = count;
 							copy.Items[count++] = entry;
 						}
 					}
@@ -867,7 +889,7 @@ namespace Microsoft.Maui.Controls.Internals
 					// The listener joins the copy before it is published. A notification that started with the previous list
 					// keeps reading it, so it doesn't reach the listener.
 					listener.Slot = count;
-					copy.Items[count] = listener;
+					copy.Items[count] = new(listener, listener.SharedGeneration);
 					copy.Count = count + 1;
 					Volatile.Write(ref _list, copy);
 					_live++;
@@ -875,7 +897,7 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 
 				listener.Slot = count;
-				list.Items[count] = listener;
+				list.Items[count] = new(listener, listener.SharedGeneration);
 				Volatile.Write(ref list.Count, count + 1);
 				_live++;
 			}
@@ -894,12 +916,14 @@ namespace Microsoft.Maui.Controls.Internals
 				var listeners = list.Items;
 				for (var i = 0; i < count; i++)
 				{
-					if (listeners[i] is { } listener)
+					ref var slot = ref listeners[i];
+					if (Volatile.Read(ref slot.Listener) is { } listener)
 					{
+						var generation = slot.Generation;
 						if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
 							return;
 
-						listener.OnPropertyChanged(sender, e);
+						listener.OnSharedPropertyChanged(sender, e, generation);
 					}
 				}
 			}
