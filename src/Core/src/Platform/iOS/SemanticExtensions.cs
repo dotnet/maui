@@ -62,8 +62,6 @@ namespace Microsoft.Maui.Platform
 		internal static ContentRoleRefreshBatch? BeginContentRoleRefresh() =>
 			s_contentRoleRefreshBatch is null ? s_contentRoleRefreshBatch = new() : null;
 
-		internal static void VisibilityChanged(UIView platformView) => RefreshAncestorContentRoles(platformView);
-
 		internal sealed class ContentRoleRefreshBatch : IDisposable
 		{
 			HashSet<UIView>? _visited;

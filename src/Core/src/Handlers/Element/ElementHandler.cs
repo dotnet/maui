@@ -170,11 +170,14 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (this is IViewHandler roleHandler && (property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
+			if (this is IViewHandler roleHandler && (property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
 				|| (property == nameof(IContentView.Content) && this is ContentViewHandler)))
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				Platform.SemanticExtensions.ContentChanged(roleHandler);
+				if (property == nameof(IView.Visibility))
+					RefreshAncestorContentRoles();
+				else
+					Platform.SemanticExtensions.ContentChanged(roleHandler);
 				return;
 			}
 #endif

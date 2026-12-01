@@ -344,7 +344,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		});
 	}
 
-
 	[Fact]
 	public async Task AncestorRoleUsesFinalMappedExclusion()
 	{
@@ -376,6 +375,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
 			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName,
 				(handler, _) => handler.PlatformView.AccessibilityElementsHidden = false);
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task ExplicitVisibilityRemapRefreshesAncestorFromFinalState()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<VisibilityOverrideButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			buttonHandler.HideWhenMapped = true;
+			buttonHandler.UpdateValue(nameof(IView.Visibility));
+			Assert.True(buttonHandler.PlatformView.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class VisibilityOverrideButtonHandler : ButtonHandler
+	{
+		public bool HideWhenMapped { get; set; }
+
+		public VisibilityOverrideButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Visibility),
+				(handler, _) => handler.PlatformView.Hidden = ((VisibilityOverrideButtonHandler)handler).HideWhenMapped);
 			return mapper;
 		}
 	}
