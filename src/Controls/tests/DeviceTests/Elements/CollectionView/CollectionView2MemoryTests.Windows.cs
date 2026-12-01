@@ -237,6 +237,62 @@ public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
 	}
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task ReplacingSourceOrTemplateReleasesRowsInCustomNativeItemsView(bool replaceTemplate, bool useNullIntermediate)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CustomNativeItemsViewHandler>();
+			handlers.AddHandler<Grid, DisconnectTrackingLayoutHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 200,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<CustomNativeItemsViewHandler>(collectionView, async handler =>
+		{
+			Assert.IsType<Microsoft.UI.Xaml.Controls.ItemsView>(handler.PlatformView);
+			ElementWrapper oldWrapper = null;
+			await AssertEventually(() => (oldWrapper = handler.PlatformView.GetChildren<ElementWrapper>()
+				.FirstOrDefault(wrapper => wrapper?.Content is not null && wrapper.VirtualView is Grid)) is not null);
+			var oldView = Assert.IsType<Grid>(oldWrapper.VirtualView);
+			var oldHandler = Assert.IsType<DisconnectTrackingLayoutHandler>(oldView.Handler);
+			oldHandler.ItemWrapper = oldWrapper;
+
+			if (replaceTemplate)
+			{
+				if (useNullIntermediate)
+					collectionView.ItemTemplate = null;
+				collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
+			}
+			else
+			{
+				if (useNullIntermediate)
+					collectionView.ItemsSource = null;
+				collectionView.ItemsSource = new[] { "Replacement item" };
+			}
+
+			Assert.Equal(false, oldHandler.HadContentDuringDisconnect);
+			Assert.Null(oldWrapper.Content);
+			Assert.Null(oldWrapper.VirtualView);
+			Assert.Null(oldView.Handler);
+			Assert.DoesNotContain(oldView, collectionView.LogicalChildrenInternal);
+			await AssertEventually(() => handler.PlatformView.GetChildren<ElementWrapper>().Any(wrapper =>
+				wrapper?.Content is not null && (replaceTemplate
+					? wrapper.VirtualView is Label { BindingContext: "Original item" }
+					: wrapper.VirtualView is Grid { BindingContext: "Replacement item" })));
+		});
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public async Task ReplacingItemsSourcePreservesHeaderCollectionRows(bool clearSourceFirst)
@@ -292,6 +348,12 @@ public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
 		static ElementWrapper GetFirstRow(CollectionViewHandler2 handler) =>
 			((MauiItemsView)handler.PlatformView).ItemsRepeaterControl?.TryGetElement(0) is
 				Microsoft.UI.Xaml.Controls.ItemContainer { Child: ElementWrapper wrapper } ? wrapper : null;
+	}
+
+	sealed class CustomNativeItemsViewHandler : CollectionViewHandler2
+	{
+		protected override Microsoft.UI.Xaml.Controls.ItemsView CreatePlatformView() =>
+			new() { Layout = new Microsoft.UI.Xaml.Controls.StackLayout() };
 	}
 
 	sealed class DisconnectTrackingLayoutHandler : LayoutHandler

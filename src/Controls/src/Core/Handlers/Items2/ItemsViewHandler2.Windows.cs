@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WScrollPresenter = Microsoft.UI.Xaml.Controls.Primitives.ScrollPresenter;
@@ -516,12 +517,17 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// Search only the outer repeater; the header, footer, and empty view can host nested CollectionViews.
-			if (PlatformView is MauiItemsView { ItemsRepeaterControl: { } repeater })
+			var itemsView = PlatformView;
+			DependencyObject? itemsHost = itemsView is MauiItemsView mauiItemsView
+				? mauiItemsView.ItemsRepeaterControl
+				: itemsView;
+
+			if (itemsHost is not null)
 			{
-				foreach (var itemContainer in repeater.GetChildren<ItemContainer>())
+				foreach (var itemContainer in itemsHost.GetChildren<ItemContainer>())
 				{
-					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
+						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
 					{
 						wrapper.ReleaseContent();
 						mauiView.DisconnectHandlers();
@@ -539,6 +545,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 			}
 		}
+	}
+
+	static bool IsOwnedByItemsView(ItemContainer container, WItemsView itemsView)
+	{
+		// A custom template can host another ItemsView alongside its own repeater.
+		for (var parent = VisualTreeHelper.GetParent(container); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is WItemsView owner)
+				return ReferenceEquals(owner, itemsView);
+		}
+
+		return false;
 	}
 
 	void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
