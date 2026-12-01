@@ -108,8 +108,13 @@ namespace Microsoft.Maui.Platform
 
 		void ApplyImplicitComboBoxStyle(Style style)
 		{
-			_appliedImplicitComboBoxStyle = style;
-			Style = style;
+			// Apply a framework-owned wrapper rather than the resource instance itself: an app that
+			// later assigns that same resource Style explicitly is then still recognized as explicit.
+			if (!ReferenceEquals(_appliedImplicitComboBoxStyle?.BasedOn, style))
+				_appliedImplicitComboBoxStyle = new Style(typeof(ComboBox)) { BasedOn = style };
+
+			if (!ReferenceEquals(ReadLocalValue(StyleProperty), _appliedImplicitComboBoxStyle))
+				Style = _appliedImplicitComboBoxStyle;
 		}
 
 		internal void DisconnectClearButtons()
