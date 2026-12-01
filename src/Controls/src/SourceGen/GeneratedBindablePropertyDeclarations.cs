@@ -462,7 +462,8 @@ sealed class GeneratedBindablePropertyContract
 
 		if (constant.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } && constant.Value is not null)
 		{
-			var index = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
+			// Decimal can represent every signed and unsigned enum value without overflow.
+			var index = Convert.ToDecimal(constant.Value, CultureInfo.InvariantCulture);
 			if (index >= 0 && index < AccessibilityValues.Length && TryNormalizeAccessibility(AccessibilityValues[(int)index], out var mapped))
 				return mapped;
 
