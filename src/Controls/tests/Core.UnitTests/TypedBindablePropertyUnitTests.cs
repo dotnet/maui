@@ -212,9 +212,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(source.Value, definition.GetValue(property));
 		}
 
-		class GridLengthSource
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public void ClearingLocalGridLengthRestoresOriginalBindingBox(bool column, bool refreshWhileHidden)
+		{
+			BindableObject definition = column ? new ColumnDefinition() : new RowDefinition();
+			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
+			var source = new GridLengthSource { Value = new GridLength(double.PositiveInfinity) };
+			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: source));
+			Assert.Same(source.Value, definition.GetValue(property));
+			definition.SetValue(property, new GridLength(20));
+			Assert.Equal(20d, ((GridLength)definition.GetValue(property)).Value);
+			if (refreshWhileHidden)
+			{
+				source.Value = new GridLength(double.PositiveInfinity);
+				source.NotifyValueChanged();
+				Assert.Equal(20d, ((GridLength)definition.GetValue(property)).Value);
+			}
+
+			int changing = 0, changed = 0, sizeChanged = 0;
+			definition.PropertyChanging += (_, e) => { if (e.PropertyName == property.PropertyName) changing++; };
+			definition.PropertyChanged += (_, e) => { if (e.PropertyName == property.PropertyName) changed++; };
+			((IDefinition)definition).SizeChanged += (_, _) => sizeChanged++;
+
+			definition.ClearValue(property);
+			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
+
+			source.NotifyValueChanged();
+			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
+
+			// A distinct box should still notify, proving the binding actually refreshed.
+			source.Value = new GridLength(double.PositiveInfinity);
+			source.NotifyValueChanged();
+			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal((2, 2, 2), (changing, changed, sizeChanged));
+		}
+
+		[Fact]
+		public void ClearingStackedGridLengthOverridesRestoresEachBox()
+		{
+			var definition = new RowDefinition();
+			var property = RowDefinition.HeightProperty;
+			object bound = new GridLength(double.PositiveInfinity);
+			object local = new GridLength(20);
+			object visualState = new GridLength(30);
+			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: new GridLengthSource { Value = bound }));
+			definition.SetValue(property, local);
+			definition.SetValueCore(property, visualState, SetValueFlags.None, BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.VisualStateSetter);
+			Assert.Same(visualState, definition.GetValue(property));
+
+			definition.ClearValue(property, SetterSpecificity.VisualStateSetter);
+			Assert.Same(local, definition.GetValue(property));
+
+			definition.ClearValue(property);
+			Assert.Same(bound, definition.GetValue(property));
+		}
+
+		class GridLengthSource : INotifyPropertyChanged
 		{
 			public object Value { get; set; }
+			public event PropertyChangedEventHandler PropertyChanged;
+			public void NotifyValueChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 		}
 
 		[Fact]

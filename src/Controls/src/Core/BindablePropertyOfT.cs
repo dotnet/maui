@@ -302,7 +302,7 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity < originalSpecificity)
 			{
-				context.TypedValues.SetValue(specificity, value);
+				context.SetHiddenTypedValue(specificity, value, box);
 				return;
 			}
 
@@ -365,43 +365,70 @@ namespace Microsoft.Maui.Controls
 
 			public BindablePropertyContext() : base(isTyped: true) { }
 
-			// Box of TypedValues.GetValue(), value types only. Cleared when the effective entry changes.
+			// Keep the effective box inline; allocate storage for hidden boxes only when needed.
 			object _boxedValue;
+			Dictionary<SetterSpecificity, object> _hiddenBoxes;
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal bool IsSameBox(object box) => box is not null && ReferenceEquals(box, _boxedValue);
 
-			// The box of the effective value survives writes and removals that leave the effective entry alone, as it
-			// does in .NET 11's object storage.
-			// box, when given, is value boxed by the caller; it becomes the cached object view if value is now effective.
 			public void SetTypedValue(SetterSpecificity specificity, T value, object box)
 			{
 				if (typeof(T).IsValueType && TypedValues.Count != 0 && specificity < TypedValues.GetSpecificity())
-				{
-					TypedValues.SetValue(specificity, value);
-					return;
-				}
+					SetHiddenTypedValue(specificity, value, box);
+				else
+					SetEffectiveTypedValue(specificity, value, box);
+			}
 
+			public void SetHiddenTypedValue(SetterSpecificity specificity, T value, object box)
+			{
 				TypedValues.SetValue(specificity, value);
 				if (typeof(T).IsValueType)
-					_boxedValue = box;
+					SetHiddenBox(specificity, box);
 			}
 
 			// For a write already known to be at or above the effective specificity: skips the comparison.
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			public void SetEffectiveTypedValue(SetterSpecificity specificity, T value, object box)
 			{
-				TypedValues.SetValue(specificity, value);
 				if (typeof(T).IsValueType)
+				{
+					if (_boxedValue is not null && TypedValues.Count != 0)
+					{
+						var previousSpecificity = TypedValues.GetSpecificity();
+						if (specificity > previousSpecificity)
+							SetHiddenBox(previousSpecificity, _boxedValue);
+					}
 					_boxedValue = box;
+				}
+				TypedValues.SetValue(specificity, value);
+			}
+
+			void SetHiddenBox(SetterSpecificity specificity, object box)
+			{
+				if (box is null)
+					_hiddenBoxes?.Remove(specificity);
+				else
+					(_hiddenBoxes ??= new())[specificity] = box;
 			}
 
 			public void RemoveTypedValue(SetterSpecificity specificity)
 			{
 				bool effective = TypedValues.GetSpecificity() == specificity;
 				TypedValues.Remove(specificity);
-				if (typeof(T).IsValueType && effective)
+				if (!typeof(T).IsValueType)
+					return;
+
+				if (effective)
+				{
 					_boxedValue = null;
+					if (TypedValues.Count != 0)
+						_hiddenBoxes?.Remove(TypedValues.GetSpecificity(), out _boxedValue);
+				}
+				else
+				{
+					_hiddenBoxes?.Remove(specificity);
+				}
 			}
 
 			static T Unbox(object value) => value is null ? default : (T)value;
@@ -422,8 +449,23 @@ namespace Microsoft.Maui.Controls
 				return _boxedValue ??= Box(TypedValues.GetValue());
 			}
 
-			private protected override object TypedGetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);
-			private protected override object TypedGetClearedValue() => TypedValues.GetClearedValue();
+			private protected override object TypedGetValue(SetterSpecificity specificity)
+			{
+				if (TypedValues.Count != 0 && specificity == TypedValues.GetSpecificity())
+					return TypedGetValue();
+				if (_hiddenBoxes is not null && _hiddenBoxes.TryGetValue(specificity, out var box))
+					return box;
+				return TypedValues.GetValue(specificity);
+			}
+
+			private protected override object TypedGetClearedValue()
+			{
+				if (TypedValues.Count >= 2 && _hiddenBoxes is not null
+					&& _hiddenBoxes.TryGetValue(TypedValues.GetClearedSpecificity(), out var box))
+					return box;
+				return TypedValues.GetClearedValue();
+			}
+
 			// Removing a lower or absent specificity leaves the effective entry (and its box) unchanged.
 			private protected override object TypedGetClearedValue(SetterSpecificity specificity)
 				=> TypedValues.Count == 0 || specificity == TypedValues.GetSpecificity()
