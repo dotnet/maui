@@ -144,7 +144,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
-			CollectionItemsSourceChanged?.Invoke(this, args);
+			// A snapshot refresh may still represent an Add or Replace to CarouselView.
+			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
+			CollectionItemsSourceChanged?.Invoke(this, logicalChange ?? args);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
