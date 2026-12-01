@@ -395,13 +395,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var specificity = (SetterSpecificity)objectspecificity;
 				var baseSpecificity = specificity.AsBaseStyle();
-				bool keepReplacement = false;
-				if (newValue is not null)
-				{
-					lock (newValue._targets)
-						keepReplacement = newValue._targets.TryGetValue(bindable, out var existingSpecificity) &&
-							(SetterSpecificity)existingSpecificity > baseSpecificity;
-				}
+				bool keepReplacement = newValue?.HasHigherSpecificity(bindable, baseSpecificity) == true;
 				if (!keepReplacement && newValue?.MayAttachTriggers() == true)
 				{
 					RefreshOwner();
@@ -606,14 +600,24 @@ namespace Microsoft.Maui.Controls
 
 			if (this == owner)
 			{
-				((IStyle)newBase)?.UnApply(target);
-				((IStyle)newBase)?.Apply(target, ((SetterSpecificity)specificity).AsBaseStyle());
+				var baseSpecificity = ((SetterSpecificity)specificity).AsBaseStyle();
+				if (newBase is not null && !newBase.HasHigherSpecificity(target, baseSpecificity))
+				{
+					((IStyle)newBase).UnApply(target);
+					((IStyle)newBase).Apply(target, baseSpecificity);
+				}
 			}
 			else
 				(BasedOn ?? GetBasedOnResource(target))?.ApplyClassSetters(target, owner, newBase);
 
 			foreach (var setter in Setters)
 				setter.Apply(target, (SetterSpecificity)specificity);
+		}
+
+		bool HasHigherSpecificity(BindableObject target, SetterSpecificity specificity)
+		{
+			lock (_targets)
+				return _targets.TryGetValue(target, out var existing) && (SetterSpecificity)existing > specificity;
 		}
 
 		bool ValidateBasedOn(Style value)

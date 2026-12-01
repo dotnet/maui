@@ -1297,6 +1297,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingClassBaseWithSelectedClassPreservesItsSetterPrecedence()
+		{
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				BaseResourceKey = "base",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			};
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", new Style(typeof(Label)) }, accent, warning },
+				Content = label
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			parent.Resources["base"] = warning;
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
 		public void ReplacingClassBaseWithSetterOnlyStylePreservesExplicitTriggerPrecedence()
 		{
 			var explicitEnter = new CountingTriggerAction();
