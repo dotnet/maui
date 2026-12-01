@@ -1075,6 +1075,25 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 	}
 
 #if TEST_FAILS_ON_WINDOWS // ItemsLayout does not change its default value on windows Issue Link: https://github.com/dotnet/maui/issues/27946
+	void VerifyItemsSourceLayoutScreenshot()
+	{
+		if (Device == TestDevice.Android && App is AppiumApp appiumApp)
+		{
+			var capabilities = appiumApp.Driver.Capabilities;
+			if (capabilities.GetCapability("deviceApiLevel") is 36L &&
+				capabilities.GetCapability("deviceScreenDensity") is 560L &&
+				capabilities.GetCapability("deviceScreenSize") is string screenSize &&
+				(string.Equals(screenSize, "1440x2960", StringComparison.OrdinalIgnoreCase) ||
+				 string.Equals(screenSize, "2960x1440", StringComparison.OrdinalIgnoreCase)))
+			{
+				TestContext.WriteLine("Screenshot comparison skipped: new ItemsSource layout tests have no android-notch-36 baselines.");
+				return;
+			}
+		}
+
+		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+	}
+
 	// Grouped source layout scenarios
 	[TestCase(ItemsLayoutVerticalList, TestName = "VerifyStringItemsGroupedListWhenAddItemsWithVerticalListItemsLayout")]
 	[TestCase(ItemsLayoutHorizontalList, TestName = "VerifyStringItemsGroupedListWhenAddItemsWithHorizontalListItemsLayout")]
@@ -1098,7 +1117,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.WaitForElement(AddItems);
 		App.Tap(AddItems);
 		VerifyItemsSourceState(7, "Apple|Banana|Orange|Kiwi|Carrot|Broccoli|Spinach");
-		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		VerifyItemsSourceLayoutScreenshot();
 	}
 
 	[TestCase(ItemsLayoutVerticalList, TestName = "VerifyStringItemsGroupedListWhenRemoveItemsWithVerticalListItemsLayout")]
@@ -1126,7 +1145,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.Tap(RemoveItems);
 		App.WaitForTextToBePresentInElement("ItemsSourceItemCount", "5");
 		App.WaitForNoElement("Spinach");
-		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		VerifyItemsSourceLayoutScreenshot();
 	}
 
 	[TestCase(ItemsLayoutVerticalList, TestName = "VerifyStringItemsObservableCollectionWhenMutatingWithVerticalListItemsLayout")]
@@ -1149,7 +1168,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		WaitForItemInItemsLayout("Kiwi", itemsLayout);
 		App.Tap(RemoveItems);
 		App.WaitForNoElement("Kiwi");
-		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		VerifyItemsSourceLayoutScreenshot();
 	}
 
 	[TestCase(ItemsLayoutVerticalList, TestName = "VerifyStringItemsGroupedListWhenMutatingByIndexWithVerticalListItemsLayout")]
@@ -1178,7 +1197,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.Tap(RemoveItems);
 		App.WaitForNoElement("Kiwi");
 		App.WaitForElement("Apple");
-		VerifyScreenshot(TestContext.CurrentContext.Test.Name, tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		VerifyItemsSourceLayoutScreenshot();
 	}
 
 	[TestCase(ItemsLayoutVerticalList, TestName = "VerifyModelItemsGroupedListMutation_WithVerticalList")]
