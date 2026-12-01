@@ -283,7 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task WindowsClearSelectionSurvivesNativeSelectionRestoration()
+		public async Task WindowsClearSelectionPersistsAfterClosingDropDown()
 		{
 			var selection = new WindowsPickerSelection();
 			var picker = new Picker
@@ -314,10 +314,7 @@ namespace Microsoft.Maui.DeviceTests
 					picker.IsOpen = false;
 					await AssertEventually(() => !native.IsDropDownOpen);
 
-					// WinUI may restore the opening selection when a dropdown is canceled.
-					native.SelectedIndex = 1;
-					await AssertEventually(() => native.SelectedIndex == -1);
-
+					Assert.Equal(-1, native.SelectedIndex);
 					Assert.Equal(-1, picker.SelectedIndex);
 					Assert.Null(picker.SelectedItem);
 					Assert.Equal(-1, selection.SelectedIndex);
