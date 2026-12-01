@@ -28,3 +28,5 @@ override Microsoft.AspNetCore.Components.WebView.Maui.MauiDispatcher.InvokeAsync
 static Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(Microsoft.AspNetCore.Components.WebView.WebViewManager! webViewManager) -> System.Threading.Tasks.Task?
 static Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebViewStaticContentHotReload.TryDetachFromWebViewManager(Microsoft.AspNetCore.Components.WebView.WebViewManager! webViewManager) -> System.Threading.Tasks.Task?
 static Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebViewStaticContentHotReload.TryGetUpdatedStaticContent(string! contentRootRelativePath, string! requestAbsoluteUri, out System.IO.Stream? content, out string? contentType) -> bool
+Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebView.AppType.get -> System.Type?
+Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebView.AppType.set -> void
