@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
@@ -210,6 +211,57 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		});
 		[Fact]
+		public Task ClearButtonRestoresCustomNativeMode() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			var handler = new CustomClearModePickerHandler();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(picker);
+			var native = handler.PlatformView;
+
+			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+			picker.IsClearButtonVisible = true;
+			Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
+			picker.IsClearButtonVisible = false;
+			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+
+			picker.IsClearButtonVisible = true;
+			((IElementHandler)handler).DisconnectHandler();
+			Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+		});
+
+		sealed class CustomClearModePickerHandler : PickerHandler
+		{
+			protected override MauiPicker CreatePlatformView()
+			{
+				var native = base.CreatePlatformView();
+				native.ClearButtonMode = UITextFieldViewMode.WhileEditing;
+				return native;
+			}
+		}
+
+		[Fact]
+		public async Task DisconnectedHandlerDoesNotRetainClearedPicker()
+		{
+			var (handler, picker) = await InvokeOnMainThreadAsync(DisconnectClearedPicker);
+			await AssertionExtensions.WaitForGC(picker);
+			GC.KeepAlive(handler);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		(PickerHandler, WeakReference) DisconnectClearedPicker()
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			var handler = CreateHandler<PickerHandler>(picker);
+			var native = handler.PlatformView;
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(-1, picker.SelectedIndex);
+			((IElementHandler)handler).DisconnectHandler();
+			Assert.Null(handler.VirtualView);
+			return (handler, new WeakReference(picker));
+		}
+
+		[Fact]
 		public async Task ClearButtonVisibilityTracksSelection()
 		{
 			var picker = new Picker
@@ -311,6 +363,24 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Fact]
+		public Task DoneSelectsFirstItemWhenReusingHandlerFromClearedPicker() => InvokeOnMainThreadAsync(() =>
+		{
+			var cleared = new Picker { Items = { "One" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			var replacement = new Picker { Items = { "Two" }, IsClearButtonVisible = true };
+			var handler = CreateHandler<PickerHandler>(cleared);
+			var native = handler.PlatformView;
+			Assert.False(native.ShouldClear(native));
+			Assert.Equal(-1, cleared.SelectedIndex);
+
+			handler.SetVirtualView(replacement);
+			Assert.Same(native, handler.PlatformView);
+			Assert.IsType<MauiDoneAccessoryView>(native.InputAccessoryView).SendDoneClicked();
+			Assert.Equal(0, replacement.SelectedIndex);
+			Assert.Equal("Two", replacement.SelectedItem);
+			Assert.Equal(-1, cleared.SelectedIndex);
+		});
 
 [Fact]
 public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
