@@ -754,7 +754,12 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
 				// code calls.
-				source = Unsafe.As<object, TSource>(ref sourceObject);
+				unsafe
+				{
+					// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
+					// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
+					source = Unsafe.As<object, TSource>(ref sourceObject);
+				}
 				isTSource = true;
 			}
 			else if (sourceObject is TSource typedSource)
