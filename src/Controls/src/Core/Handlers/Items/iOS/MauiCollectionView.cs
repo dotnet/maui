@@ -239,6 +239,8 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	public override void LayoutSubviews()
 	{
 		base.LayoutSubviews();
+		// Deferred cells may not be attached until UIKit lays out the collection.
+		Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this);
 
 		if (_isSwipeEnabled.HasValue)
 		{

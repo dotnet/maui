@@ -219,15 +219,41 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
-			bool groupChildren = explicitRole != true && !semantics.IsHeading
+			defaults.SetContent(view, semantics.IsHeading);
+			platformView.AccessibilityLabel = semantics.Description;
+			platformView.AccessibilityHint = semantics.Hint;
+			ApplyContentRole(platformView, view, defaults);
+			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
+		}
+
+		static void ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults)
+		{
+			var settings = view as IContentViewAccessibility;
+			bool? explicitRole = settings?.IsInAccessibleTree;
+			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
 				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
 				&& view.PresentedContent is not null && HasAccessibleSubview(platformView, 0);
 
-			platformView.AccessibilityLabel = semantics.Description;
-			platformView.AccessibilityHint = semantics.Hint;
-			platformView.IsAccessibilityElement = explicitRole ?? !groupChildren;
-			platformView.ShouldGroupAccessibilityChildren = groupChildren;
-			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
+			var isElement = explicitRole ?? !groupChildren;
+			if (platformView.IsAccessibilityElement != isElement)
+				platformView.IsAccessibilityElement = isElement;
+			if (platformView.ShouldGroupAccessibilityChildren != groupChildren)
+				platformView.ShouldGroupAccessibilityChildren = groupChildren;
+		}
+
+		internal static void RefreshAncestorContentRoles(UIView platformView)
+		{
+			// Refresh inside-out so each ancestor sees updated descendant roles.
+			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
+			{
+				if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
+					&& saved.TryGetContent(out var view)
+					&& ReferenceEquals(view.Handler?.PlatformView, ancestor)
+					&& ReferenceEquals(view.Handler?.VirtualView, view))
+				{
+					ApplyContentRole(ancestor, view, saved);
+				}
+			}
 		}
 
 		internal static bool UsesContentSemantics(UIView platformView, IView view) =>
@@ -245,6 +271,13 @@ namespace Microsoft.Maui.Platform
 
 			handler.UpdateValue(nameof(IView.Semantics));
 			return true;
+		}
+
+		internal static void ContentChanged(IViewHandler handler)
+		{
+			RefreshContentSemantics(handler);
+			if (handler.PlatformView is UIView platformView)
+				RefreshAncestorContentRoles(platformView);
 		}
 
 		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)
@@ -272,6 +305,7 @@ namespace Microsoft.Maui.Platform
 			if (role.HasValue)
 				platformView.IsAccessibilityElement = role.Value;
 
+			RefreshAncestorContentRoles(platformView);
 			return true;
 		}
 
@@ -297,12 +331,30 @@ namespace Microsoft.Maui.Platform
 
 		sealed class ContentSemanticsDefaults(UIView platformView)
 		{
+			WeakReference<IContentView>? _content;
 			readonly string? _label = platformView.AccessibilityLabel;
 			readonly string? _hint = platformView.AccessibilityHint;
 			readonly bool _groupsChildren = platformView.ShouldGroupAccessibilityChildren;
 			public bool IsAccessibilityElement { get; } = s_contentRoleDefaults.TryGetValue(platformView, out var role)
 				? role.Value : platformView.IsAccessibilityElement;
 			public bool IsHeading { get; } = (platformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0;
+
+			public bool HasSemanticHeading { get; private set; }
+
+			public void SetContent(IContentView view, bool isHeading)
+			{
+				HasSemanticHeading = isHeading;
+				if (_content is null)
+					_content = new(view);
+				else
+					_content.SetTarget(view);
+			}
+
+			public bool TryGetContent([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IContentView? view)
+			{
+				view = null;
+				return _content?.TryGetTarget(out view) == true;
+			}
 
 			public void Restore(UIView platformView, bool? explicitRole)
 			{

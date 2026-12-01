@@ -3,10 +3,12 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests;
 
 [Category(TestCategory.Accessibility)]
+[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 public class ContentAccessibilityTests : ControlsHandlerTestBase
 {
 	[Fact]
@@ -90,6 +92,53 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	[Fact]
+	public async Task NestedVisibilityAndChildMutationsRemapAccessibilityRole()
+	{
+		var button = new Button { Text = "Child action" };
+		var layout = new VerticalStackLayout { Children = { button } };
+		var border = new Border { Content = layout };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = false;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = true;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 0;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 1;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			layout.Clear();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			layout.Add(button);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	[Fact]
+	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole()
+	{
+		var collection = new CollectionView
+		{
+			ItemTemplate = new DataTemplate(() => new Button { Text = "Child action", HeightRequest = 44 }),
+		};
+		var border = new Border { Content = collection, HeightRequest = 120, WidthRequest = 120 };
+		SemanticProperties.SetDescription(border, "Actions");
+
+		await CreateHandlerAndAddToWindow<BorderHandler>(border, async handler =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			collection.ItemsSource = new[] { "Action" };
+
+			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
+				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
 	}
 

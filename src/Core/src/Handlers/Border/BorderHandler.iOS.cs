@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			SemanticExtensions.RefreshContentSemantics(handler);
+			SemanticExtensions.ContentChanged(handler);
 		}
 	}
 }

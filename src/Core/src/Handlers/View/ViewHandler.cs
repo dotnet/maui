@@ -514,6 +514,10 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 			((PlatformView?)handler.PlatformView)?.UpdateVisibility(view);
+#if __IOS__ || MACCATALYST
+			if (handler.PlatformView is PlatformView platformView)
+				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>
@@ -583,6 +587,11 @@ namespace Microsoft.Maui.Handlers
 			}
 			else
 				((PlatformView?)handler.PlatformView)?.UpdateOpacity(view);
+
+#if __IOS__ || MACCATALYST
+			if (handler.PlatformView is PlatformView platformView)
+				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>
@@ -647,6 +656,10 @@ namespace Microsoft.Maui.Handlers
 		{
 			MappingSemantics(handler, view);
 			((PlatformView?)handler.PlatformView)?.UpdateSemantics(view);
+#if __IOS__ || MACCATALYST
+			if (handler.PlatformView is PlatformView platformView)
+				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>
