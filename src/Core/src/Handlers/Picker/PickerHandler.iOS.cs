@@ -2,6 +2,7 @@
 using System.Collections.Specialized;
 using System.Threading.Tasks;
 using Foundation;
+using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -14,6 +15,8 @@ namespace Microsoft.Maui.Handlers
 		IPicker? _pickerWithClearedSelection;
 		UITextFieldViewMode _originalClearButtonMode;
 		bool _isClearButtonModeOverridden;
+		PickerClearButtonImages? _clearButtonImages;
+		static readonly NSString ClearButtonKey = new("clearButton");
 
 #if MACCATALYST
 		UIAlertController? _pickerController;
@@ -357,12 +360,18 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				var shouldShowClearButton = picker.ShouldShowClearButton();
-				platformView.ClearButtonMode = shouldShowClearButton
+				var mode = shouldShowClearButton
 					? UITextFieldViewMode.Always
 					: UITextFieldViewMode.Never;
+				if (platformView.ClearButtonMode != mode)
+					platformView.ClearButtonMode = mode;
 				if (shouldShowClearButton)
 				{
-					platformView.UpdateClearButtonColor(picker);
+					UpdateClearButtonImages(platformView, picker.TextColor);
+				}
+				else if (picker.TextColor is null)
+				{
+					RestoreClearButtonImages();
 				}
 			}
 			else
@@ -389,9 +398,81 @@ namespace Microsoft.Maui.Handlers
 			if (!_isClearButtonModeOverridden)
 				return;
 
+			RestoreClearButtonImages();
 			_proxy.DisconnectClearButton(platformView);
 			platformView.ClearButtonMode = _originalClearButtonMode;
 			_isClearButtonModeOverridden = false;
+		}
+
+		void UpdateClearButtonImages(MauiPicker platformView, Color? color)
+		{
+			if (color is null || platformView.ValueForKey(ClearButtonKey) is not UIButton button)
+			{
+				RestoreClearButtonImages();
+				return;
+			}
+
+			if (_clearButtonImages is null || _clearButtonImages.Button.Handle != button.Handle)
+			{
+				RestoreClearButtonImages();
+				_clearButtonImages = new(button);
+			}
+
+			_clearButtonImages.Update(color, (nfloat)platformView.GetDisplayScale());
+		}
+
+		void RestoreClearButtonImages()
+		{
+			_clearButtonImages?.Restore();
+			_clearButtonImages = null;
+		}
+
+		sealed class PickerClearButtonImages(UIButton button)
+		{
+			UIImage? _normal;
+			UIImage? _highlighted;
+			UIImage? _installed;
+
+			public UIButton Button { get; } = button;
+
+			public void Update(Color color, nfloat scale)
+			{
+				var normal = Button.ImageForState(UIControlState.Normal);
+				var highlighted = Button.ImageForState(UIControlState.Highlighted);
+				var ownsNormal = IsInstalled(normal);
+				var ownsHighlighted = IsInstalled(highlighted);
+
+				// UIKit can install new source images when its button appearance changes.
+				if (!ownsNormal)
+					_normal = normal;
+				if (!ownsHighlighted)
+					_highlighted = highlighted;
+
+				var rendered = TextFieldExtensions.GetClearButtonTintImage(_highlighted ?? _normal, color.ToPlatform(), scale);
+				if (rendered is null)
+				{
+					Restore();
+					return;
+				}
+
+				// An original-mode image does not override the native button's inherited TintColor.
+				_installed = rendered.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				Button.SetImage(_installed, UIControlState.Normal);
+				Button.SetImage(_installed, UIControlState.Highlighted);
+			}
+
+			public void Restore()
+			{
+				var ownsHighlighted = IsInstalled(Button.ImageForState(UIControlState.Highlighted));
+				var ownsNormal = IsInstalled(Button.ImageForState(UIControlState.Normal));
+				if (ownsHighlighted)
+					Button.SetImage(_highlighted, UIControlState.Highlighted);
+				if (ownsNormal)
+					Button.SetImage(_normal, UIControlState.Normal);
+				_installed = null;
+			}
+
+			bool IsInstalled(UIImage? image) => _installed is not null && image?.Handle == _installed.Handle;
 		}
 
 		internal void ClearSelection()

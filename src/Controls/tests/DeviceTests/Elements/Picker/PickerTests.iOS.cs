@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -248,6 +249,43 @@ namespace Microsoft.Maui.DeviceTests
 				native.ShouldClear = static _ => false;
 				return native;
 			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearButtonRestoresNativeImagesAndTint(bool disconnect) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			var handler = CreateHandler<PickerHandler>(picker);
+			var native = handler.PlatformView;
+			native.ClearButtonMode = UITextFieldViewMode.Always;
+			var button = GetNativeClearButton(native);
+			var normal = Assert.IsAssignableFrom<UIImage>(UIImage.GetSystemImage("xmark.circle"));
+			var highlighted = Assert.IsAssignableFrom<UIImage>(UIImage.GetSystemImage("xmark.circle.fill"));
+			button.SetImage(normal, UIControlState.Normal);
+			button.SetImage(highlighted, UIControlState.Highlighted);
+			button.TintColor = UIColor.Blue;
+
+			picker.TextColor = Colors.Red;
+			picker.IsClearButtonVisible = true;
+			Assert.NotEqual(normal.Handle, button.ImageForState(UIControlState.Normal)?.Handle);
+			Assert.NotEqual(highlighted.Handle, button.ImageForState(UIControlState.Highlighted)?.Handle);
+
+			if (disconnect)
+				((IElementHandler)handler).DisconnectHandler();
+			else
+				picker.IsClearButtonVisible = false;
+
+			Assert.Equal(normal.Handle, button.ImageForState(UIControlState.Normal)?.Handle);
+			Assert.Equal(highlighted.Handle, button.ImageForState(UIControlState.Highlighted)?.Handle);
+			Assert.Equal(UIColor.Blue, button.TintColor);
+		});
+
+		static UIButton GetNativeClearButton(MauiPicker native)
+		{
+			using var key = new NSString("clearButton");
+			return Assert.IsAssignableFrom<UIButton>(native.ValueForKey(key));
 		}
 
 		[Fact]
