@@ -290,6 +290,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task AncestorRoleUsesOriginatingSemanticsMapperFinalState()
+	{
+		var inner = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(inner, "Inner");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Outer");
+
+		var innerHandler = await CreateHandlerAsync<ExcludedContentViewHandler>(inner);
+		var outerHandler = await CreateHandlerAsync<ContentViewHandler>(outer);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(innerHandler, inner.Handler);
+			Assert.False(innerHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(outerHandler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetHint(inner, "New hint");
+			Assert.False(innerHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(outerHandler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ExcludedContentViewHandler : ContentViewHandler
+	{
+		public ExcludedContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => handler.PlatformView.IsAccessibilityElement = false);
+			return mapper;
+		}
+	}
+
 	sealed class CustomRoleContentViewHandler : ContentViewHandler
 	{
 		public CustomRoleContentViewHandler() : base(CreateMapper())

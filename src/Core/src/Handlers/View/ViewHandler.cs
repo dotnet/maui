@@ -665,7 +665,8 @@ namespace Microsoft.Maui.Handlers
 			MappingSemantics(handler, view);
 			((PlatformView?)handler.PlatformView)?.UpdateSemantics(view);
 #if __IOS__ || MACCATALYST
-			if (handler.PlatformView is PlatformView platformView)
+			// Compatibility handlers do not use ElementHandler's post-mapping path.
+			if (handler is not ElementHandler && handler.PlatformView is PlatformView platformView)
 				SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 		}

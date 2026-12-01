@@ -291,8 +291,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static void ContentChanged(IViewHandler handler)
 		{
-			RefreshContentSemantics(handler);
-			if (handler.PlatformView is UIView platformView)
+			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler) || handler is not Handlers.ElementHandler))
 				RefreshAncestorContentRoles(platformView);
 		}
 

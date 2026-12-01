@@ -128,6 +128,9 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			_handlerState = ElementHandlerState.Connected;
+#if __IOS__ || MACCATALYST
+			RefreshAncestorContentRoles();
+#endif
 		}
 
 		public virtual void UpdateValue(string property)
@@ -136,7 +139,19 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			_mapper?.UpdateProperty(this, VirtualView, property);
+#if __IOS__ || MACCATALYST
+			if (property == nameof(IView.Semantics))
+				RefreshAncestorContentRoles();
+#endif
 		}
+
+#if __IOS__ || MACCATALYST
+		void RefreshAncestorContentRoles()
+		{
+			if (this is IViewHandler && PlatformView is UIKit.UIView platformView)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+		}
+#endif
 
 		public virtual void Invoke(string command, object? args)
 		{
