@@ -53,6 +53,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public event EventHandler MockEvent;
 	}
 
+	internal sealed class MockViewWithForwardedEvent : View
+	{
+		public MockViewWithEvent Inner { get; } = new();
+
+		public event EventHandler Forwarded
+		{
+			add => Inner.MockEvent += value;
+			remove => Inner.MockEvent -= value;
+		}
+	}
+
 	internal delegate void CustomEventHandler(int number, ref string text, out bool accepted);
 
 	internal class MockViewWithCustomEvent : View
@@ -65,6 +76,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		public event CustomEventHandler CustomEvent;
+	}
+
+	internal sealed class MockDerivedViewWithInheritedCustomEvent : MockViewWithCustomEvent
+	{
 	}
 
 	internal class MockViewWithStaticEvent : View
@@ -164,10 +179,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("MockEvent2", eventTrigger.Event);
 		}
 
-		[Fact]
-		public void CreatedEventTriggerUsesExactDelegateAndDetaches()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CreatedEventTriggerUsesExactDelegateAndDetaches(bool useDerivedTarget)
 		{
-			var view = new MockViewWithCustomEvent();
+			var view = useDerivedTarget ? new MockDerivedViewWithInheritedCustomEvent() : new MockViewWithCustomEvent();
 			var action = new CountingTriggerAction();
 			var eventTrigger = EventTrigger.Create<MockViewWithCustomEvent, CustomEventHandler>(
 				"CustomEvent",
@@ -240,6 +257,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.FireEvent();
 			Assert.Equal(1, action.InvokeCount);
 			view.Triggers.Remove(eventTrigger);
+		}
+
+		[Fact]
+		public void ReflectionEventTriggerPassesForwardedBindableSender()
+		{
+			var owner = new MockViewWithForwardedEvent();
+			var action = new CaptureEventSenderAction();
+			owner.Triggers.Add(new EventTrigger
+			{
+				Event = nameof(MockViewWithForwardedEvent.Forwarded),
+				Actions = { action }
+			});
+
+			owner.Inner.FireEvent();
+
+			Assert.Same(owner.Inner, action.Sender);
+		}
+
+		sealed class CaptureEventSenderAction : TriggerAction<BindableObject>
+		{
+			public BindableObject Sender { get; private set; }
+
+			protected override void Invoke(BindableObject sender) => Sender = sender;
 		}
 
 		[Fact]

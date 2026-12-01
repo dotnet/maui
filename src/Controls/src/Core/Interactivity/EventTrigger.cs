@@ -13,6 +13,14 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A trigger that fires actions in response to a specified event on the associated element.
 	/// </summary>
+	/// <remarks>
+	/// Source-generated XAML can use <see cref="Create{TTarget, TEventHandler}" /> instead of
+	/// the parameterless constructor. These triggers pass the associated element to actions,
+	/// fix <see cref="Event" /> at creation, and only attach to their generated target type or a derived type.
+	/// To preserve sender forwarding, change the event before attachment, or share a trigger across unrelated
+	/// target types, create a parameterless trigger in code or set <c>Inflator="Runtime"</c> on the
+	/// corresponding <c>MauiXaml</c> item. Both alternatives use reflection and require event metadata.
+	/// </remarks>
 	[ContentProperty("Actions")]
 	public sealed class EventTrigger : TriggerBase
 	{
@@ -25,7 +33,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		[RequiresDynamicCode("EventTrigger resolves event delegates at runtime. Use EventTrigger.Create to subscribe without dynamic code.")]
 		[RequiresUnreferencedCode("EventTrigger resolves events by name at runtime. Use EventTrigger.Create to preserve event metadata.")]
-		public EventTrigger() : this(typeof(BindableObject), null, new ReflectionEventSubscription(), true)
+		public EventTrigger() : this(typeof(BindableObject), null, new ReflectionEventSubscription(forwardSender: true), true)
 		{
 		}
 
@@ -50,7 +58,10 @@ namespace Microsoft.Maui.Controls
 		/// <returns>A new event trigger whose <see cref="Event" /> value is fixed.</returns>
 		/// <remarks>
 		/// This method is intended for generated code. Exact <typeparamref name="TTarget" /> instances use no reflection.
-		/// Derived runtime types use event-name lookup to preserve the existing behavior for hidden events.
+		/// For derived runtime types, the supplied delegates are used unless the derived type hides the event
+		/// and hidden-event reflection is enabled. NativeAOT uses the supplied delegates. When publishing a
+		/// trimmed app, set the runtime host configuration option <c>Microsoft.Maui.EventTrigger.HiddenEventReflectionSupported</c>
+		/// to <c>false</c> to avoid looking up hidden events, or generate a trigger for the derived target directly.
 		/// </remarks>
 		public static EventTrigger Create<TTarget, TEventHandler>(
 			string eventName,
@@ -146,9 +157,10 @@ namespace Microsoft.Maui.Controls
 
 			public void Attach(EventTrigger trigger, BindableObject bindable)
 			{
-				if (bindable.GetType() != typeof(TTarget))
+				var runtimeType = bindable.GetType();
+				if (runtimeType != typeof(TTarget) && HiddenEventReflectionSupported
+					&& TryAttachHiddenEvent(trigger, bindable, runtimeType))
 				{
-					(_reflectionEventSubscription ??= new ReflectionEventSubscription()).Attach(trigger, bindable);
 					return;
 				}
 
@@ -177,12 +189,29 @@ namespace Microsoft.Maui.Controls
 				_registrations.Add(target, registration);
 			}
 
+			[RequiresDynamicCode("Hidden EventTrigger subscriptions resolve delegates at runtime.")]
+			[RequiresUnreferencedCode("Hidden EventTrigger subscriptions reflect on events declared by runtime types.")]
+			bool TryAttachHiddenEvent(EventTrigger trigger, BindableObject bindable, Type runtimeType)
+			{
+				for (var type = runtimeType; type != typeof(TTarget); type = type.BaseType)
+				{
+					var declaredEvent = type.GetEvent(trigger.Event, BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+					if (declaredEvent?.AddMethod is { } accessor)
+					{
+						if (accessor.GetBaseDefinition().DeclaringType.IsAssignableFrom(typeof(TTarget)))
+							return false;
+
+						(_reflectionEventSubscription ??= new ReflectionEventSubscription(forwardSender: false)).Attach(trigger, bindable, declaredEvent);
+						return true;
+					}
+				}
+
+				return false;
+			}
+
 			public void Detach(EventTrigger trigger, BindableObject bindable)
 			{
 				_reflectionEventSubscription?.Detach(trigger, bindable);
-				if (bindable.GetType() != typeof(TTarget))
-					return;
-
 				var target = (TTarget)bindable;
 				if (!_registrations.TryGetValue(target, out var registration))
 					return;
@@ -205,25 +234,39 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		sealed class ReflectionEventSubscription : IEventSubscription
+		const string HiddenEventReflectionSwitch = "Microsoft.Maui.EventTrigger.HiddenEventReflectionSupported";
+
+		[FeatureSwitchDefinition(HiddenEventReflectionSwitch)]
+		static bool HiddenEventReflectionEnabled =>
+			!AppContext.TryGetSwitch(HiddenEventReflectionSwitch, out var enabled) || enabled;
+
+		[FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+		[UnconditionalSuppressMessage("Trimming", "IL4000", Justification = "Trimmed apps can disable hidden event reflection using the feature switch.")]
+		static bool HiddenEventReflectionSupported =>
+			System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported && HiddenEventReflectionEnabled;
+
+		sealed class ReflectionEventSubscription(bool forwardSender) : IEventSubscription
 		{
 			readonly ConditionalWeakTable<BindableObject, HandlerRegistration> _registrations = new();
 
-			[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The parameterless constructor is annotated, and generated subscriptions reach this strategy only for a runtime-derived target.")]
-			[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The parameterless constructor is annotated, and generated subscriptions reach this strategy only for a runtime-derived target.")]
-			public void Attach(EventTrigger trigger, BindableObject bindable)
+			public void Attach(EventTrigger trigger, BindableObject bindable) => Attach(trigger, bindable, null);
+
+			[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The parameterless constructor is annotated, and generated subscriptions reach this strategy only for a hidden event on a runtime-derived target.")]
+			[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The parameterless constructor is annotated, and generated subscriptions reach this strategy only for a hidden event on a runtime-derived target.")]
+			public void Attach(EventTrigger trigger, BindableObject bindable, EventInfo eventInfo)
 			{
 				if (string.IsNullOrEmpty(trigger.Event) || _registrations.TryGetValue(bindable, out _))
 					return;
 
-				EventInfo eventInfo = bindable.GetType().GetRuntimeEvent(trigger.Event);
+				eventInfo ??= bindable.GetType().GetRuntimeEvent(trigger.Event);
 				if (eventInfo?.EventHandlerType is null)
 				{
 					LogAttachmentFailure(trigger, bindable);
 					return;
 				}
 
-				var callback = new ReflectionEventCallback(trigger, bindable);
+				var callback = new ReflectionEventCallback(trigger, bindable, forwardSender);
 				Delegate handler;
 				try
 				{
@@ -278,7 +321,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			sealed class ReflectionEventCallback(EventTrigger trigger, BindableObject bindable)
+			sealed class ReflectionEventCallback(EventTrigger trigger, BindableObject bindable, bool forwardSender)
 			{
 				readonly WeakReference<EventTrigger> _weakTrigger = new(trigger);
 				readonly WeakReference<BindableObject> _weakBindable = new(bindable);
@@ -289,7 +332,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (_weakTrigger.TryGetTarget(out var associatedTrigger) && _weakBindable.TryGetTarget(out var associatedBindable))
 					{
-						associatedTrigger.InvokeActions(associatedBindable);
+						associatedTrigger.InvokeActions((forwardSender ? sender as BindableObject : null) ?? associatedBindable);
 						return;
 					}
 
