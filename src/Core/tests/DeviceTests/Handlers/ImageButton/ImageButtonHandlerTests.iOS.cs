@@ -1402,6 +1402,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task PriorRadiusObserverCanMapANewerManagedRadius()
+		{
+			var imageButton = new ImageButtonStub { CornerRadius = 100 };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+
+				var updatedRadius = false;
+				using var observation = KeyValueObservation.ObserveCornerRadius(button.Layer, () =>
+				{
+					if (updatedRadius)
+						return;
+
+					updatedRadius = true;
+					imageButton.CornerRadius = 10;
+					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				}, beforeChange: true);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.True(updatedRadius);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 16, 16);
+				Assert.Equal(8, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

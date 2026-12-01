@@ -15,6 +15,7 @@ internal sealed class MauiImageButton : UIButton
 	bool _writingButtonRadius;
 	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
+	uint _buttonRadiusWriteVersion;
 	bool _reclampButtonAfterWrite;
 	bool _ownsBackgroundRadius;
 	int _backgroundRequestedRadius = -1;
@@ -230,12 +231,20 @@ internal sealed class MauiImageButton : UIButton
 		_writingButtonRadius = true;
 		_expectingButtonRadiusNotification = true;
 		_buttonRadiusBeingWritten = radius;
+		var version = ++_buttonRadiusWriteVersion;
 		try
 		{
 			layer.CornerRadius = radius;
-			// A synchronous after-change observer can trigger another framework write.
-			if (layer.Handle != IntPtr.Zero && layer.CornerRadius != _buttonRadiusBeingWritten)
-				_ownsRadius = false;
+			if (layer.Handle != IntPtr.Zero)
+			{
+				var committed = layer.CornerRadius;
+				if (committed != _buttonRadiusBeingWritten && committed != radius)
+					_ownsRadius = false;
+				// A prior callback can map a newer request before this setter stores
+				// its own value. Reconcile only after the outer setter returns.
+				else if (version != _buttonRadiusWriteVersion && committed != _buttonRadiusBeingWritten)
+					_reclampButtonAfterWrite = true;
+			}
 		}
 		finally
 		{
