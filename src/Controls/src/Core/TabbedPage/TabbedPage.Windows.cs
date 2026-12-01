@@ -195,12 +195,11 @@ namespace Microsoft.Maui.Controls
 			_hasDisappeared = false;
 			if (_navigationView != null)
 			{
-				_navigationView.UpdateTabBarDisplayMode(TabBarDisplayMode, pinDefault: false);
-
 				// The shared root NavigationView still shows the previous TabbedPage's
 				// tabs after a pop, so re-sync to this page's children first. Without
 				// this the selection restore below would run against stale items.
 				Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
+				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 
 				// Restore the correct selection when this TabbedPage re-appears (e.g. after
 				// navigating back from another TabbedPage pushed onto the NavigationPage stack).

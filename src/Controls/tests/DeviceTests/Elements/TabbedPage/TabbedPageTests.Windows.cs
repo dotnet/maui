@@ -71,9 +71,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
 				Assert.False(nav.IsPaneOpen);
 
+				tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+
 				await navigation.PopAsync(false);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneOpen);
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToSidebarTabbedPageRestoresAppearance()
+		{
+			int displayModeUpdates = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (_, _) => displayModeUpdates++);
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabs.BarBackgroundColor = Colors.Purple;
+			tabs.SelectedTabColor = Colors.Orange;
+			var navigation = new NavigationPage(tabs);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is WSolidColorBrush brush &&
+					brush.Color == Colors.Purple.ToWindowsColor());
+
+				await navigation.PushAsync(new ContentPage(), false);
+				int updatesBeforePop = displayModeUpdates;
+				await navigation.PopAsync(false);
+
+				Assert.True(displayModeUpdates > updatesBeforePop);
+				var pane = nav.PaneContentGrid;
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Background).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
+					pane.Resources["NavigationViewSelectionIndicatorForeground"]).Color);
 			});
 		}
 
