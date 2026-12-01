@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -2003,6 +2003,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static void ResetRecoveryState()
 		{
+			MediaPickerActivityResults.SetHandlerForTests(MediaPickerActivityResults.DiscoverHandler());
 			ClearInProcessOperationIds();
 			CompleteAndClearRecoveryWaiters();
 			MediaPickerRecoveryManager.SetPickerUriPermissionHandlersForTests(null, null);
