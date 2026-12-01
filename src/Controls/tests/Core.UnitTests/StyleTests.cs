@@ -1160,6 +1160,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingExplicitStyleBaseResourceWithComposedClassesUpdatesExplicitStyle()
+		{
+			var label = new Label { StyleClass = new[] { "large", "bold" } };
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", CreateBase(Colors.Blue) },
+					new Style(typeof(Label))
+					{
+						Class = "large",
+						Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+					},
+					new Style(typeof(Label))
+					{
+						Class = "bold",
+						Setters = { new Setter { Property = Label.FontAttributesProperty, Value = FontAttributes.Bold } }
+					}
+				}
+			};
+			label.Style = new Style(typeof(Label)) { BaseResourceKey = "base" };
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+
+			parent.Resources["base"] = CreateBase(Colors.Red);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+
+			static Style CreateBase(Color color) => new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		[Fact]
 		public void ReplacingClassBaseWithSetterOnlyStylePreservesExplicitTriggerPrecedence()
 		{
 			var explicitEnter = new CountingTriggerAction();
