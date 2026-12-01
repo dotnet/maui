@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -191,9 +192,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("D")]
-		[InlineData("A")]
-		public async Task IndexlessReplacementPreservesPositionAndUpdatesCurrentItem(string replacement)
+		[InlineData("D", false)]
+		[InlineData("A", false)]
+		[InlineData("X", true)]
+		public Task IndexlessReplacementPreservesPositionAndUpdatesCurrentItem(string replacement, bool replaceRange)
+			=> VerifyIndexlessCollectionChange(2, "C", 2, replacement, items =>
+			{
+				if (replaceRange)
+					items.ReplaceRange(2, replacement, "Y");
+				else
+					items.Replace(2, replacement);
+			});
+
+		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change)
 		{
 			SetupBuilder();
 
@@ -203,7 +214,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Loop = false,
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
-				Position = 2,
+				Position = beforePosition,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() =>
 				{
@@ -218,24 +229,22 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await recyclerView.WaitForLayoutOrNonZeroSize();
 
-				bool ShowsItem(string item)
+				bool ShowsItem(int position, string item)
 				{
 					var cell = recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f) as ItemContentView;
-					return carousel.Position == 2 && Equals(carousel.CurrentItem, item)
-						&& GetPlatformPosition(handler) == 2 && (cell?.View as Label)?.Text == item;
+					return carousel.Position == position && Equals(carousel.CurrentItem, item)
+						&& GetPlatformPosition(handler) == position && (cell?.View as Label)?.Text == item;
 				}
 
-				await AssertEventually(() => ShowsItem("C"), message: "Expected C at position 2 before replacement.");
-
-				items.Replace(2, replacement);
-
-				await AssertEventually(() => ShowsItem(replacement), message: $"Expected {replacement} at position 2 after indexless replacement.");
+				await AssertEventually(() => ShowsItem(beforePosition, beforeItem), message: $"Expected {beforeItem} at position {beforePosition} before the change.");
+				change(items);
+				await AssertEventually(() => ShowsItem(afterPosition, afterItem), message: $"Expected {afterItem} at position {afterPosition} after the change.");
 			});
 		}
 
 		sealed class IndexlessCarouselItems : IEnumerable<string>, INotifyCollectionChanged
 		{
-			readonly List<string> _items = new() { "A", "B", "C" };
+			readonly List<string> _items = new() { "A", "B", "C", "D" };
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
@@ -244,6 +253,14 @@ namespace Microsoft.Maui.DeviceTests
 				var oldItem = _items[index];
 				_items[index] = item;
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
+			}
+
+			public void ReplaceRange(int index, params string[] items)
+			{
+				var oldItems = _items.GetRange(index, items.Length);
+				_items.RemoveRange(index, items.Length);
+				_items.InsertRange(index, items);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems));
 			}
 
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();

@@ -292,12 +292,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
-		[Fact]
-		public Task IndexlessSingleReplaceCanPreserveActionBeforeFollowingAdd() => DispatcherTest.Run(async () =>
+		[Theory]
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		[InlineData(2, true)]
+		public Task IndexlessReplacePreservesActionBeforeFollowingAdd(int count, bool unchangedLeadingItem) => DispatcherTest.Run(async () =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
 			var source = new RangeCollection { 0, 1, 2 };
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessSingleReplacement: true);
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var changed = Enumerable.Range(7, count).ToArray();
+			if (unchangedLeadingItem)
+				changed[0] = 1;
 			var events = new List<NotifyCollectionChangedEventArgs>();
 			var snapshots = new List<object[]>();
 			collection.CollectionChanged += (_, args) =>
@@ -308,7 +314,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await Task.Run(() =>
 			{
-				source.ChangeWithoutIndex(NotifyCollectionChangedAction.Replace);
+				source.ReplaceRange(1, count, count, indexless: true, replacement: changed);
 				source.Add(99);
 			});
 
@@ -316,11 +322,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				Assert.Equal(2, events.Count);
 				Assert.Equal(NotifyCollectionChangedAction.Replace, events[0].Action);
-				Assert.Equal(0, events[0].NewStartingIndex);
-				Assert.Equal(7, events[0].NewItems[0]);
-				Assert.Equal(new object[] { 7, 1, 2 }, snapshots[0]);
+				Assert.Equal(1, events[0].NewStartingIndex);
+				Assert.Equal(changed, events[0].NewItems.Cast<int>());
+				var expected = new[] { 0 }.Concat(changed).Concat(new[] { 1, 2 }.Skip(count));
+				Assert.Equal(expected, snapshots[0].Cast<int>());
 				Assert.Equal(NotifyCollectionChangedAction.Add, events[1].Action);
-				Assert.Equal(new object[] { 7, 1, 2, 99 }, snapshots[1]);
+				Assert.Equal(expected.Append(99), snapshots[1].Cast<int>());
 			});
 		});
 
@@ -446,7 +453,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
 			}
 
-			public void ReplaceRange(int index, int oldCount, int newCount)
+			public void ReplaceRange(int index, int oldCount, int newCount, bool indexless = false, int[] replacement = null)
 			{
 				var oldItems = new List<int>();
 				var newItems = new List<int>();
@@ -457,12 +464,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 				for (int i = 0; i < newCount; i++)
 				{
-					newItems.Add(7 + i);
-					Items.Insert(index + i, 7 + i);
+					var item = replacement == null ? 7 + i : replacement[i];
+					newItems.Add(item);
+					Items.Insert(index + i, item);
 				}
 
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
-					NotifyCollectionChangedAction.Replace, newItems, oldItems, index));
+					NotifyCollectionChangedAction.Replace, newItems, oldItems, indexless ? -1 : index));
 			}
 		}
 
