@@ -1501,6 +1501,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(navigatedFired);
 		}
 
+		[Fact]
+		public async Task DeferredNativePopKeepsIntermediatePage()
+		{
+			const string rootRoute = "NativePopRoot";
+			const string firstRoute = "NativePopFirst";
+			const string secondRoute = "NativePopSecond";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+
+			var shell = new TestShell(new TabBar
+			{
+				Items = { new Tab { Items = { new ShellContent { Route = rootRoute, Content = new ContentPage() } } } }
+			});
+			await shell.GoToAsync($"{firstRoute}/{secondRoute}");
+			var firstPage = shell.Navigation.NavigationStack[1];
+			var secondPage = shell.Navigation.NavigationStack[2];
+
+			ShellNavigatingDeferral deferral = null;
+			ShellNavigatingEventArgs proposal = null;
+			var navigated = new TaskCompletionSource<ShellNavigatedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+			shell.Navigating += (_, args) =>
+			{
+				proposal = args;
+				deferral = args.GetDeferral();
+			};
+			shell.Navigated += (_, args) => navigated.TrySetResult(args);
+			var section = shell.CurrentSection;
+			var accepted = shell.Controller.ProposeNavigation(ShellNavigationSource.Pop, shell.CurrentItem,
+				section, section.CurrentItem, new Page[] { null, firstPage }, true);
+
+			Assert.False(accepted);
+			Assert.Equal($"//{rootRoute}/{firstRoute}", proposal.Target.Location.ToString());
+			Assert.Same(secondPage, shell.Navigation.NavigationStack[2]);
+			deferral.Complete();
+			Assert.Equal(ShellNavigationSource.Pop, (await navigated.Task.WaitAsync(TimeSpan.FromSeconds(5))).Source);
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+			Assert.Equal($"//{rootRoute}/{firstRoute}", shell.CurrentState.Location.ToString());
+		}
+
 		ShellNavigatingEventArgs CreateShellNavigatedEventArgs() =>
 			new ShellNavigatingEventArgs("..", "../newstate", ShellNavigationSource.Push, true);
 	}
