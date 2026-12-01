@@ -326,6 +326,9 @@ internal struct CompiledBindingMarkup
 
 			if (p.Length > 0)
 			{
+				if (!CanUseInferredReceiver(previousPartType, bindingPathParts))
+					return false;
+
 				// Try to find property or infer from RelayCommand method or ObservableProperty attribute
 				if (!previousPartType.TryGetProperty(p, _context, out var property, out var currentPropertyType, out var isAssumedWritable)
 					|| currentPropertyType is null)
@@ -380,6 +383,9 @@ internal struct CompiledBindingMarkup
 
 			if (indexArg != null)
 			{
+				if (!CanUseInferredReceiver(previousPartType, bindingPathParts))
+					return false;
+
 				index = indexArg;
 
 				// For arrays, use the element type directly without trying to find an indexer
@@ -604,6 +610,15 @@ internal struct CompiledBindingMarkup
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
 		return true;
+	}
+
+	bool CanUseInferredReceiver(ITypeSymbol receiverType, List<IPathPart> parts)
+	{
+		if (!_preserveRuntimePathSemantics || parts.Count == 0)
+			return true;
+
+		// Reflection can select a member hidden by a subtype of an intermediate receiver.
+		return receiverType.IsSealed || receiverType.IsValueType || receiverType is IArrayTypeSymbol;
 	}
 
 	static void AppendGuardedGetter(IndentedTextWriter code, BindingInvocationDescription binding)

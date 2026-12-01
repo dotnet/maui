@@ -129,6 +129,23 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData("PolymorphicChild.Name")]
+	public void PropertyElementReferenceRetainsRuntimeLookupForUnsafePaths(string path)
+	{
+		var generated = Generate($"""
+<Label>
+	<Label.Text>
+		<Binding Path="{path}" FallbackValue="Loading">
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(null, "ObjectKeys", "\"123\"")]
 	[InlineData("local:ObjectKeysBase", "ObjectKeysBase", "123")]
 	[InlineData("local:OverloadedKeys", "ObjectKeys", "\"123\"")]
@@ -383,6 +400,7 @@ public partial class TestPage : ContentPage
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
 	public SealedSettings? Child => null;
+	public Settings PolymorphicChild => HiddenSettings.Instance;
 	public string @class { get; set; } = "";
 	public string this[string key] { get => key; set { } }
 }
