@@ -40,6 +40,18 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 		}, maxLength: 7);
 
 #if MACCATALYST
+	[Theory]
+	[InlineData(false, "X.pdf")]
+	[InlineData(true, "Report.pdfX")]
+	public Task PromptOnlyOverridesSelectionWhenRequested(bool specifyNone, string expected) =>
+		WithPrompt(specifyNone ? PromptTextSelection.FromPreset(PromptTextSelection.None) : null, field =>
+		{
+			Assert.Equal(specifyNone ? field.Text.Length : 0, field.GetCursorPosition());
+			Assert.Equal(specifyNone ? 0 : 6, field.GetSelectedTextLength());
+			field.InsertText("X");
+			Assert.Equal(expected, field.Text);
+		}, beforeInitialSelection: field => field.SetTextRange(0, 6));
+
 	[Fact]
 	public Task PromptDoesNotReselectTextAfterPresentation() =>
 		WithPrompt(new PromptTextSelection(0, 6), field =>
@@ -69,14 +81,16 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 		});
 #endif
 
-	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit, int maxLength = -1)
+	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit, int maxLength = -1, Action<UITextField> beforeInitialSelection = null)
 	{
 		var page = new ContentPage();
 		return CreateHandlerAndAddToWindow(page, async () =>
 		{
-			using var observer = new PromptActionObserver(page);
+			using var observer = new PromptActionObserver(page, beforeInitialSelection);
 			var window = ((IPlatformViewHandler)page.Handler).PlatformView.Window;
-			var result = page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, maxLength, null, "Report.pdf", selection);
+			var result = selection is null
+				? page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, maxLength, null, "Report.pdf")
+				: page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, maxLength, null, "Report.pdf", selection);
 
 			UIAlertController alert = null;
 			try
@@ -121,10 +135,13 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 	{
 		readonly Page _page;
 		readonly IDisposable _subscription;
+		readonly Action<UITextField> _beforeInitialSelection;
+		UITextField _field;
 
-		public PromptActionObserver(Page page)
+		public PromptActionObserver(Page page, Action<UITextField> beforeInitialSelection)
 		{
 			_page = page;
+			_beforeInitialSelection = beforeInitialSelection;
 			_subscription = NativeElementDiagnostics.Listener.Subscribe(this);
 		}
 
@@ -135,12 +152,21 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 		{
 			if (notification.Key == NativeElementDiagnostics.RegisteredEventName &&
 				notification.Value is object[] { Length: >= 4 } payload &&
-				ReferenceEquals(payload[1], _page) &&
-				payload[2] is MenuItem action &&
-				Equals(payload[3], NativeElementRoles.DialogAction))
+				ReferenceEquals(payload[1], _page))
 			{
+				if (payload[2] is UITextField field && Equals(payload[3], NativeElementRoles.Dialog))
+					_field = field;
+
+				if (payload[2] is not MenuItem action || !Equals(payload[3], NativeElementRoles.DialogAction))
+					return;
+
 				if (action.Text == "Save")
+				{
+					// The alert has presented, but Catalyst has not applied the final requested selection yet.
+					if (Save is null && _field is not null)
+						_beforeInitialSelection?.Invoke(_field);
 					Save = action;
+				}
 				else if (action.Text == "Cancel")
 					Cancel = action;
 			}
