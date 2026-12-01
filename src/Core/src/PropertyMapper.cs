@@ -646,6 +646,7 @@ namespace Microsoft.Maui
 			readonly List<Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>>> _customizations = new();
 			readonly List<Action<IElementHandler, IElement>?> _registeredMappings = new();
 			volatile Compositions? _compositions;
+			volatile HistoricalComposition? _historicalComposition;
 			int _revision;
 			bool _keepInheritedMappingLive;
 
@@ -765,12 +766,25 @@ namespace Microsoft.Maui
 					// A descendant's capture must not inherit the live delegate registered for direct updates.
 					var chained = hasCapturedChain ? capturedChain
 						: _customizations.Count == 0 ? _owner.Chained : Chained;
-					mapping = GetChainedPropertyAsOf(chained, _key, sequence);
+					var revision = Volatile.Read(ref _revision);
+					// Resolve the input even on a hit: an overridden GetProperty may change without bumping a version.
+					var inherited = GetChainedPropertyAsOf(chained, _key, sequence);
+					var registered = _registeredMappings.Count != 0 ? _registeredMappings[0] : null;
+					var cached = _historicalComposition;
+					if (cached is not null && cached.Revision == revision &&
+						ReferenceEquals(cached.Inherited, inherited) && ReferenceEquals(cached.Registered, registered))
+					{
+						mapping = cached.Mapping;
+						return true;
+					}
+
+					mapping = inherited;
 					var modificationCount = _frameworkModifications.Count;
 					for (var i = 0; i < modificationCount; i++)
 						mapping = _frameworkModifications[i](mapping);
-					if (_registeredMappings.Count != 0 && _registeredMappings[0] is { } registered)
+					if (registered is not null)
 						mapping = new CapturedFrameworkMapping(this, mapping).Wrap(registered);
+					_historicalComposition = new(revision, inherited, registered, mapping);
 					return true;
 				}
 
@@ -778,6 +792,9 @@ namespace Microsoft.Maui
 					?? GetMappingAt(count);
 				return true;
 			}
+
+			sealed record HistoricalComposition(int Revision, Action<IElementHandler, IElement>? Inherited,
+				Action<IElementHandler, IElement>? Registered, Action<IElementHandler, IElement>? Mapping);
 
 			sealed class CapturedFrameworkMapping(MappingCustomization owner, Action<IElementHandler, IElement>? mapping)
 			{

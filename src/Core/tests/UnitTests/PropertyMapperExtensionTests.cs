@@ -910,6 +910,36 @@ namespace Microsoft.Maui.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void SavedLiveRemapDoesNotRecomposeStableInheritedMapping(bool useChild)
+		{
+			const string key = nameof(IView.Background);
+			var inheritedCalls = 0;
+			var compositions = 0;
+			var parent = CreateMapper(() => inheritedCalls++);
+			var mapper = new PropertyMapper<IView, IViewHandler>(parent);
+			mapper.ModifyFrameworkMapping(key, previous =>
+			{
+				compositions++;
+				return (handler, view) => previous?.Invoke(handler, view);
+			}, keepInheritedMappingLive: true);
+			var child = new PropertyMapper<IView, IViewHandler>(mapper).WithFrameworkMappingsSealed();
+			var saved = (useChild ? child : mapper).GetProperty(key);
+			Assert.NotNull(saved);
+			var button = new Button();
+			saved(null, button);
+			var warmedCompositions = compositions;
+			saved(null, button);
+			Assert.Equal(warmedCompositions, compositions);
+			Assert.Equal(2, inheritedCalls);
+
+			parent.ReplaceMappingForControls<IView, IViewHandler>(key, (_, _) => inheritedCalls += 10);
+			saved(null, button);
+			Assert.Equal(12, inheritedCalls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void PublicLiveRemapCaptureKeepsOriginalChainAndObservesLaterFrameworkRemaps(bool typed)
 		{
 			var log = string.Empty;
