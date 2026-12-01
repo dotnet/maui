@@ -1107,14 +1107,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ItemTappedPreservesNativeSelectionMapping(bool useItems2)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ItemTappedPreservesNativeSelectionMapping(bool useItems2, bool enableBeforeAttachment)
 		{
 			EnsureHandlerCreated();
 			return InvokeOnMainThreadAsync(() =>
 			{
 				var collectionView = CreateNativeSelectionCollectionView();
+				if (enableBeforeAttachment)
+					collectionView.ItemTappedCommand = new Command(() => { });
+
 				const string key = nameof(SelectableItemsView.SelectionMode);
 				IElementHandler handler;
 				UICollectionView platform;
@@ -1143,15 +1148,26 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					using var index = NSIndexPath.FromItemSection(0, 0);
 					Assert.True(platform.AllowsSelection);
+					collectionView.ItemTappedCommand = null;
+					Assert.True(platform.AllowsSelection);
 					Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
 
 					collectionView.SelectionMode = SelectionMode.Single;
 					collectionView.SelectionMode = SelectionMode.None;
-					Assert.True(platform.AllowsSelection);
 					collectionView.ItemTappedCommand = new Command(() => { });
 					Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
 					collectionView.ItemTappedCommand = null;
 					Assert.True(platform.AllowsSelection);
+
+					collectionView.SelectionMode = SelectionMode.Single;
+					collectionView.ItemTappedCommand = new Command(() => { });
+					collectionView.SelectionMode = SelectionMode.None;
+					Assert.True(platform.AllowsSelection);
+					Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+					platform.AllowsMultipleSelection = true;
+					collectionView.ItemTappedCommand = null;
+					Assert.True(platform.AllowsSelection);
+					Assert.True(platform.AllowsMultipleSelection);
 				}
 				finally
 				{

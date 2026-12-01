@@ -131,6 +131,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// Track only selection enabled by the tap feature, not selection enabled by the app.
 		bool _enabledSelectionForItemTap;
+		bool _selectionModeEnabledItemTap;
+		bool _reapplyingSelectionMappingAfterItemTap;
 
 		internal void UpdateItemTapEnabled()
 		{
@@ -151,7 +153,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (_enabledSelectionForItemTap)
 			{
 				_enabledSelectionForItemTap = false;
+				var reapplyMapping = _selectionModeEnabledItemTap && CollectionView.AllowsSelection;
+				_selectionModeEnabledItemTap = false;
 				CollectionView.AllowsSelection = false;
+
+				if (!reapplyMapping || ItemsView.Handler is not { } handler)
+					return;
+
+				// An appended SelectionMode mapping may also have enabled native selection.
+				_reapplyingSelectionMappingAfterItemTap = true;
+				try
+				{
+					handler.UpdateValue(nameof(SelectableItemsView.SelectionMode));
+				}
+				finally
+				{
+					_reapplyingSelectionMappingAfterItemTap = false;
+				}
 			}
 		}
 
@@ -312,11 +330,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var mode = ItemsView.SelectionMode;
 			var isEnabled = ItemsView.IsEnabled;
 
+			// Releasing tap-owned input does not change modes or clear native selection.
+			if (_reapplyingSelectionMappingAfterItemTap)
+			{
+				_reapplyingSelectionMappingAfterItemTap = false;
+				if (mode == SelectionMode.None && !ItemsView.IsItemTapEnabled)
+					return;
+			}
+
 			_enabledSelectionForItemTap = false;
+			_selectionModeEnabledItemTap = false;
 			switch (mode)
 			{
 				case SelectionMode.None:
 					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;
+					_selectionModeEnabledItemTap = _enabledSelectionForItemTap;
 					CollectionView.AllowsSelection = _enabledSelectionForItemTap;
 					CollectionView.AllowsMultipleSelection = false;
 					ClearsSelectionOnViewWillAppear = true;
