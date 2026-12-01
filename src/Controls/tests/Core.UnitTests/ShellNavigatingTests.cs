@@ -1502,6 +1502,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task TabReselectionOptOutPreservesStackAndSkipsNavigationEvents()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
+			var original = !AppContext.TryGetSwitch(switchName, out bool enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				var shell = new TestShell(CreateShellItem<TabBar>());
+				var detail = new ContentPage();
+				await shell.Navigation.PushAsync(detail);
+				shell.Navigating += (_, _) => Assert.Fail("Opted-out reselection must not raise Navigating.");
+				shell.Navigated += (_, _) => Assert.Fail("Opted-out reselection must not raise Navigated.");
+
+				await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+				Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+				Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, original);
+			}
+		}
+
+		[Fact]
 		public async Task DeferredNativePopKeepsIntermediatePage()
 		{
 			const string rootRoute = "NativePopRoot";
