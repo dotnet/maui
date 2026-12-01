@@ -460,21 +460,23 @@ sealed class GeneratedBindablePropertyContract
 		if (namedArgument is null || !TryGetNamedArgument(attribute, namedArgument, out var constant))
 			return "public";
 
-		if (constant.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } && constant.Value is not null)
+		var value = GetScalarValue(constant);
+		if (constant.Kind == TypedConstantKind.Enum && value is not null)
 		{
 			// Decimal can represent every signed and unsigned enum value without overflow.
-			var index = Convert.ToDecimal(constant.Value, CultureInfo.InvariantCulture);
+			var index = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
 			if (index >= 0 && index < AccessibilityValues.Length && TryNormalizeAccessibility(AccessibilityValues[(int)index], out var mapped))
 				return mapped;
 
-			reporter.Report(namedArgument, constant.Value.ToString() ?? string.Empty);
+			reporter.Report(namedArgument, value.ToString() ?? string.Empty);
 			return null;
 		}
 
-		if (constant.Value is string keywords && TryNormalizeAccessibility(keywords, out var normalized))
+		if (value is string keywords && TryNormalizeAccessibility(keywords, out var normalized))
 			return normalized;
 
-		reporter.Report(namedArgument, constant.Value?.ToString() ?? string.Empty);
+		var display = constant.Kind == TypedConstantKind.Array ? constant.Type?.ToFQDisplayString() : value?.ToString();
+		reporter.Report(namedArgument, display ?? string.Empty);
 		return null;
 	}
 
@@ -500,11 +502,13 @@ sealed class GeneratedBindablePropertyContract
 	public static string? Format(string? format, string name)
 		=> string.IsNullOrEmpty(format) ? null : format!.Replace(NamePlaceholder, name);
 
+	static object? GetScalarValue(TypedConstant constant) => constant.Kind == TypedConstantKind.Array ? null : constant.Value;
+
 	static object? GetConstructorArgument(AttributeData attribute, int index)
-		=> index >= 0 && index < attribute.ConstructorArguments.Length ? attribute.ConstructorArguments[index].Value : null;
+		=> index >= 0 && index < attribute.ConstructorArguments.Length ? GetScalarValue(attribute.ConstructorArguments[index]) : null;
 
 	static object? GetNamedArgument(AttributeData attribute, string name)
-		=> TryGetNamedArgument(attribute, name, out var constant) ? constant.Value : null;
+		=> TryGetNamedArgument(attribute, name, out var constant) ? GetScalarValue(constant) : null;
 
 	static bool TryGetNamedArgument(AttributeData attribute, string name, out TypedConstant constant)
 	{
@@ -521,15 +525,15 @@ sealed class GeneratedBindablePropertyContract
 		return false;
 	}
 
-	bool GetBool(string name, bool fallback) => Arguments.TryGetValue(name, out var constant) && constant.Value is bool value ? value : fallback;
+	bool GetBool(string name, bool fallback) => Arguments.TryGetValue(name, out var constant) && GetScalarValue(constant) is bool value ? value : fallback;
 
-	int GetInt(string name) => Arguments.TryGetValue(name, out var constant) && constant.Value is int value ? value : NotSpecified;
+	int GetInt(string name) => Arguments.TryGetValue(name, out var constant) && GetScalarValue(constant) is int value ? value : NotSpecified;
 
-	string? GetString(string name) => Arguments.TryGetValue(name, out var constant) ? constant.Value as string : null;
+	string? GetString(string name) => Arguments.TryGetValue(name, out var constant) ? GetScalarValue(constant) as string : null;
 
 	ImmutableArray<string> GetStrings(string name)
 		=> Arguments.TryGetValue(name, out var constant) && constant.Kind == TypedConstantKind.Array && !constant.IsNull
-			? [.. constant.Values.Select(static value => value.Value as string ?? string.Empty)]
+			? [.. constant.Values.Select(static value => GetScalarValue(value) as string ?? string.Empty)]
 			: [];
 }
 

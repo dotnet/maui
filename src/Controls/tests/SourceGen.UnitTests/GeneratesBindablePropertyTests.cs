@@ -381,6 +381,37 @@ namespace Test
 		Assert.Contains("SetBinding(global::Test.Emphasis.LevelProperty,", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("NameConstructorArgument = 0", "string[] names", "", "new[] { \"Level\" }", false)]
+	[InlineData("NameNamedArgument = \"Names\"", "", "public string[] Names { get; set; }", "Names = new[] { \"Level\" }", false)]
+	[InlineData("NameConstructorArgument = 0, FieldAccessibilityNamedArgument = \"Access\"", "string name", "public string[] Access { get; set; }", "\"Level\", Access = new[] { \"public\" }", true)]
+	public void ArrayValuedScalarArguments_DoNotStopGeneration(string contract, string parameters, string attributeMembers, string arguments, bool expectWarning)
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith($$"""
+		[Microsoft.Maui.Controls.Xaml.GeneratesBindableProperty(IsAttached = true, ValueTypeGenericArgument = 0, {{contract}})]
+		public sealed class ArrayArgumentAttribute<T>({{parameters}}) : System.Attribute { {{attributeMembers}} }
+
+		[ArrayArgument<int>({{arguments}})]
+		public static partial class Unsupported;
+
+		[Acme.Attached<int>("Level")]
+		public static partial class Emphasis;
+		"""));
+
+		Assert.Equal(expectWarning ? 1 : 0, result.Diagnostics.Count(static d => d.Id == "MAUIX2026"));
+		Assert.Empty(Errors(result));
+		var unsupported = GetStubs(result).Where(static stub => stub.Contains("class Unsupported", StringComparison.Ordinal));
+		if (expectWarning)
+		{
+			var stub = Assert.Single(unsupported);
+			Assert.DoesNotContain("LevelProperty", stub, StringComparison.Ordinal);
+			Assert.Contains("GetLevel(", stub, StringComparison.Ordinal);
+		}
+		else
+			Assert.Empty(unsupported);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void MemberAlreadyDeclaredInSource_IsNotDeclaredTwice()
 	{
