@@ -901,6 +901,10 @@ namespace Microsoft.Maui.Controls.Internals
 				// The target holds Binding.DoNothing: don't update the source.
 				if (!typeof(TProperty).IsValueType && ReferenceEquals(sourceValue, MultiBinding.DoNothing))
 					return;
+
+				// A diagnostic handler applied the binding to another source or unapplied it.
+				if (version != _version)
+					return;
 			}
 			else
 			{

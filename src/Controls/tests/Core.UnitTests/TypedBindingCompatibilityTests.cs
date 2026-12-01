@@ -2269,6 +2269,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		static readonly BindableProperty<string?> TypedTextProperty =
+			BindableProperty<string?>.Create("TypedText", typeof(MockBindable), "default");
+
+		// Same as above with a BindableProperty<T> target, which writes to the source without boxing.
+		[Theory, MemberData(nameof(Shapes))]
+		public void DiagnosticHandlerThatRemovesTheBindingStopsATwoWayEditOfATypedTarget(Shape shape)
+		{
+			var first = new Node { Name = "first" };
+			var second = new Node { Name = "second" };
+			var vm = new Node { Child = first };
+			var binding = ChildName(shape);
+			binding.Mode = BindingMode.TwoWay;
+			var bindable = new MockBindable();
+			bindable.SetBinding(TypedTextProperty, binding);
+			bindable.BindingContext = vm;
+			second.BeforeSubscribe = () => throw new InvalidOperationException("Event addition failed");
+			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, e) =>
+			{
+				if (ReferenceEquals(e.Binding, binding))
+					bindable.RemoveBinding(TypedTextProperty);
+			};
+			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
+			BindingDiagnostics.BindingFailed += onFailure;
+
+			try
+			{
+				vm.SetChildSilently(second);
+				bindable.SetValue(TypedTextProperty, "from target");
+
+				Assert.Equal("second", second.Name);
+				Assert.Equal(0, vm.ListenerCount);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onFailure;
+				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+			}
+		}
+
 		// The remove accessor of the previous object selects another object and disposes the one that replaced it, whose
 		// accessors throw from then on. The binding observes the object that the accessor selected.
 		[Theory, MemberData(nameof(Shapes))]
