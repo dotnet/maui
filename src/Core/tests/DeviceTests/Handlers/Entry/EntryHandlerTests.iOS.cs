@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -760,44 +759,62 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task EditorWithCursorBelowItsVisibleTextDoesNotMovePageDown()
 		{
+			const int keyboardClearance = 20;
+			const double positionTolerance = 1;
 			var editor = new EditorStub
 			{
-				Height = 90,
-				Text = string.Join(" ", Enumerable.Repeat("Lorem ipsum dolor sit amet", 12))
+				Text = "First\nSecond\nThird\nFourth\nFifth\nSixth"
 			};
 
-			var entry = new EntryStub
+			await InvokeOnMainThreadAsync(async () =>
 			{
-				Height = 200
-			};
-
-			await ScrollHelper(async () =>
-			{
-				var textView = (UITextView)editor.ToPlatform();
-				textView.SelectedRange = new NSRange(editor.Text.Length, 0);
-				Assert.True(textView.BecomeFirstResponder());
-
-				var isKeyboardShowing = await Wait(() => KeyboardAutoManagerScroll.IsKeyboardShowing, 1000);
-
-				// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
-				if (isKeyboardShowing)
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 280, 280))
 				{
-					await Task.Delay(500);
+					ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never,
+					ContentSize = new CGSize(280, 560)
+				};
+				var handler = CreateHandler<EditorHandler>(editor);
+				var textView = handler.PlatformView;
+				textView.Frame = new CGRect(0, 20, 280, 60);
+				scrollView.AddSubview(textView);
 
-					textView.ContentOffset = CGPoint.Empty;
-					var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
-					var editorRect = textView.ConvertRectToView(textView.Bounds, null);
-					Assert.True(cursorRect?.Y >= editorRect.Bottom, "cursor below the visible text");
+				await scrollView.AttachAndRun(async () =>
+				{
+					textView.SelectedRange = new NSRange(0, 0);
+					Assert.True(textView.BecomeFirstResponder());
 
-					KeyboardAutoManagerScroll.AdjustPosition();
+					try
+					{
+						// Some simulators run with the software keyboard disabled.
+						if (!await Wait(() => KeyboardAutoManagerScroll.IsKeyboardShowing, 1000))
+							return;
 
-					var editorRectAfterAdjust = textView.ConvertRectToView(textView.Bounds, null);
-					Assert.Equal(editorRect.Y, editorRectAfterAdjust.Y, 1);
+						await Task.Delay(500);
 
-					textView.ResignFirstResponder();
-					await textView.WaitForKeyboardToHide();
-				}
-			}, editor, entry);
+						textView.SelectedRange = new NSRange(editor.Text.Length, 0);
+						textView.ContentOffset = CGPoint.Empty;
+						var cursorRect = Assert.IsType<CGRect>(KeyboardAutoManagerScroll.FindCursorPosition());
+						var editorRect = textView.ConvertRectToView(textView.Bounds, null);
+						var scrollRect = scrollView.ConvertRectToView(scrollView.Bounds, null);
+						var bottomBoundary = Math.Min(scrollRect.Bottom, KeyboardAutoManagerScroll.FindKeyboardHeight()) - keyboardClearance;
+						Assert.True(editorRect.Bottom - bottomBoundary < -positionTolerance, "The unclamped move must be detectably negative.");
+						Assert.True(cursorRect.Y >= editorRect.Bottom, "The caret must be below the editor viewport.");
+
+						// Keep the later scroll-view adjustment from replacing the negative move.
+						Assert.True(cursorRect.Bottom <= bottomBoundary, "The caret must remain above the outer scroll boundary.");
+
+						UIView.PerformWithoutAnimation(KeyboardAutoManagerScroll.AdjustPosition);
+
+						var editorRectAfterAdjust = textView.ConvertRectToView(textView.Bounds, null);
+						Assert.InRange(Math.Abs((double)(editorRectAfterAdjust.Y - editorRect.Y)), 0, positionTolerance);
+					}
+					finally
+					{
+						textView.ResignFirstResponder();
+						await textView.WaitForKeyboardToHide();
+					}
+				});
+			});
 		}
 
 		[Fact]
