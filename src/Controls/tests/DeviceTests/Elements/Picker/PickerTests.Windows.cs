@@ -102,6 +102,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PickerPreservesExplicitComboBoxStyleOverScopedStyle(bool bindStyle) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<PickerHandler>(new Picker());
+				var native = handler.PlatformView;
+				var selection = new ComboBox { Style = CreateStyle(12) };
+				if (bindStyle)
+				{
+					native.SetBinding(UI.Xaml.FrameworkElement.StyleProperty, new UI.Xaml.Data.Binding
+					{
+						Source = selection,
+						Path = new UI.Xaml.PropertyPath(nameof(ComboBox.Style)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay
+					});
+				}
+				else
+				{
+					native.Style = selection.Style;
+				}
+
+				var host = new StackPanel { Children = { native } };
+				host.Resources[typeof(ComboBox)] = CreateStyle(24);
+				await host.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => native.IsLoaded);
+					Assert.Equal(new UI.Xaml.CornerRadius(12), native.CornerRadius);
+					if (bindStyle)
+					{
+						Assert.NotNull(native.GetBindingExpression(UI.Xaml.FrameworkElement.StyleProperty));
+						selection.Style = CreateStyle(36);
+						await AssertEventually(() => native.CornerRadius.Equals(new UI.Xaml.CornerRadius(36)));
+					}
+				}, MauiContext);
+
+				static UI.Xaml.Style CreateStyle(double radius)
+				{
+					var style = new UI.Xaml.Style(typeof(ComboBox));
+					style.Setters.Add(new UI.Xaml.Setter
+					{
+						Property = UI.Xaml.Controls.Control.CornerRadiusProperty,
+						Value = new UI.Xaml.CornerRadius(radius)
+					});
+					return style;
+				}
+			});
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
