@@ -341,6 +341,12 @@ namespace Microsoft.Maui.Controls
 				if (mutation == AnimationMutation.Remove)
 				{
 					context.Values.Remove(SetterSpecificity.Animation);
+					if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
+					{
+						var fallback = context.Values.GetSpecificityAndValue();
+						newValue = coerceValue(this, fallback.Value);
+						context.Values.SetValue(fallback.Key, newValue);
+					}
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
 				{

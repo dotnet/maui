@@ -272,6 +272,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, commands);
 		}
 
+		[Fact]
+		public void ReleasingAnimationPublishesNormalizedCheckState()
+		{
+			var checkBox = new CheckBox { IsThreeState = true, IsChecked = null };
+			var owner = new Animations.AnimationTestBase.TestOwner();
+			checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, true, owner);
+			Assert.True(checkBox.IsChecked);
+			var checkedChanges = new List<bool?>();
+			checkBox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+					checkBox.IsThreeState = false;
+			};
+			checkBox.CheckedChanged += (_, e) => checkedChanges.Add(e.CheckedValue);
+
+			checkBox.ClearAnimationValue(CheckBox.IsCheckedProperty, owner);
+
+			Assert.False(checkBox.IsChecked);
+			Assert.Equal(new bool?[] { false }, checkedChanges);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
