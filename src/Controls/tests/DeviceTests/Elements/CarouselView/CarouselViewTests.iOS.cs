@@ -108,6 +108,77 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ReplacementResetPositionRedirectCentersRequestedItem() =>
+			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3);
+
+		async Task AssertReplacementPositionRedirectCentersRequestedItem(bool fromScrollCompletion, int target)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[4]));
+
+				bool redirected = false;
+				if (fromScrollCompletion)
+					carousel.CurrentItemChanged += (_, e) =>
+					{
+						if (e.CurrentItem is null && !redirected)
+							carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+					};
+
+				carousel.PositionChanged += (_, e) =>
+				{
+					if (!redirected && e.CurrentPosition == (fromScrollCompletion ? 3 : 0))
+					{
+						Assert.Null(carousel.CurrentItem);
+						redirected = true;
+						carousel.Position = target;
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+				Assert.Equal(target, carousel.Position);
+				if (OperatingSystem.IsIOSVersionAtLeast(26))
+				{
+					// The native callback may arrive before the application's debounced request.
+					controller.SetPosition(1);
+					Assert.Equal(target, carousel.Position);
+				}
+
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != target || !ReferenceEquals(carousel.CurrentItem, replacement[target]))
+						return false;
+
+					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
+						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[target]));
+					if (cell is null || cell.Hidden || cell.Bounds.Width <= 0)
+						return false;
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var bounds = collectionView.Bounds;
+					return Math.Abs((double)(frame.X + frame.Width / 2 - (bounds.X + bounds.Width / 2))) <= 1;
+				});
+			});
+		}
+
+		[Fact]
 		public async Task SourceReplacementFromLastPagePreservesAnimatedCurrentItemRedirect()
 		{
 			SetupBuilder();
