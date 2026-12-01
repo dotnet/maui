@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Specialized;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using UIKit;
@@ -24,6 +25,10 @@ namespace Microsoft.Maui.Handlers
 		UIButton? _dialogClearButton;
 		NSLayoutConstraint? _dialogClearButtonHeight;
 		NSLayoutConstraint? _dialogHeight;
+#else
+		UIButton? _emptySelectionClearButton;
+		UIView? _originalRightView;
+		UITextFieldViewMode _originalRightViewMode;
 #endif
 
 #if !MACCATALYST
@@ -360,6 +365,11 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				var shouldShowClearButton = picker.ShouldShowClearButton();
+#if !MACCATALYST
+				// UIKit does not display its built-in button when the selected item's text is empty.
+				var useEmptySelectionButton = shouldShowClearButton && string.IsNullOrEmpty(platformView.Text);
+				shouldShowClearButton &= !useEmptySelectionButton;
+#endif
 				var mode = shouldShowClearButton
 					? UITextFieldViewMode.Always
 					: UITextFieldViewMode.Never;
@@ -373,6 +383,9 @@ namespace Microsoft.Maui.Handlers
 				{
 					RestoreClearButtonImages();
 				}
+#if !MACCATALYST
+				UpdateEmptySelectionClearButton(platformView, picker, useEmptySelectionButton);
+#endif
 			}
 			else
 			{
@@ -399,10 +412,60 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			RestoreClearButtonImages();
+#if !MACCATALYST
+			RemoveEmptySelectionClearButton(platformView);
+			if (_emptySelectionClearButton is { } button)
+			{
+				button.TouchUpInside -= _proxy.OnClear;
+				button.Dispose();
+				_emptySelectionClearButton = null;
+			}
+#endif
 			_proxy.DisconnectClearButton(platformView);
 			platformView.ClearButtonMode = _originalClearButtonMode;
 			_isClearButtonModeOverridden = false;
 		}
+
+#if !MACCATALYST
+		void UpdateEmptySelectionClearButton(MauiPicker platformView, IPicker picker, bool show)
+		{
+			if (!show)
+			{
+				RemoveEmptySelectionClearButton(platformView);
+				return;
+			}
+
+			if (_emptySelectionClearButton is null)
+			{
+				var button = UIButton.FromType(UIButtonType.System);
+				button.Frame = new CGRect(0, 0, 44, 44);
+				button.SetImage(UIImage.GetSystemImage("xmark.circle.fill"), UIControlState.Normal);
+				button.AccessibilityLabel = NSBundle.FromIdentifier("com.apple.UIKit")?.GetLocalizedString("Clear") ?? "Clear";
+				button.TouchUpInside += _proxy.OnClear;
+				_emptySelectionClearButton = button;
+			}
+
+			_emptySelectionClearButton.Enabled = picker.IsEnabled;
+			_emptySelectionClearButton.TintColor = picker.TextColor?.ToPlatform() ?? ColorExtensions.SecondaryLabelColor;
+			if (platformView.RightView != _emptySelectionClearButton)
+			{
+				_originalRightView = platformView.RightView;
+				_originalRightViewMode = platformView.RightViewMode;
+				platformView.RightView = _emptySelectionClearButton;
+				platformView.RightViewMode = UITextFieldViewMode.Always;
+			}
+		}
+
+		void RemoveEmptySelectionClearButton(MauiPicker platformView)
+		{
+			if (_emptySelectionClearButton is not null && platformView.RightView == _emptySelectionClearButton)
+			{
+				platformView.RightView = _originalRightView;
+				platformView.RightViewMode = _originalRightViewMode;
+			}
+			_originalRightView = null;
+		}
+#endif
 
 		void UpdateClearButtonImages(MauiPicker platformView, Color? color)
 		{
