@@ -459,6 +459,25 @@ namespace Test
 		=> ((GeneratedBindablePropertyDeclarations.StubDeclarations)result.Results.Single().TrackedSteps[TrackingNames.GeneratedBindablePropertyStubsProvider].Single().Outputs.Single().Value).Stubs.ToArray();
 
 	[Fact]
+	public void AccessorOverloads_DoNotSuppressTheExpectedSignatures()
+	{
+		var (result, output) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", HostsWith("""
+		[Acme.Attached<int>("Level")]
+		public static partial class Emphasis
+		{
+			public static int GetLevel() => 0;
+			public static void SetLevel(BindableObject bindable, string value) { }
+		}
+		"""));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+		var stub = Assert.Single(GetStubs(result));
+		Assert.Contains("GetLevel(global::Microsoft.Maui.Controls.BindableObject bindable)", stub, StringComparison.Ordinal);
+		Assert.Contains("SetLevel(global::Microsoft.Maui.Controls.BindableObject bindable,", stub, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void AttachedProperty_NameFromNamedArgumentAndTypeFromTypeofArgument_IsResolved()
 	{
 		var (result, output) = RunWithLibraryMarkedAttributes(
