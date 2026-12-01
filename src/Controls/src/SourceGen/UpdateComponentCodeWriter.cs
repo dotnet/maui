@@ -3114,6 +3114,43 @@ static class UpdateComponentCodeWriter
 	/// Creates a <see cref="SourceGenContext"/> for UC value conversion.
 	/// Uses a dummy writer since UC only needs the context for type resolution and converters.
 	/// </summary>
+	/// <summary>
+	/// Adds the IDs of lazy resources and their descendants. Their factories register realized
+	/// instances as template components, since they run outside InitializeComponent.
+	/// </summary>
+	internal static void AddLazyResourceNodeIds(
+		ElementNode root,
+		IReadOnlyDictionary<ElementNode, string> nodeIds,
+		ISet<string> result,
+		Compilation compilation,
+		SourceProductionContext sourceProductionContext,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		ProjectItem projectItem)
+	{
+		if (!projectItem.LazyRD)
+			return;
+
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
+		root.Accept(new XamlNodeVisitor((node, parent) =>
+		{
+			if (node is not ElementNode element
+				|| !nodeIds.TryGetValue(element, out var id)
+				|| result.Contains(id)
+				|| !element.IsLazyResource(parent, context))
+				return;
+
+			element.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode childElement
+					&& nodeIds.TryGetValue(childElement, out var childId)
+					&& !string.IsNullOrEmpty(childId))
+					result.Add(childId);
+			}), parent);
+		}), null);
+	}
+
 	static SourceGenContext CreateConversionContext(
 		Compilation compilation,
 		SourceProductionContext sourceProductionContext,
