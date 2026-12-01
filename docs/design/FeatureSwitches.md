@@ -12,7 +12,6 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
 | _MauiBindingInterceptorsSupport | Microsoft.Maui.RuntimeFeature.AreBindingInterceptorsSupported | When disabled, MAUI won't intercept any calls to `SetBinding` methods and try to compile them. Enabled by default. |
-| MauiEnableXamlCBindingWithSourceCompilation | Microsoft.Maui.RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled | Legacy compatibility switch controlling runtime binding type-mismatch diagnostics. SourceGen compiles bindings with `Source` independently of this setting. |
 | MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime XAML inflation |
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostic for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
@@ -166,8 +165,6 @@ This feature is a counterpart of [XAML Compiled bindings](https://learn.microsof
 
 It is necessary to use this feature instead of the string-based bindings in NativeAOT apps and in apps with full trimming enabled.
 
-## MauiEnableXamlCBindingWithSourceCompilation
-
 ### Example use-case
 
 String-based binding in code:
@@ -187,13 +184,6 @@ Compiled binding in XAML:
 ```xml
 <Label Text="{Binding Customer.Name}" x:DataType="local:PageViewModel" />
 ```
-
-This property is retained for compatibility with runtime binding diagnostics. It no longer controls a compiler: SourceGen compiles bindings with an explicit `Source` when `x:DataType` is available. Make sure these bindings have the right `x:DataType`. For bindings which should not be compiled, clear the data type like this:
-```
-{Binding MyProperty, Source={x:Reference MyTarget}, x:DataType={x:Null}}
-```
-
-This feature is disabled by default, unless `TrimMode=true` or `PublishAot=true`. For fully trimmed and NativeAOT apps, the feature is enabled.
 
 ## MauiNamescopesSupported
 
