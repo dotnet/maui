@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
+		int _gotoPositionOrigin = -1;
 		// Bounds of an in-flight animated ScrollTo. UIKit reports every page the animation passes
 		// over, so positions strictly between these bounds are transient and must not become Position.
 		int _scrollToOrigin = -1;
@@ -554,6 +555,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				_gotoPosition = goToPosition;
+				// For a Position change, carousel.Position already holds the target.
+				_gotoPositionOrigin = animate && carousel.Loop ? carouselPosition : -1;
 				ClearScrollToRange();
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
@@ -648,9 +651,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target)
 		{
-			var replacesLoopItemScroll = _isLoopItemScroll;
-			var previousRange = _replacedLoopScrollRange ??
-				(Math.Min(_scrollToOrigin, _scrollToTarget), Math.Max(_scrollToOrigin, _scrollToTarget));
+			var previousRange = _replacedLoopScrollRange;
+			if (previousRange is null)
+			{
+				if (_isLoopItemScroll)
+					previousRange = (Math.Min(_scrollToOrigin, _scrollToTarget), Math.Max(_scrollToOrigin, _scrollToTarget));
+				else if (_gotoPosition >= 0 && _gotoPositionOrigin >= 0)
+					previousRange = (Math.Min(_gotoPositionOrigin, _gotoPosition), Math.Max(_gotoPositionOrigin, _gotoPosition));
+			}
 			ClearScrollToRange();
 
 			if (args.Mode != ScrollToMode.Element || !InitialPositionSet || ItemsView is not CarouselView carousel)
@@ -661,12 +669,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_gotoPosition = -1;
 			if (args.IsAnimated)
 			{
-				if (replacesLoopItemScroll)
+				if (previousRange is { } range)
 				{
 					// Include the old path: UIKit can advance without reporting any exact intermediate page.
 					_scrollToOrigin = carousel.Position;
 					_scrollToTarget = target;
-					_replacedLoopScrollRange = (Math.Min(previousRange.Item1, target), Math.Max(previousRange.Item2, target));
+					_replacedLoopScrollRange = (Math.Min(range.Start, target), Math.Max(range.End, target));
 				}
 				else
 				{

@@ -330,6 +330,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToItemWithLoopSupersedesActivePropertyScroll(bool setPosition)
+		{
+			SetupBuilder();
+			var items = Enumerable.Range(0, 17).Select(_ => new object()).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				using var initialPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					collectionView.CellForItem(initialPath) is TemplatedCell2);
+				await WaitForQueuedInitialPositionPasses();
+
+				var start = collectionView.ContentOffset.Y;
+				var pageHeight = collectionView.Bounds.Height;
+				if (setPosition)
+					carousel.Position = 8;
+				else
+					carousel.CurrentItem = items[8];
+
+				await AssertEventually(() => collectionView.ContentOffset.Y - start > 2 * pageHeight &&
+					collectionView.ContentOffset.Y - start < 8 * pageHeight,
+					interval: 10, message: "The property-driven animation did not move past page 2.");
+
+				var previousPosition = setPosition ? 8 : 0;
+				var previousItem = setPosition ? items[0] : items[8];
+				Assert.Equal(previousPosition, carousel.Position);
+				Assert.Same(previousItem, carousel.CurrentItem);
+				var positionChanges = new List<PositionChangedEventArgs>();
+				var itemChanges = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positionChanges.Add(args);
+				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args);
+
+				carousel.ScrollTo(items[1], position: ScrollToPosition.Center, animate: true);
+				// Force the return trip's exact-page callback even if UIKit skips that frame.
+				Assert.True(controller.ShouldSuppressLoopScrollToPosition(2));
+				controller.SetPosition(2);
+				Assert.Empty(positionChanges);
+				Assert.Empty(itemChanges);
+
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(2, 0);
+				await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					collectionView.CellForItem(targetPath) is TemplatedCell2 cell &&
+					Array.IndexOf(collectionView.VisibleCells, cell) >= 0);
+				var positionChange = Assert.Single(positionChanges);
+				Assert.Equal(previousPosition, positionChange.PreviousPosition);
+				Assert.Equal(1, positionChange.CurrentPosition);
+				var itemChange = Assert.Single(itemChanges);
+				Assert.Same(previousItem, itemChange.PreviousItem);
+				Assert.Same(items[1], itemChange.CurrentItem);
+			});
+		}
+
 		// https://github.com/dotnet/maui/issues/29544: while an animated ScrollTo passes over items,
 		// UIKit can land a frame exactly on an intermediate page, which reports that page through
 		// SetPosition. Only the requested target must be reported.
