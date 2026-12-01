@@ -37,14 +37,19 @@ namespace Microsoft.Maui.Resizetizer
 
 		public static WindowsStaleOutputDeletionSession TryOpen(string rootPath, out string error)
 		{
-			var handle = CreateFile(
-				rootPath,
-				FileListDirectory | FileReadAttributes,
-				FileShareRead | FileShareWrite,
-				IntPtr.Zero,
-				OpenExisting,
-				FileFlagBackupSemantics,
-				IntPtr.Zero);
+			SafeFileHandle handle;
+			unsafe
+			{
+				// SAFETY: Both optional pointers are null; the marshaler owns the path for the call.
+				handle = CreateFile(
+					rootPath,
+					FileListDirectory | FileReadAttributes,
+					FileShareRead | FileShareWrite,
+					IntPtr.Zero,
+					OpenExisting,
+					FileFlagBackupSemantics,
+					IntPtr.Zero);
+			}
 
 			if (handle.IsInvalid)
 			{
@@ -159,7 +164,11 @@ namespace Microsoft.Maui.Resizetizer
 				};
 
 				nameStructure = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UnicodeString)));
-				Marshal.StructureToPtr(unicodeName, nameStructure, fDeleteOld: false);
+				unsafe
+				{
+					// SAFETY: The fresh allocation has the marshaled structure's exact size and contains no old data to free.
+					Marshal.StructureToPtr(unicodeName, nameStructure, fDeleteOld: false);
+				}
 
 				parent.DangerousAddRef(ref parentRef);
 				var attributes = new ObjectAttributes
@@ -170,18 +179,25 @@ namespace Microsoft.Maui.Resizetizer
 					Attributes = ObjectCaseInsensitive,
 				};
 
-				var status = NtCreateFile(
-					out var rawHandle,
-					desiredAccess,
-					ref attributes,
-					out _,
-					IntPtr.Zero,
-					0,
-					FileShareRead | FileShareWrite,
-					FileOpen,
-					options,
-					IntPtr.Zero,
-					0);
+				int status;
+				IntPtr rawHandle;
+				unsafe
+				{
+					// SAFETY: The name allocations and parent reference stay alive until this synchronous
+					// call returns. Optional allocation-size and EA pointers are null with zero EA length.
+					status = NtCreateFile(
+						out rawHandle,
+						desiredAccess,
+						ref attributes,
+						out _,
+						IntPtr.Zero,
+						0,
+						FileShareRead | FileShareWrite,
+						FileOpen,
+						options,
+						IntPtr.Zero,
+						0);
+				}
 
 				if (status < 0)
 				{
@@ -197,10 +213,14 @@ namespace Microsoft.Maui.Resizetizer
 				if (parentRef)
 					parent.DangerousRelease();
 
-				if (nameStructure != IntPtr.Zero)
-					Marshal.FreeHGlobal(nameStructure);
+				unsafe
+				{
+					// SAFETY: Both allocations are owned here, are freed only once, and are no longer in use by NtCreateFile.
+					if (nameStructure != IntPtr.Zero)
+						Marshal.FreeHGlobal(nameStructure);
 
-				Marshal.FreeHGlobal(nameBuffer);
+					Marshal.FreeHGlobal(nameBuffer);
+				}
 			}
 		}
 
@@ -222,7 +242,7 @@ namespace Microsoft.Maui.Resizetizer
 		static bool TryGetPath(SafeFileHandle handle, out string path, out string error)
 		{
 			var buffer = new char[512];
-			var length = GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Length, 0);
+			var length = GetFinalPathName(handle, buffer);
 
 			if (length == 0)
 			{
@@ -234,7 +254,7 @@ namespace Microsoft.Maui.Resizetizer
 			if (length >= buffer.Length)
 			{
 				buffer = new char[length + 1];
-				length = GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Length, 0);
+				length = GetFinalPathName(handle, buffer);
 				if (length == 0 || length >= buffer.Length)
 				{
 					path = null;
@@ -246,6 +266,15 @@ namespace Microsoft.Maui.Resizetizer
 			path = NormalizeDevicePath(new string(buffer, 0, (int)length));
 			error = null;
 			return true;
+		}
+
+		static uint GetFinalPathName(SafeFileHandle handle, char[] buffer)
+		{
+			unsafe
+			{
+				// SAFETY: The Unicode buffer size is supplied in characters, including space for a terminator.
+				return GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Length, 0);
+			}
 		}
 
 		static string NormalizeDevicePath(string path)
@@ -295,11 +324,18 @@ namespace Microsoft.Maui.Resizetizer
 					DeleteFile = 1,
 				};
 
-				if (!SetFileInformationByHandle(
-					handle,
-					FileDispositionInfo,
-					ref disposition,
-					(uint)Marshal.SizeOf(typeof(FileDispositionInformation))))
+				bool deleted;
+				unsafe
+				{
+					// SAFETY: The information class and byte size match the marshaled disposition structure.
+					deleted = SetFileInformationByHandle(
+						handle,
+						FileDispositionInfo,
+						ref disposition,
+						(uint)Marshal.SizeOf(typeof(FileDispositionInformation)));
+				}
+
+				if (!deleted)
 				{
 					error = GetErrorMessage();
 					return StaleFileDeletionResult.Failed;
@@ -364,9 +400,13 @@ namespace Microsoft.Maui.Resizetizer
 			public uint FileIndexLow;
 		}
 
+		/// <safety>
+		/// <paramref name="securityAttributes"/> must be null or point to a valid SECURITY_ATTRIBUTES
+		/// structure for the duration of the call; <paramref name="templateFile"/> must be null or a live file handle.
+		/// </safety>
 		[DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-		static extern SafeFileHandle CreateFile(
+		static unsafe extern SafeFileHandle CreateFile(
 			string path,
 			uint desiredAccess,
 			uint shareMode,
@@ -378,30 +418,44 @@ namespace Microsoft.Maui.Resizetizer
 		[DllImport("kernel32.dll", SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool GetFileInformationByHandle(
+		static safe extern bool GetFileInformationByHandle(
 			SafeFileHandle handle,
 			out ByHandleFileInformation information);
 
+		/// <safety>
+		/// <paramref name="pathLength"/> must not exceed the character length of <paramref name="path"/>.
+		/// The native call writes synchronously and does not retain the buffer.
+		/// </safety>
 		[DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-		static extern uint GetFinalPathNameByHandle(
+		static unsafe extern uint GetFinalPathNameByHandle(
 			SafeFileHandle handle,
 			[Out] char[] path,
 			uint pathLength,
 			uint flags);
 
+		/// <safety>
+		/// <paramref name="informationClass"/> must be FileDispositionInfo and <paramref name="bufferSize"/>
+		/// must be the marshaled size of FileDispositionInformation. The native call does not retain the structure.
+		/// </safety>
 		[DllImport("kernel32.dll", SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool SetFileInformationByHandle(
+		static unsafe extern bool SetFileInformationByHandle(
 			SafeFileHandle handle,
 			int informationClass,
 			ref FileDispositionInformation information,
 			uint bufferSize);
 
+		/// <safety>
+		/// Pointers in <paramref name="objectAttributes"/> must reference live structures and name storage.
+		/// <paramref name="allocationSize"/> must be null or reference a LARGE_INTEGER; <paramref name="eaBuffer"/>
+		/// must be null with zero length or reference at least <paramref name="eaLength"/> bytes.
+		/// Use synchronous create options and keep the root handle and all storage alive until the call returns.
+		/// </safety>
 		[DllImport("ntdll.dll")]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-		static extern int NtCreateFile(
+		static unsafe extern int NtCreateFile(
 			out IntPtr fileHandle,
 			uint desiredAccess,
 			ref ObjectAttributes objectAttributes,
@@ -416,6 +470,6 @@ namespace Microsoft.Maui.Resizetizer
 
 		[DllImport("ntdll.dll")]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-		static extern uint RtlNtStatusToDosError(int status);
+		static safe extern uint RtlNtStatusToDosError(int status);
 	}
 }
