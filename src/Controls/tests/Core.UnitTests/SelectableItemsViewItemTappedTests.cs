@@ -179,6 +179,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(5, tap.ItemIndex);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void CapturedTapIsOnlyDeliveredIfTheViewIsStillEnabled(bool isEnabled)
+		{
+			var commands = new List<object>();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "a" },
+				ItemTappedCommand = new Command(commands.Add),
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			var captured = collectionView.CreateItemTappedEventArgs("a", null, -1, 0);
+			collectionView.IsEnabled = isEnabled;
+			collectionView.SendItemTapped(captured);
+
+			if (isEnabled)
+			{
+				Assert.Equal("a", Assert.Single(commands));
+				Assert.Same(captured, Assert.Single(taps));
+			}
+			else
+			{
+				Assert.Empty(commands);
+				Assert.Empty(taps);
+			}
+		}
+
 		static List<List<string>> CreateGroups() => new()
 		{
 			new() { "a", "b" },
