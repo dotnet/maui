@@ -465,14 +465,14 @@ internal class KnownMarkups
 			if (dataTypeSymbol is not null)
 			{
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
-				// Before property-element sources were recognized, these paths could compile
-				// against inherited x:DataType. Only newly compiled paths need runtime keys.
-				if (isSourcePropertyElement && xRefSourceType is not null && bindingPath.IndexOf('[') >= 0
-					&& (!TryGetXDataType(markupNode, context, out var inheritedType, static _ => { })
-						|| inheritedType is null
-						|| (!SymbolEqualityComparer.Default.Equals(inheritedType, xRefSourceType) && !compiledBindingMarkup.CanCompilePath(inheritedType))))
+				if (isSourcePropertyElement && xRefSourceType is not null)
 				{
-					compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, useStringObjectIndexerKeys: true);
+					// Before property-element sources were recognized, a compatible inherited
+					// type could compile this path and select different members than the inferred type.
+					if (TryGetCompatibleXDataType(markupNode, dataTypeSymbol, true, context, compiledBindingMarkup) is { } inheritedType)
+						dataTypeSymbol = inheritedType;
+					else
+						compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, useStringObjectIndexerKeys: true);
 				}
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
@@ -618,7 +618,7 @@ internal class KnownMarkups
 			}
 		}
 
-		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, bool isSourcePropertyElement, SourceGenContext context)
+		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, bool isSourcePropertyElement, SourceGenContext context, CompiledBindingMarkup? path = null)
 		{
 			// Don't warn about inherited x:DataType unless the binding will actually use it.
 			var diagnostics = new List<Diagnostic>();
@@ -631,6 +631,9 @@ internal class KnownMarkups
 			if (isSourcePropertyElement
 				? !conversion.IsIdentity && !(conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing))
 				: !conversion.IsIdentity || !(sourceType.IsSealed || sourceType.IsValueType))
+				return null;
+
+			if (path is { } compiledPath && !compiledPath.CanCompilePath(inheritedType))
 				return null;
 
 			foreach (var diagnostic in diagnostics)

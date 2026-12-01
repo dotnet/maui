@@ -65,11 +65,12 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
-	[InlineData(null, "\"123\"")]
-	[InlineData("local:ObjectKeys", "123")]
-	[InlineData("local:ObjectKeysBase", "123")]
-	[InlineData("Label", "\"123\"")]
-	public void PropertyElementReferencePreservesObjectIndexerKey(string? inheritedType, string expectedKey)
+	[InlineData(null, "ObjectKeys", "\"123\"")]
+	[InlineData("local:ObjectKeys", "ObjectKeys", "123")]
+	[InlineData("local:ObjectKeysBase", "ObjectKeysBase", "123")]
+	[InlineData("Label", "ObjectKeys", "\"123\"")]
+	[InlineData("local:OverloadedKeys", "ObjectKeys", "\"123\"")]
+	public void PropertyElementReferencePreservesObjectIndexerKey(string? inheritedType, string expectedType, string expectedKey)
 	{
 		var generated = Generate("""
 <VerticalStackLayout>
@@ -83,9 +84,28 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	</Entry>
 </VerticalStackLayout>
 """, inheritedType);
-		Assert.Contains("TypedBinding<global::Test.ObjectKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"TypedBinding<global::Test.{expectedType}, string>", generated, StringComparison.Ordinal);
 		Assert.Contains($"(source[{expectedKey}], true)", generated, StringComparison.Ordinal);
 		Assert.Contains($"source[{expectedKey}] = value;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PropertyElementReferenceKeepsInheritedMemberSelection()
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<local:HiddenControl x:Name="keys" />
+	<Label>
+		<Label.Text>
+			<Binding Path="Name">
+				<Binding.Source><x:Reference Name="keys" /></Binding.Source>
+			</Binding>
+		</Label.Text>
+	</Label>
+</VerticalStackLayout>
+""", "local:BaseControl");
+		Assert.Contains("TypedBinding<global::Test.BaseControl, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source.Name, true)", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -330,6 +350,16 @@ public class OverloadedKeys : Label
 {
 	public string this[object key] { get => "Object"; set { } }
 	public string this[string key] { get => "String"; set { } }
+}
+
+public class BaseControl : Label
+{
+	public string Name => "Base";
+}
+
+public class HiddenControl : BaseControl
+{
+	public new string Name => "Hidden";
 }
 
 public class ObjectKeysBase : Label
