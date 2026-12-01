@@ -66,7 +66,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					parent.Add(key, (handler, mappedView) => original(handler, mappedView));
+					parent.Add(key, original);
 					child.Chained = child.Chained;
 				}
 			});
