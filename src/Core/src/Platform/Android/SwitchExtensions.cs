@@ -65,8 +65,9 @@ namespace Microsoft.Maui.Platform
 				UpdateTrackTint(materialSwitch, view, tintState);
 		}
 
+		// Custom mappings may not run again when only IsOn changes.
 		public static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view) =>
-			materialSwitch.UpdateTrackColor(view, useStatefulTint: true);
+			materialSwitch.UpdateTrackColor(view, useStatefulTint: false);
 
 		internal static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view, bool useStatefulTint)
 		{

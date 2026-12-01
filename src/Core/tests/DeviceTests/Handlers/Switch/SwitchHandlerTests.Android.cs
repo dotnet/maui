@@ -25,7 +25,7 @@ namespace Microsoft.Maui.DeviceTests
 				var oppositeTint = GetTrackTint(platformView, !isOn, enabled: false);
 				var view = new SwitchStub { IsOn = isOn, TrackColor = customColor };
 				platformView.UpdateIsOn(view);
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 
 				platformView.Enabled = false;
 				Assert.Equal(customColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn, enabled: false));
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var newColor = ContrastingTrackColor(platformView, isOn, enabled: false);
 				view.TrackColor = newColor;
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 				Assert.Equal(newColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn, enabled: false));
 				Assert.Equal(oppositeTint, GetTrackTint(platformView, !isOn, enabled: false));
 			});
@@ -112,12 +112,12 @@ namespace Microsoft.Maui.DeviceTests
 					AColor.Green.ToArgb(), enabledOff, AColor.Gray.ToArgb(), disabledOff);
 				platformView.TrackTintList = themeTint;
 				var view = new SwitchStub { TrackColor = Graphics.Colors.Red };
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false));
 				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false, enabled: false));
 
 				view.TrackColor = null;
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 				Assert.Equal(enabledOff, GetTrackTint(platformView, isOn: false));
 				Assert.Equal(disabledOff, GetTrackTint(platformView, isOn: false, enabled: false));
 			});
@@ -182,6 +182,39 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(platformView.Checked);
 				Assert.Equal(customColor.ToArgb(), GetTrackTint(platformView, isOn: true));
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MaterialSwitchHandlerKeepsConstantTrackColorWhenMappingCallsPublicExtension(bool initiallyOn) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var themedView = CreateMaterialSwitch(MauiContext.Context!);
+				var customColor = ContrastingTrackColor(themedView, !initiallyOn);
+				var view = new SwitchStub { IsOn = initiallyOn, TrackColor = customColor };
+				var originalMapper = SwitchHandler2.Mapper;
+				var mapper = new PropertyMapper<ISwitch, SwitchHandler2>(originalMapper);
+				mapper.Add(nameof(ISwitch.TrackColor), (handler, mappedView) =>
+					((MaterialSwitch)handler.PlatformView).UpdateTrackColor(mappedView));
+				try
+				{
+					SwitchHandler2.Mapper = mapper;
+					var handler = CreateMaterialSwitchHandler(view);
+					var platformView = (MaterialSwitch)handler.PlatformView;
+					var argb = customColor.ToPlatform().ToArgb();
+					Assert.Equal(argb, GetTrackTint(platformView, initiallyOn));
+
+					view.IsOn = !initiallyOn;
+
+					Assert.Equal(!initiallyOn, platformView.Checked);
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn, enabled: false));
+				}
+				finally
+				{
+					SwitchHandler2.Mapper = originalMapper;
+				}
 			});
 
 		[Theory]
@@ -267,12 +300,12 @@ namespace Microsoft.Maui.DeviceTests
 
 				var view = new SwitchStub { IsOn = true, TrackColor = customOnColor };
 				platformView.UpdateIsOn(view);
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 
 				view.IsOn = false;
 				view.TrackColor = null;
 				platformView.UpdateIsOn(view);
-				platformView.UpdateTrackColor(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
 
 				var transitionTint = platformView.TrackTintList;
 				Assert.NotNull(transitionTint);
