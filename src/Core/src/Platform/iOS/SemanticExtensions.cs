@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Platform
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
+		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
@@ -465,11 +466,27 @@ namespace Microsoft.Maui.Platform
 			if (GetExplicitAccessibilityElements(platformView) is { } elements)
 				return HasAccessibleElement(elements, depth);
 
+			// The typed Subviews getter marshals every child, even when the first one qualifies.
+			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
+			{
+				var count = subviews.Count;
+				for (nuint i = 0; i < count; i++)
+				{
+					if (subviews.GetItem<UIView>(i) is { } child && HasAccessibleBranch(child, depth))
+						return true;
+				}
+
+				return false;
+			}
+
 			foreach (var child in platformView.Subviews)
 			{
-				if (IsAccessibleBranch(child) && (child.IsAccessibilityElement || HasAccessibleSubview(child, depth + 1)))
+				if (HasAccessibleBranch(child, depth))
 					return true;
 			}
+
+			static bool HasAccessibleBranch(UIView view, int parentDepth) =>
+				IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, parentDepth + 1));
 
 			return false;
 		}
