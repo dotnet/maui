@@ -61,6 +61,70 @@ namespace Microsoft.Maui.DeviceTests
 		static extern void SelectNativeMoreRow(NativeHandle receiver, IntPtr selector, NativeHandle table, NativeHandle row);
 
 		[Fact]
+		public async Task InactiveMorePageAppearanceDoesNotChangeCurrentPage()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var overflow = new ContentPage { Title = "Overflow" };
+				var pages = Enumerable.Range(1, 6).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+				var tabbedPage = CreateBasicTabbedPage(pages: pages);
+				var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(handler.ViewController);
+				var originalControllers = tabBar.ViewControllers;
+				UINavigationController more = null;
+				PageViewController overflowController = null;
+				try
+				{
+					var activePage = tabbedPage.Children[0];
+					var activeController = Assert.IsAssignableFrom<IPlatformViewHandler>(activePage.Handler).ViewController;
+					overflowController = Assert.IsAssignableFrom<PageViewController>(
+						Assert.IsAssignableFrom<IPlatformViewHandler>(overflow.Handler).ViewController);
+					Assert.Same(overflow, overflowController.CurrentView);
+					Assert.Same(tabbedPage, ((IElement)overflow).Parent);
+
+					// Keep More available, but remove the overflow controller from the native tab list
+					// before putting it on the More stack. The MAUI page remains a child of TabbedPage.
+					tabBar.ViewControllers = originalControllers.Where(controller => controller != overflowController).ToArray();
+					tabBar.SelectedViewController = activeController;
+					more = tabBar.MoreNavigationController;
+					more.PushViewController(overflowController, false);
+
+					Assert.Same(activePage, tabbedPage.CurrentPage);
+					Assert.Same(activeController, tabBar.SelectedViewController);
+					Assert.Same(overflowController, more.TopViewController);
+
+					var navigatingFrom = 0;
+					var navigatedFrom = 0;
+					var navigatedTo = 0;
+					activePage.NavigatingFrom += (_, _) => navigatingFrom++;
+					activePage.NavigatedFrom += (_, _) => navigatedFrom++;
+					overflow.NavigatedTo += (_, _) => navigatedTo++;
+
+					overflowController.ViewDidAppear(false);
+
+					Assert.Same(activePage, tabbedPage.CurrentPage);
+					Assert.Same(activeController, tabBar.SelectedViewController);
+					Assert.Equal(0, navigatingFrom);
+					Assert.Equal(0, navigatedFrom);
+					Assert.Equal(0, navigatedTo);
+				}
+				finally
+				{
+					if (more is not null && more.TopViewController == overflowController)
+						more.PopViewController(false);
+					tabBar.ViewControllers = originalControllers;
+					tabbedPage.Handler = null;
+					if (handler is TabbedRenderer renderer)
+						renderer.Dispose();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReattachingTabbedPageLeavesMoreNavigationDelegatesUntouched()
 		{
 			SetupBuilder();
