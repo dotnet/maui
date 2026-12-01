@@ -644,8 +644,7 @@ namespace Microsoft.Maui.Controls
 		{
 			handler.PlatformView?.UpdateText(button);
 			handler.UpdateValue(nameof(CharacterSpacing));
-			handler.UpdateValue(nameof(HorizontalTextAlignment));
-			handler.UpdateValue(nameof(VerticalTextAlignment));
+			UpdateTextAlignmentAfterTextChange(handler, button);
 		}
 
 		internal static void MapBorderWidth(IButtonHandler handler, Button button)

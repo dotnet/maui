@@ -404,6 +404,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		class InheritedTextAlignmentButtonHandler : ButtonHandler
+		{
+			public InheritedTextAlignmentButtonHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var parent = new PropertyMapper<ITextButton, IButtonHandler>
+				{
+					[nameof(Controls.Button.HorizontalTextAlignment)] = (handler, _) =>
+						handler.PlatformView.HorizontalContentAlignment = HorizontalAlignment.Left,
+					[nameof(Controls.Button.VerticalTextAlignment)] = (handler, _) =>
+						handler.PlatformView.VerticalContentAlignment = VerticalAlignment.Top
+				};
+				var mapper = new PropertyMapper<IButton, IButtonHandler>(parent, ButtonHandler.Mapper);
+				Controls.Button.RemapTextAlignment(mapper);
+				return mapper;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TextUpdateDoesNotReplayInheritedUnsetAlignment(bool clearAlignmentFirst)
+		{
+			var button = new Controls.Button { Text = "Initial title" };
+			var handler = await CreateHandlerAsync<InheritedTextAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				Assert.Equal(HorizontalAlignment.Left, platform.HorizontalContentAlignment);
+				Assert.Equal(VerticalAlignment.Top, platform.VerticalContentAlignment);
+
+				if (clearAlignmentFirst)
+				{
+					button.HorizontalTextAlignment = MauiTextAlignment.Center;
+					button.VerticalTextAlignment = MauiTextAlignment.Center;
+					button.ClearValue(Controls.Button.HorizontalTextAlignmentProperty);
+					button.ClearValue(Controls.Button.VerticalTextAlignmentProperty);
+				}
+
+				platform.HorizontalContentAlignment = HorizontalAlignment.Right;
+				platform.VerticalContentAlignment = VerticalAlignment.Bottom;
+				button.Text = "Updated title";
+				Assert.Equal("Updated title", Assert.IsType<TextBlock>(platform.GetContent<TextBlock>()).Text);
+				Assert.Equal(HorizontalAlignment.Right, platform.HorizontalContentAlignment);
+				Assert.Equal(VerticalAlignment.Bottom, platform.VerticalContentAlignment);
+			});
+		}
+
 		[Fact]
 		public async Task ClearingAlignmentRestoresLiveNativeStyle()
 		{

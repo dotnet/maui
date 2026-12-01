@@ -61,6 +61,18 @@ namespace Microsoft.Maui.Controls
 		bool HasTextAlignment(BindableProperty property) =>
 			!string.IsNullOrEmpty(Text) && IsSetExplicitly(property);
 
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		static void UpdateTextAlignmentAfterTextChange(IButtonHandler handler, Button button)
+		{
+			// Revisit a managed override even when the new text is empty so it can be restored.
+			var buttonHandler = handler as ButtonHandler;
+			if (button.HasTextAlignment(HorizontalTextAlignmentProperty) || buttonHandler?.OwnsHorizontalTextAlignment == true)
+				handler.UpdateValue(nameof(HorizontalTextAlignment));
+			if (button.HasTextAlignment(VerticalTextAlignmentProperty) || buttonHandler?.OwnsVerticalTextAlignment == true)
+				handler.UpdateValue(nameof(VerticalTextAlignment));
+		}
+#endif
+
 		/// <summary>Maps the horizontal text alignment without changing the vertical text alignment.</summary>
 		/// <param name="handler">The built-in button handler or a subclass.</param>
 		/// <param name="button">The button whose horizontal text alignment is being updated.</param>

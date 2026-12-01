@@ -26,6 +26,9 @@ namespace Microsoft.Maui.Handlers
 		bool _textHorizontalAlignmentSet;
 		bool _refreshingAlignmentContent;
 
+		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
+		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
+
 		protected override Button CreatePlatformView() => new MauiButton();
 
 		protected override void ConnectHandler(Button platformView)

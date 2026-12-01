@@ -146,6 +146,57 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		class InheritedTextAlignmentButtonHandler : ButtonHandler
+		{
+			public InheritedTextAlignmentButtonHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var parent = new PropertyMapper<ITextButton, IButtonHandler>
+				{
+					[nameof(Button.HorizontalTextAlignment)] = (handler, _) =>
+						handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Leading,
+					[nameof(Button.VerticalTextAlignment)] = (handler, _) =>
+						handler.PlatformView.VerticalAlignment = UIControlContentVerticalAlignment.Top
+				};
+				var mapper = new PropertyMapper<IButton, IButtonHandler>(parent, ButtonHandler.Mapper);
+				Button.RemapTextAlignment(mapper);
+				return mapper;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TextUpdateDoesNotReplayInheritedUnsetAlignment(bool clearAlignmentFirst)
+		{
+			var button = new Button { Text = "Initial title" };
+			var handler = await CreateHandlerAsync<InheritedTextAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				Assert.Equal(UIControlContentHorizontalAlignment.Leading, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Top, platform.VerticalAlignment);
+
+				if (clearAlignmentFirst)
+				{
+					button.HorizontalTextAlignment = TextAlignment.Center;
+					button.VerticalTextAlignment = TextAlignment.Center;
+					button.ClearValue(Button.HorizontalTextAlignmentProperty);
+					button.ClearValue(Button.VerticalTextAlignmentProperty);
+				}
+
+				platform.HorizontalAlignment = UIControlContentHorizontalAlignment.Trailing;
+				platform.VerticalAlignment = UIControlContentVerticalAlignment.Bottom;
+				button.Text = "Updated title";
+				Assert.Equal("Updated title", platform.CurrentTitle);
+				Assert.Equal(UIControlContentHorizontalAlignment.Trailing, platform.HorizontalAlignment);
+				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+			});
+		}
+
 #if IOS && !MACCATALYST
 		[Fact]
 		public async Task NativeAlignmentIsNotRewrittenWhenUnset()

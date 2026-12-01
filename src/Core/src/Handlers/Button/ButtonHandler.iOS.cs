@@ -33,6 +33,9 @@ namespace Microsoft.Maui.Handlers
 		(nfloat Leading, nfloat Trailing)? _defaultConfiguredHorizontalInsets;
 		(nfloat Top, nfloat Bottom)? _defaultConfiguredVerticalInsets;
 
+		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
+		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
+
 		protected override void SetupContainer()
 		{
 			base.SetupContainer();
