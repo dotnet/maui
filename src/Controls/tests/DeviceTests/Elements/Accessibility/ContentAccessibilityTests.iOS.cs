@@ -284,6 +284,31 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task UpdatingAccessibleCompatibilityTextDoesNotRemapAncestorRole()
+	{
+		var child = new BoxView();
+		SemanticProperties.SetDescription(child, "First");
+		var view = new ContentView { Content = new Grid { child } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<MinimumOpacityRenderer>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.Same(renderer, child.Handler);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(child, "Second");
+			Assert.Equal("Second", native.AccessibilityLabel);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedAutomationInclusion()
 	{
 		var button = new Button { Text = "Action" };

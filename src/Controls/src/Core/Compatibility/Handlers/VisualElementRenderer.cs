@@ -123,6 +123,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (Element is TElement element && e.PropertyName != null)
 			{
 #if IOS || MACCATALYST
+				var semanticsView = e.PropertyName == nameof(IView.Semantics)
+					? ((IElementHandler)this).PlatformView as PlatformView : null;
+				bool wasAccessibleLeaf = semanticsView is not null
+					&& Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleLeaf(this, semanticsView);
 				var opacityView = e.PropertyName == nameof(IView.Opacity)
 					? ((IElementHandler)this).PlatformView as PlatformView : null;
 				bool wasNonTransparent = opacityView is not null
@@ -134,6 +138,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName ||
 					opacityView is not null) &&
 					((IElementHandler)this).PlatformView is PlatformView platformView &&
+					(!wasAccessibleLeaf || !ReferenceEquals(semanticsView, platformView) ||
+						!Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleLeaf(this, platformView)) &&
 					(opacityView is null || !ReferenceEquals(opacityView, platformView) ||
 						wasNonTransparent != Microsoft.Maui.Platform.SemanticExtensions.IsNonTransparent(this, platformView)))
 					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
