@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Platform
 
 			base.OnAttachedToWindow();
 
-			_hasSwipeViewParent = ((View)this).GetParentOfType<MauiSwipeView>() is not null;
+			_hasSwipeViewParent = ((View)this).GetParentOfType<IMauiSwipeView>() is not null;
 
 			if (RefreshViewWebViewScrollCapture.IsInsideMauiSwipeRefreshLayout(this))
 			{
