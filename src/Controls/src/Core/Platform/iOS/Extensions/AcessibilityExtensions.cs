@@ -36,7 +36,8 @@ internal static class AccessibilityExtensions
 			traitState.AccessibilityRoot = accessibilityRoot;
 		}
 
-		if (selectionMode == SelectionMode.None && itemsView is SelectableItemsView { IsItemTapEnabled: false })
+		if (selectionMode == SelectionMode.None &&
+			(itemsView is not SelectableItemsView { IsItemTapEnabled: true } || IsSupplementaryView(cell)))
 		{
 			ClearButtonTrait(traitState);
 			return;
@@ -70,6 +71,15 @@ internal static class AccessibilityExtensions
 			traitState.AddedButtonTrait = true;
 		}
 	}
+
+	static bool IsSupplementaryView(UICollectionViewCell cell) =>
+		cell is Handlers.Items2.TemplatedCell2 { isSupplementaryView: true }
+			or Handlers.Items2.VerticalDefaultSupplementalView2
+			or Handlers.Items2.HorizontalDefaultSupplementalView2
+			or Handlers.Items.VerticalSupplementaryView
+			or Handlers.Items.HorizontalSupplementaryView
+			or Handlers.Items.VerticalDefaultSupplementalView
+			or Handlers.Items.HorizontalDefaultSupplementalView;
 
 	static void ClearButtonTrait(AccessibilityTraitState traitState)
 	{

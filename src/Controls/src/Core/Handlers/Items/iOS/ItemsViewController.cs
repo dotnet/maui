@@ -6,6 +6,7 @@ using System.Linq;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using UIKit;
 
@@ -545,6 +546,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void UpdateDefaultCell(DefaultCell cell, NSIndexPath indexPath)
 		{
 			cell.Label.Text = ItemsSource[indexPath].ToString();
+			if (ItemsView is CollectionView)
+				cell.UpdateAccessibilityTraits(ItemsView);
 
 			if (cell is ItemsViewCell constrainedCell)
 			{

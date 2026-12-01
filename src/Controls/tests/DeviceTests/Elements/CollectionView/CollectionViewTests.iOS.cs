@@ -1047,6 +1047,78 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DefaultItemCellsExposeButtonTraitWhenTapsAreEnabledBeforeRealization()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>()));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A", "B" },
+				SelectionMode = SelectionMode.None,
+				ItemTappedCommand = new Command(() => { })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.Controller.CollectionView;
+				await AssertHelpers.AssertEventually(() => platform.VisibleCells.OfType<DefaultCell2>().Count() == 2);
+
+				foreach (var cell in platform.VisibleCells.OfType<DefaultCell2>())
+					Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
+				collectionView.ItemTappedCommand = null;
+				foreach (var cell in platform.VisibleCells.OfType<DefaultCell2>())
+					Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+			});
+		}
+
+		[Fact]
+		public async Task TapOnlyCollectionViewDoesNotGiveGroupSupplementaryViewsAButtonTrait()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			var headers = new List<Label>();
+			var footers = new List<Label>();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "A" } },
+				SelectionMode = SelectionMode.None,
+				ItemTappedCommand = new Command(() => { }),
+				GroupHeaderTemplate = CreateTemplate(headers, "Header"),
+				GroupFooterTemplate = CreateTemplate(footers, "Footer"),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.Controller.CollectionView;
+				UIView InCollectionView(List<Label> labels) => labels
+					.Select(label => label.Handler?.PlatformView as UIView)
+					.FirstOrDefault(view => view is not null && view.IsDescendantOfView(platform));
+
+				await AssertHelpers.AssertEventually(() =>
+					InCollectionView(headers) is { IsAccessibilityElement: true } &&
+					InCollectionView(footers) is { IsAccessibilityElement: true });
+
+				Assert.False(InCollectionView(headers).AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				Assert.False(InCollectionView(footers).AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+			});
+
+			static DataTemplate CreateTemplate(List<Label> labels, string text) => new(() =>
+			{
+				var label = new Label { Text = text };
+				SemanticProperties.SetDescription(label, text);
+				labels.Add(label);
+				return label;
+			});
+		}
+
 		[Theory]
 		[InlineData(SelectionMode.Single)]
 		[InlineData(SelectionMode.Multiple)]
