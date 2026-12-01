@@ -669,6 +669,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { "handler:Text" }, log);
 		}
 
+		[Fact]
+		public void ManualPropertyChangedUpdatesHandlerAfterACaughtNestedNotificationException()
+		{
+			var log = new List<string>();
+			var button = new RaisingButton { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			bool nest = true;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(Button.Text))
+					throw new System.InvalidOperationException();
+				if (e.PropertyName == nameof(VisualElement.WidthRequest) && nest)
+				{
+					nest = false;
+					Assert.Throws<System.InvalidOperationException>(() => button.Text = "a");
+				}
+			};
+
+			button.WidthRequest = 10;
+			log.Clear();
+			button.Raise(nameof(VisualElement.WidthRequest));
+
+			Assert.Equal(new[] { "handler:WidthRequest" }, log);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
