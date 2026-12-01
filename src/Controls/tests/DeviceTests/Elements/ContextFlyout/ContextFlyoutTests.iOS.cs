@@ -1498,8 +1498,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#endif
+
 		[Theory]
+#if MACCATALYST
 		[InlineData(false)]
+#endif
 		[InlineData(true)]
 		public async Task RefreshingSubmenuChildrenReplaysInitializationMappings(bool programmatic)
 		{
@@ -1583,6 +1587,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+#if MACCATALYST
 		sealed class NativeActionSubmenuHandler : MenuFlyoutSubItemHandler
 		{
 			protected override UIMenu CreatePlatformElement()
