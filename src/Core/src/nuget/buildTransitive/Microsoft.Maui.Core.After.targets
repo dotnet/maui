@@ -1,11 +1,5 @@
 <Project>
 
-  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android' and '$(PublishAot)' == 'true'">
-    <!-- Root Java peers from the retained NativeAOT typemap instead of keeping every ACW.
-         Preserve an explicit false so apps can opt out of the Android SDK's private pipeline. -->
-    <_AndroidEnableTypemapR8Trimming Condition="'$(_AndroidEnableTypemapR8Trimming)' == ''">true</_AndroidEnableTypemapR8Trimming>
-  </PropertyGroup>
-
   <!-- Resolve after Directory.Build.targets so late development overrides also reach the runtime switch. -->
   <PropertyGroup>
     <MauiEnableHotReload Condition="'$(MauiEnableHotReload)' == '' and '$(Configuration)' != 'Release' and '$(Optimize)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'">true</MauiEnableHotReload>

@@ -36,29 +36,49 @@ runtime metadata-update support; it is not supported with NativeAOT.
 Defaults are resolved after `Directory.Build.targets` so overrides there (including
 `Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
 
-## Android NativeAOT Java trimming
+## Android NativeAOT Java trimming and obfuscation
 
-For Android apps with `PublishAot=true`, MAUI defaults the Android SDK's private
-`_AndroidEnableTypemapR8Trimming` property to `true`. In eligible managed-trimmed
-R8 builds, this roots Java classes from the retained NativeAOT typemap rather
-than keeping every Android callable wrapper (ACW). This does not enable R8 or
-managed trimming by itself, and does not change other runtimes or platforms.
+For Android apps with `PublishAot=true`, MAUI defaults
+`AndroidR8ObfuscationMode` to `runtime-remapping` unless an explicit mode,
+`PublishTrimmed=false`, or a non-R8 `AndroidLinkTool` is configured. The Android SDK
+shrinks and obfuscates Java code after NativeAOT compilation, then links JNI
+remapping data into the native application library so managed bindings can still
+resolve renamed Java types and members. Other runtimes and platforms are unchanged.
+Explicit property values, including overrides in `Directory.Build.targets`, are preserved.
 
-The Android SDK inspects the native object using tools from the resolved Android
-NDK. Explicit application/library ProGuard rules are still needed for Java types
-accessed dynamically that are not represented in the retained managed bindings.
-The SDK's complete `ProguardConfigFiles` override continues to bypass this pipeline.
+Runtime remapping is experimental in the Android SDK. Dynamically computed JNI
+names can still require explicit remaps or ProGuard keep rules. Test application
+and third-party-library code paths when enabling obfuscation.
 
-To restore legacy ACW retention, set the property in the app project or
-`Directory.Build.targets`:
+The Android SDK's retained-typemap and runtime-remapping policies are mutually
+exclusive: runtime remapping disables `_AndroidEnableTypemapR8Trimming`, rather
+than combining their size reductions. When an app explicitly selects another
+obfuscation mode, MAUI defaults the private `_AndroidEnableTypemapR8Trimming`
+property to `true`. Eligible trimmed R8 builds then root Java classes from the
+retained NativeAOT typemap instead of keeping every Android callable wrapper (ACW),
+but preserve Java names. This fallback uses tools from the resolved Android NDK;
+the SDK's complete `ProguardConfigFiles` override bypasses it.
+
+To disable runtime remapping while retaining the typemap-based Java shrinking:
 
 ```xml
 <PropertyGroup>
+  <AndroidR8ObfuscationMode>private-members</AndroidR8ObfuscationMode>
+</PropertyGroup>
+```
+
+To restore the Android SDK's original obfuscation and ACW-retention defaults, set
+both properties in the app project or `Directory.Build.targets`:
+
+```xml
+<PropertyGroup>
+  <AndroidR8ObfuscationMode>private-members</AndroidR8ObfuscationMode>
   <_AndroidEnableTypemapR8Trimming>false</_AndroidEnableTypemapR8Trimming>
 </PropertyGroup>
 ```
 
-This is a temporary private Android SDK switch, not a public MAUI API.
+`_AndroidEnableTypemapR8Trimming` is a temporary private Android SDK switch, not a
+public MAUI API.
 
 ## Runtime settings
 
