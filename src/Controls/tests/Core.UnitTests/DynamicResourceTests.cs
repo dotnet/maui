@@ -175,6 +175,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("FOO", label.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NullResourceUpdateClearsClassBaseButNotOrdinarySubscriber(bool subscribeToClassFirst)
+		{
+			var ordinaryProperty = BindableProperty.CreateAttached("Ordinary", typeof(object), typeof(DynamicResourceTests), null);
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var defaultColor = label.TextColor;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", baseStyle },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" }
+				},
+				Content = label
+			};
+
+			if (subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+			label.SetDynamicResource(ordinaryProperty, "base");
+			if (!subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
+
+			parent.Resources["base"] = null;
+
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
+		}
+
 		[Fact]
 		//https://github.com/dotnet/maui/issues/26208
 		public void RemovingResourceRetainsDynamicResourceValue()
