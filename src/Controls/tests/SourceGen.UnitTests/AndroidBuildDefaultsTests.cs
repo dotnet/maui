@@ -20,6 +20,11 @@ public class AndroidBuildDefaultsTests
 	[InlineData("android", "true", "<_AndroidEnableTypemapR8Trimming>true</_AndroidEnableTypemapR8Trimming>", "true")]
 	[InlineData("android", "", "<PublishAot>true</PublishAot>", "true")]
 	[InlineData("android", "true", "<PublishAot>false</PublishAot>", "")]
+	[InlineData("android", "false", "<PublishTrimmed>true</PublishTrimmed><TrimMode>full</TrimMode>", "true")]
+	[InlineData("android", "false", "<PublishTrimmed>true</PublishTrimmed><TrimMode>partial</TrimMode>", "")]
+	[InlineData("android", "false", "<PublishTrimmed>false</PublishTrimmed><TrimMode>full</TrimMode>", "")]
+	[InlineData("ios", "false", "<PublishTrimmed>true</PublishTrimmed><TrimMode>full</TrimMode>", "")]
+	[InlineData("android", "false", "<PublishTrimmed>true</PublishTrimmed><TrimMode>full</TrimMode><_AndroidEnableTypemapR8Trimming>false</_AndroidEnableTypemapR8Trimming>", "false")]
 	public async Task TypemapR8TrimmingHonorsRuntimeAndLateOverrides(string platform, string publishAot, string overrides, string expected)
 	{
 		var directory = Path.Combine(Path.GetTempPath(), $"maui-android-defaults-{Guid.NewGuid():N}");
