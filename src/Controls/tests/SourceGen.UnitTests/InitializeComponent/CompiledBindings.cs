@@ -13,7 +13,7 @@ public class CompiledBindings : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Binding Source=\"{StaticResource AppName}\" Path=\"Length\" />", null)]
 	[InlineData("<Binding Source=\"{x:Static test:TestPage.Greeting}\" />", null)]
 	[InlineData("<Binding><Binding.Source><x:String>MyApp</x:String></Binding.Source></Binding>", null)]
-	[InlineData("<Binding Source=\"{x:Null}\" Path=\"Name\" />", "source.Name")]
+	[InlineData("<Binding Source=\"{x:Null}\" Path=\"Name\" />", null)]
 	[InlineData("<Binding Path=\"Name\"><Binding.Source><x:Null /></Binding.Source></Binding>", "source.Name")]
 	[InlineData("<Binding Source=\"{StaticResource AppName}\" x:DataType=\"x:String\" Path=\"Length\" />", "source.Length")]
 	public void SelectsBindingTypeForExplicitSource(string binding, string? compiledGetter)

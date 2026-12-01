@@ -178,6 +178,17 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData("{x:Static local:SealedSettings.Current}", "Child.Name", ", TargetNullValue=None")]
+	[InlineData("{x:Null}", "Child.Count", "")]
+	public void AttributeSourcePreservesFallbackForNullIntermediate(string source, string path, string targetNull)
+	{
+		var generated = Generate($$"""<Label Text="{Binding Source={{source}}, Path={{path}}, FallbackValue=Loading{{targetNull}}}" />""", "local:SealedSettings");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.Contains("FallbackValue =", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(StandardNamespace, true, true)]
 	[InlineData(StandardNamespace, true, false)]
 	[InlineData(StandardNamespace, false, true)]
@@ -241,6 +252,8 @@ public class Settings
 public sealed class SealedSettings : Settings
 {
 	public new static SealedSettings Current { get; } = new SealedSettings();
+	public SealedSettings? Child { get; } = null;
+	public int Count => 1;
 }
 
 public class DerivedSettings : Settings

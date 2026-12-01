@@ -417,15 +417,16 @@ internal class KnownMarkups
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
-			// 4. An omitted or explicitly null source uses the binding context at runtime and
-			//    can use inherited x:DataType. Other explicit sources need binding-local x:DataType
-			//    unless the source's known type is compatible with the inherited type.
+			// 4. An omitted source or property-element x:Null keeps inherited x:DataType.
+			//    Other explicit sources need binding-local x:DataType unless the source's
+			//    known type can safely use the inherited type.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
 			ITypeSymbol? ancestorTypeSymbol = null;
 			bool isAncestorTypeSource = false;
 			ITypeSymbol? xRefSourceType = null;
+			var bindingPath = GetBindingPath(markupNode);
 			if (isSourcePropertyElement
 				&& markupNode.Properties.ContainsKey(XmlName.xDataType))
 			{
@@ -443,16 +444,18 @@ internal class KnownMarkups
 			{
 				xRefSourceType = TryResolveXReferenceSourceType(markupNode, sourceNode, context);
 				dataTypeSymbol = xRefSourceType;
-				bool usesBindingContext = sourceNode is null or ElementNode
+				bool canUseBindingContextType = sourceNode is null || (isSourcePropertyElement && sourceNode is ElementNode
 				{
 					XmlType.NamespaceUri: XamlParser.X2006Uri or XamlParser.X2009Uri,
 					XmlType.Name: "Null" or "NullExtension"
-				};
-				if (dataTypeSymbol is null && (usesBindingContext || markupNode.Properties.ContainsKey(XmlName.xDataType)))
+				});
+				if (dataTypeSymbol is null && (canUseBindingContextType || markupNode.Properties.ContainsKey(XmlName.xDataType)))
 				{
 					TryGetXDataType(markupNode, context, out dataTypeSymbol);
 				}
 				else if (dataTypeSymbol is null
+					// Nested or indexed attribute x:Static paths can fail on null intermediates.
+					&& (isSourcePropertyElement || bindingPath.Trim('.', ' ').IndexOfAny(['.', '[']) < 0)
 					&& TryGetKnownExplicitSourceType(sourceNode, isSourcePropertyElement, context) is ITypeSymbol explicitSourceType)
 				{
 					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, isSourcePropertyElement, context);
@@ -461,7 +464,7 @@ internal class KnownMarkups
 
 			if (dataTypeSymbol is not null)
 			{
-				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context);
+				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
 					value = newBindingExpression;
