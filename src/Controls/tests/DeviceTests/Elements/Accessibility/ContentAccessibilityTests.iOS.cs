@@ -171,6 +171,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var count = handler.SemanticsUpdates;
+			button.Opacity = 0.5;
+			button.Opacity = 0.25;
+			Assert.Equal(count, handler.SemanticsUpdates);
+			button.Opacity = 0;
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 1;
+			Assert.Equal(count + 2, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
 	sealed class CountingContentViewHandler : ContentViewHandler
 	{
 		public int SemanticsUpdates { get; private set; }
