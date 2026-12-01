@@ -203,12 +203,12 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Theory(DisplayName = "Track subview is not painted with the checkbox style")]
+		[Theory(DisplayName = "Track subview is not painted with the Mac idiom")]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task CheckboxStyleDoesNotPaintTheTrackSubview(bool isOn)
+		public async Task MacIdiomDoesNotPaintTheTrackSubview(bool isOn)
 		{
-			// The checkbox style only exists with the Mac idiom, which device tests don't use: the style is passed explicitly
+			// Device tests don't use the Mac idiom: it is passed explicitly
 			var switchStub = new SwitchStub
 			{
 				IsOn = isOn,
@@ -222,7 +222,7 @@ namespace Microsoft.Maui.DeviceTests
 				var trackSubview = uISwitch.GetTrackSubview();
 				trackSubview.BackgroundColor = UIColor.Red;
 
-				uISwitch.UpdateTrackColor(switchStub, isCheckbox: true);
+				uISwitch.UpdateTrackColor(switchStub, isMacIdiom: true);
 
 				Assert.Null(trackSubview.BackgroundColor);
 				if (isOn)

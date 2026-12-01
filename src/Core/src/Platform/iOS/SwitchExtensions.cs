@@ -14,10 +14,10 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTrackColor(this UISwitch uiSwitch, ISwitch view)
 		{
-			uiSwitch.UpdateTrackColor(view, IsCheckbox(uiSwitch));
+			uiSwitch.UpdateTrackColor(view, IsMacIdiom);
 		}
 
-		internal static void UpdateTrackColor(this UISwitch uiSwitch, ISwitch view, bool isCheckbox)
+		internal static void UpdateTrackColor(this UISwitch uiSwitch, ISwitch view, bool isMacIdiom)
 		{
 			if (view is null)
 			{
@@ -33,9 +33,9 @@ namespace Microsoft.Maui.Platform
 
 			var trackColor = view.TrackColor?.ToPlatform();
 
-			if (isCheckbox)
+			if (isMacIdiom)
 			{
-				// The checkbox style of the Mac idiom has no track: painting the view behind the box shows a square around it
+				// With the Mac idiom, the subview hosts the native checkbox or switch: painting it shows a rectangle around the control
 				if (view.IsOn)
 				{
 					uiSwitch.UpdateOnTintColor(trackColor);
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static bool IsCheckbox(UISwitch uiSwitch) =>
-			OperatingSystem.IsMacCatalystVersionAtLeast(14) && uiSwitch.Style == UISwitchStyle.Checkbox;
+		static bool IsMacIdiom =>
+			OperatingSystem.IsMacCatalystVersionAtLeast(14) && UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac;
 
 		static bool IsLiquidGlass => OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26);
 
