@@ -206,10 +206,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, ScrollToPosition.Center)]
-		[InlineData(true, ScrollToPosition.Center)]
-		[InlineData(true, ScrollToPosition.MakeVisible)]
-		public async Task ScrollToItemWithLoopDisplaysRequestedItem(bool animate, ScrollToPosition alignment)
+		[InlineData(false, ScrollToPosition.Center, false)]
+		[InlineData(true, ScrollToPosition.Center, false)]
+		[InlineData(true, ScrollToPosition.Center, true)]
+		[InlineData(true, ScrollToPosition.MakeVisible, false)]
+		public async Task ScrollToItemWithLoopDisplaysRequestedItem(bool animate, ScrollToPosition alignment, bool replaceByIndex)
 		{
 			SetupBuilder();
 
@@ -223,6 +224,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
+			if (replaceByIndex)
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
@@ -245,9 +248,21 @@ namespace Microsoft.Maui.DeviceTests
 				if (animate)
 				{
 					await AssertSelection(targetIndex, 0, 7, 2, 1);
-					// The new target is an intermediate page of the previous request.
-					carousel.ScrollTo(items[4], position: alignment, animate: true);
-					controller.SetPosition(3);
+					if (replaceByIndex)
+					{
+						var start = collectionView.ContentOffset.Y;
+						var pageHeight = collectionView.Bounds.Height;
+						carousel.ScrollTo(items[targetIndex], position: alignment, animate: true);
+						await AssertEventually(() => collectionView.ContentOffset.Y - start > 2 * pageHeight &&
+							collectionView.ContentOffset.Y - start < targetIndex * pageHeight,
+							interval: 10, message: "The item animation did not move past page 2.");
+						Assert.Equal(0, carousel.Position);
+					}
+					else
+					{
+						carousel.ScrollTo(items[4], position: alignment, animate: true);
+						controller.SetPosition(3);
+					}
 					// The native animation can now pass page 2 on its way back to page 1.
 					await AssertSelection(0, 1, 2);
 				}
@@ -257,7 +272,10 @@ namespace Microsoft.Maui.DeviceTests
 					positions.Clear();
 					currentItems.Clear();
 					var destination = items[destinationIndex];
-					carousel.ScrollTo(destination, position: alignment, animate: animate);
+					if (replaceByIndex && destinationIndex == 1)
+						carousel.ScrollTo(destinationIndex, position: alignment, animate: animate);
+					else
+						carousel.ScrollTo(destination, position: alignment, animate: animate);
 					if (animate)
 					{
 						// Force the exact-page callbacks without relying on animation frame timing.

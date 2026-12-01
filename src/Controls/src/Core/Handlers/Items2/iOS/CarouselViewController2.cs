@@ -651,6 +651,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target)
 		{
+			var replacesLoopItemScroll = _isLoopItemScroll;
 			var previousRange = _replacedLoopScrollRange;
 			if (previousRange is null)
 			{
@@ -661,10 +662,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			ClearScrollToRange();
 
-			if (args.Mode != ScrollToMode.Element || !InitialPositionSet || ItemsView is not CarouselView carousel)
+			if ((args.Mode != ScrollToMode.Element && !replacesLoopItemScroll) ||
+				!InitialPositionSet || ItemsView is not CarouselView carousel)
 				return;
 
-			// A valid new item request supersedes a pending Position/CurrentItem scroll.
+			// A valid replacement supersedes pending Position/CurrentItem work.
 			CancelPositionDebounce();
 			_gotoPosition = -1;
 			if (args.IsAnimated)
