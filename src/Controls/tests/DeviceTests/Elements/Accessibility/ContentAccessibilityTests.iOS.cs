@@ -499,18 +499,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		var border = new Border { Content = collection, HeightRequest = 120, WidthRequest = 120 };
 		SemanticProperties.SetDescription(border, "Actions");
 
-		await CreateHandlerAndAddToWindow<BorderHandler>(border, async handler =>
+		await CreateHandlerAndAddToWindow<CountingBorderHandler>(border, async handler =>
 		{
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			collection.ItemsSource = new[] { "Action" };
 
 			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
 				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
+			var native = Assert.IsAssignableFrom<Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView>(collection.Handler?.PlatformView);
+			native.LayoutSubviews();
+			int count = handler.SemanticsUpdates;
+			native.LayoutSubviews();
+			native.LayoutSubviews();
+			Assert.Equal(count, handler.SemanticsUpdates);
 
 			collection.ItemsSource = Array.Empty<string>();
 			await AssertEventually(() => handler.PlatformView.IsAccessibilityElement &&
 				!handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
+	}
+
+	sealed class CountingBorderHandler : BorderHandler
+	{
+		public int SemanticsUpdates { get; private set; }
+
+		public CountingBorderHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IBorderView, IBorderHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IBorderView, IBorderHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => ((CountingBorderHandler)handler).SemanticsUpdates++);
+			return mapper;
+		}
 	}
 
 	[Theory]
