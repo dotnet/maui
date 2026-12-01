@@ -182,7 +182,7 @@ namespace Microsoft.Maui.Controls
 					&& context.AnimationOwner is null
 					&& originalSpecificity <= SetterSpecificity.ManualValueSetter)
 				{
-					SetValueTypedGuarded(property, context, value, null, SetterSpecificity.ManualValueSetter, originalSpecificity);
+					SetValueTypedGuarded(property, context, value, null, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter, originalSpecificity);
 					return;
 				}
 			}
@@ -253,19 +253,19 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetValueTypedGuarded(property, context, value, box, specificity, originalSpecificity);
+			SetValueTypedGuarded(property, context, value, box, flags, specificity, originalSpecificity);
 		}
 
 		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
-		void SetValueTypedGuarded<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueTypedGuarded<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, box, currentlyApplying, specificity, originalSpecificity);
+				SetValueActual(property, context, value, box, currentlyApplying, flags, specificity, originalSpecificity);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -287,7 +287,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueActual<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			T original = context.TypedValues.GetValue();
 
@@ -312,6 +312,12 @@ namespace Microsoft.Maui.Controls
 
 			context.SetEffectiveTypedValue(specificity, value, box);
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+
+			// A PropertyChanging handler may have registered a dynamic resource: clear it as the object path does.
+			if ((context.Attributes & BindableContextAttributes.IsDynamicResource) != 0
+				&& (flags & SetValueFlags.ClearDynamicResource) != 0
+				&& (specificity == SetterSpecificity.ManualValueSetter || (!currentlyApplying && specificity.IsBinding)))
+				RemoveDynamicResource(property);
 
 			if (!sameValue)
 			{

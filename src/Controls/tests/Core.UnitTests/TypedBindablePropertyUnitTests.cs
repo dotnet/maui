@@ -729,6 +729,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(20, button.HeightRequest);
 		}
 
+		[Fact]
+		public void DynamicResourceRegisteredDuringPropertyChangingIsClearedByTheManualSet()
+		{
+			var label = new Label();
+			label.Resources["width"] = 20.0;
+			bool register = true;
+			label.PropertyChanging += (s, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.WidthRequest) && register)
+				{
+					register = false;
+					label.SetDynamicResource(VisualElement.WidthRequestProperty, "width");
+				}
+			};
+
+			label.WidthRequest = 10;
+			Assert.Equal(10, label.WidthRequest);
+
+			label.Resources["width"] = 30.0;
+			Assert.Equal(10, label.WidthRequest);
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;
