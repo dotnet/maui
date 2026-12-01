@@ -339,6 +339,9 @@ internal struct CompiledBindingMarkup
 					return false;
 				}
 
+				if (property is not null && !CanAccessInferredProperty(property, previousPartType))
+					return false;
+
 				// TODO: detect if the type is annotated or not
 				var enabledNullable = true;
 				// var enabledNullable = previousPartType.NullableAnnotation == NullableAnnotation.Annotated
@@ -530,6 +533,9 @@ internal struct CompiledBindingMarkup
 
 					if (indexer is not null)
 					{
+						if (!CanAccessInferredProperty(indexer, previousPartType))
+							return false;
+
 						// Use MetadataName because for indexers with [IndexerName("CustomName")], the
 						// Name property is "this[]" but MetadataName is "CustomName" which is what
 						// PropertyChanged events use (e.g., "CustomName[3]" not "this[][3]")
@@ -627,6 +633,11 @@ internal struct CompiledBindingMarkup
 		// Reflection can select a member hidden by a subtype of an intermediate receiver.
 		return receiverType.IsSealed || receiverType.IsValueType || receiverType is IArrayTypeSymbol;
 	}
+
+	bool CanAccessInferredProperty(IPropertySymbol property, ITypeSymbol receiverType)
+		=> !_preserveRuntimePathSemantics
+			|| (property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
+				&& (receiverType.TypeKind == TypeKind.Interface || property.ContainingType.TypeKind != TypeKind.Interface));
 
 	static void AppendGuardedGetter(IndentedTextWriter code, BindingInvocationDescription binding)
 	{

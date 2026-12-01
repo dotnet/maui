@@ -132,6 +132,7 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[InlineData("PolymorphicChild.Name")]
 	[InlineData("Items[0].Name")]
 	[InlineData("Map[missing].Name")]
+	[InlineData("InterfaceCaption")]
 	public void PropertyElementReferenceRetainsRuntimeLookupForUnsafePaths(string path)
 	{
 		var generated = Generate($"""
@@ -142,6 +143,25 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		</Binding>
 	</Label.Text>
 </Label>
+""");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PropertyElementReferenceDoesNotGenerateAccessToPrivateGetter()
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<local:HiddenControl x:Name="control" />
+	<Label>
+		<Label.Text>
+			<Binding Path="WriteOnlyCaption">
+				<Binding.Source><x:Reference Name="control" /></Binding.Source>
+			</Binding>
+		</Label.Text>
+	</Label>
+</VerticalStackLayout>
 """);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
@@ -418,7 +438,7 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Test;
 
 [XamlProcessing(XamlInflator.SourceGen)]
-public partial class TestPage : ContentPage
+public partial class TestPage : ContentPage, IHasCaption
 {
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
@@ -426,8 +446,14 @@ public partial class TestPage : ContentPage
 	public Settings PolymorphicChild => HiddenSettings.Instance;
 	public SealedItems Items { get; } = new();
 	public SealedMap Map { get; } = new();
+	string IHasCaption.InterfaceCaption => "Interface";
 	public string @class { get; set; } = "";
 	public string this[string key] { get => key; set { } }
+}
+
+public interface IHasCaption
+{
+	string InterfaceCaption { get; }
 }
 
 public sealed class SealedItems : System.Collections.ObjectModel.ObservableCollection<SealedSettings>
@@ -477,9 +503,10 @@ public class BaseControl : Label
 	public string Name => "Base";
 }
 
-public class HiddenControl : BaseControl
+public sealed class HiddenControl : BaseControl
 {
 	public new string Name => "Hidden";
+	public string WriteOnlyCaption { private get; set; } = "";
 }
 
 public class ObjectKeysBase : Label
