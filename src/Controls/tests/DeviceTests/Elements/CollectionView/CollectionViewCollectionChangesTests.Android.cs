@@ -569,6 +569,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task GroupedRootResetPreservesQueuedInsertionForEachRepeatedGroup()
+		{
+			var repeated = new ObservableCollection<string> { "a" };
+			var removed = new ObservableCollection<string> { "b" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(repeated, repeated, removed);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				var firstSource = source.GetGroupItemsViewSource(0);
+				var secondSource = source.GetGroupItemsViewSource(1);
+				Assert.NotSame(firstSource, secondSource);
+				using var observer = new RecordingObserver(recyclerView, source, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						groups.RemoveWithoutIndex(2);
+						repeated.Add("x");
+						AssertItems(source, "a", "a", "b");
+						Assert.Empty(observer.Events);
+					});
+					recyclerView.SetLayoutManager(manager);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new[] { "reset|a,a", "insert:1:1|a,x,a", "insert:3:1|a,x,a,x" }, observer.Events);
+					Assert.Same(firstSource, source.GetGroupItemsViewSource(0));
+					Assert.Same(secondSource, source.GetGroupItemsViewSource(1));
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recyclerView);
+					Assert.NotNull(recyclerView.FindViewHolderForAdapterPosition(3));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("d")]
 		[InlineData("a")]
