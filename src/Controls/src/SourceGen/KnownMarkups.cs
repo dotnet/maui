@@ -474,10 +474,14 @@ internal class KnownMarkups
 					// type could compile this path and select different members than the inferred type.
 					if (TryGetCompatibleXDataType(markupNode, dataTypeSymbol, true, context, compiledBindingMarkup) is { } inheritedType)
 						dataTypeSymbol = inheritedType;
+					else if (ancestorTypeSymbol is { IsSealed: false } && bindingPath.Trim('.', ' ').Length != 0)
+						// RelativeSource matches derived instances, which can hide the declared member.
+						dataTypeSymbol = null;
 					else
 						compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, preserveRuntimePathSemantics: true);
 				}
-				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
+				Diagnostic? propertyNotFoundDiagnostic = null;
+				if (dataTypeSymbol is not null && compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
 					value = newBindingExpression;
 					return true;

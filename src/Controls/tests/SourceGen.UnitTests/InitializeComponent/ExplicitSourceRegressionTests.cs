@@ -191,14 +191,31 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 <Entry>
 	<Entry.Text>
 		<Binding Path="[123]" Mode="TwoWay">
-			<Binding.Source><RelativeSource AncestorType="{x:Type local:ObjectKeys}" /></Binding.Source>
+			<Binding.Source><RelativeSource AncestorType="{x:Type local:SealedObjectKeys}" /></Binding.Source>
 		</Binding>
 	</Entry.Text>
 </Entry>
 """, inheritedType);
-		Assert.Contains($"TypedBinding<global::Test.{expectedType}, string>", generated, StringComparison.Ordinal);
+		var sourceType = expectedType == "ObjectKeys" ? "SealedObjectKeys" : expectedType;
+		Assert.Contains($"TypedBinding<global::Test.{sourceType}, string>", generated, StringComparison.Ordinal);
 		Assert.Contains($"(source[{expectedKey}], true)", generated, StringComparison.Ordinal);
 		Assert.Contains($"source[{expectedKey}] = value;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PropertyElementAncestorKeepsRuntimeDispatchForUnsealedRoot()
+	{
+		var generated = Generate("""
+<local:HiddenControl>
+	<local:HiddenControl.Text>
+		<Binding Path="Name">
+			<Binding.Source><RelativeSource AncestorType="{x:Type local:BaseControl}" /></Binding.Source>
+		</Binding>
+	</local:HiddenControl.Text>
+</local:HiddenControl>
+""");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -452,7 +469,7 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Test;
 
 [XamlProcessing(XamlInflator.SourceGen)]
-public partial class TestPage : ContentPage, IHasCaption
+public sealed partial class TestPage : ContentPage, IHasCaption
 {
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
@@ -507,6 +524,10 @@ public class HiddenSettings : Settings
 }
 
 public class ObjectKeys : ObjectKeysBase
+{
+}
+
+public sealed class SealedObjectKeys : ObjectKeysBase
 {
 }
 
