@@ -455,7 +455,7 @@ internal class KnownMarkups
 				else if (dataTypeSymbol is null
 					&& TryGetKnownExplicitSourceType(sourceNode, isSourcePropertyElement, context) is ITypeSymbol explicitSourceType)
 				{
-					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, context);
+					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, isSourcePropertyElement, context);
 				}
 			}
 
@@ -606,7 +606,7 @@ internal class KnownMarkups
 			}
 		}
 
-		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, SourceGenContext context)
+		static ITypeSymbol? TryGetCompatibleXDataType(ElementNode node, ITypeSymbol sourceType, bool isSourcePropertyElement, SourceGenContext context)
 		{
 			// Don't warn about inherited x:DataType unless the binding will actually use it.
 			var diagnostics = new List<Diagnostic>();
@@ -614,7 +614,9 @@ internal class KnownMarkups
 				return null;
 
 			var conversion = context.Compilation.ClassifyConversion(sourceType, inheritedType);
-			if (!conversion.IsIdentity && !(conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing)))
+			// Attribute-form x:Static used runtime lookup. Compiling against a different
+			// inherited type could bind to a different member than the source exposes.
+			if (!conversion.IsIdentity && !(isSourcePropertyElement && conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing)))
 				return null;
 
 			foreach (var diagnostic in diagnostics)

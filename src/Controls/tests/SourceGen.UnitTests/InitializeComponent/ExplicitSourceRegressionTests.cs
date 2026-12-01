@@ -121,6 +121,15 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void StaticAttributeWithDerivedSourcePreservesRuntimeMemberLookup()
+	{
+		var generated = Generate("""<Label Text="{Binding Source={x:Static local:HiddenSettings.Instance}, Path=Name}" />""", "local:Settings");
+		Assert.Contains("global::Test.HiddenSettings.Instance", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData(null)]
 	[InlineData("local:Reference")]
@@ -228,6 +237,12 @@ public class Settings
 
 public class DerivedSettings : Settings
 {
+}
+
+public class HiddenSettings : Settings
+{
+	public static HiddenSettings Instance { get; } = new HiddenSettings();
+	public new string Name => "Hidden";
 }
 
 public class ObjectKeys
