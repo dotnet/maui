@@ -101,6 +101,28 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(disabledThemeTint, GetTrackTint(platformView, isOn, enabled: false));
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MaterialSwitchHandlerUpdatesConstantTrackColorOnIsOnOnlyChange(bool initiallyOn) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var themedView = CreateMaterialSwitch(MauiContext.Context!);
+				var customColor = ContrastingTrackColor(themedView, !initiallyOn);
+				var view = new SwitchStub { IsOn = initiallyOn, TrackColor = customColor };
+				var handler = CreateMaterialSwitchHandler(view);
+				var platformView = (MaterialSwitch)handler.PlatformView;
+				var argb = customColor.ToPlatform().ToArgb();
+				Assert.Equal(initiallyOn, platformView.Checked);
+				Assert.Equal(argb, GetTrackTint(platformView, initiallyOn));
+				Assert.NotEqual(argb, GetTrackTint(platformView, !initiallyOn));
+
+				view.IsOn = !initiallyOn;
+
+				Assert.Equal(!initiallyOn, platformView.Checked);
+				Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
+			});
+
 		static MaterialSwitch CreateMaterialSwitch(global::Android.Content.Context context) =>
 			new(MauiMaterialContextThemeWrapper.Create(context, useMaterial3: true));
 
