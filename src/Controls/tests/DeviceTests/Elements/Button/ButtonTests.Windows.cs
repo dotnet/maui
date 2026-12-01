@@ -475,6 +475,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ContentLayoutMapperCanReplaceNativeContentWithoutReentry(bool explicitAlignment)
+		{
+			var button = new Controls.Button { Text = "Title" };
+			if (explicitAlignment)
+				button.HorizontalTextAlignment = MauiTextAlignment.End;
+
+			var handler = await CreateHandlerAsync<ReplacingContentLayoutButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				button.ContentLayout = new Controls.Button.ButtonContentLayout(Controls.Button.ButtonContentLayout.ImagePosition.Right, 12);
+				var content = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(handler.PlatformView.Content);
+				button.HorizontalTextAlignment = MauiTextAlignment.Start;
+				button.ClearValue(Controls.Button.HorizontalTextAlignmentProperty);
+				Assert.Same(content, handler.PlatformView.Content);
+			});
+		}
+
+		class ReplacingContentLayoutButtonHandler : ButtonHandler
+		{
+			public ReplacingContentLayoutButtonHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var replacing = false;
+				var mapper = new PropertyMapper<Controls.Button, IButtonHandler>(ButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(Controls.Button.ContentLayout), (handler, button) =>
+				{
+					Assert.False(replacing);
+					replacing = true;
+					try
+					{
+						handler.PlatformView.Content = new Microsoft.UI.Xaml.Controls.Grid();
+					}
+					finally
+					{
+						replacing = false;
+					}
+				});
+				return mapper;
+			}
+		}
+
+		[Theory]
 		[InlineData(Controls.Button.ButtonContentLayout.ImagePosition.Left, false)]
 		[InlineData(Controls.Button.ButtonContentLayout.ImagePosition.Top, false)]
 		[InlineData(Controls.Button.ButtonContentLayout.ImagePosition.Right, false)]

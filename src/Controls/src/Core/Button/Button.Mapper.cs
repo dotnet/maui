@@ -66,9 +66,6 @@ namespace Microsoft.Maui.Controls
 		/// <param name="button">The button whose horizontal text alignment is being updated.</param>
 		public static void MapHorizontalTextAlignment(ButtonHandler handler, Button button)
 		{
-#if WINDOWS
-			handler.UpdateValue(nameof(ContentLayout));
-#endif
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			handler.UpdateHorizontalTextAlignment(
 				button.HasTextAlignment(HorizontalTextAlignmentProperty)
