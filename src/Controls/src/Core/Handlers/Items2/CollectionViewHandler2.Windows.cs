@@ -289,11 +289,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				position++;
 			}
 
-			var count = 0;
-			foreach (var _ in groupItems)
-			{
-				count++;
-			}
+			var count = groupItems is System.Collections.ICollection collection ? collection.Count : CountItems(groupItems);
 
 			if (flatIndex >= position && flatIndex < position + count)
 			{
@@ -307,6 +303,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		return false;
+	}
+
+	static int CountItems(System.Collections.IEnumerable items)
+	{
+		var count = 0;
+		foreach (var _ in items)
+			count++;
+		return count;
 	}
 
 	/// <summary>
