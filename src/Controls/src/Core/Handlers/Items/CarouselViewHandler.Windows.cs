@@ -282,7 +282,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				listView = new FormsListView()
 				{
 					Style = (UI.Xaml.Style)WApp.Current.Resources["HorizontalCarouselListStyle"],
-					ItemsPanel = (ItemsPanelTemplate)WApp.Current.Resources["HorizontalListItemsPanel"],
+					ItemsPanel = WinRT.CastExtensions.As<ItemsPanelTemplate>(WApp.Current.Resources["HorizontalListItemsPanel"]),
 					ItemContainerStyle = GetItemContainerStyle(true)
 				};
 

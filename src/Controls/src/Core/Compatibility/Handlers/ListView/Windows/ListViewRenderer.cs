@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		bool _subscribedToTapped;
 		bool _disposed;
 		CollectionViewSource _collectionViewSource;
+		ListViewItemsSource _nativeItemsSource;
+		ListViewItemsSource _shortNamesSource;
 
 		UwpScrollBarVisibility? _defaultHorizontalScrollVisibility;
 		UwpScrollBarVisibility? _defaultVerticalScrollVisibility;
@@ -183,15 +185,18 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
-			if (isStillTheSameUnderlyingItemsSource && _collectionViewSource != null)
+			if (isStillTheSameUnderlyingItemsSource && _collectionViewSource != null &&
+				_nativeItemsSource?.IsGrouped == Element.IsGroupingEnabled)
 				return;
 
 			if (_collectionViewSource != null)
 				_collectionViewSource.Source = null;
 
+			_nativeItemsSource?.Dispose();
+			_nativeItemsSource = new ListViewItemsSource(_collection, Element.IsGroupingEnabled);
 			_collectionViewSource = new CollectionViewSource
 			{
-				Source = _collection,
+				Source = _nativeItemsSource,
 				IsSourceGrouped = Element.IsGroupingEnabled
 			};
 
@@ -375,6 +380,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				List.SelectionChanged -= OnControlSelectionChanged;
 				if (_collectionViewSource != null)
 					_collectionViewSource.Source = null;
+				_nativeItemsSource?.Dispose();
+				_nativeItemsSource = null;
+				_shortNamesSource?.Dispose();
+				_shortNamesSource = null;
 
 				List.DataContext = null;
 
@@ -450,8 +459,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			bool grouping = Element.IsGroupingEnabled;
 
-			if (_collectionViewSource != null)
-				_collectionViewSource.IsSourceGrouped = grouping;
+			if (_nativeItemsSource?.IsGrouped != grouping)
+				ReloadData();
 
 			var templatedItems = TemplatedItemsView.TemplatedItems;
 			if (grouping && templatedItems.ShortNames != null)
@@ -460,7 +469,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					ScrollViewer.SetIsVerticalScrollChainingEnabled(List, false);
 
-					var grid = new GridView { ItemsSource = templatedItems.ShortNames, Style = (Microsoft.UI.Xaml.Style)WApp.Current.Resources["JumpListGrid"] };
+					_shortNamesSource = new ListViewItemsSource(templatedItems.ShortNames);
+					var grid = new GridView { ItemsSource = _shortNamesSource, Style = (Microsoft.UI.Xaml.Style)WApp.Current.Resources["JumpListGrid"] };
 
 					ScrollViewer.SetIsHorizontalScrollChainingEnabled(grid, false);
 

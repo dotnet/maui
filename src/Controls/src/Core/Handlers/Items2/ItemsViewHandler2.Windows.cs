@@ -391,7 +391,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		return new CollectionViewSource
 		{
-			Source = itemsSource,
+			Source = itemsSource is null or IList ? itemsSource : new ListProxy(itemsSource, dispatcher: Element.Dispatcher),
 			IsSourceGrouped = false
 		};
 	}

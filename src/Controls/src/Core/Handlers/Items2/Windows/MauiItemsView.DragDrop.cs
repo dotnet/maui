@@ -76,11 +76,6 @@ internal partial class MauiItemsView
 	Microsoft.UI.Xaml.Media.Animation.DoubleAnimation? _insertionHeadFadeIn;
 	Microsoft.UI.Xaml.Media.Animation.DoubleAnimation? _insertionLineFadeIn;
 
-	// Per-type cache for ObservableCollection<T>.Move(int,int) MethodInfo lookups.
-	// Keyed by concrete collection type so each closed generic variant is cached once.
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, System.Reflection.MethodInfo?>
-		s_moveMethodCache = new();
-
 	/// <summary>
 	/// Event fired when a reorder operation completes successfully.
 	/// </summary>
@@ -579,24 +574,6 @@ internal partial class MauiItemsView
 		if (list is System.Collections.ObjectModel.ObservableCollection<object> oc)
 		{
 			oc.Move(oldIndex, newIndex);
-			return true;
-		}
-
-		// General path: ObservableCollection<T> for any T.
-		// Reflection is used intentionally here — ObservableCollection<T>.Move is a
-		// public, stable API and this code runs only during interactive drag/drop on Windows.
-#pragma warning disable IL2070 // 't' parameter doesn't need trimmer annotation — Move is always preserved on ObservableCollection<T>
-		var moveMethod = s_moveMethodCache.GetOrAdd(list.GetType(), t => t.GetMethod(
-			"Move",
-			System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-			null,
-			new[] { typeof(int), typeof(int) },
-			null));
-#pragma warning restore IL2070
-
-		if (moveMethod is not null)
-		{
-			moveMethod.Invoke(list, new object[] { oldIndex, newIndex });
 			return true;
 		}
 

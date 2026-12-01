@@ -359,6 +359,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetCell(object newContext)
 		{
+			if (IsGroupHeader && newContext is ListViewItemsSource group)
+				newContext = group.Source;
+
 #pragma warning disable CS0618 // Type or member is obsolete
 			var cell = newContext as Cell;
 #pragma warning restore CS0618 // Type or member is obsolete

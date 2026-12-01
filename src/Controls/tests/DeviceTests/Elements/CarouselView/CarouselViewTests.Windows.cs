@@ -23,6 +23,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task TemplatedSourcesCrossWinRTBoundary(int sourceKind)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "First", "Second" };
+			IEnumerable source = sourceKind switch
+			{
+				0 => items,
+				1 => new[] { "First", "Second" },
+				_ => items.Where(static _ => true)
+			};
+			var carousel = new CarouselView
+			{
+				ItemsSource = source,
+				Loop = false,
+				WidthRequest = 320,
+				HeightRequest = 240,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, static (string item) => item);
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "First"));
+				if (sourceKind == 0)
+				{
+					items[0] = "Replaced";
+					await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Any(block => block.Text == "Replaced"));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(SnapPointsType.Mandatory)]
 		[InlineData(SnapPointsType.MandatorySingle)]
 		public async Task NativeScrollUpdatesSelectionWithoutProgrammaticFeedbackAndSettlesCentered(SnapPointsType snapPointsType)

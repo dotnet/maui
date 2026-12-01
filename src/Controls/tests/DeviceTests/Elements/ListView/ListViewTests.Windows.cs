@@ -1,0 +1,149 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
+using WBindingMode = Microsoft.UI.Xaml.Data.BindingMode;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	[Category(TestCategory.Compatibility)]
+	public class ListViewTests : ControlsHandlerTestBase
+	{
+		[Fact]
+		public Task NativeItemsSourceTracksMutationsAndDisposal() => InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<string> { "First", "Second" };
+			using var source = new ListViewItemsSource(items);
+			var native = new CollectionViewSource { Source = source };
+			Assert.Equal(2, native.View.Count);
+			Assert.Same(items[0], native.View[0]);
+
+			items.Insert(1, "Inserted");
+			Assert.Equal(items[1], native.View[1]);
+			items[1] = "Replaced";
+			Assert.Equal(items[1], native.View[1]);
+			items.Move(0, 2);
+			Assert.Equal(items[2], native.View[2]);
+			items.RemoveAt(1);
+			Assert.Equal(2, native.View.Count);
+			items.Clear();
+			Assert.Empty(native.View);
+			items.Add("After reset");
+			Assert.Equal(items[0], Assert.Single(native.View));
+
+			source.Dispose();
+			Assert.Null(source.Source);
+			items.Add("After disposal");
+			Assert.Single(native.View);
+		});
+
+		[Fact]
+		public Task NativeGroupedItemsSourcePreservesContextsAndChildChanges() => InvokeOnMainThreadAsync(() =>
+		{
+			var first = new ObservableCollection<string> { "First item" };
+			var second = new ObservableCollection<string> { "Second item" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			using var source = new ListViewItemsSource(groups, grouped: true);
+			var native = new CollectionViewSource { IsSourceGrouped = true, Source = source };
+			var firstAdapter = Assert.IsType<ListViewItemsSource>(
+				WinRT.CastExtensions.As<ICollectionViewGroup>(native.View.CollectionGroups[0]).Group);
+			Assert.Same(first, firstAdapter.Source);
+			Assert.Equal(2, native.View.Count);
+
+			first.Add("Added item");
+			Assert.Equal(3, native.View.Count);
+			Assert.Equal(first[1], native.View[1]);
+			groups.Move(0, 1);
+			Assert.Same(firstAdapter, WinRT.CastExtensions.As<ICollectionViewGroup>(native.View.CollectionGroups[1]).Group);
+			Assert.Equal(first[1], native.View[2]);
+
+			groups.Remove(first);
+			Assert.Single(native.View);
+			first.Add("Removed group mutation");
+			Assert.Equal(2, firstAdapter.Count);
+			Assert.Single(native.View);
+
+			groups[0] = first;
+			Assert.Same(first, Assert.IsType<ListViewItemsSource>(
+				WinRT.CastExtensions.As<ICollectionViewGroup>(native.View.CollectionGroups[0]).Group).Source);
+			Assert.Equal(3, native.View.Count);
+			groups.Clear();
+			Assert.Empty(native.View);
+			Assert.Empty(native.View.CollectionGroups);
+		});
+
+		[Fact]
+		public Task BuiltInCellsSupportNativePropertyBindings() => InvokeOnMainThreadAsync(() =>
+		{
+#pragma warning disable CS0618 // The ListView compatibility renderer still supports these cells.
+			var imageCell = new ImageCell { Text = "Image text", Detail = "Image detail", Height = 75 };
+			var text = new TextBlock();
+			text.SetBinding(TextBlock.TextProperty, new WBinding { Source = imageCell, Path = new PropertyPath("Text") });
+			Assert.Equal(imageCell.Text, text.Text);
+			imageCell.Text = "Updated image text";
+			Assert.Equal(imageCell.Text, text.Text);
+			text.SetBinding(FrameworkElement.TagProperty, new WBinding { Source = imageCell, Path = new PropertyPath("RenderHeight") });
+			Assert.Equal(imageCell.RenderHeight, Assert.IsType<double>(text.Tag));
+
+			var entryCell = new EntryCell { Text = "Entry text" };
+			var entry = new TextBox();
+			entry.SetBinding(TextBox.TextProperty, new WBinding
+			{
+				Source = entryCell,
+				Path = new PropertyPath("Text"),
+				Mode = WBindingMode.TwoWay,
+				UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
+			});
+			Assert.Equal(entryCell.Text, entry.Text);
+			entry.Text = "Edited text";
+			Assert.Equal(entry.Text, entryCell.Text);
+
+			var switchCell = new SwitchCell { On = true };
+			var toggle = new ToggleSwitch();
+			toggle.SetBinding(ToggleSwitch.IsOnProperty, new WBinding
+			{
+				Source = switchCell,
+				Path = new PropertyPath("On"),
+				Mode = WBindingMode.TwoWay
+			});
+			Assert.True(toggle.IsOn);
+			toggle.IsOn = false;
+			Assert.False(switchCell.On);
+
+			var viewCell = new ViewCell { View = new Label { Text = "Cell content" } };
+			var content = new ContentControl();
+			content.SetBinding(ContentControl.ContentProperty, new WBinding { Source = viewCell, Path = new PropertyPath("View") });
+			Assert.Same(viewCell.View, content.Content);
+
+			var action = new Microsoft.Maui.Controls.MenuItem { Text = "Action" };
+			var nativeAction = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem();
+			nativeAction.SetBinding(Microsoft.UI.Xaml.Controls.MenuFlyoutItem.TextProperty, new WBinding { Source = action, Path = new PropertyPath("Text") });
+			Assert.Equal(action.Text, nativeAction.Text);
+			action.Text = "Updated action";
+			Assert.Equal(action.Text, nativeAction.Text);
+#pragma warning restore CS0618
+		});
+
+		[Fact]
+		public Task ImageSourceBindingTracksAsynchronousCompletion() => InvokeOnMainThreadAsync(async () =>
+		{
+			var completion = new TaskCompletionSource<Microsoft.UI.Xaml.Media.ImageSource>();
+			var context = new ImageConverter.ImageSourceContext(completion.Task);
+			var image = new Microsoft.UI.Xaml.Controls.Image();
+			image.SetBinding(Microsoft.UI.Xaml.Controls.Image.SourceProperty, new WBinding { Source = context, Path = new PropertyPath("Value") });
+			Assert.Null(image.Source);
+
+			var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+			completion.SetResult(bitmap);
+			await AssertEventually(() => ReferenceEquals(bitmap, image.Source));
+		});
+	}
+}
