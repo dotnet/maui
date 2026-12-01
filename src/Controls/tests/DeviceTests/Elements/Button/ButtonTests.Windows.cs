@@ -147,6 +147,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task MapperSelectedLeftAlignmentKeepsTrailingImageNextToTitle()
+		{
+			var button = new Controls.Button
+			{
+				Text = "Title",
+				ImageSource = "red.png",
+				WidthRequest = 400,
+				HeightRequest = 80,
+				FlowDirection = FlowDirection.LeftToRight,
+				HorizontalTextAlignment = MauiTextAlignment.Justify,
+				ContentLayout = new Controls.Button.ButtonContentLayout(Controls.Button.ButtonContentLayout.ImagePosition.Right, 10)
+			};
+			await AttachAndRun<LeftAlignedTitleButtonHandler>(button, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var title = Assert.IsType<TextBlock>(platform.GetContent<TextBlock>());
+				var image = Assert.IsType<Image>(platform.GetContent<Image>());
+				await WaitForImageLayout(platform, image);
+
+				Assert.Equal(MauiTextAlignment.Justify, button.HorizontalTextAlignment);
+				Assert.Equal(HorizontalAlignment.Stretch, platform.HorizontalContentAlignment);
+				Assert.Equal(Microsoft.UI.Xaml.TextAlignment.Left, title.TextAlignment);
+				var titleSlot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(title);
+				var imageSlot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(image);
+				Assert.InRange(titleSlot.Width, title.DesiredSize.Width - 1, title.DesiredSize.Width + 1);
+				double compactImageLeft = titleSlot.X + title.DesiredSize.Width + button.ContentLayout.Spacing;
+				Assert.InRange(imageSlot.X, compactImageLeft - 1, compactImageLeft + 1);
+			});
+		}
+
+		class LeftAlignedTitleButtonHandler : ButtonHandler
+		{
+			public LeftAlignedTitleButtonHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var mapper = new PropertyMapper<Controls.Button, IButtonHandler>(ButtonHandler.Mapper);
+				mapper.AppendToMapping(nameof(Controls.Button.HorizontalTextAlignment), (handler, button) =>
+				{
+					if (handler.PlatformView.GetContent<TextBlock>() is { } title)
+						title.TextAlignment = Microsoft.UI.Xaml.TextAlignment.Left;
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
 		public async Task AlignmentChangesPreserveOtherAxisMapperCustomization()
 		{
 			var button = new Controls.Button
