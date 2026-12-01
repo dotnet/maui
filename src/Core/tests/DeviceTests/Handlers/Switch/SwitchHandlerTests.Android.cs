@@ -144,6 +144,23 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
 			});
 
+		[Fact]
+		public Task MaterialSwitchHandlerPreservesNativeTrackTintOnIsOnOnlyChange() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var view = new SwitchStub();
+				var handler = CreateMaterialSwitchHandler(view);
+				var platformView = (MaterialSwitch)handler.PlatformView;
+				var customColor = ContrastingTrackColor(platformView, isOn: true).ToPlatform();
+				using var appTint = global::Android.Content.Res.ColorStateList.ValueOf(customColor);
+				platformView.TrackTintList = appTint;
+
+				view.IsOn = true;
+
+				Assert.True(platformView.Checked);
+				Assert.Equal(customColor.ToArgb(), GetTrackTint(platformView, isOn: true));
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
