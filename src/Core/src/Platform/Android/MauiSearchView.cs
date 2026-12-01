@@ -10,11 +10,14 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiSearchView : SearchView
 	{
+		readonly EditText? _nativeQueryEditor;
 		internal EditText? _queryEditor;
 		bool _showCancelButton = true;
 
 		public MauiSearchView(Context context) : base(context)
 		{
+			// A custom SearchView layout may have other EditText descendants.
+			_nativeQueryEditor = FindViewById<EditText>(Resource.Id.search_src_text);
 			Initialize();
 		}
 
@@ -61,7 +64,10 @@ namespace Microsoft.Maui.Platform
 			if (!showCancelButton)
 				cancelButton.Visibility = ViewStates.Gone;
 			else
-				cancelButton.Visibility = string.IsNullOrEmpty(Query) ? ViewStates.Gone : ViewStates.Visible;
+			{
+				bool hasQuery = _nativeQueryEditor is EditText editor ? editor.Length() > 0 : !string.IsNullOrEmpty(Query);
+				cancelButton.Visibility = hasQuery ? ViewStates.Visible : ViewStates.Gone;
+			}
 		}
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
