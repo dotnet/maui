@@ -41,6 +41,7 @@ When performing a code review on PRs that change functional code, run the pr-fin
   - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
+- **XAML** - On `main`, the XAML source generator (XSG) compiles XAML to C# at build time; runtime inflation remains available when selected.
 - **Testing frameworks**:
   - **xUnit** - Unit tests (`*.UnitTests.csproj`)
   - **NUnit** - UI tests (`TestCases.Shared.Tests`)
@@ -408,7 +409,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
-   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XamlC behavior", "reproduce XAML parsing bug"
+   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
 
 9. **verify-tests-fail-without-fix** (`.github/skills/verify-tests-fail-without-fix/SKILL.md`)

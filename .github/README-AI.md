@@ -253,7 +253,7 @@ Reusable skills in `.github/skills/` that agents can invoke:
 - **`try-fix/`** - Proposes and tests independent fix approaches, records results, learns from failures
 - **`verify-tests-fail-without-fix/`** - Verifies UI tests catch bugs (auto-detects mode based on git diff)
 - **`write-ui-tests/`** - Creates UI tests for issues following MAUI conventions
-- **`write-xaml-tests/`** - Creates XAML unit tests for parsing, XamlC, and source generation issues
+- **`write-xaml-tests/`** - Creates XAML unit tests for runtime parsing and XAML source-generator compilation
 - **`azdo-build-investigator/`** - Investigates CI failures for PRs (build errors, Helix test logs, binlog analysis) via dotnet/arcade-skills plugin
 
 ### Recent Improvements (January 2026)

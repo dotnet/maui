@@ -371,7 +371,7 @@ internal struct CompiledBindingMarkup
 				previousPartType = currentPropertyType;
 				// A reference type (or nullable value type) can be null at runtime regardless of its
 				// nullable annotation, so treat it as nullable for null-conditional access of the next
-				// part. This keeps generated bindings null-tolerant like runtime/XamlC bindings.
+				// part. This keeps generated bindings null-tolerant like runtime bindings.
 				previousPartIsNullable = currentPropertyType.CanBeNullAtRuntime();
 			}
 
@@ -636,7 +636,7 @@ internal struct CompiledBindingMarkup
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
 		// In the latter case the final member is declared non-nullable, but NRT annotations are not
-		// enforced at runtime: runtime and XamlC bindings both write null through to the source, so
+		// enforced at runtime: runtime bindings write null through to the source, so
 		// dropping the assignment here would silently break two-way bindings (e.g. clearing a
 		// selection). Only non-nullable *value* types genuinely cannot be assigned null.
 		if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)

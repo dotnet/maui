@@ -913,10 +913,9 @@ public class Container
 	public void NonNullableReferenceTypeAtEndOfConditionalAccessPath()
 	{
 		// Test non-nullable reference type property at the end of a binding path with conditional access.
-		// The setter must still assign null: NRT annotations are not enforced at runtime, and both the
-		// runtime (BindingExpression) and XamlC (SetPropertiesVisitor.CompiledBindingGetSetter) binding
-		// paths write null straight through to the property. Dropping the write here would silently
-		// break two-way bindings such as clearing a selection.
+		// The setter must still assign null: NRT annotations are not enforced at runtime, and the
+		// runtime binding path writes null straight through to the property. Dropping the write here
+		// would silently break two-way bindings such as clearing a selection.
 		var xaml =
 """
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1087,7 +1086,7 @@ public class Container
 		// Regression test for https://github.com/dotnet/maui/issues/36313
 		// A binding path through *non-nullable-declared* reference-type intermediates must still
 		// generate null-conditional access, because reference types can be null at runtime
-		// regardless of their nullable annotation. Runtime and XamlC bindings tolerated this;
+		// regardless of their nullable annotation. Runtime bindings tolerate this;
 		// the source generator must too (otherwise it throws NullReferenceException at runtime).
 		var xaml =
 """
@@ -1150,7 +1149,7 @@ public class C
 	public void TwoWayBindingThroughIntermediatesStillWritesNull()
 	{
 		// Making intermediate members null-tolerant widens TProperty to a nullable type, which must not
-		// cause the setter to drop null writes. Runtime and XamlC bindings both assign null to a
+		// cause the setter to drop null writes. Runtime bindings assign null to a
 		// non-nullable-declared property, so SourceGen has to as well - otherwise clearing a value
 		// through a two-way binding (e.g. deselecting an item) silently does nothing.
 		var xaml =
