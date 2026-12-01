@@ -29,23 +29,41 @@ namespace Microsoft.Maui.Platform
 				platformCheckBox.Foreground = tintBrush;
 			}
 
-			UpdateIndeterminateFill(platformCheckBox.Resources, tintBrush);
+			UpdateIndeterminateFill(platformCheckBox, tintBrush);
 			platformCheckBox.RefreshThemeResources();
 		}
 
-		static readonly ConditionalWeakTable<ResourceDictionary, IndeterminateFillOverrides> s_indeterminateFillOverrides = new();
+		// Native resources can outlive their managed wrapper; retain it with the control.
+		static readonly ConditionalWeakTable<CheckBox, IndeterminateFillOverrides> s_indeterminateFillOverrides = new();
 
-		static void UpdateIndeterminateFill(ResourceDictionary resources, Brush? brush)
+		static void UpdateIndeterminateFill(CheckBox checkBox, Brush? brush)
 		{
-			if (!s_indeterminateFillOverrides.TryGetValue(resources, out var overrides))
+			var resources = checkBox.Resources;
+			s_indeterminateFillOverrides.TryGetValue(checkBox, out var overrides);
+			if (overrides is not null && !ReferenceEquals(overrides.Resources, resources))
+			{
+				ApplyIndeterminateFill(overrides, null);
+				s_indeterminateFillOverrides.Remove(checkBox);
+				overrides = null;
+			}
+
+			if (overrides is null)
 			{
 				if (brush is null)
 					return;
 
-				overrides = new IndeterminateFillOverrides();
-				s_indeterminateFillOverrides.Add(resources, overrides);
+				overrides = new IndeterminateFillOverrides(resources);
+				s_indeterminateFillOverrides.Add(checkBox, overrides);
 			}
 
+			ApplyIndeterminateFill(overrides, brush);
+			if (brush is null)
+				s_indeterminateFillOverrides.Remove(checkBox);
+		}
+
+		static void ApplyIndeterminateFill(IndeterminateFillOverrides overrides, Brush? brush)
+		{
+			var resources = overrides.Resources;
 			// Lookup can include merged dictionaries; capture only direct entries.
 			var current = new Dictionary<string, object?>();
 			foreach (var entry in resources)
@@ -83,12 +101,13 @@ namespace Microsoft.Maui.Platform
 			}
 
 			overrides.Brush = brush;
-			if (brush is null)
-				s_indeterminateFillOverrides.Remove(resources);
 		}
 
 		sealed class IndeterminateFillOverrides
 		{
+			public IndeterminateFillOverrides(ResourceDictionary resources) => Resources = resources;
+
+			public ResourceDictionary Resources { get; }
 			public Dictionary<string, object?> Originals { get; } = new();
 			public Brush? Brush { get; set; }
 		}

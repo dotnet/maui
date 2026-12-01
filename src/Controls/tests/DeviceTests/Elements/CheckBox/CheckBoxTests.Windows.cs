@@ -1,8 +1,10 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
@@ -69,6 +71,75 @@ namespace Microsoft.Maui.DeviceTests
 					handler.DisconnectHandler();
 				}
 			});
+		}
+
+		[Fact]
+		public async Task TintResetRestoresNativeIndeterminateFillAfterCollection()
+		{
+			SetupBuilder();
+			var (checkBox, handler) = await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new Microsoft.Maui.Controls.CheckBox();
+				return (view, CreateHandler<NativeResourceCheckBoxHandler>(view));
+			});
+
+			try
+			{
+				var resourcesReference = await InvokeOnMainThreadAsync(() => SetIndeterminateTint(checkBox, handler));
+				await Task.Run(AssertionExtensions.Collect);
+				Assert.True(resourcesReference.IsAlive);
+				await InvokeOnMainThreadAsync(() =>
+				{
+					checkBox.Color = null;
+
+					var resources = handler.PlatformView.Resources;
+					Assert.Same(handler.DefaultFill, resources[IndeterminateFill]);
+					Assert.DoesNotContain(IndeterminatePointerOverFill, resources.Keys);
+				});
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() => handler.DisconnectHandler());
+			}
+		}
+
+		[Fact]
+		public Task TintResetRestoresOldIndeterminateResourcesWithoutChangingReplacementDictionary()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new Microsoft.Maui.Controls.CheckBox();
+				var handler = CreateHandler<NativeResourceCheckBoxHandler>(checkBox);
+				try
+				{
+					var oldResources = handler.PlatformView.Resources;
+					checkBox.Color = Colors.Green;
+					var tint = Assert.IsType<WSolidColorBrush>(oldResources[IndeterminateFill]);
+					Assert.Equal(Colors.Green.ToWindowsColor(), tint.Color);
+					var replacement = new ResourceDictionary { [IndeterminateFill] = tint };
+					handler.PlatformView.Resources = replacement;
+
+					checkBox.Color = null;
+
+					Assert.Same(handler.DefaultFill, oldResources[IndeterminateFill]);
+					Assert.DoesNotContain(IndeterminatePointerOverFill, oldResources.Keys);
+					Assert.Same(tint, replacement[IndeterminateFill]);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SetIndeterminateTint(Microsoft.Maui.Controls.CheckBox checkBox, CheckBoxHandler handler)
+		{
+			checkBox.Color = Colors.Green;
+			var resources = handler.PlatformView.Resources;
+			Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[IndeterminateFill]).Color);
+			return new WeakReference(resources);
 		}
 
 		bool? GetNativeCheckedState(CheckBoxHandler handler) =>
