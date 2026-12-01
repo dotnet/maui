@@ -54,6 +54,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// Defaults to <see langword="false"/>. Supported on Android, iOS, Mac Catalyst, and Windows.
 		/// Clearing resets <see cref="SelectedIndex"/> to -1 without closing an open picker.
+		/// On Windows, this option is not supported with custom templates that place the
+		/// <c>ContentPresenter</c> template part directly inside a <c>RelativePanel</c>.
 		/// </remarks>
 		public bool IsClearButtonVisible
 		{
