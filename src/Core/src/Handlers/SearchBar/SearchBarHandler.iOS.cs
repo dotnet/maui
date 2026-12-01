@@ -174,18 +174,27 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="searchBar">The search bar.</param>
 		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateClearButtonMode(
+			var elementHandler = (IElementHandler)handler;
+			if (elementHandler.PlatformView is not MauiSearchBar platformView)
+				return;
+
+			platformView.UpdateClearButtonMode(
 				(searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility);
-			if (handler.PlatformView is { } platformView)
+			var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
+			if (platformView.ShowsCancelButton &&
+				(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
 			{
-				var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
-				if (platformView.ShowsCancelButton &&
-					(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
+				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+
+				// The nested mapper can disconnect the handler or change its attachment.
+				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, searchBar))
 				{
-					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					return;
 				}
 			}
-			handler.PlatformView?.UpdateClearButtonVisibility(searchBar);
+
+			platformView.UpdateClearButtonVisibility(searchBar);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)

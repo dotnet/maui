@@ -376,6 +376,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CancelButtonColorMappingCanDisconnectDuringVisibilityUpdate()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.CancelButtonColor), (handler, view) =>
+				{
+					if (view.IsFocused)
+						handler.DisconnectHandler();
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				searchBar.IsFocused = true;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Null(((IElementHandler)handler).VirtualView);
+			});
+		}
+
+		[Fact]
 		public async Task ReusedHandlerRestoresLegacyClearButtonMode()
 		{
 			var legacy = new SearchBarStub { Text = "legacy" };
@@ -397,6 +421,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		[Fact]
+		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.Never };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.CancelButtonColor), (handler, view) =>
+				{
+					if (ReferenceEquals(view, searchBar) && view.IsFocused)
+						handler.SetVirtualView(replacement);
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					searchBar.IsFocused = true;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+					Assert.Same(replacement, ((IElementHandler)handler).VirtualView);
+					Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+				});
+			});
+		}
+
 		[Fact]
 		public async Task EditingRespectsAppendedClearButtonVisibilityMapping()
 		{
