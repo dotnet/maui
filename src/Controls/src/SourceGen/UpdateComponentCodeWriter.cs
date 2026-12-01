@@ -1511,21 +1511,21 @@ static class UpdateComponentCodeWriter
 			return false;
 
 		ElementNode? style;
-		ElementNode? oldStyle;
 		bool IsStyle(ElementNode node)
 			=> node.XmlType.Name == "Style"
 				&& node.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
 				&& type?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Style";
 		static ElementNode? GetParentElement(ElementNode node)
 			=> (node.Parent is ListNode list ? list.Parent : node.Parent) as ElementNode;
-		if (IsStyle(changedNode))
+		bool changesTargetType = IsStyle(changedNode);
+		var targetTypeName = new XmlName("", "TargetType");
+		if (changesTargetType)
 		{
 			// Style.TargetType is construction-only and keys implicit styles, so a changed
 			// TargetType must rebuild the style instead of assigning the read-only property.
-			if (!nodeDiff.PropertyChanges.Any(change => change.PropertyName == new XmlName("", "TargetType")))
+			if (!nodeDiff.PropertyChanges.Any(change => change.PropertyName == targetTypeName))
 				return false;
 			style = changedNode;
-			oldStyle = nodeDiff.OldNode;
 		}
 		else if (changedNode.XmlType.Name == "Setter"
 			&& changedNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var setterType)
@@ -1534,7 +1534,6 @@ static class UpdateComponentCodeWriter
 				|| change.Kind != PropertyDiffKind.Set || change.NewNode is not null))
 		{
 			style = GetParentElement(changedNode);
-			oldStyle = nodeDiff.OldNode is { } oldSetter ? GetParentElement(oldSetter) : null;
 		}
 		else
 			return false;
@@ -1551,15 +1550,36 @@ static class UpdateComponentCodeWriter
 		}
 		bool isImplicitStyle = key is null && !style.Properties.ContainsKey(new XmlName("", "Class"));
 		// Keyed and Class styles are updated in place, which can't change their TargetType.
-		if (!isImplicitStyle && IsStyle(changedNode))
+		if (!isImplicitStyle && changesTargetType)
 			return false;
 		string? classStyleId = null;
 		if (!isImplicitStyle && key is null && (nodeIds?.TryGetValue(style, out classStyleId) != true || string.IsNullOrEmpty(classStyleId)))
 			return false;
 
-		if (!replacedStyles.Add(style))
+		if (replacedStyles.Contains(style))
 			return true;
 
+		INamedTypeSymbol? oldTargetType = null;
+		if (changesTargetType)
+		{
+			// A runtime-valued old TargetType has no known dictionary key. Let the
+			// construction-only fallback handle the edit rather than leaving a stale style.
+			if (nodeDiff.OldNode is not { } oldStyle
+				|| oldStyle.Properties.ContainsKey(XmlName.xKey)
+				|| oldStyle.Properties.ContainsKey(new XmlName("", "Class")))
+				return false;
+			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
+				typeCache, rootType, projectItem, diagnosticReporter: static _ => { });
+			var oldClone = (ElementNode)oldStyle.Clone();
+			oldClone.Accept(new XamlNodeVisitor((node, parentNode) => node.Parent = parentNode), dictionary);
+			oldClone.Accept(new ExpandMarkupsVisitor(context), null);
+			oldClone.Accept(new SimplifyTypeExtensionVisitor(), null);
+			oldTargetType = SetPropertyHelpers.GetStyleTargetType(oldClone, context, reportDiagnostics: false);
+			if (oldTargetType is null)
+				return false;
+		}
+
+		replacedStyles.Add(style);
 		// Mutating the live Setter neither converts Setter.Value through the IC pipeline nor
 		// reapplies the style. Rebuild the style instead. Replacing an implicit style notifies its
 		// consumers (they look it up by type); keyed and Class styles are held directly by their
@@ -1589,17 +1609,10 @@ static class UpdateComponentCodeWriter
 			}
 
 			var replacement = CreateReplacement(includeBase: true);
-			if (isImplicitStyle && oldStyle is not null
-				&& !oldStyle.Properties.ContainsKey(XmlName.xKey)
-				&& !oldStyle.Properties.ContainsKey(new XmlName("", "Class")))
+			if (oldTargetType is not null)
 			{
-				var oldClone = (ElementNode)oldStyle.Clone();
-				oldClone.Accept(new XamlNodeVisitor((node, parentNode) => node.Parent = parentNode), dictionary);
-				oldClone.Accept(new ExpandMarkupsVisitor(context), null);
-				oldClone.Accept(new SimplifyTypeExtensionVisitor(), null);
-				var oldTargetType = SetPropertyHelpers.GetStyleTargetType(oldClone, context, reportDiagnostics: false);
 				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
-				if (oldTargetType is not null && !SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
+				if (!SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
 					oldImplicitStyleKeys.Add($"typeof({oldTargetType.ToFQDisplayString()}).FullName!");
 			}
 			if (replacement.IsLazyResource(dictionary, context))
