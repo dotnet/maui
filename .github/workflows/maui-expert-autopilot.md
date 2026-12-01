@@ -490,7 +490,9 @@ jobs:
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init -q repo && cd repo
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base" "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
+          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base"
+          git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr" ||
+            git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr"
           git cat-file -e "${PR_HEAD}^{commit}"
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
@@ -831,7 +833,9 @@ steps:
       cp -R .github/instructions "${TRUSTED}/instructions"
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      # GitHub sometimes has no refs/pull/<n>/head for a PR; fall back to the head commit this round was decided for.
+      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}" ||
+        git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}"
       # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
       if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
         echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
