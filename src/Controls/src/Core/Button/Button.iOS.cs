@@ -169,6 +169,18 @@ namespace Microsoft.Maui.Controls
 			return new Size(bounds.Width, bounds.Height);
 		}
 
+		bool _configuredImageLayoutRequested;
+
+		bool ShouldMapConfiguredImageLayout(UIButton platformButton) =>
+			platformButton.Configuration is not null &&
+			platformButton.CurrentImage is not null &&
+			!string.IsNullOrEmpty(platformButton.CurrentTitle) &&
+			HasExplicitTextAlignment &&
+			IsSetExplicitly(ContentLayoutProperty);
+
+		bool HasExplicitTextAlignment =>
+			IsSetExplicitly(HorizontalTextAlignmentProperty) || IsSetExplicitly(VerticalTextAlignmentProperty);
+
 		/// <summary>
 		/// Calculate and layout the image and title insets of the UIButton.
 		/// </summary>
@@ -195,27 +207,25 @@ namespace Microsoft.Maui.Controls
 			button.Handler?.UpdateValue(nameof(HorizontalTextAlignment));
 			button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
 
-			bool imageGroup = image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle);
-			bool hasExplicitTextAlignment = button.IsSetExplicitly(HorizontalTextAlignmentProperty) ||
-				button.IsSetExplicitly(VerticalTextAlignmentProperty);
+			bool hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
+			bool imageGroup = image is not null && hasTitle;
+			if (button.Handler is ButtonHandler)
+			{
+				bool requested = ShouldMapConfiguredImageLayout(platformButton);
+				if (_configuredImageLayoutRequested != requested)
+				{
+					// Image availability and UIButton.Configuration can change outside the ContentLayout mapper.
+					_configuredImageLayoutRequested = requested;
+					button.Handler.UpdateValue(nameof(ContentLayout));
+				}
+			}
+
 			if (platformButton.Configuration is not null)
 			{
 				if (button.Handler is ButtonHandler handler)
 				{
-					(NSDirectionalRectEdge, nfloat)? imageLayout = null;
 					NSDirectionalEdgeInsets? insets = null;
-					if (imageGroup && hasExplicitTextAlignment && button.IsSetExplicitly(ContentLayoutProperty))
-					{
-						var placement = layout.Position switch
-						{
-							ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
-							ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
-							ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
-							_ => NSDirectionalRectEdge.Bottom
-						};
-						imageLayout = (placement, spacing);
-					}
-					if (imageGroup && hasExplicitTextAlignment)
+					if (imageGroup && HasExplicitTextAlignment)
 					{
 						var configuredPadding = button.Padding.IsNaN ? ButtonHandler.DefaultPadding : button.Padding;
 						var rtl = platformButton.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
@@ -223,14 +233,14 @@ namespace Microsoft.Maui.Controls
 							(nfloat)(configuredPadding.Top + borderWidth), (nfloat)((rtl ? configuredPadding.Right : configuredPadding.Left) + borderWidth),
 							(nfloat)(configuredPadding.Bottom + borderWidth), (nfloat)((rtl ? configuredPadding.Left : configuredPadding.Right) + borderWidth));
 					}
-					handler.UpdateConfiguredContentLayout(platformButton, imageLayout, insets);
+					handler.UpdateConfiguredContentInsets(platformButton, insets);
 				}
 				return;
 			}
 
 			if (button.Handler is ButtonHandler legacyHandler)
 			{
-				legacyHandler.UpdateConfiguredContentLayout(platformButton, null, null);
+				legacyHandler.UpdateConfiguredContentInsets(platformButton, null);
 			}
 			if (imageGroup)
 			{
@@ -567,6 +577,29 @@ namespace Microsoft.Maui.Controls
 			handler.PlatformView.UpdateContentLayout(button);
 		}
 
+		static void MapConfiguredImageLayout(IButtonHandler handler, UIButton platformButton, Button button)
+		{
+			if (handler is not ButtonHandler buttonHandler)
+				return;
+
+			(NSDirectionalRectEdge, nfloat)? imageLayout = null;
+			button._configuredImageLayoutRequested = button.ShouldMapConfiguredImageLayout(platformButton);
+			if (button._configuredImageLayoutRequested)
+			{
+				var layout = button.ContentLayout;
+				var placement = layout.Position switch
+				{
+					ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
+					ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
+					ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
+					_ => NSDirectionalRectEdge.Bottom
+				};
+				imageLayout = (placement, (nfloat)layout.Spacing);
+			}
+
+			buttonHandler.UpdateConfiguredImageLayout(platformButton, imageLayout);
+		}
+
 		public static void MapText(IButtonHandler handler, Button button)
 		{
 			handler.PlatformView?.UpdateText(button);
@@ -585,6 +618,7 @@ namespace Microsoft.Maui.Controls
 			base.OnHandlerChangingCore(args);
 			_originalImageSize = CGSize.Empty;
 			_originalCGImage = null;
+			_configuredImageLayoutRequested = false;
 		}
 	}
 }

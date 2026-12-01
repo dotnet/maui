@@ -54,18 +54,18 @@ namespace Microsoft.Maui.Handlers
 			_proxy.Disconnect(platformView);
 			UpdateHorizontalTextAlignment(platformView, null);
 			UpdateVerticalTextAlignment(platformView, null);
-			UpdateConfiguredContentLayout(platformView, null, null);
+			UpdateConfiguredImageLayout(platformView, null);
+			UpdateConfiguredContentInsets(platformView, null);
 
 			base.DisconnectHandler(platformView);
 		}
 
-		internal void UpdateConfiguredContentLayout(UIButton platformView,
-			(NSDirectionalRectEdge Placement, nfloat Spacing)? imageLayout, NSDirectionalEdgeInsets? insets)
+		internal void UpdateConfiguredImageLayout(UIButton platformView,
+			(NSDirectionalRectEdge Placement, nfloat Spacing)? imageLayout)
 		{
 			if (platformView.Configuration is not { } config)
 			{
 				_defaultConfiguredImageLayout = null;
-				_defaultConfiguredContentInsets = null;
 				return;
 			}
 
@@ -73,36 +73,37 @@ namespace Microsoft.Maui.Handlers
 			{
 				_defaultConfiguredImageLayout ??= (config.ImagePlacement, config.ImagePadding);
 			}
-			if (insets.HasValue)
-			{
-				_defaultConfiguredContentInsets ??= config.ContentInsets;
-			}
-
-			bool changed = false;
 			if ((imageLayout ?? _defaultConfiguredImageLayout) is { } layout &&
 				(config.ImagePlacement != layout.Placement || config.ImagePadding != layout.Spacing))
 			{
 				config.ImagePlacement = layout.Placement;
 				config.ImagePadding = layout.Spacing;
-				changed = true;
-			}
-			if ((insets ?? _defaultConfiguredContentInsets) is { } contentInsets && !config.ContentInsets.Equals(contentInsets))
-			{
-				config.ContentInsets = contentInsets;
-				changed = true;
+				platformView.Configuration = config;
 			}
 			if (!imageLayout.HasValue)
 			{
 				_defaultConfiguredImageLayout = null;
 			}
-			if (!insets.HasValue)
+		}
+
+		internal void UpdateConfiguredContentInsets(UIButton platformView, NSDirectionalEdgeInsets? insets)
+		{
+			if (platformView.Configuration is not { } config)
 			{
 				_defaultConfiguredContentInsets = null;
+				return;
 			}
-			if (changed)
+
+			if (insets.HasValue)
+				_defaultConfiguredContentInsets ??= config.ContentInsets;
+
+			if ((insets ?? _defaultConfiguredContentInsets) is { } contentInsets && !config.ContentInsets.Equals(contentInsets))
 			{
+				config.ContentInsets = contentInsets;
 				platformView.Configuration = config;
 			}
+			if (!insets.HasValue)
+				_defaultConfiguredContentInsets = null;
 		}
 
 		internal void UpdateHorizontalTextAlignment(TextAlignment? horizontal)

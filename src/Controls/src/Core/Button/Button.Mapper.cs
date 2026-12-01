@@ -81,7 +81,13 @@ namespace Microsoft.Maui.Controls
 		/// <param name="button">The abstract control that is being mapped.</param>
 		public static void MapContentLayout(IButtonHandler handler, Button button)
 		{
-			handler.PlatformView.UpdateContentLayout(button);
+			if (handler.PlatformView is not { } platformView)
+				return;
+
+#if IOS || MACCATALYST
+			MapConfiguredImageLayout(handler, platformView, button);
+#endif
+			platformView.UpdateContentLayout(button);
 		}
 
 		public static void MapContentLayout(ButtonHandler handler, Button button) =>
