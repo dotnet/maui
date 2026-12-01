@@ -21,6 +21,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SourceReplacementAtFirstPageDoesNotSelectReplacementItemInsideSetter(bool redirectSelection)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third" };
+			var replacement = new[] { "New First", "New Second", "New Third" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				var changes = new List<object>();
+				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.ItemsSource = replacement;
+				Assert.Null(carousel.CurrentItem);
+				Assert.DoesNotContain(replacement[0], changes);
+				if (redirectSelection)
+				{
+					carousel.CurrentItem = replacement[2];
+					await AssertEventually(() => carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, replacement[2]));
+					Assert.DoesNotContain(replacement[0], changes);
+				}
+				else
+				{
+					await AssertEventually(() => ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

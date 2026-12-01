@@ -309,6 +309,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void UpdateItemsSource()
 		{
+			// A settled first page without peek does not need the orthogonal offset repaired.
+			bool resetNativeOffset = ItemsView is CarouselView current &&
+				(current.Loop || current.Position != 0 || current.PeekAreaInsets != Thickness.Zero ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
+					(InitialPositionSet && IsScrollInteractionActive()));
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -327,7 +332,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// UpdateFromPosition -> ScrollToPosition(0, oldPos, ...); clear it so later
 				// programmatic Position/CurrentItem changes aren't suppressed.
 				_gotoPosition = -1;
-				ScrollToFirstItemAfterSourceReset();
+				if (resetNativeOffset)
+				{
+					ScrollToFirstItemAfterSourceReset();
+				}
+				else if (ItemsSource is { ItemCount: > 0 } source)
+				{
+					// A settled first page may not produce a native scroll callback after reload.
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+					{
+						if (InitialPositionSet && ReferenceEquals(ItemsView, carousel) &&
+							ReferenceEquals(ItemsSource, source) && carousel.CurrentItem is null &&
+							carousel.Position == 0 && _gotoPosition < 0 && _scrollToTarget < 0 &&
+							_positionBeforeBoundsChange < 0 && !IsScrollInteractionActive())
+						{
+							SetPosition(0);
+						}
+					});
+				}
 
 				// A new items source means a fresh baseline. Reset the tracked position so the next
 				// re-attach treats a subsequent source swap as a reset (Position 0) rather than a
