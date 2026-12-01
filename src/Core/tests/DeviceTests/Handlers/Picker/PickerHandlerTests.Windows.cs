@@ -14,13 +14,40 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class PickerHandlerTests
 	{
 		[Fact]
+		public async Task CharacterSpacingPreservesOneTimeNativeHeaderTemplate()
+		{
+			var picker = new PickerStub { Title = "Custom title", CharacterSpacing = 1 };
+
+			await AttachAndRun(picker, handler =>
+			{
+				var comboBox = handler.PlatformView;
+				var template = new UI.Xaml.DataTemplate();
+				comboBox.HeaderTemplate = template;
+				Assert.Same(template, comboBox.HeaderTemplate);
+
+				picker.CharacterSpacing = 2;
+				handler.UpdateValue(nameof(IPicker.CharacterSpacing));
+
+				Assert.Equal(picker.CharacterSpacing.ToEm(), comboBox.CharacterSpacing);
+				Assert.Same(template, comboBox.HeaderTemplate);
+				Assert.Same(picker, comboBox.Header);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public Task CharacterSpacingPreservesCustomTitleTemplate() =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var picker = new PickerStub { Title = "Custom title", CharacterSpacing = 1 };
 				var template = new UI.Xaml.DataTemplate();
+				var titleMappingCount = 0;
 				var mapper = new PropertyMapper<IPicker, PickerHandler>(PickerHandler.Mapper);
-				mapper.AppendToMapping(nameof(IPicker.Title), (handler, _) => handler.PlatformView.HeaderTemplate = template);
+				mapper.AppendToMapping(nameof(IPicker.Title), (handler, _) =>
+				{
+					titleMappingCount++;
+					handler.PlatformView.HeaderTemplate = template;
+				});
 
 				var handler = new PickerHandler(mapper);
 				handler.SetMauiContext(MauiContext);
@@ -29,12 +56,14 @@ namespace Microsoft.Maui.DeviceTests
 					handler.SetVirtualView(picker);
 					handler.UpdateValue(nameof(IPicker.Title));
 					Assert.Same(template, handler.PlatformView.HeaderTemplate);
+					var initialTitleMappingCount = titleMappingCount;
 
 					picker.CharacterSpacing = 2;
 					handler.UpdateValue(nameof(IPicker.CharacterSpacing));
 
 					Assert.Equal(picker.CharacterSpacing.ToEm(), handler.PlatformView.CharacterSpacing);
 					Assert.Same(template, handler.PlatformView.HeaderTemplate);
+					Assert.Equal(initialTitleMappingCount, titleMappingCount);
 				}
 				finally
 				{

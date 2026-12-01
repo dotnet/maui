@@ -16,7 +16,19 @@ namespace Microsoft.Maui.Platform
 			nativeComboBox.HeaderTemplate = string.IsNullOrEmpty(picker.Title) ? null :
 				(UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["ComboBoxHeader"];
 
-			if (sameHeader && nativeComboBox.Header is not null &&
+			if (sameHeader)
+			{
+				nativeComboBox.RefreshPickerHeader(picker);
+			}
+		}
+
+		internal static void RefreshPickerHeader(this ComboBox nativeComboBox, IPicker picker)
+		{
+			// Only the built-in template uses the pathless bindings that need this refresh.
+			if (ReferenceEquals(nativeComboBox.Header, picker) &&
+				nativeComboBox.HeaderTemplate is DataTemplate template &&
+				Application.Current.Resources.TryGetValue("ComboBoxHeader", out var defaultTemplate) &&
+				ReferenceEquals(template, defaultTemplate) &&
 				nativeComboBox.GetDescendantByName<TextBlock>("MauiPickerHeader") is TextBlock header)
 			{
 				// Reevaluate the bindings to the picker itself without replacing the header.

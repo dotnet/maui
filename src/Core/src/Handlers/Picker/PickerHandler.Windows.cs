@@ -85,8 +85,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
 		{
-			handler.PlatformView?.UpdateCharacterSpacing(picker);
-			handler.UpdateValue(nameof(IPicker.Title));
+			if (handler.PlatformView is ComboBox comboBox)
+			{
+				comboBox.UpdateCharacterSpacing(picker);
+				comboBox.RefreshPickerHeader(picker);
+			}
 		}
 
 		public static void MapFont(IPickerHandler handler, IPicker picker)
