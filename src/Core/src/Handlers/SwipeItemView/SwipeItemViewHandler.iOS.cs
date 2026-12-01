@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler is SwipeItemViewHandler platformHandler)
 			{
 				platformHandler.UpdateContent();
-				SemanticExtensions.ContentChanged(handler);
+				SemanticExtensions.ContentMapped(handler);
 			}
 		}
 

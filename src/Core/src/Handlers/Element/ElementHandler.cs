@@ -129,7 +129,7 @@ namespace Microsoft.Maui.Handlers
 
 			_handlerState = ElementHandlerState.Connected;
 #if __IOS__ || MACCATALYST
-			if (this is IViewHandler contentHandler && this is ContentViewHandler or BorderHandler)
+			if (this is IViewHandler contentHandler && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
 				Platform.SemanticExtensions.RefreshContentSemantics(contentHandler);
@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			if (this is IViewHandler roleHandler && (property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
-				|| (property == nameof(IContentView.Content) && this is ContentViewHandler or BorderHandler)))
+				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))))
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (property == nameof(IView.Visibility))

@@ -55,7 +55,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapContent(IRefreshViewHandler handler, IRefreshView refreshView)
 		{
 			UpdateContent(handler);
-			SemanticExtensions.ContentChanged(handler);
+			SemanticExtensions.ContentMapped(handler);
 		}
 
 		public static void MapRefreshColor(IRefreshViewHandler handler, IRefreshView refreshView)

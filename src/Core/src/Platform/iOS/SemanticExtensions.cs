@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Foundation;
+using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using UIKit;
 
@@ -42,6 +43,17 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool IsMappingContentRole(IElementHandler handler, string property) =>
 			ReferenceEquals(s_roleMappingHandler, handler) && s_roleMappingProperty == property;
+
+		internal static bool RefreshesAfterContentMapping(IElementHandler handler) =>
+			handler is ContentViewHandler or BorderHandler or ScrollViewHandler or RefreshViewHandler or SwipeViewHandler or SwipeItemViewHandler;
+
+		internal static void ContentMapped(IViewHandler handler)
+		{
+			// ElementHandler refreshes after app mappings; keep direct mapper calls working too.
+			if (!RefreshesAfterContentMapping(handler)
+				|| (!handler.IsMappingProperties() && !IsMappingContentRole(handler, nameof(IContentView.Content))))
+				ContentChanged(handler);
+		}
 
 		internal static void UpdateContentRoleMapping(IPropertyMapper? mapper, IElementHandler handler, IElement view, string property)
 		{

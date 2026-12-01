@@ -67,9 +67,7 @@ namespace Microsoft.Maui.Handlers
 		public static partial void MapContent(IContentViewHandler handler, IContentView page)
 		{
 			UpdateContent(handler);
-			if (handler is not ContentViewHandler || (!handler.IsMappingProperties()
-				&& !SemanticExtensions.IsMappingContentRole(handler, nameof(IContentView.Content))))
-				SemanticExtensions.ContentChanged(handler);
+			SemanticExtensions.ContentMapped(handler);
 		}
 
 		protected override void DisconnectHandler(ContentView platformView)

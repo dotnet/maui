@@ -184,6 +184,64 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public async Task ScrollViewRoleUsesFinalMappedContent(bool replaceMapping)
+	{
+		var scrollView = new ScrollView
+		{
+			AutomationId = replaceMapping ? "ReplaceContent" : "AppendContent",
+			Content = new Button { AutomationId = "HiddenAction", Text = "Initial action" },
+		};
+		SemanticProperties.SetDescription(scrollView, "Actions");
+		var handler = await CreateHandlerAsync<CustomizedScrollViewHandler>(scrollView);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.GetContentView()?.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			scrollView.Content = new Button { Text = "Visible action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			scrollView.Content = new Button { AutomationId = "HiddenAction", Text = "Replaced action" };
+			Assert.True(handler.PlatformView.GetContentView()?.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	sealed class CustomizedScrollViewHandler : ScrollViewHandler
+	{
+		public CustomizedScrollViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IScrollView, IScrollViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IScrollView, IScrollViewHandler>(Mapper);
+			mapper.ModifyMapping(nameof(IScrollView.Content), (handler, scrollView, next) =>
+			{
+				if (scrollView.AutomationId == "ReplaceContent")
+				{
+					handler.PlatformView.GetContentView()?.RemoveFromSuperview();
+					handler.PlatformView.AddSubview(new UIView { Tag = MauiScrollView.ContentTag, IsAccessibilityElement = true });
+				}
+				else
+				{
+					next?.Invoke(handler, scrollView);
+				}
+
+				if (handler.PlatformView.GetContentView() is { } content)
+					content.AccessibilityElementsHidden = scrollView.PresentedContent?.AutomationId == "HiddenAction";
+			});
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public async Task LayoutAddRefreshesAncestorAfterEffectiveCommand(bool replaceMapping)
 	{
 		var layout = new Grid { AutomationId = replaceMapping ? "ReplaceAdd" : "AppendAdd" };
