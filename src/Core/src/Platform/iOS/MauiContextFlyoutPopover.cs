@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var root = new MenuController(presenter, sections, null);
-			var navigation = new UINavigationController(root)
+			var navigation = new PopoverNavigationController(presenter, root)
 			{
 				ModalPresentationStyle = UIModalPresentationStyle.Popover,
 				PreferredContentSize = new CGSize(300, 480)
@@ -546,6 +546,30 @@ namespace Microsoft.Maui.Platform
 					animator.AddCompletion(owner.CompleteNativeClose);
 				else
 					BeginInvokeOnMainThread(owner.CompleteNativeClose);
+			}
+		}
+
+		sealed class PopoverNavigationController : UINavigationController
+		{
+			readonly WeakReference<MauiContextFlyoutPopover> _owner;
+
+			internal PopoverNavigationController(MauiContextFlyoutPopover owner, UIViewController root) : base(root)
+			{
+				_owner = new(owner);
+			}
+
+			public override void ViewDidDisappear(bool animated)
+			{
+				base.ViewDidDisappear(animated);
+
+				// UIKit does not call the presentation delegate for programmatic dismissal.
+				// Wait for it to clear the presentation relationship before disposing controllers.
+				BeginInvokeOnMainThread(() =>
+				{
+					if (_owner.TryGetTarget(out var owner) && ReferenceEquals(owner._navigation, this) &&
+						PresentingViewController is null)
+						owner.Close(dismiss: false);
+				});
 			}
 		}
 

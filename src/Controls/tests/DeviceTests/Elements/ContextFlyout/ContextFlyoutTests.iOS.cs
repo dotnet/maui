@@ -51,7 +51,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					await AssertEventually(() => presentingController.PresentedViewController is UINavigationController);
-					var navigation = Assert.IsType<UINavigationController>(presentingController.PresentedViewController);
+					var navigation = Assert.IsAssignableFrom<UINavigationController>(presentingController.PresentedViewController);
 					navigation.View.LayoutIfNeeded();
 					var root = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 					await AssertCompactIconRow(root);
@@ -343,7 +343,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var controller = GetContextFlyoutPresentingController(handler.PlatformView);
 						await AssertEventually(() => controller.PresentedViewController is UINavigationController);
-						var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
+						var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
 						var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 						using var path = NSIndexPath.FromRowSection(0, 0);
 						page.RowSelected(page.TableView, path);
@@ -514,7 +514,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 					{
 						await AssertEventually(() => controller.PresentedViewController is UINavigationController);
-						var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
+						var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
 						page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 						if (nested)
 						{
@@ -594,7 +594,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							FlyoutBase.ShowContextFlyout(label);
 							await AssertEventually(() => controller.PresentedViewController is UINavigationController);
-							var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
+							var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
 							page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 							Assert.Equal((nint)1, page.NumberOfSections(page.TableView));
 							Assert.Equal((nint)2, page.RowsInSection(page.TableView, 0));
@@ -633,9 +633,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ProgrammaticFallbackReopensAfterDismissalCallback(bool usePopoverCallback)
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task ProgrammaticFallbackReopensAfterExternalDismissal(bool animated, bool openSubmenu)
 		{
 			if ((!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15)) ||
 				OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
@@ -643,6 +643,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			SetupBuilder();
 			var label = CreateContextFlyoutTarget();
+			var submenu = new MenuFlyoutSubItem { Text = "Submenu" };
+			submenu.Add(new MenuFlyoutItem { Text = "Nested action" });
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { submenu });
 			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
 			{
 				var target = handler.PlatformView;
@@ -654,23 +657,22 @@ namespace Microsoft.Maui.DeviceTests
 						FlyoutBase.ShowContextFlyout(label);
 						await AssertEventually(() => controller.PresentedViewController is UINavigationController presented &&
 							!presented.IsBeingPresented && presented.View.Window is not null);
-						var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
-						var popover = navigation.PopoverPresentationController;
-						Assert.NotNull(popover);
-						var popoverDelegate = Assert.IsAssignableFrom<UIPopoverPresentationControllerDelegate>(popover.Delegate);
+						var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
+						if (openSubmenu)
+						{
+							var root = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+							using var row = NSIndexPath.FromRowSection(0, 0);
+							root.RowSelected(root.TableView, row);
+							Assert.Equal(2, navigation.ViewControllers.Length);
+						}
 						Assert.Single(target.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
 
-						// Programmatic UIKit dismissal does not notify the delegate, so deliver the
-						// callback explicitly to test the sequence used after an outside dismissal.
+						// No synthetic delegate callback: the presenter must observe UIKit's dismissal.
 						var dismissed = new TaskCompletionSource();
-						navigation.DismissViewController(false, () => dismissed.SetResult());
+						navigation.DismissViewController(animated, () => dismissed.SetResult());
 						await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-						if (usePopoverCallback)
-							popoverDelegate.DidDismissPopover(popover);
-						else
-							popoverDelegate.DidDismiss(popover);
 
-						Assert.Empty(target.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+						await AssertEventually(() => !target.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any());
 						Assert.Null(controller.PresentedViewController);
 					}
 				}
@@ -706,7 +708,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					FlyoutBase.ShowContextFlyout(label);
 					await AssertEventually(() => presenting.PresentedViewController is UINavigationController);
-					var navigation = Assert.IsType<UINavigationController>(presenting.PresentedViewController);
+					var navigation = Assert.IsAssignableFrom<UINavigationController>(presenting.PresentedViewController);
 					var root = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 					await AssertEventually(() => root.IsFirstResponder);
 					SendKey(root, UIKeyCommand.DownArrow);
@@ -1724,7 +1726,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 					{
 						await AssertEventually(() => presentingController.PresentedViewController is UINavigationController);
-						var navigation = Assert.IsType<UINavigationController>(presentingController.PresentedViewController);
+						var navigation = Assert.IsAssignableFrom<UINavigationController>(presentingController.PresentedViewController);
 						var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 						using var path = NSIndexPath.FromRowSection(0, 0);
 						page.RowSelected(page.TableView, path);
