@@ -1004,21 +1004,56 @@ namespace Microsoft.Maui.Controls
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
 
+			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
 			if (keys is HashSet<string> keySet)
 			{
 				foreach (string key in keySet)
-					OnResourceKeyChanged(key, keys, resolver);
+				{
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
+				}
 			}
 			else if (keys is List<string> keyList)
 			{
 				foreach (string key in keyList)
-					OnResourceKeyChanged(key, keys, resolver);
+				{
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
+				}
 			}
 			else
 			{
 				foreach (string key in keys)
-					OnResourceKeyChanged(key, keys, resolver);
+				{
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
+				}
 			}
+		}
+
+		// Below this many dynamic-resource properties, scanning them per changed key is cheaper than a set lookup.
+		const int DynamicResourceKeyFilterThreshold = 8;
+
+		// A superset of the keys referenced by DynamicResources, so a changed key outside it can skip the
+		// O(DynamicResources) scan in OnResourceKeyChanged. Registrations add their key; removals leave it
+		// (a stale key only costs a scan). The set is never dropped, so a snapshot held by an in-progress
+		// notification still sees registrations added by OnResourceChanged callbacks.
+		HashSet<string> _dynamicResourceKeys;
+
+		HashSet<string> GetDynamicResourceKeyFilter()
+		{
+			if (_dynamicResourceKeys is not null || _dynamicResources.Count < DynamicResourceKeyFilterThreshold)
+				return _dynamicResourceKeys;
+
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var dynamicResource in _dynamicResources)
+			{
+				var specificities = dynamicResource.Value;
+				for (var i = 0; i < specificities.Count; i++)
+					keys.Add(specificities.GetValueAt(i));
+			}
+
+			return _dynamicResourceKeys = keys;
 		}
 
 		// Handlers may add or remove listeners while being notified, so invoke a snapshot.
@@ -1178,6 +1213,7 @@ namespace Microsoft.Maui.Controls
 				specificities = new SetterSpecificityList<string>(2);
 			specificities[specificity] = key;
 			DynamicResources[property] = specificities;
+			_dynamicResourceKeys?.Add(key);
 			if (this.TryGetResource(key, out var value))
 				OnResourceChanged(property, value, specificity);
 		}
