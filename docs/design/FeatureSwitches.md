@@ -54,6 +54,22 @@ runtime configuration and `AppContext.SetSwitch` support (set the switch before
 handlers are created). The build property is accepted on all target frameworks,
 but Material 3 handler selection only affects Android.
 
+## Build-time values in NativeAOT and full-trim builds
+
+For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), every MAUI
+`RuntimeFeature` switch is passed to the trimmer with `Trim="true"`. Unset MSBuild
+properties resolve to the runtime default at build time, so the guarded code can
+be removed. This applies to `MauiCssEnabled`, `MauiNamescopesSupported`,
+`_MauiBindingInterceptorsSupport`, `MauiEnableXamlCBindingWithSourceCompilation`, `EnableDiagnostics`, `EnableMauiDiagnostics`,
+`UseWindowsCollectionView2Handler`, `UseiOSShellHandler`,
+`MauiAndroidSystemBarsUseMauiChrome` and `MauiImageDownsamplingEnabled`.
+Changing the AppContext switch after publishing has no effect on these builds;
+set the MSBuild property instead.
+
+The `RuntimeFeature` properties are getter-only so that the trimmer can treat
+them as feature switches. Tests that need a different value call
+`AppContext.SetSwitch` with the switch name directly.
+
 ## Runtime settings
 
 The following runtime settings accept values other than `true` or `false`.
@@ -213,7 +229,7 @@ Defaults to `false`
 
 Enable VisualDiagnostics and BindingDiagnostics
 
-Defaults to `EnableDiagnostics`
+Defaults to `EnableDiagnostics`. In Native AOT and full-trimming builds, it defaults to `$(EnableDiagnostics)` or `false`, so the trimmer can remove diagnostics code when it is disabled.
 
 ## _EnableMauiAspire
 

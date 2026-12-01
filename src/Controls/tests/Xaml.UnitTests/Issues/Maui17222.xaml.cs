@@ -28,7 +28,7 @@ public partial class Maui17222 : ContentPage
 		{
 			AppInfo.SetCurrent(new MockAppInfo());
 			bool enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 
 			try
 			{
@@ -72,7 +72,7 @@ public partial class Maui17222 : ContentPage
 			}
 			finally
 			{
-				RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
 				AppInfo.SetCurrent(null);
 			}
 		}

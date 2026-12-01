@@ -27,12 +27,12 @@ public partial class Gh11334 : ContentPage
 		public Tests()
 		{
 			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 		}
 
 		public void Dispose()
 		{
-			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
 			VisualDiagnostics.VisualTreeChanged -= OnVTChanged;
 		}
 

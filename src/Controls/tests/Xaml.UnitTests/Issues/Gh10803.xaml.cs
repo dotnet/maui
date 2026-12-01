@@ -21,12 +21,12 @@ public partial class Gh10803 : ContentPage
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 			VisualDiagnostics.VisualTreeChanged += VTChanged;
 			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 		}
 
 		public void Dispose()
 		{
-			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
 			DispatcherProvider.SetCurrent(null);
 			VisualDiagnostics.VisualTreeChanged -= VTChanged;
 			failures = 0;
