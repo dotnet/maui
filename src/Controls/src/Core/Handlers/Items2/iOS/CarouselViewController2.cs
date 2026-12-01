@@ -343,9 +343,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void UpdateItemsSource()
 		{
-			// A settled first page without peek does not need the orthogonal offset repaired.
+			// Only peek along the paging axis changes the first page's native offset.
 			bool resetNativeOffset = ItemsView is CarouselView current &&
-				(current.Loop || current.Position != 0 || current.PeekAreaInsets != Thickness.Zero ||
+				(current.Loop || current.Position != 0 ||
+					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
 					(InitialPositionSet && IsScrollInteractionActive()));
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);

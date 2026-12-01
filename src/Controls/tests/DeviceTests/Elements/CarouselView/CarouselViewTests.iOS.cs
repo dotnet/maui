@@ -22,9 +22,14 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SourceReplacementAtFirstPageDoesNotSelectReplacementItemInsideSetter(bool redirectSelection)
+		[InlineData(false, 0, 0)]
+		[InlineData(true, 0, 0)]
+		[InlineData(false, 20, 0)]
+		[InlineData(true, 20, 0)]
+		[InlineData(false, 0, 20)]
+		[InlineData(true, 0, 20)]
+		public async Task SourceReplacementAtFirstPageDoesNotSelectReplacementItemInsideSetter(
+			bool redirectSelection, int verticalPeek, int cancelingHorizontalPeek)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third" };
@@ -32,6 +37,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				Loop = false,
+				PeekAreaInsets = new Thickness(cancelingHorizontalPeek, verticalPeek, -cancelingHorizontalPeek, verticalPeek),
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
