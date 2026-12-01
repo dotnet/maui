@@ -1591,5 +1591,57 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(ShowsFirstRow, message: "All three columns should display their original content after scrolling back.");
 			});
 		}
+
+		[Fact]
+		public async Task VerticalGridDoesNotUseHeaderHeightAsItemEstimate()
+		{
+			SetupBuilder();
+
+			const double headerHeight = 300;
+			const double defaultEstimate = 30;
+			const double tallItemHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Repeat(20d, 150).Concat(Enumerable.Repeat(tallItemHeight, 150)).ToArray(),
+				Header = new Grid { HeightRequest = headerHeight },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Grid();
+					item.SetBinding(VisualElement.HeightRequestProperty, ".");
+					return item;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				UICollectionViewLayoutAttributes headerAttributes = null;
+				await AssertEventually(() =>
+				{
+					headerAttributes = layout.LayoutAttributesForElementsInRect(nativeCollectionView.Bounds)?
+						.FirstOrDefault(attributes => attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView &&
+							attributes.Frame.Height == headerHeight);
+					return headerAttributes is not null;
+				}, message: "The header must be measured before checking the item estimate.");
+
+				// Exercise the supplementary callback even if UIKit doesn't deliver it during this layout pass.
+				layout.ShouldInvalidateLayout(headerAttributes, headerAttributes);
+				layout.InvalidateLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+				// Only short items have been seen, so an incorrectly learned header height cannot be overwritten.
+				Assert.Equal(defaultEstimate, (double?)layout.LayoutAttributesForItem(distantItem)?.Frame.Height);
+
+				using var tallItem = NSIndexPath.FromItemSection(180, 0);
+				nativeCollectionView.ScrollToItem(tallItem, UICollectionViewScrollPosition.Top, false);
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == tallItemHeight,
+					message: "The first eligible item measurement should replace the default estimate.");
+			});
+		}
 	}
 }
