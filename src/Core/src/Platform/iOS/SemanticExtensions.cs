@@ -27,6 +27,8 @@ namespace Microsoft.Maui.Platform
 		const int MaxAccessibleSubviewDepth = 32;
 		[ThreadStatic]
 		static VisibilityRefreshBatch? s_visibilityRefreshBatch;
+		[ThreadStatic]
+		static UIView? s_mappingExplicitRole;
 
 		internal static VisibilityRefreshBatch? BeginVisibilityRefresh() =>
 			s_visibilityRefreshBatch is null ? s_visibilityRefreshBatch = new() : null;
@@ -303,7 +305,8 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RefreshAncestorContentRoles(UIView platformView)
 		{
-			if (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper)
+			if (ReferenceEquals(s_mappingExplicitRole, platformView)
+				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
 
 			// Run the effective mapper inside-out, including app appends, before visiting the next host.
@@ -383,13 +386,24 @@ namespace Microsoft.Maui.Platform
 				s_contentRoleDefaults.Remove(platformView);
 			}
 
-			RefreshContentSemantics(handler);
+			var previousMapping = s_mappingExplicitRole;
+			// This Semantics update is part of the active automation mapping, not its final state.
+			s_mappingExplicitRole = platformView;
+			try
+			{
+				RefreshContentSemantics(handler);
+			}
+			finally
+			{
+				s_mappingExplicitRole = previousMapping;
+			}
 
 			// A replacement Semantics mapping can map the label and hint without applying the role.
 			if (role.HasValue)
 				platformView.IsAccessibilityElement = role.Value;
 
-			RefreshAncestorContentRoles(platformView);
+			if (handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping))
+				RefreshAncestorContentRoles(platformView);
 			return true;
 		}
 

@@ -162,6 +162,10 @@ namespace Microsoft.Maui.Handlers
 			}
 #endif
 			_mapper?.UpdateProperty(this, VirtualView, property);
+#if __IOS__ || MACCATALYST
+			if (property == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree))
+				RefreshAncestorContentRoles();
+#endif
 		}
 
 #if __IOS__ || MACCATALYST

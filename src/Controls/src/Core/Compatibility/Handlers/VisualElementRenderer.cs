@@ -131,6 +131,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_mapper.UpdateProperty(this, element, e.PropertyName);
 #if IOS || MACCATALYST
 				if ((e.PropertyName == nameof(IView.Semantics) ||
+					e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName ||
 					opacityView is not null) &&
 					((IElementHandler)this).PlatformView is PlatformView platformView &&
 					(opacityView is null || !ReferenceEquals(opacityView, platformView) ||

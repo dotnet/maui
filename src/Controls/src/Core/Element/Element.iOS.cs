@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Microsoft.Maui.Handlers;
 using UIKit;
 
 namespace Microsoft.Maui.Controls
@@ -32,7 +33,8 @@ namespace Microsoft.Maui.Controls
 			var _defaultIsAccessibilityElement = Control.IsAccessibilityElement || Control is UIControl;
 
 			Control.IsAccessibilityElement = (bool)((bool?)element.GetValue(AutomationProperties.IsInAccessibleTreeProperty) ?? _defaultIsAccessibilityElement);
-			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
+			if (handler is not (ElementHandler or Microsoft.Maui.Platform.IRefreshesContentRolesAfterMapping))
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
 		}
 
 		public static void MapAutomationPropertiesExcludedWithChildren(IElementHandler handler, Element view)

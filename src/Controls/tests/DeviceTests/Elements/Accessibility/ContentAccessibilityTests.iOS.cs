@@ -263,6 +263,97 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task AncestorRoleUsesFinalMappedAutomationInclusion()
+	{
+		var button = new Button { Text = "Action" };
+		AutomationProperties.SetIsInAccessibleTree(button, false);
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(button, true);
+			Assert.False(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task ContentRoleDoesNotRefreshAncestorDuringAutomationAppend()
+	{
+		var child = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(child, "Child");
+		AutomationProperties.SetIsInAccessibleTree(child, false);
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var childHandler = await CreateHandlerAsync<AutomationExcludingContentViewHandler>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(childHandler, child.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int count = handler.SemanticsUpdates;
+			childHandler.BeforeExclusion = () => Assert.Equal(count, handler.SemanticsUpdates);
+			AutomationProperties.SetIsInAccessibleTree(child, true);
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class AutomationExcludingContentViewHandler : ContentViewHandler
+	{
+		public Action? BeforeExclusion { get; set; }
+
+		public AutomationExcludingContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, (handler, content) =>
+			{
+				if (content is BindableObject bindable && AutomationProperties.GetIsInAccessibleTree(bindable) == true)
+				{
+					((AutomationExcludingContentViewHandler)handler).BeforeExclusion?.Invoke();
+					handler.PlatformView.IsAccessibilityElement = false;
+				}
+			});
+			return mapper;
+		}
+	}
+
+	sealed class ExcludedButtonHandler : ButtonHandler
+	{
+		public ExcludedButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName,
+				(handler, button) =>
+				{
+					if (button is BindableObject bindable && AutomationProperties.GetIsInAccessibleTree(bindable) == true)
+						handler.PlatformView.IsAccessibilityElement = false;
+				});
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, button) =>
+			{
+				if (button.Semantics?.Description == "Exclude from semantics")
+					handler.PlatformView.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedOpacity()
 	{
 		var button = new Button { Text = "Action" };
