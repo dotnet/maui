@@ -91,4 +91,47 @@ public class Maui39983Tests
 			Assert.NotEqual(Colors.Red, button.TextColor);
 		});
 	}
+
+	[MetadataUpdateFact]
+	public void ImplicitStyles_SwapTargetsWithoutLosingEitherStyle()
+	{
+		static string Xaml(string firstTarget, string secondTarget) => $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    x:Class="Test39983.Styles">
+			    <Style TargetType="{{firstTarget}}">
+			        <Setter Property="TextColor" Value="Red" />
+			        <Setter Property="FontSize" Value="20" />
+			    </Style>
+			    <Style TargetType="{{secondTarget}}">
+			        <Setter Property="TextColor" Value="Blue" />
+			        <Setter Property="FontSize" Value="24" />
+			    </Style>
+			</ResourceDictionary>
+			""";
+		// Two distinct setters make the diff match each style to its own replacement,
+		// rather than pairing styles by their unchanged dictionary keys.
+		using var harness = new XamlHotReloadTestHarness(nameof(ImplicitStyles_SwapTargetsWithoutLosingEitherStyle),
+			"Test39983.Styles", DictionarySource);
+		var generation = harness.Generate(Xaml("Label", "Button"), Xaml("Button", "Label"));
+
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var label = new Label();
+			var button = new Button();
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { label, button } } };
+			page.Resources.MergedDictionaries.Add(dictionary);
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Blue, button.TextColor);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			var labelStyle = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
+			var buttonStyle = Assert.IsType<Style>(dictionary[typeof(Button).FullName!]);
+			Assert.Equal(typeof(Label), labelStyle.TargetType);
+			Assert.Equal(typeof(Button), buttonStyle.TargetType);
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(Colors.Red, button.TextColor);
+		});
+	}
 }

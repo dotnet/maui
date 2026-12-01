@@ -151,11 +151,12 @@ static class UpdateComponentCodeWriter
 
 		int compIdx = 0;
 		var replacedStyles = new HashSet<ElementNode>();
+		var oldImplicitStyleKeys = new List<string>();
 		foreach (var nodeDiff in diff.NodeChanges)
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
-			if (TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, newIds,
+			if (TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, newIds,
 				compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				continue;
 
@@ -231,7 +232,10 @@ static class UpdateComponentCodeWriter
 		}
 
 		codeWriter.Flush();
-		return codeWriter.InnerWriter.ToString();
+		// Remove stale keys before any resource writes, including child-list additions. A replacement
+		// can take the old key of another style in the same patch.
+		return string.Concat(oldImplicitStyleKeys.Select(key => $"this.Remove({key});{NewLine}"))
+			+ codeWriter.InnerWriter.ToString();
 	}
 
 	static void EmitNameChanges(
@@ -1493,6 +1497,7 @@ static class UpdateComponentCodeWriter
 		IndentedTextWriter codeWriter,
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
+		List<string> oldImplicitStyleKeys,
 		IReadOnlyDictionary<ElementNode, string>? nodeIds,
 		Compilation compilation,
 		AssemblyAttributes xmlnsCache,
@@ -1595,11 +1600,7 @@ static class UpdateComponentCodeWriter
 				var oldTargetType = SetPropertyHelpers.GetStyleTargetType(oldClone, context, reportDiagnostics: false);
 				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
 				if (oldTargetType is not null && !SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
-				{
-					// The implicit key is the target's Type.FullName; drop the stale entry so its former
-					// consumers fall back to their unstyled values.
-					codeWriter.WriteLine($"this.Remove(typeof({oldTargetType.ToFQDisplayString()}).FullName!);");
-				}
+					oldImplicitStyleKeys.Add($"typeof({oldTargetType.ToFQDisplayString()}).FullName!");
 			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
