@@ -527,7 +527,7 @@ sealed class GeneratedBindablePropertyContract
 	string? GetString(string name) => Arguments.TryGetValue(name, out var constant) ? constant.Value as string : null;
 
 	ImmutableArray<string> GetStrings(string name)
-		=> Arguments.TryGetValue(name, out var constant) && constant.Kind == TypedConstantKind.Array
+		=> Arguments.TryGetValue(name, out var constant) && constant.Kind == TypedConstantKind.Array && !constant.IsNull
 			? [.. constant.Values.Select(static value => value.Value as string ?? string.Empty)]
 			: [];
 }
