@@ -751,6 +751,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(10, label.WidthRequest);
 		}
 
+		class ConfigurableDefaultTarget : View
+		{
+			public static double Default = 14;
+
+			public static readonly BindableProperty<double> SizeProperty = BindableProperty<double>.Create("Size", typeof(ConfigurableDefaultTarget),
+				defaultValueCreator: _ => Default);
+		}
+
+		class SizeSource : INotifyPropertyChanged
+		{
+			SizeSource _child;
+			public double Size { get; set; }
+			public SizeSource Child
+			{
+				get => _child;
+				set { _child = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child))); }
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+		}
+
+		[Fact]
+		public void CompiledBindingFallsBackToTheDefaultSnapshottedOnFirstApply()
+		{
+			var source = new SizeSource { Child = new SizeSource { Size = 20 } };
+			var target = new ConfigurableDefaultTarget { BindingContext = source };
+			ConfigurableDefaultTarget.Default = 14;
+			try
+			{
+				target.SetBinding(ConfigurableDefaultTarget.SizeProperty, new TypedBinding<SizeSource, double>(
+					s => s.Child is null ? (0, false) : (s.Child.Size, true), null,
+					new[] { new Tuple<Func<SizeSource, object>, string>(s => s, nameof(SizeSource.Child)) }));
+				Assert.Equal(20, target.GetValue(ConfigurableDefaultTarget.SizeProperty));
+
+				ConfigurableDefaultTarget.Default = 18;
+				source.Child = null;
+
+				Assert.Equal(14, target.GetValue(ConfigurableDefaultTarget.SizeProperty));
+			}
+			finally
+			{
+				ConfigurableDefaultTarget.Default = 14;
+			}
+		}
+
 		class DoublingConverter : IValueConverter
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => (double)value * 2;

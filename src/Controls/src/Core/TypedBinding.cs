@@ -850,6 +850,9 @@ namespace Microsoft.Maui.Controls.Internals
 		[UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "The BindableProperty<TProperty> instance exists, so its annotated T was satisfied when it was created.")]
 		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, Exception pathException)
 		{
+			// The default is snapshotted on the first apply, before the getter runs, as the object path does.
+			var defaultValue = _hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty));
+
 			TProperty value;
 			bool success;
 			try
@@ -866,7 +869,6 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (!success)
 			{
-				var defaultValue = _hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty));
 				UpdateTarget(defaultValue, pathException, sourceObject, target, property, specificity, version, refresh);
 				return;
 			}
