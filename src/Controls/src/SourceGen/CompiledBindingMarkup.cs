@@ -17,17 +17,22 @@ internal struct CompiledBindingMarkup
 	private readonly ElementNode _node;
 	private readonly string _path;
 	private readonly ILocalValue _bindingExtension;
+	private readonly bool _useStringObjectIndexerKeys;
 
-	public CompiledBindingMarkup(ElementNode node, string path, ILocalValue bindingExtension, SourceGenContext context)
+	public CompiledBindingMarkup(ElementNode node, string path, ILocalValue bindingExtension, SourceGenContext context, bool useStringObjectIndexerKeys = false)
 	{
 		_context = context;
 		_node = node;
 		_path = path;
 		_bindingExtension = bindingExtension;
+		_useStringObjectIndexerKeys = useStringObjectIndexerKeys;
 	}
 
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
+
+	public bool CanCompilePath(ITypeSymbol sourceType)
+		=> TryParsePath(sourceType, out _, out _, out _, out _, reportDiagnostics: false);
 
 	public bool TryCompileBinding(ITypeSymbol sourceType, bool isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic)
 	{
@@ -267,7 +272,8 @@ internal struct CompiledBindingMarkup
 		out ITypeSymbol? propertyType,
 		out SetterOptions? setterOptions,
 		out EquatableArray<IPathPart>? bindingPath,
-		out Diagnostic? propertyNotFoundDiagnostic)
+		out Diagnostic? propertyNotFoundDiagnostic,
+		bool reportDiagnostics = true)
 	{
 		propertyType = sourceType;
 		setterOptions = null;
@@ -296,14 +302,16 @@ internal struct CompiledBindingMarkup
 				var rbIndex = p.Length - 1;
 				if (p[rbIndex] != ']')
 				{
-					_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerNotClosed, GetLocation(_node)));
+					if (reportDiagnostics)
+						_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerNotClosed, GetLocation(_node)));
 					return false;
 				}
 
 				var argLength = rbIndex - lbIndex - 1;
 				if (argLength == 0)
 				{
-					_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerEmpty, GetLocation(_node)));
+					if (reportDiagnostics)
+						_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerEmpty, GetLocation(_node)));
 					return false;
 				}
 
@@ -376,7 +384,8 @@ internal struct CompiledBindingMarkup
 				{
 					if (!int.TryParse(indexArg, out int indexArgInt))
 					{
-						_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerTypeUnsupported, GetLocation(_node), previousPartType.ToFQDisplayString()));
+						if (reportDiagnostics)
+							_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerTypeUnsupported, GetLocation(_node), previousPartType.ToFQDisplayString()));
 						return false;
 					}
 					index = indexArgInt;
@@ -502,7 +511,8 @@ internal struct CompiledBindingMarkup
 						// If the indexer parameter is an enum, use the fully qualified enum member wrapped in EnumIndex
 						var parameterType = indexer.Parameters[0].Type;
 						// Object indexers historically receive boxed integers for numeric paths.
-						if (isNumericIndex && parameterType.SpecialType is SpecialType.System_Int32 or SpecialType.System_Object)
+						if (isNumericIndex && (parameterType.SpecialType == SpecialType.System_Int32
+							|| (parameterType.SpecialType == SpecialType.System_Object && !_useStringObjectIndexerKeys)))
 						{
 							index = indexArgInt;
 						}
@@ -518,7 +528,8 @@ internal struct CompiledBindingMarkup
 							}
 							else
 							{
-								_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), indexArg, enumType.ToFQDisplayString()));
+								if (reportDiagnostics)
+									_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), indexArg, enumType.ToFQDisplayString()));
 								return false;
 							}
 						}
@@ -541,7 +552,8 @@ internal struct CompiledBindingMarkup
 					}
 					else
 					{
-						_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerTypeUnsupported, GetLocation(_node), previousPartType.ToFQDisplayString()));
+						if (reportDiagnostics)
+							_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingIndexerTypeUnsupported, GetLocation(_node), previousPartType.ToFQDisplayString()));
 						return false;
 					}
 				}

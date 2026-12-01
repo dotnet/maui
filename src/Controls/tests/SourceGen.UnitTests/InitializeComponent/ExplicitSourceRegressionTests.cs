@@ -62,6 +62,30 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("source[123] = value;", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(null, "\"123\"")]
+	[InlineData("local:ObjectKeys", "123")]
+	[InlineData("local:ObjectKeysBase", "123")]
+	[InlineData("Label", "\"123\"")]
+	public void PropertyElementReferencePreservesObjectIndexerKey(string? inheritedType, string expectedKey)
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<local:ObjectKeys x:Name="keys" />
+	<Entry>
+		<Entry.Text>
+			<Binding Path="[123]" Mode="TwoWay">
+				<Binding.Source><x:Reference Name="keys" /></Binding.Source>
+			</Binding>
+		</Entry.Text>
+	</Entry>
+</VerticalStackLayout>
+""", inheritedType);
+		Assert.Contains("TypedBinding<global::Test.ObjectKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"(source[{expectedKey}], true)", generated, StringComparison.Ordinal);
+		Assert.Contains($"source[{expectedKey}] = value;", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
@@ -266,7 +290,11 @@ public class HiddenSettings : Settings
 	public new string Name => "Hidden";
 }
 
-public class ObjectKeys
+public class ObjectKeys : ObjectKeysBase
+{
+}
+
+public class ObjectKeysBase : Label
 {
 	readonly System.Collections.Generic.Dictionary<object, string> _values = new() { [123] = "Integer", ["123"] = "String" };
 	public string this[object key] { get => _values[key]; set => _values[key] = value; }

@@ -465,6 +465,15 @@ internal class KnownMarkups
 			if (dataTypeSymbol is not null)
 			{
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
+				// Before property-element sources were recognized, these paths could compile
+				// against inherited x:DataType. Only newly compiled paths need runtime keys.
+				if (isSourcePropertyElement && xRefSourceType is not null && bindingPath.IndexOf('[') >= 0
+					&& (!TryGetXDataType(markupNode, context, out var inheritedType, static _ => { })
+						|| inheritedType is null
+						|| (!SymbolEqualityComparer.Default.Equals(inheritedType, xRefSourceType) && !compiledBindingMarkup.CanCompilePath(inheritedType))))
+				{
+					compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, useStringObjectIndexerKeys: true);
+				}
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
 					value = newBindingExpression;
