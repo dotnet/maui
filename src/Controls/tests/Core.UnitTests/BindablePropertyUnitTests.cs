@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.Devices;
 using Xunit;
 
@@ -191,89 +190,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			bindable.SetValue(prop, propStruct);
 			Assert.Equal(1, ((TestStruct)bindable.GetValue(prop)).IntValue);
-		}
-
-		struct StructWithConstructor
-		{
-			public StructWithConstructor() => Value = 42;
-			public int Value;
-		}
-
-		[Fact]
-		public void ImplicitDefaultInvokesValueTypeConstructor()
-		{
-			var property = BindableProperty.Create("Value", typeof(StructWithConstructor), typeof(MockBindable));
-			Assert.Equal(42, Assert.IsType<StructWithConstructor>(property.DefaultValue).Value);
-
-			var explicitDefault = BindableProperty.Create("Value", typeof(StructWithConstructor), typeof(MockBindable), default(StructWithConstructor));
-			Assert.Equal(0, Assert.IsType<StructWithConstructor>(explicitDefault.DefaultValue).Value);
-		}
-
-		sealed class ReferenceValue
-		{
-		}
-
-		sealed class ReferenceValueType : BindableProperty.ReferenceType
-		{
-			internal int ConstructorTypeReads;
-
-			internal ReferenceValueType(Type type = null) : base(type ?? typeof(ReferenceValue))
-			{
-			}
-
-			[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)]
-			internal override Type TypeWithConstructor
-			{
-				get
-				{
-					ConstructorTypeReads++;
-					return typeof(ReferenceValue);
-				}
-			}
-		}
-
-		[Fact]
-		public void ReferencePropertyOperationsDoNotRequestConstructorPreservation()
-		{
-			var type = new ReferenceValueType();
-			int changes = 0;
-			var property = BindableProperty.CreateReference("Value", type, typeof(MockBindable),
-				propertyChanged: (_, _, _) => changes++);
-			var bindable = new MockBindable();
-			Assert.Null(bindable.GetValue(property));
-
-			var value = new ReferenceValue();
-			bindable.SetValue(property, value);
-			Assert.Same(value, bindable.GetValue(property));
-			Assert.Equal(1, changes);
-			bindable.ClearValue(property);
-			Assert.Null(bindable.GetValue(property));
-			Assert.Equal(2, changes);
-			Assert.Equal(0, type.ConstructorTypeReads);
-
-			Assert.Equal(typeof(ReferenceValue), property.ReturnType);
-			Assert.Equal(1, type.ConstructorTypeReads);
-		}
-
-		[Fact]
-		public void ReferencePropertyValidatesTypeAndDefault()
-		{
-			Assert.Throws<ArgumentException>(() => new ReferenceValueType(typeof(int)));
-			Assert.Throws<ArgumentException>(() => BindableProperty.CreateReference("Value", new ReferenceValueType(), typeof(MockBindable), "wrong type"));
-		}
-
-		[Fact]
-		public void AttachedSamplePreservesReferenceTypeMetadata()
-		{
-			var type = new ReferenceValueType();
-			var value = new ReferenceValue();
-			var source = BindableProperty.CreateReference("Value", type, typeof(MockBindable), value);
-			var sample = BindableProperty.CreateAttached("Sample", source, typeof(MockBindable));
-			Assert.Same(value, sample.DefaultValue);
-			Assert.Equal(typeof(ReferenceValue), sample.ReturnTypeCore);
-			Assert.Equal(0, type.ConstructorTypeReads);
-			Assert.Equal(typeof(ReferenceValue), sample.ReturnType);
-			Assert.Equal(1, type.ConstructorTypeReads);
 		}
 
 		[Theory]

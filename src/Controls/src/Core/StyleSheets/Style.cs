@@ -130,7 +130,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						throw new XamlParseException($"Multiple methods with name '{property.DeclaringType}.Get{property.PropertyName}' found.", serviceProvider, innerException: e);
 					}
 				};
-			var ret = value.ConvertTo(property.ReturnTypeCore, minforetriever, serviceProvider, out Exception exception);
+			var ret = value.ConvertTo(property.ReturnType, minforetriever, serviceProvider, out Exception exception);
 			if (exception != null)
 				throw exception;
 			return ret;

@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 				return AnimationWriteResult.Refused;
 
 			if (!property.TryConvert(ref value))
-				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnTypeCore}'", nameof(value));
+				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
 			if (property.CoerceValue != null)
@@ -123,7 +123,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (!property.TryConvert(ref value))
-				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnTypeCore}'", nameof(value));
+				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -7,19 +8,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class TitleBarTests : BaseTestFixture
 	{
-		[Fact]
-		public void TitleBarPropertyRetainsConstructorAndTemplateCompatibility()
-		{
-			var window = new Window();
-			Assert.Null(window.TitleBar);
-			var titleBar = Assert.IsType<TitleBar>(Activator.CreateInstance(Window.TitleBarProperty.ReturnType));
-			Assert.Same(TitleBar.DefaultTemplate, titleBar.ControlTemplate);
-			window.TitleBar = titleBar;
-			Assert.Same(titleBar, window.TitleBar);
-			window.ClearValue(Window.TitleBarProperty);
-			Assert.Null(window.TitleBar);
-		}
-
 		[Fact, Category(TestCategory.Memory)]
 		public async Task TitleBarDoesNotLeak()
 		{
@@ -50,6 +38,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(reference.IsAlive, "TitleBar should not be alive!");
 
 			GC.KeepAlive(application);
+		}
+
+		[Fact]
+		public void WindowAcceptsCustomTitleBarImplementation()
+		{
+			var window = new Window();
+			var titleBar = Substitute.For<ITitleBar>();
+
+			window.TitleBar = titleBar;
+
+			Assert.Same(titleBar, window.TitleBar);
 		}
 	}
 }

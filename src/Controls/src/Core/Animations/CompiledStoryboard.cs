@@ -166,7 +166,7 @@ namespace Microsoft.Maui.Controls.Animations
 			foreach (var slot in order)
 			{
 				var target = slot.Target!;
-				var entry = AnimationInterpolators.Get(slot.Property.ReturnTypeCore, services);
+				var entry = AnimationInterpolators.Get(slot.Property.ReturnType, services);
 				node.Tracks.Add((slot, entry.CreateTrack(target, slot.Property, samples[slot], storyboard.Easing)));
 			}
 		}
@@ -278,7 +278,7 @@ namespace Microsoft.Maui.Controls.Animations
 				value = (target as Element ?? playTarget).TryGetResource(dynamicResource.Key, out var resource) ? resource : null;
 
 			if (!property.TryConvert(ref value))
-				throw new InvalidOperationException($"Cannot convert {value} to type '{property.ReturnTypeCore}' for {property.PropertyName}.");
+				throw new InvalidOperationException($"Cannot convert {value} to type '{property.ReturnType}' for {property.PropertyName}.");
 
 			return value;
 		}
@@ -380,7 +380,7 @@ namespace Microsoft.Maui.Controls.Animations
 				{
 					if (!s_properties.TryGetValue(property, out var sample))
 					{
-						sample = BindableProperty.CreateAttached("AnimationSample", property, typeof(SampleProperties));
+						sample = BindableProperty.CreateAttached("AnimationSample", property.ReturnType, typeof(SampleProperties), property.DefaultValue);
 						s_properties[property] = sample;
 					}
 					return sample;

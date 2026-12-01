@@ -53,7 +53,7 @@ namespace Microsoft.Maui.Controls
 							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
 						}
 					};
-					Value = s_valueConverter.Convert(Value, Property.ReturnTypeCore, minforetriever, null);
+					Value = s_valueConverter.Convert(Value, Property.ReturnType, minforetriever, null);
 				}
 			}
 		}
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls
 							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
 						}
 					};
-					value = s_valueConverter.Convert(value, Property.ReturnTypeCore, minforetriever, null);
+					value = s_valueConverter.Convert(value, Property.ReturnType, minforetriever, null);
 				}
 				_triggerValue = value;
 			}

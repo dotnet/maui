@@ -125,13 +125,13 @@ namespace Microsoft.Maui.Controls
 
 			if (!fromTarget)
 			{
-				var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnTypeCore);
+				var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
 				if (value != DoNothing)
 				{
 					_applying = true;
-					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnTypeCore, true))
+					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 					{
-						BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnTypeCore);
+						BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 						return;
 					}
 					// ManualValueSetter specificity ensures TwoWay bindings continue updating after ConvertBack.
@@ -228,13 +228,13 @@ namespace Microsoft.Maui.Controls
 			if (this.GetRealizedMode(_targetProperty) == BindingMode.OneWayToSource)
 				return;
 
-			var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnTypeCore);
+			var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
 			if (value != DoNothing)
 			{
 				_applying = true;
-				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnTypeCore, true))
+				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnTypeCore);
+					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);

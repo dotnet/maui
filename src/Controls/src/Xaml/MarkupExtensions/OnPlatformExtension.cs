@@ -140,7 +140,7 @@ namespace Microsoft.Maui.Controls.Xaml
 				bp = valueProvider.TargetProperty as BindableProperty;
 				pi = valueProvider.TargetProperty as PropertyInfo;
 			}
-			propertyType = bp?.ReturnTypeCore
+			propertyType = bp?.ReturnType
 						?? pi?.PropertyType
 						?? throw new InvalidOperationException("Cannot determine property to provide the value for.");
 

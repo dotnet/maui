@@ -115,9 +115,9 @@ namespace Microsoft.Maui.Controls
 				target.SetDynamicResource(_targetProperty, dynamicResource.Key, specificity);
 			else
 			{
-				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnTypeCore, true))
+				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnTypeCore);
+					BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);

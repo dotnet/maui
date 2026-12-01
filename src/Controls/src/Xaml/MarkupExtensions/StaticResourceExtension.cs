@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls.Xaml
 			var pi = targetProperty as PropertyInfo;
 
 			Type valueType = value.GetType();
-			var propertyType = bp?.ReturnTypeCore ?? pi?.PropertyType;
+			var propertyType = bp?.ReturnType ?? pi?.PropertyType;
 			if (propertyType is null || propertyType.IsAssignableFrom(valueType))
 				return value;
 

@@ -172,7 +172,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (part.TryGetValue(current, out object value) || part.IsSelf)
 				{
-					value = Binding.GetSourceValue(value, property.ReturnTypeCore);
+					value = Binding.GetSourceValue(value, property.ReturnType);
 				}
 				else
 					value = Binding.FallbackValue ?? property.GetDefaultValue(target);
@@ -181,9 +181,9 @@ namespace Microsoft.Maui.Controls
 				if (ReferenceEquals(value, MultiBinding.DoNothing))
 					return;
 
-				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnTypeCore, true))
+				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnTypeCore);
+					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
 
