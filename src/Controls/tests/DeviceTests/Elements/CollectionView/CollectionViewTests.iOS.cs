@@ -1319,6 +1319,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ItemTappedReportsSelectedRowWhenDeselectionChangesItemsSource(bool useItems2, bool replaceSource)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A", "B" },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.SelectedItems.Add("A");
+			var taps = new List<object>();
+			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
+			collectionView.SelectionChanged += (_, e) =>
+			{
+				if (e.CurrentSelection.Count == 0)
+					collectionView.ItemsSource = replaceSource ? new[] { "C", "D" } : null;
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+#pragma warning restore CS0618
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var a = NSIndexPath.FromItemSection(0, 0);
+				using var b = NSIndexPath.FromItemSection(1, 0);
+				var originalSource = collectionView.ItemsSource;
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, b));
+				selectionDelegate.ItemDeselected(platform, a);
+				Assert.NotSame(originalSource, collectionView.ItemsSource);
+				selectionDelegate.ItemSelected(platform, b);
+
+				// Drain the queue used to deliver ItemTapped, then assert the exact sequence.
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				await drained.Task;
+				Assert.Equal(new object[] { "B" }, taps);
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
 		[Fact]
 		public async Task ChangingSelectionModeToNoneClearsButtonTraitFromNestedAccessibilityElement()
 		{

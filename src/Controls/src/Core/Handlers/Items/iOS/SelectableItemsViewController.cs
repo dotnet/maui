@@ -26,12 +26,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		public override void ItemSelected(UICollectionView collectionView, NSIndexPath indexPath)
 		{
-			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
+			var preparedTap = _preparedTap;
+			_preparedTap = null;
+			var capturedTap = preparedTap is { } prepared && prepared.Section == indexPath.Section && prepared.Item == indexPath.Item
+				? prepared.Tap
+				: null;
+
+			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled ||
+				(capturedTap is not null && !ReferenceEquals(preparedTap.Value.Source, ItemsView.ItemsSource)))
 			{
+				QueueItemTapped(capturedTap, selected: true);
 				return;
 			}
 
-			var tap = CreateItemTappedEventArgs(indexPath);
+			var tap = capturedTap ?? CreateItemTappedEventArgs(indexPath);
 			FormsSelectItem(indexPath);
 			QueueItemTapped(tap, selected: true);
 		}
@@ -65,6 +73,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsView.SelectionMode != SelectionMode.None)
 			{
+				// UIKit can deselect another row before calling ItemSelected. Capture the target before
+				// SelectionChanged from that deselection can synchronously replace the source.
+				_preparedTap = (indexPath.Section, indexPath.Item, ItemsView.ItemsSource, CreateItemTappedEventArgs(indexPath));
+				EnsureTapDispatch();
 				return true;
 			}
 
@@ -74,6 +86,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		ItemTappedEventArgs _pendingTap;
+		(nint Section, nint Item, object Source, ItemTappedEventArgs Tap)? _preparedTap;
 		bool _pendingTapSelected;
 		bool _isTapQueued;
 
@@ -94,6 +107,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingTapSelected = selected;
 			}
 
+			EnsureTapDispatch();
+		}
+
+		void EnsureTapDispatch()
+		{
 			if (!_isTapQueued)
 			{
 				_isTapQueued = true;
@@ -105,6 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var tap = _pendingTap;
 			_pendingTap = null;
+			_preparedTap = null;
 			_isTapQueued = false;
 
 			ItemsView?.SendItemTapped(tap);
