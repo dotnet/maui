@@ -292,25 +292,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(disableThreeState ? false : (bool?)null, checkBox.IsChecked);
 		}
 
-		[Fact]
-		public void ReleasingAnimationPublishesNormalizedCheckState()
+		[Theory]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, null)]
+		public void ReleasingAnimationPublishesNormalizedCheckState(bool animatedValue, bool disableThreeState, bool? expected)
 		{
 			var checkBox = new CheckBox { IsThreeState = true, IsChecked = null };
 			var owner = new Animations.AnimationTestBase.TestOwner();
-			checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, true, owner);
-			Assert.True(checkBox.IsChecked);
+			checkBox.SetAnimationValue(CheckBox.IsCheckedProperty, animatedValue, owner);
+			Assert.Equal(animatedValue, checkBox.IsChecked);
 			var checkedChanges = new List<bool?>();
+			var notifications = new List<string>();
+			var commands = 0;
 			checkBox.PropertyChanging += (_, e) =>
 			{
 				if (e.PropertyName == nameof(CheckBox.IsChecked))
-					checkBox.IsThreeState = false;
+				{
+					Assert.Equal(animatedValue, checkBox.IsChecked);
+					notifications.Add("Changing");
+					if (disableThreeState)
+						checkBox.IsThreeState = false;
+				}
+			};
+			checkBox.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+				{
+					Assert.Equal(expected, checkBox.IsChecked);
+					notifications.Add("Changed");
+				}
 			};
 			checkBox.CheckedChanged += (_, e) => checkedChanges.Add(e.CheckedValue);
+			checkBox.Command = new Command(() => commands++);
 
 			checkBox.ClearAnimationValue(CheckBox.IsCheckedProperty, owner);
 
-			Assert.False(checkBox.IsChecked);
-			Assert.Equal(new bool?[] { false }, checkedChanges);
+			Assert.False(checkBox.HasAnimationValue(CheckBox.IsCheckedProperty));
+			Assert.Equal(!disableThreeState, checkBox.IsThreeState);
+			Assert.Equal(expected, checkBox.IsChecked);
+			Assert.Equal(new[] { "Changing", "Changed" }, notifications);
+			Assert.Equal(animatedValue != expected ? new[] { expected } : Array.Empty<bool?>(), checkedChanges);
+			Assert.Equal(animatedValue != expected ? 1 : 0, commands);
 		}
 
 		[Theory]

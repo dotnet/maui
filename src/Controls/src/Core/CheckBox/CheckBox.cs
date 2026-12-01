@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls
 			BindableProperty.Create(nameof(IsChecked), typeof(bool?), typeof(CheckBox), BooleanBoxes.FalseBox,
 				propertyChanged: (bindable, oldValue, newValue) =>
 				{
-					if (bindable is not CheckBox checkBox)
+					if (bindable is not CheckBox checkBox || Equals(oldValue, newValue))
 					{
 						return;
 					}
