@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
 		static readonly Selector s_accessibilityElementsSelector = new("accessibilityElements");
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
+		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
+		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		const int MaxAccessibleSubviewDepth = 32;
 		[ThreadStatic]
 		static VisibilityRefreshBatch? s_visibilityRefreshBatch;
@@ -437,16 +439,49 @@ namespace Microsoft.Maui.Platform
 			if (depth >= MaxAccessibleSubviewDepth || platformView.AccessibilityElementsHidden)
 				return false;
 
+			// Even an empty explicit array replaces UIKit's subview traversal.
+			if (GetExplicitAccessibilityElements(platformView) is { } elements)
+				return HasAccessibleElement(elements, depth);
+
 			foreach (var child in platformView.Subviews)
 			{
-				if (!child.Hidden && child.Alpha > 0 && !child.AccessibilityElementsHidden
-					&& (child.IsAccessibilityElement || HasAccessibleSubview(child, depth + 1)))
+				if (IsAccessibleBranch(child) && (child.IsAccessibilityElement || HasAccessibleSubview(child, depth + 1)))
 					return true;
 			}
 
-			// UIKit's informal container API also exposes virtual elements with no corresponding UIView.
-			return platformView.RespondsToSelector(s_accessibilityElementsSelector)
-				&& platformView.ValueForKey(s_accessibilityElementsKey) is NSArray { Count: > 0 };
+			return false;
+		}
+
+		static NSArray? GetExplicitAccessibilityElements(NSObject container) =>
+			container.RespondsToSelector(s_accessibilityElementsSelector)
+				? container.ValueForKey(s_accessibilityElementsKey) as NSArray : null;
+
+		static bool HasAccessibleElement(NSArray elements, int depth)
+		{
+			if (depth >= MaxAccessibleSubviewDepth)
+				return false;
+
+			var count = elements.Count;
+			for (nuint i = 0; i < count; i++)
+			{
+				var entry = elements.GetItem<NSObject>(i);
+				if (entry is UIView view)
+				{
+					if (IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, depth + 1)))
+						return true;
+				}
+				else if (entry is not null)
+				{
+					if (entry is UIAccessibilityElement element ? element.IsAccessibilityElement
+						: entry.RespondsToSelector(s_isAccessibilityElementSelector)
+							&& entry.ValueForKey(s_isAccessibilityElementKey) is NSNumber { BoolValue: true })
+						return true;
+					if (GetExplicitAccessibilityElements(entry) is { } children && HasAccessibleElement(children, depth + 1))
+						return true;
+				}
+			}
+
+			return false;
 		}
 
 		sealed class ContentRoleDefault(bool value)

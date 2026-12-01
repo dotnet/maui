@@ -557,10 +557,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		});
 	}
 
-	[Fact]
-	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements()
+	[Theory]
+	[InlineData("Eligible", true)]
+	[InlineData("Ineligible", false)]
+	[InlineData("Empty", false)]
+	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
 	{
-		var child = new BoxView();
+		var child = new BoxView { AutomationId = mode };
 		var parent = new Border { Content = child };
 		SemanticProperties.SetDescription(parent, "Chart");
 		var childHandler = await CreateHandlerAsync<NativeAccessibilityContainerHandler>(child);
@@ -570,9 +573,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		{
 			Assert.Same(childHandler, child.Handler);
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
-			Assert.Empty(childHandler.PlatformView.Subviews);
-			Assert.False(parentHandler.PlatformView.IsAccessibilityElement);
-			Assert.True(parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal(mode == "Empty", childHandler.PlatformView.Subviews.Length != 0);
+			Assert.Equal(!hasAccessibleChild, parentHandler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 	}
 
@@ -586,11 +589,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		{
 			var view = new UIView();
 			using var key = new Foundation.NSString("accessibilityElements");
-			using var elements = Foundation.NSArray.FromNSObjects(new UIAccessibilityElement(view)
+			using var entry = new UIAccessibilityElement(view)
 			{
 				AccessibilityLabel = "Chart segment",
-				IsAccessibilityElement = true,
-			});
+				IsAccessibilityElement = VirtualView?.AutomationId == "Eligible",
+			};
+			bool empty = VirtualView?.AutomationId == "Empty";
+			if (empty)
+				view.AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
+			using var elements = empty ? Foundation.NSArray.FromNSObjects(Array.Empty<Foundation.NSObject>())
+				: Foundation.NSArray.FromNSObjects(entry);
 			view.SetValueForKey(elements, key);
 			return view;
 		}
