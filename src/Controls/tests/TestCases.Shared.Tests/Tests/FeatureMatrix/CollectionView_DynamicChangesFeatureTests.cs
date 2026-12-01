@@ -29,14 +29,14 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		WaitAndTap("ItemTemplateButton");
 		App.WaitForElement("Template 1 - Apple");
 		App.WaitForElement("Template 1 - Orange");
-		App.WaitForNoElement("Banana");
-		App.WaitForNoElement("Orange");
+		// On Windows, item containers can retain the bare captions as their automation names.
+		App.WaitForNoElement("DynamicItemTemplateLabel");
 
 		WaitAndTap("ItemTemplateButton");
 		App.WaitForElement("Template 2 - Apple");
 		App.WaitForElement("Template 2 - Orange");
-		App.WaitForNoElement("Template 1 - Apple");
-		App.WaitForNoElement("Template 1 - Orange");
+		WaitForNoText("Template 1 - Apple");
+		WaitForNoText("Template 1 - Orange");
 	}
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/40859
@@ -52,7 +52,7 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		App.WaitForNoElement("DynamicItemTemplateLabel");
 
 		WaitAndTap("ItemTemplateButton");
-		App.WaitForNoElement("Template 1 - Apple");
+		WaitForNoText("Template 1 - Apple");
 	}
 #endif
 
@@ -76,7 +76,7 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		ApplyOptions("HeaderString");
 		WaitAndTap("HeaderStringButton");
 		App.WaitForElement("Header String1");
-		App.WaitForNoElement("Header String2");
+		WaitForNoText("Header String2");
 	}
 
 	[Test]
@@ -136,11 +136,11 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 
 		ApplyOptions("ItemsSourceGroupedList", "IsGroupedTrue", "GroupHeaderTemplateGrid", "GroupHeaderTemplateNone");
 		App.WaitForElement("Apple");
-		App.WaitForNoElement("Default GroupHeaderTemplate");
-		App.WaitForNoElement("GroupHeaderTemplate1");
+		WaitForNoText("Default GroupHeaderTemplate");
+		WaitForNoText("GroupHeaderTemplate1");
 
 		WaitAndTap("GroupHeaderTemplateButton");
-		App.WaitForNoElement("GroupHeaderTemplate1");
+		WaitForNoText("GroupHeaderTemplate1");
 	}
 
 	[Test]
@@ -160,10 +160,10 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 
 		ApplyOptions("ItemsSourceGroupedList", "IsGroupedTrue", "GroupFooterTemplateGrid", "GroupFooterTemplateNone");
 		App.WaitForElement("Apple");
-		App.WaitForNoElement("GroupFooterTemplate1");
+		WaitForNoText("GroupFooterTemplate1");
 
 		WaitAndTap("GroupFooterTemplateButton");
-		App.WaitForNoElement("GroupFooterTemplate1");
+		WaitForNoText("GroupFooterTemplate1");
 	}
 
 	[Test]
@@ -174,19 +174,19 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		App.WaitForElement("Default Header Grid");
 
 		WaitAndTap("HeaderStringButton");
-		App.WaitForNoElement("Header String1");
+		WaitForNoText("Header String1");
 		VerifyDynamicUpdates("HeaderGridButton", "Default Header Grid", "Header Grid1", "Header Grid2");
 
 		ApplyOptions("HeaderString", "HeaderGrid", "HeaderNone");
 		App.WaitForElement("Apple");
-		App.WaitForNoElement("Default Header String");
-		App.WaitForNoElement("Default Header Grid");
-		App.WaitForNoElement("Header Grid2");
+		WaitForNoText("Default Header String");
+		WaitForNoText("Default Header Grid");
+		WaitForNoText("Header Grid2");
 
 		WaitAndTap("HeaderStringButton");
-		App.WaitForNoElement("Header String1");
+		WaitForNoText("Header String1");
 		WaitAndTap("HeaderGridButton");
-		App.WaitForNoElement("Header Grid1");
+		WaitForNoText("Header Grid1");
 	}
 
 	[Test]
@@ -197,19 +197,19 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		App.WaitForElement("Default Footer Grid");
 
 		WaitAndTap("FooterStringButton");
-		App.WaitForNoElement("Footer String1");
+		WaitForNoText("Footer String1");
 		VerifyDynamicUpdates("FooterGridButton", "Default Footer Grid", "Footer Grid1", "Footer Grid2");
 
 		ApplyOptions("FooterString", "FooterGrid", "FooterNone");
 		App.WaitForElement("Apple");
-		App.WaitForNoElement("Default Footer String");
-		App.WaitForNoElement("Default Footer Grid");
-		App.WaitForNoElement("Footer Grid2");
+		WaitForNoText("Default Footer String");
+		WaitForNoText("Default Footer Grid");
+		WaitForNoText("Footer Grid2");
 
 		WaitAndTap("FooterStringButton");
-		App.WaitForNoElement("Footer String1");
+		WaitForNoText("Footer String1");
 		WaitAndTap("FooterGridButton");
-		App.WaitForNoElement("Footer Grid1");
+		WaitForNoText("Footer Grid1");
 	}
 
 #if TEST_FAILS_ON_WINDOWS
@@ -251,11 +251,11 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 
 		ApplyOptions("EmptyViewTemplateGrid", "EmptyViewTemplateNone", "ItemsSourceNone");
 		App.WaitForElement("EmptyViewTemplateButton");
-		App.WaitForNoElement("No Template Items Available(Grid View)");
-		App.WaitForNoElement("EmptyViewTemplate1: No items available");
+		WaitForNoText("No Template Items Available(Grid View)");
+		WaitForNoText("EmptyViewTemplate1: No items available");
 
 		WaitAndTap("EmptyViewTemplateButton");
-		App.WaitForNoElement("EmptyViewTemplate1: No items available");
+		WaitForNoText("EmptyViewTemplate1: No items available");
 	}
 
 	[Test]
@@ -266,20 +266,20 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 		App.WaitForElement("No Items Available(Grid View)");
 
 		WaitAndTap("EmptyViewStringButton");
-		App.WaitForNoElement("EmptyView String1: No items available");
+		WaitForNoText("EmptyView String1: No items available");
 		VerifyDynamicUpdates("EmptyViewGridButton", "No Items Available(Grid View)",
 			"EmptyView Grid1: No items available", "EmptyView Grid2: No items available");
 
 		ApplyOptions("EmptyViewString", "EmptyViewGrid", "EmptyViewNone", "ItemsSourceNone");
 		App.WaitForElement("EmptyViewGridButton");
-		App.WaitForNoElement("No Items Available(String)");
-		App.WaitForNoElement("No Items Available(Grid View)");
-		App.WaitForNoElement("EmptyView Grid2: No items available");
+		WaitForNoText("No Items Available(String)");
+		WaitForNoText("No Items Available(Grid View)");
+		WaitForNoText("EmptyView Grid2: No items available");
 
 		WaitAndTap("EmptyViewStringButton");
-		App.WaitForNoElement("EmptyView String1: No items available");
+		WaitForNoText("EmptyView String1: No items available");
 		WaitAndTap("EmptyViewGridButton");
-		App.WaitForNoElement("EmptyView Grid1: No items available");
+		WaitForNoText("EmptyView Grid1: No items available");
 	}
 #endif
 
@@ -301,11 +301,16 @@ public class CollectionView_DynamicChangesFeatureTests : _GalleryUITest
 
 		WaitAndTap(buttonId);
 		App.WaitForElement(firstUpdateText);
-		App.WaitForNoElement(initialText);
+		WaitForNoText(initialText);
 
 		WaitAndTap(buttonId);
 		App.WaitForElement(secondUpdateText);
-		App.WaitForNoElement(firstUpdateText);
+		WaitForNoText(firstUpdateText);
+	}
+
+	private void WaitForNoText(string text)
+	{
+		App.WaitForNoElement(() => App.FindElementByText(text), $"Timed out waiting for '{text}' to disappear.");
 	}
 
 	private void WaitAndTap(string automationId)
