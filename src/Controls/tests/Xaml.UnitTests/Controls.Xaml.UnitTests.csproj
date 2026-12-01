@@ -13,7 +13,6 @@
     <!-- Exercise trimmable (lazy) styles for SourceGen; they are otherwise only on by default with PublishAot. -->
     <MauiXamlTrimmableStyles>true</MauiXamlTrimmableStyles>
     <DisableMSBuildAssemblyCopyCheck>true</DisableMSBuildAssemblyCopyCheck>
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
     <EnablePreviewFeatures>true</EnablePreviewFeatures>
     <DefineConstants>$(DefineConstants)</DefineConstants>
     <ReportAnalyzer>true</ReportAnalyzer>

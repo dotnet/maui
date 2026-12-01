@@ -114,8 +114,7 @@ namespace Microsoft.Maui.Controls.Xaml
 					// IXamlDataTypeProvider may reflect the DataTemplate item type (inherited from an
 					// ancestor DataTemplate) rather than the explicit source type. Assigning that
 					// mismatched DataType causes BindingExpression.Apply to null-out the binding
-					// source when IsXamlCBindingWithSourceCompilationEnabled is true (.NET 10 default
-					// for AOT/trimmed builds).
+					// source.
 					//
 					// - Source=null           → DataType applies (BindingContext IS described by x:DataType)
 					// - Source={x:Reference}  → DataType must be null (see https://github.com/dotnet/maui/issues/33291)

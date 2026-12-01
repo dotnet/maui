@@ -15,8 +15,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 ///   A TapGestureRecognizer inside a CollectionView ItemTemplate binds its Command
 ///   to the *page* using Source={RelativeSource AncestorType=...}, while the
 ///   DataTemplate has x:DataType="local:Maui35564Item" (the item model type).
-///   When IsXamlCBindingWithSourceCompilationEnabled is true (AOT), BindingExtension
-///   must NOT propagate the DataTemplate's x:DataType to a RelativeSource binding.
+///   BindingExtension must NOT propagate the DataTemplate's x:DataType to a RelativeSource binding.
 ///
 /// Scenario B (SourceGen inflator):
 ///   The binding has x:DataType=local:Maui35564 directly on it, alongside
@@ -49,10 +48,6 @@ public partial class Maui35564 : ContentPage
 	[Collection("Issue")]
 	public class Tests : IDisposable
 	{
-		const string FeatureSwitch =
-			"Microsoft.Maui.RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled";
-		readonly bool originalSourceCompilation = RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
-
 		public Tests() => DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 		public void Dispose() => DispatcherProvider.SetCurrent(null);
 
@@ -65,38 +60,30 @@ public partial class Maui35564 : ContentPage
 		/// </summary>
 		[Theory]
 		[XamlInflatorData]
-		internal void RelativeSourceCommandBindsToAncestorWithXamlCCompilationEnabled(XamlInflator inflator)
+		internal void RelativeSourceCommandBindsToAncestor(XamlInflator inflator)
 		{
-			AppContext.SetSwitch(FeatureSwitch, true);
-			try
+			var page = new Maui35564(inflator);
+			page.BindingContext = page;
+
+			var itemLayout = page.TheCollectionView.ItemTemplate.CreateContent() as VerticalStackLayout;
+			Assert.NotNull(itemLayout);
+
+			var container = new VerticalStackLayout();
+			container.Add(itemLayout);
+			page.Content = container;
+
+			itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
+
+			var tapGesture = itemLayout.GestureRecognizers[0] as TapGestureRecognizer;
+			Assert.NotNull(tapGesture);
+
+			Assert.NotNull(tapGesture.Command);
+			Assert.Same(page.ItemTappedCommand, tapGesture.Command);
+
+			if (inflator == XamlInflator.SourceGen)
 			{
-				var page = new Maui35564(inflator);
-				page.BindingContext = page;
-
-				var itemLayout = page.TheCollectionView.ItemTemplate.CreateContent() as VerticalStackLayout;
-				Assert.NotNull(itemLayout);
-
-				var container = new VerticalStackLayout();
-				container.Add(itemLayout);
-				page.Content = container;
-
-				itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
-
-				var tapGesture = itemLayout.GestureRecognizers[0] as TapGestureRecognizer;
-				Assert.NotNull(tapGesture);
-
-				Assert.NotNull(tapGesture.Command);
-				Assert.Same(page.ItemTappedCommand, tapGesture.Command);
-
-				if (inflator == XamlInflator.SourceGen)
-				{
-					var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
-					Assert.IsAssignableFrom<TypedBindingBase>(binding);
-				}
-			}
-			finally
-			{
-				AppContext.SetSwitch(FeatureSwitch, originalSourceCompilation);
+				var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
+				Assert.IsAssignableFrom<TypedBindingBase>(binding);
 			}
 		}
 
@@ -111,39 +98,31 @@ public partial class Maui35564 : ContentPage
 		[XamlInflatorData]
 		internal void RelativeSourceCommandWithExplicitXDataTypeCompilesTypedBinding(XamlInflator inflator)
 		{
-			AppContext.SetSwitch(FeatureSwitch, true);
-			try
+			var page = new Maui35564(inflator);
+			page.BindingContext = page;
+
+			var itemLayout = page.TheCollectionView2.ItemTemplate.CreateContent() as VerticalStackLayout;
+			Assert.NotNull(itemLayout);
+
+			var container = new VerticalStackLayout();
+			container.Add(itemLayout);
+			page.Content = container;
+
+			itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
+
+			var tapGesture = itemLayout.GestureRecognizers[0] as TapGestureRecognizer;
+			Assert.NotNull(tapGesture);
+
+			// Command must resolve to the page's command for ALL inflators.
+			Assert.NotNull(tapGesture.Command);
+			Assert.Same(page.ItemTappedCommand, tapGesture.Command);
+
+			// For the SourceGen inflator, the binding must be a TypedBinding — not a reflective
+			// Binding — so it survives AOT linker trimming.
+			if (inflator == XamlInflator.SourceGen)
 			{
-				var page = new Maui35564(inflator);
-				page.BindingContext = page;
-
-				var itemLayout = page.TheCollectionView2.ItemTemplate.CreateContent() as VerticalStackLayout;
-				Assert.NotNull(itemLayout);
-
-				var container = new VerticalStackLayout();
-				container.Add(itemLayout);
-				page.Content = container;
-
-				itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
-
-				var tapGesture = itemLayout.GestureRecognizers[0] as TapGestureRecognizer;
-				Assert.NotNull(tapGesture);
-
-				// Command must resolve to the page's command for ALL inflators.
-				Assert.NotNull(tapGesture.Command);
-				Assert.Same(page.ItemTappedCommand, tapGesture.Command);
-
-				// For the SourceGen inflator, the binding must be a TypedBinding — not a reflective
-				// Binding — so it survives AOT linker trimming.
-				if (inflator == XamlInflator.SourceGen)
-				{
-					var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
-					Assert.IsAssignableFrom<TypedBindingBase>(binding);
-				}
-			}
-			finally
-			{
-				AppContext.SetSwitch(FeatureSwitch, originalSourceCompilation);
+				var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
+				Assert.IsAssignableFrom<TypedBindingBase>(binding);
 			}
 		}
 		/// <summary>
@@ -157,29 +136,21 @@ public partial class Maui35564 : ContentPage
 		[XamlInflatorData]
 		internal void RelativeSourceSelfInsideDataTemplateWithInheritedXDataType(XamlInflator inflator)
 		{
-			AppContext.SetSwitch(FeatureSwitch, true);
-			try
-			{
-				var page = new Maui35564(inflator);
-				page.BindingContext = page;
+			var page = new Maui35564(inflator);
+			page.BindingContext = page;
 
-				var itemLayout = page.TheCollectionView3.ItemTemplate.CreateContent() as VerticalStackLayout;
-				Assert.NotNull(itemLayout);
+			var itemLayout = page.TheCollectionView3.ItemTemplate.CreateContent() as VerticalStackLayout;
+			Assert.NotNull(itemLayout);
 
-				itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
+			itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
 
-				var label = itemLayout.Children[0] as Label;
-				Assert.NotNull(label);
+			var label = itemLayout.Children[0] as Label;
+			Assert.NotNull(label);
 
-				// Label.Text must equal the Label's own AutomationId ("scenario-c"), bound via {RelativeSource Self}.
-				// If the inherited x:DataType were applied, the Self source would be nulled out
-				// and Text would be null or empty.
-				Assert.Equal("scenario-c", label.Text);
-			}
-			finally
-			{
-				AppContext.SetSwitch(FeatureSwitch, originalSourceCompilation);
-			}
+			// Label.Text must equal the Label's own AutomationId ("scenario-c"), bound via {RelativeSource Self}.
+			// If the inherited x:DataType were applied, the Self source would be nulled out
+			// and Text would be null or empty.
+			Assert.Equal("scenario-c", label.Text);
 		}
 
 		/// <summary>
@@ -191,30 +162,22 @@ public partial class Maui35564 : ContentPage
 		[XamlInflatorData]
 		internal void RelativeSourceSelfWithExplicitXDataTypeStaysUncompiled(XamlInflator inflator)
 		{
-			AppContext.SetSwitch(FeatureSwitch, true);
-			try
+			var page = new Maui35564(inflator);
+			page.BindingContext = page;
+
+			var itemLayout = page.TheCollectionView4.ItemTemplate.CreateContent() as VerticalStackLayout;
+			Assert.NotNull(itemLayout);
+
+			itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
+
+			var label = itemLayout.Children[0] as Label;
+			Assert.NotNull(label);
+			Assert.Equal("scenario-d", label.Text);
+
+			if (inflator == XamlInflator.SourceGen)
 			{
-				var page = new Maui35564(inflator);
-				page.BindingContext = page;
-
-				var itemLayout = page.TheCollectionView4.ItemTemplate.CreateContent() as VerticalStackLayout;
-				Assert.NotNull(itemLayout);
-
-				itemLayout.BindingContext = new Maui35564Item { Name = "Test" };
-
-				var label = itemLayout.Children[0] as Label;
-				Assert.NotNull(label);
-				Assert.Equal("scenario-d", label.Text);
-
-				if (inflator == XamlInflator.SourceGen)
-				{
-					var binding = label.GetContext(Label.TextProperty).Bindings.GetValue();
-					Assert.IsNotAssignableFrom<TypedBindingBase>(binding);
-				}
-			}
-			finally
-			{
-				AppContext.SetSwitch(FeatureSwitch, originalSourceCompilation);
+				var binding = label.GetContext(Label.TextProperty).Bindings.GetValue();
+				Assert.IsNotAssignableFrom<TypedBindingBase>(binding);
 			}
 		}
 	}
