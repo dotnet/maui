@@ -176,7 +176,7 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task ReportsNonPartialGeneratedDeclaration(bool fixAll)
+	public async Task SkipsNonPartialGeneratedDeclaration(bool fixAll)
 	{
 		const string source = """
 			public partial class Model
@@ -187,23 +187,33 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 					public string Value { get; set; }
 				}
 			}
+
+			[QueryProperty(nameof(Value), "value")]
+			public class Supported
+			{
+				public string Value { get; set; }
+			}
 			""";
 
 		var solution = CreateSolution([source]);
 		var projectId = solution.Projects.Single().Id;
 		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator(partial: false))]);
 		var (diagnosticSolution, diagnostics) = await GetDiagnostics(solution);
-		var diagnostic = Assert.Single(diagnostics);
+		var diagnostic = Assert.Single(diagnostics, d => d.GetMessage().Contains("'Model.Child'", StringComparison.Ordinal));
 		var document = GetDocument(diagnosticSolution, diagnostic);
 
-		var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+		if (!fixAll)
 		{
-			if (fixAll)
-				await ApplyFixAllAsync(document, FixAllScope.Solution);
-			else
-				await ApplyAsync(Assert.Single(await GetCodeActions(document, diagnostic)));
-		});
-		Assert.Contains("generated or unavailable declaration", exception.Message, StringComparison.Ordinal);
+			Assert.Empty(await GetCodeActions(document, diagnostic));
+			return;
+		}
+
+		var fixedSolution = await ApplyFixAllAsync(document, FixAllScope.Solution);
+		var updated = (await fixedSolution.GetDocument(document.Id)!.GetTextAsync(TestContext.Current.CancellationToken)).ToString();
+		Assert.Contains("public class Child", updated, StringComparison.Ordinal);
+		Assert.Contains("public partial class Supported", updated, StringComparison.Ordinal);
+		var (_, remaining) = await GetDiagnostics(fixedSolution);
+		Assert.Single(remaining, d => d.GetMessage().Contains("'Model.Child'", StringComparison.Ordinal));
 	}
 
 	[Fact]

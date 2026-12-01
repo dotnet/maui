@@ -31,22 +31,48 @@ public sealed class MakeQueryPropertyTypePartialCodeFixProvider : CodeFixProvide
 
 	public override FixAllProvider GetFixAllProvider() => MakePartialFixAllProvider.Instance;
 
-	public override Task RegisterCodeFixesAsync(CodeFixContext context)
+	public override async Task RegisterCodeFixesAsync(CodeFixContext context)
 	{
 		var diagnostic = context.Diagnostics.FirstOrDefault(IsFixable);
-		if (diagnostic is not null)
+		if (diagnostic is not null
+			&& await GetDeclarationsToFixAsync(context.Document, diagnostic, context.CancellationToken).ConfigureAwait(false) is { Count: > 0 })
 		{
 			var document = context.Document;
 			context.RegisterCodeFix(
 				CodeAction.Create(Title, cancellationToken => MakePartialAsync(document.Project.Solution, [(document, diagnostic)], cancellationToken), nameof(MakeQueryPropertyTypePartialCodeFixProvider)),
 				diagnostic);
 		}
-
-		return Task.CompletedTask;
 	}
 
 	static bool IsFixable(Diagnostic diagnostic) =>
 		diagnostic.Id == DiagnosticId && diagnostic.Properties.ContainsKey(MissingPartialProperty);
+
+	static async Task<List<SyntaxReference>?> GetDeclarationsToFixAsync(Document document, Diagnostic diagnostic, CancellationToken cancellationToken)
+	{
+		var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+		var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+		if (root?.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration
+			|| semanticModel?.GetDeclaredSymbol(declaration, cancellationToken) is not { } type)
+			return null;
+
+		var declarations = new List<SyntaxReference>();
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			foreach (var reference in current.DeclaringSyntaxReferences)
+			{
+				if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is not TypeDeclarationSyntax typeDeclaration
+					|| typeDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+					continue;
+
+				if (document.Project.Solution.GetDocument(reference.SyntaxTree) is null or SourceGeneratedDocument)
+					return null;
+
+				declarations.Add(reference);
+			}
+		}
+
+		return declarations;
+	}
 
 	static async Task<Solution> MakePartialAsync(Solution solution, IEnumerable<(Document Document, Diagnostic Diagnostic)> diagnostics, CancellationToken cancellationToken)
 	{
@@ -57,36 +83,20 @@ public sealed class MakeQueryPropertyTypePartialCodeFixProvider : CodeFixProvide
 			if (!IsFixable(diagnostic))
 				continue;
 
-			var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-			var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-			if (root?.FindToken(diagnostic.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration
-				|| semanticModel?.GetDeclaredSymbol(declaration, cancellationToken) is not { } type)
-				continue;
-
-			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-				declarations.UnionWith(current.DeclaringSyntaxReferences);
+			if (await GetDeclarationsToFixAsync(document, diagnostic, cancellationToken).ConfigureAwait(false) is { } fixableDeclarations)
+				declarations.UnionWith(fixableDeclarations);
 		}
 
 		var editor = new SolutionEditor(solution);
 		foreach (var group in declarations.GroupBy(static reference => reference.SyntaxTree))
 		{
-			DocumentEditor? documentEditor = null;
+			var document = solution.GetDocument(group.Key)
+				?? throw new InvalidOperationException("Could not find a document to make partial.");
+			var documentEditor = await editor.GetDocumentEditorAsync(document.Id, cancellationToken).ConfigureAwait(false);
 			foreach (var reference in group)
 			{
-				if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is not TypeDeclarationSyntax declaration
-					|| declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-					continue;
-
-				if (documentEditor is null)
-				{
-					var document = solution.GetDocument(group.Key);
-					if (document is null or SourceGeneratedDocument)
-						throw new InvalidOperationException("Cannot make a generated or unavailable declaration partial.");
-
-					documentEditor = await editor.GetDocumentEditorAsync(document.Id, cancellationToken).ConfigureAwait(false);
-				}
-
-				documentEditor.SetModifiers(declaration, documentEditor.Generator.GetModifiers(declaration).WithPartial(true));
+				if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is TypeDeclarationSyntax declaration)
+					documentEditor.SetModifiers(declaration, documentEditor.Generator.GetModifiers(declaration).WithPartial(true));
 			}
 		}
 
