@@ -329,6 +329,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		}
 	}
 
+	[Fact]
+	public async Task ExcludingAnAccessibleButtonFromItsSemanticsMapperRefreshesAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		SemanticProperties.SetDescription(button, "First");
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.True(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetDescription(button, "Exclude from semantics");
+			Assert.False(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
 	sealed class ExcludedButtonHandler : ButtonHandler
 	{
 		public ExcludedButtonHandler() : base(CreateMapper())
