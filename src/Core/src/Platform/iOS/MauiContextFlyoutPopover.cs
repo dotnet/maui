@@ -37,6 +37,8 @@ namespace Microsoft.Maui.Platform
 
 		public UIView? View => _view is not null && _view.TryGetTarget(out var view) ? view : null;
 
+		internal static bool IsPresenterSubview(UIView view) => view is NativeMenuButton or UnloadObserverView;
+
 		// Only the protocol implementation exports "view". UIKit permits null when detached,
 		// despite the managed protocol's non-nullable return type.
 		UIView IUIInteraction.View => View!;

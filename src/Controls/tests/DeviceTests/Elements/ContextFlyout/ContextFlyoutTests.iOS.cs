@@ -1687,6 +1687,57 @@ namespace Microsoft.Maui.DeviceTests
 		{
 		}
 
+		[Fact]
+		public async Task ProgrammaticCompatibilityMenuCanReplaceAndActivate()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers => handlers.AddHandler<ContextFlyoutRendererTarget, ContextFlyoutTargetRenderer>());
+			var view = new ContextFlyoutRendererTarget { WidthRequest = 150, HeightRequest = 50 };
+			FlyoutBase.SetContextFlyout(view, CreateContextFlyout());
+			await CreateHandlerAndAddToWindow<ContextFlyoutTargetRenderer>(view, async renderer =>
+			{
+				var presentingController = GetContextFlyoutPresentingController(renderer);
+				try
+				{
+					FlyoutBase.ShowContextFlyout(view);
+					var presenter = Assert.Single(renderer.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+					Assert.Same(renderer, ((IElementHandler)renderer).PlatformView);
+					FlyoutBase.ShowContextFlyout(view);
+					Assert.Same(presenter, Assert.Single(renderer.Interactions.OfType<ProgrammaticContextFlyoutPresenter>()));
+
+					var clicks = 0;
+					var replacement = new MenuFlyoutItem { Text = "Replacement" };
+					replacement.Clicked += (_, _) => clicks++;
+					FlyoutBase.SetContextFlyout(view, new MenuFlyout { replacement });
+					await AssertEventually(() => !renderer.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any() &&
+						!renderer.Subviews.OfType<UIButton>().Any() && presentingController.PresentedViewController is null);
+
+					FlyoutBase.ShowContextFlyout(view);
+					if (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+					{
+						var button = Assert.Single(renderer.Subviews.OfType<UIButton>());
+						var section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
+						button.SendAction(Assert.IsType<UIAction>(Assert.Single(section.Children)));
+					}
+					else
+					{
+						await AssertEventually(() => presentingController.PresentedViewController is UINavigationController);
+						var navigation = Assert.IsType<UINavigationController>(presentingController.PresentedViewController);
+						var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+						using var path = NSIndexPath.FromRowSection(0, 0);
+						page.RowSelected(page.TableView, path);
+					}
+					await AssertEventually(() => clicks == 1);
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(renderer);
+				}
+			});
+		}
+
 		class ContextFlyoutTargetRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<ContextFlyoutRendererTarget>
 		{
 		}
