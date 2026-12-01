@@ -199,6 +199,7 @@ static class EventTriggerSourceGen
 		eventSymbol = targetType.GetAllEvents(eventName, context)
 			.FirstOrDefault(candidate =>
 				candidate.CanBeReferencedByName
+				&& candidate.ContainingType.TypeKind != TypeKind.Interface
 				&& candidate.AddMethod is not null
 				&& candidate.RemoveMethod is not null
 				&& context.Compilation.IsSymbolAccessibleWithin(candidate, context.RootType,

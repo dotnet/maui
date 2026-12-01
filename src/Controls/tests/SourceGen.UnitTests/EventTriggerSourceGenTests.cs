@@ -262,6 +262,54 @@ $$"""
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void ExplicitInterfaceEventFallsBackToReflectionTrigger()
+	{
+		var targetCode =
+"""
+namespace Test;
+
+public interface IChanged
+{
+	event global::System.EventHandler Changed;
+}
+
+public class ExplicitEventTarget : global::Microsoft.Maui.Controls.View, IChanged
+{
+	event global::System.EventHandler IChanged.Changed
+	{
+		add { }
+		remove { }
+	}
+}
+""";
+
+		var xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<local:ExplicitEventTarget>
+		<local:ExplicitEventTarget.Triggers>
+			<EventTrigger Event="Changed" />
+		</local:ExplicitEventTarget.Triggers>
+	</local:ExplicitEventTarget>
+</ContentPage>
+""";
+
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(targetCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		var generatedCode = GetGeneratedCode(result);
+		Assert.DoesNotContain("EventTrigger.Create<global::Test.ExplicitEventTarget", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
+	}
+
 	static string GetGeneratedCode(GeneratorDriverRunResult result)
 		=> result.GeneratedTrees
 			.Single(tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal))
