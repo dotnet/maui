@@ -105,6 +105,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ScrollToItemWithLoopSnapsToRequestedItem()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<CarouselItem>(Enumerable.Range(0, 17)
+				.Select(index => new CarouselItem(index)));
+			const int targetIndex = 8;
+			var target = items[targetIndex];
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				await AssertEventually(() => carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					GetPlatformPosition(handler) >= items.Count &&
+					GetPlatformPosition(handler) % items.Count == 0,
+					message: "The carousel did not settle on the first item in the loop.");
+
+				var expectedAdapterPosition = GetPlatformPosition(handler) + targetIndex;
+				carousel.ScrollTo(target, position: ScrollToPosition.MakeVisible, animate: true);
+
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, target) &&
+					GetPlatformPosition(handler) == expectedAdapterPosition,
+					message: "The carousel did not snap to the nearest copy of the requested item.");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

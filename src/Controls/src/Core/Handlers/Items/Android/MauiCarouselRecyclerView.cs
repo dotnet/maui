@@ -264,6 +264,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void ScrollTo(ScrollToRequestEventArgs args)
 		{
+			if (Carousel?.Loop == true && args.Mode == ScrollToMode.Element)
+			{
+				var index = ItemsViewAdapter?.GetPositionForItem(args.Item) ?? -1;
+				if (index < 0)
+				{
+					System.Diagnostics.Debug.WriteLine($"Invalid scroll request: position = {index}");
+					return;
+				}
+
+				// Use the logical index for both loop target resolution and _gotoPosition tracking.
+				args = new ScrollToRequestEventArgs(index, -1, args.ScrollToPosition, args.IsAnimated);
+			}
+
 			var position = DetermineTargetPosition(args);
 
 			if (_carouselViewLoopManager == null)

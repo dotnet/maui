@@ -55,7 +55,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (VirtualView?.Loop == true)
 			{
-				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(args.Index);
+				var index = args.Index;
+				if (args.Mode == ScrollToMode.Element)
+				{
+					if (carouselViewController2.ItemsSource is not { ItemCount: > 0 })
+					{
+						return;
+					}
+
+					using var itemIndexPath = carouselViewController2.GetIndexForItem(args.Item);
+					index = itemIndexPath?.Row ?? -1;
+					if (index < 0)
+					{
+						return;
+					}
+				}
+
+				using var goToIndexPath = carouselViewController2.GetScrollToIndexPath(index);
 
 				if (!IsIndexPathValid(goToIndexPath))
 				{

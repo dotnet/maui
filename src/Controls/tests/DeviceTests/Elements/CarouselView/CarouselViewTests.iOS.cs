@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -201,6 +202,48 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("B1", carouselView.CurrentItem);
 				Assert.Equal(1, carouselView.Position);
 				Assert.Equal(1, indicator.Position);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToItemWithLoopDisplaysRequestedItem(bool animate)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<object> { new(), new(), new(), new(), new() };
+			const int targetIndex = 3;
+			var target = items[targetIndex];
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				using var firstIndexPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 &&
+					collectionView.CellForItem(firstIndexPath) is TemplatedCell2,
+					message: "The looping carousel did not display the initial item.");
+				await WaitForQueuedInitialPositionPasses();
+
+				carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: animate);
+
+				using var targetIndexPath = Foundation.NSIndexPath.FromItemSection(targetIndex + 1, 0);
+				await AssertEventually(() => carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, target) &&
+					collectionView.CellForItem(targetIndexPath) is TemplatedCell2 cell &&
+					cell.PlatformHandler?.VirtualView is Label label &&
+					ReferenceEquals(label.BindingContext, target),
+					message: "The looping carousel did not display the requested item.");
 			});
 		}
 
