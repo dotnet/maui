@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
@@ -218,9 +219,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	void ReportItemTapped(int index)
+	internal void ReportItemTapped(int index)
 	{
-		if (ItemsView is not SelectableItemsView itemsView || PlatformRows is not ICollectionView rows ||
+		if (ItemsView is not SelectableItemsView { IsItemTapEnabled: true } itemsView || PlatformRows is not ICollectionView rows ||
 			index < 0 || index >= rows.Count)
 		{
 			return;
@@ -234,9 +235,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		var item = entry is ItemTemplateContext2 context ? context.Item : entry;
-		var tap = TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
-			? itemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup)
-			: itemsView.CreateItemTappedEventArgs(item, null, -1, -1);
+		var tap = TryGetUntemplatedGroupRow(index, out var group, out var snapshotIndex)
+			? new ItemTappedEventArgs(group, item, GetUntemplatedGroupedItemIndex(itemsView.ItemsSource, group, item, snapshotIndex))
+			: TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
+				? itemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup)
+				: itemsView.CreateItemTappedEventArgs(item, null, -1, -1);
 
 		// The platform selection is synced to the MAUI selection on the dispatcher; report the tap after that
 		var dispatcherQueue = PlatformView?.DispatcherQueue;
@@ -250,10 +253,53 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
+	static int GetUntemplatedGroupedItemIndex(IEnumerable? groups, object? group, object? item, int snapshotIndex)
+	{
+		if (groups is null)
+			return -1;
+
+		var offset = 0;
+		foreach (var candidate in groups)
+		{
+			if (candidate is not IEnumerable items || candidate is string)
+				continue;
+
+			// Match ListView's flattened index, including one header row per group.
+			offset++;
+			if (!ReferenceEquals(candidate, group))
+			{
+				offset += items is ICollection collection ? collection.Count : CountItems(items);
+				continue;
+			}
+
+			var index = 0;
+			var firstMatch = -1;
+			var isValueType = item?.GetType().IsValueType == true;
+			foreach (var current in items)
+			{
+				// Don't mistake an equal replacement object for the row that was tapped.
+				if (ReferenceEquals(current, item) || (isValueType && Equals(current, item)))
+				{
+					if (index == snapshotIndex)
+						return offset + index;
+
+					if (firstMatch < 0)
+						firstMatch = offset + index;
+				}
+
+				index++;
+			}
+
+			return firstMatch;
+		}
+
+		return -1;
+	}
+
 	/// <summary>
 	/// Maps a row of the flattened platform list to the item's position in the items source. When grouped,
 	/// the list holds each group's header (if there is a header template), its items and its footer (if there is a
-	/// footer template); without an item template only the items are shown.
+	/// footer template). Untemplated grouped snapshots are resolved separately.
 	/// </summary>
 	static bool TryGetItemPosition(SelectableItemsView itemsView, int flatIndex, out int groupIndex, out int indexInGroup)
 	{
@@ -267,7 +313,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		indexInGroup = -1;
 
-		if (groupable.ItemsSource is not System.Collections.IEnumerable groups)
+		if (groupable.ItemsSource is not IEnumerable groups)
 		{
 			return false;
 		}
@@ -280,7 +326,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		foreach (var group in groups)
 		{
-			if (group is string || group is not System.Collections.IEnumerable groupItems)
+			if (group is string || group is not IEnumerable groupItems)
 			{
 				continue;
 			}
@@ -290,7 +336,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				position++;
 			}
 
-			var count = groupItems is System.Collections.ICollection collection ? collection.Count : CountItems(groupItems);
+			var count = groupItems is ICollection collection ? collection.Count : CountItems(groupItems);
 
 			if (flatIndex >= position && flatIndex < position + count)
 			{
@@ -306,7 +352,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		return false;
 	}
 
-	static int CountItems(System.Collections.IEnumerable items)
+	static int CountItems(IEnumerable items)
 	{
 		var count = 0;
 		foreach (var _ in items)

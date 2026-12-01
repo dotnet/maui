@@ -45,6 +45,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
+	List<(object Group, int Start, int Count)>? _untemplatedGroupRows;
 	ItemFactory? _itemFactory;
 
 	FrameworkElement? _emptyView;
@@ -249,6 +250,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
+		_untemplatedGroupRows = null;
+
 		// Phase 1: Unsubscribe ALL events first to prevent callbacks during cleanup
 		if (platformView is MauiItemsView mauiItemsView)
 		{
@@ -384,7 +387,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			return new CollectionViewSource
 			{
-				Source = FlattenGroupedItemsSource(itemsSource),
+				Source = SnapshotUntemplatedGroupRows(itemsSource),
 				IsSourceGrouped = false
 			};
 		}
@@ -420,6 +423,43 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			ToList();
 	}
 
+	IList SnapshotUntemplatedGroupRows(IEnumerable groups)
+	{
+		var rows = new List<object?>();
+		_untemplatedGroupRows = new();
+		foreach (var group in groups)
+		{
+			if (group is not IEnumerable items || group is string)
+				continue;
+
+			var start = rows.Count;
+			rows.AddRange(items.Cast<object?>());
+			if (rows.Count > start)
+				_untemplatedGroupRows.Add((group, start, rows.Count - start));
+		}
+
+		return rows;
+	}
+
+	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int indexInGroup)
+	{
+		if (_untemplatedGroupRows is not null)
+		{
+			foreach (var (candidate, start, count) in _untemplatedGroupRows)
+			{
+				if (row >= start && row - start < count)
+				{
+					group = candidate;
+					indexInGroup = row - start;
+					return true;
+				}
+			}
+		}
+
+		group = null;
+		indexInGroup = -1;
+		return false;
+	}
 
 	protected virtual void UpdateItemsSource()
 	{
@@ -486,6 +526,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void CleanUpCollectionViewSource()
 	{
+		_untemplatedGroupRows = null;
+
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;

@@ -21,6 +21,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Theory]
+		[InlineData(false, false, 4)]
+		[InlineData(true, false, 5)]
+		[InlineData(false, true, -1)]
+		public async Task UntemplatedGroupedItemTappedKeepsDisplayedRowsGroupAfterMutation(bool moveItem, bool removeItem, int expectedIndex)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new ObservableCollection<string> { "A" };
+			var secondGroup = new ObservableCollection<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				if (moveItem)
+					secondGroup.Insert(0, "Y");
+				if (removeItem)
+				{
+					firstGroup.Add("B");
+					secondGroup.Clear();
+				}
+
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(expectedIndex, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task ItemTappedRestoresNativeActivationSetting(bool useItems2)
