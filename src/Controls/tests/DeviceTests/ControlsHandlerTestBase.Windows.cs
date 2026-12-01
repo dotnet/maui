@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		[DllImport("user32.dll", ExactSpelling = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool IsWindow(IntPtr windowHandle);
+		static safe extern bool IsWindow(IntPtr windowHandle);
 
 		Task SetupWindowForTests<THandler>(IWindow window, Func<Task> runTests, IMauiContext mauiContext = null)
 			where THandler : class, IElementHandler

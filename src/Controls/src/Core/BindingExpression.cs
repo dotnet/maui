@@ -72,16 +72,12 @@ namespace Microsoft.Maui.Controls
 				// Skip the type-mismatch check when an explicit concrete Source is provided (e.g. Source={x:Reference}).
 				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
 				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
-				bool skipTypeMismatchCheck = (source is not null && source is not RelativeBindingSource)
-					|| !RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
-				if (!skipTypeMismatchCheck)
+				bool skipTypeMismatchCheck = source is not null && source is not RelativeBindingSource;
+				if (!skipTypeMismatchCheck && sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
 				{
-					if (sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
-					{
-						if (RuntimeFeature.EnableMauiDiagnostics)
-							BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
-						sourceObject = null;
-					}
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
+					sourceObject = null;
 				}
 			}
 

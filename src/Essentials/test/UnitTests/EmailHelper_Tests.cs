@@ -43,12 +43,9 @@ namespace Tests
 				for (var i = 0; i < descriptors.Length; i++)
 				{
 					// SAFETY: The owner is live and each index addresses one initialized descriptor.
-					unsafe
-					{
-						var actual = Marshal.PtrToStructure<Descriptor>(IntPtr.Add(buffer.DangerousGetHandle(), i * Marshal.SizeOf<Descriptor>()));
-						Assert.Equal(descriptors[i].Name, actual.Name);
-						Assert.Equal(descriptors[i].Value, actual.Value);
-					}
+					var actual = unsafe(Marshal.PtrToStructure<Descriptor>(IntPtr.Add(buffer.DangerousGetHandle(), i * Marshal.SizeOf<Descriptor>())));
+					Assert.Equal(descriptors[i].Name, actual.Name);
+					Assert.Equal(descriptors[i].Value, actual.Value);
 				}
 			}
 

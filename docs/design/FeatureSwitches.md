@@ -9,10 +9,10 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiXamlInflator | N/A | Controls how XAML files are processed. See [XAML Inflator](#mauixamlinflator) section below. |
 | MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` when no `MauiCss` items are present in the project, and `true` otherwise. |
 | MauiEnableIVisualAssemblyScanning | Microsoft.Maui.RuntimeFeature.IsIVisualAssemblyScanningEnabled | When enabled, MAUI will scan assemblies for types implementing `IVisual` and for `[assembly: Visual(...)]` attributes and register these types. |
+| MauiDependencyServiceAssemblyScanningEnabled | Microsoft.Maui.RuntimeFeature.IsDependencyServiceAssemblyScanningEnabled | When disabled, `DependencyService` does not lazily scan loaded assemblies for `[assembly: Dependency(...)]` attributes. Defaults to `false` for NativeAOT and `TrimMode=full`, and `true` otherwise. See [MauiDependencyServiceAssemblyScanningEnabled](#mauidependencyserviceassemblyscanningenabled). |
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
 | _MauiBindingInterceptorsSupport | Microsoft.Maui.RuntimeFeature.AreBindingInterceptorsSupported | When disabled, MAUI won't intercept any calls to `SetBinding` methods and try to compile them. Enabled by default. |
-| MauiEnableXamlCBindingWithSourceCompilation | Microsoft.Maui.RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled | Legacy compatibility switch controlling runtime binding type-mismatch diagnostics. SourceGen compiles bindings with `Source` independently of this setting. |
 | MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime XAML inflation |
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostic for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
@@ -36,6 +36,39 @@ runtime metadata-update support; it is not supported with NativeAOT.
 
 Defaults are resolved after `Directory.Build.targets` so overrides there (including
 `Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
+
+## Android Java trimming
+
+For Android apps with `PublishAot=true`, or with `PublishTrimmed=true` and
+`TrimMode=full`, MAUI defaults the Android SDK's private
+`_AndroidEnableTypemapR8Trimming` property to `true`. In eligible managed-trimmed
+R8 builds, this roots Java classes from the retained typemap rather than keeping
+every Android callable wrapper (ACW). This does not enable R8 or managed trimming
+by itself, and does not change other platforms.
+
+For NativeAOT, the Android SDK inspects the native object using tools from the
+resolved Android NDK. CoreCLR reads the linked managed assemblies and already uses
+this policy by default in eligible builds; MAUI's default makes it explicit for
+full trimming. Explicit application/library ProGuard rules are still needed for
+Java types accessed dynamically that are not represented in the retained managed
+bindings.
+The SDK's complete `ProguardConfigFiles` override continues to bypass this pipeline.
+
+MAUI does not default `AndroidR8ObfuscationMode` to `runtime-remapping`. The Android
+SDK currently forces `_AndroidEnableTypemapR8Trimming=false` in that mode, so it
+would discard the retained-typemap size savings. Apps can still opt into
+`runtime-remapping` explicitly.
+
+To restore legacy ACW retention, set the property in the app project or
+`Directory.Build.targets`:
+
+```xml
+<PropertyGroup>
+  <_AndroidEnableTypemapR8Trimming>false</_AndroidEnableTypemapR8Trimming>
+</PropertyGroup>
+```
+
+This is a temporary private Android SDK switch, not a public MAUI API.
 
 ## UseMaterial3
 
@@ -147,6 +180,20 @@ When this feature is disabled, CSS stylesheets cannot be parsed or applied to UI
 
 When this feature is not enabled, custom and third party `IVisual` types will not be automatically discovered and registered.
 
+## MauiDependencyServiceAssemblyScanningEnabled
+
+Outside an app built with `MauiAppBuilder`, the first `DependencyService.Get<T>()` or `DependencyService.Resolve<T>()` call can discover implementations from `[assembly: Dependency(typeof(MyService))]` attributes by scanning all loaded assemblies. Apps built with `UseMauiApp` mark `DependencyService` as initialized during startup and skip this scan, but the trimmer cannot prove that, so the reflection-based scan stays in the app.
+
+For NativeAOT (`PublishAot=true`) and full trimming (`TrimMode=full`), an unset `MauiDependencyServiceAssemblyScanningEnabled` resolves to `false` and the lazy scan is removed. If `DependencyService` is used before the app is built, `[assembly: Dependency]` attributes are then ignored. Register implementations explicitly instead, for example with `DependencyService.Register<IMyService, MyService>()`, `DependencyService.RegisterSingleton<IMyService>(instance)` or `DependencyService.Register(Assembly[])`, or use the app's `IServiceCollection`.
+
+To keep the scan in a trimmed or NativeAOT app, set the property in the app project:
+
+```xml
+<PropertyGroup>
+  <MauiDependencyServiceAssemblyScanningEnabled>true</MauiDependencyServiceAssemblyScanningEnabled>
+</PropertyGroup>
+```
+
 ## MauiShellSearchResultsRendererDisplayMemberNameSupported
 
 When this feature is disabled, any value set to [`SearchHandler.DisplayMemberName`](https://learn.microsoft.com/dotnet/api/microsoft.maui.controls.searchhandler.displaymembername) will be ignored. Consider implementing a custom `ItemTemplate` to define the appearance of search results (see [Shell search documentation](https://learn.microsoft.com/dotnet/maui/fundamentals/shell/search#define-search-results-item-appearance)).
@@ -183,8 +230,6 @@ This feature is a counterpart of [XAML Compiled bindings](https://learn.microsof
 
 It is necessary to use this feature instead of the string-based bindings in NativeAOT apps and in apps with full trimming enabled.
 
-## MauiEnableXamlCBindingWithSourceCompilation
-
 ### Example use-case
 
 String-based binding in code:
@@ -204,13 +249,6 @@ Compiled binding in XAML:
 ```xml
 <Label Text="{Binding Customer.Name}" x:DataType="local:PageViewModel" />
 ```
-
-This property is retained for compatibility with runtime binding diagnostics. It no longer controls a compiler: SourceGen compiles bindings with an explicit `Source` when `x:DataType` is available. Make sure these bindings have the right `x:DataType`. For bindings which should not be compiled, clear the data type like this:
-```
-{Binding MyProperty, Source={x:Reference MyTarget}, x:DataType={x:Null}}
-```
-
-This feature is disabled by default, unless `TrimMode=true` or `PublishAot=true`. For fully trimmed and NativeAOT apps, the feature is enabled.
 
 ## MauiNamescopesSupported
 
