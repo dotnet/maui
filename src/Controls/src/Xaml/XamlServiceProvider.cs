@@ -387,6 +387,10 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				return false;
 			}
 
+			static bool IsDataTemplate(ElementNode node)
+				=> node.XmlType.Name == nameof(DataTemplate)
+					&& (node.XmlType.NamespaceUri == XamlParser.MauiUri || node.XmlType.NamespaceUri == XamlParser.MauiGlobalUri);
+
 			INode dataTypeNode = null;
 			ElementNode n = node as ElementNode;
 			var firstNode = n;
@@ -413,6 +417,12 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 					break;
 				}
 				if (DoesNotInheritDataType(n, context))
+				{
+					break;
+				}
+				// A DataTemplate without x:DataType starts a new binding-context scope (the item).
+				// The outer x:DataType does not describe it; SourceGen infers it from ItemsSource instead.
+				if (n != firstNode && IsDataTemplate(n))
 				{
 					break;
 				}
