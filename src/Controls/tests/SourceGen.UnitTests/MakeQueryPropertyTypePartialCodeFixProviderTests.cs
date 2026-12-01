@@ -94,6 +94,118 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 			""");
 	}
 
+	[Theory]
+	[InlineData(false, FixAllScope.Document)]
+	[InlineData(true, FixAllScope.Document)]
+	[InlineData(true, FixAllScope.Project)]
+	[InlineData(true, FixAllScope.Solution)]
+	public async Task MakesTypesPartialInsideGeneratedContainingType(bool fixAll, FixAllScope scope)
+	{
+		const string source = """
+			[QueryProperty(nameof(OuterValue), "outer")]
+			public partial class Outer
+			{
+				public string OuterValue { get; set; }
+
+				[QueryProperty(nameof(Value), "inner")]
+				public class Inner
+				{
+					public string Value { get; set; }
+				}
+
+				[QueryProperty(nameof(Value), "second")]
+				public class Second
+				{
+					public string Value { get; set; }
+				}
+			}
+			""";
+
+		var (solution, diagnostics) = await GetDiagnostics(CreateSolution([source]));
+		var project = solution.Projects.Single();
+		var generated = Assert.Single(await project.GetSourceGeneratedDocumentsAsync(TestContext.Current.CancellationToken));
+		Assert.Contains("partial class Outer", (await generated.GetTextAsync(TestContext.Current.CancellationToken)).ToString(), StringComparison.Ordinal);
+		var diagnostic = Assert.Single(diagnostics, d => d.GetMessage().Contains("'Outer.Inner'", StringComparison.Ordinal));
+		var document = GetDocument(solution, diagnostic);
+
+		var fixedSolution = fixAll
+			? await ApplyFixAllAsync(document, scope)
+			: await ApplyAsync(Assert.Single(await GetCodeActions(document, diagnostic)));
+
+		var expected = source.Replace("public class Inner", "public partial class Inner", StringComparison.Ordinal);
+		if (fixAll)
+			expected = expected.Replace("public class Second", "public partial class Second", StringComparison.Ordinal);
+		Assert.Equal(Usings + expected, (await fixedSolution.GetDocument(document.Id)!.GetTextAsync(TestContext.Current.CancellationToken)).ToString());
+
+		var (_, remaining) = await GetDiagnostics(fixedSolution);
+		Assert.Equal(fixAll ? 0 : 1, remaining.Length);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task MakesTypePartialWhenItHasGeneratedDeclaration(bool fixAll)
+	{
+		const string source = """
+			[QueryProperty(nameof(Value), "value")]
+			public class Model
+			{
+				public string Value { get; set; }
+			}
+			""";
+
+		var solution = CreateSolution([source]);
+		var projectId = solution.Projects.Single().Id;
+		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator())]);
+		var (diagnosticSolution, diagnostics) = await GetDiagnostics(solution);
+		var project = diagnosticSolution.GetProject(projectId)!;
+		var generated = Assert.Single(await project.GetSourceGeneratedDocumentsAsync(TestContext.Current.CancellationToken));
+		Assert.Contains("partial class Model", (await generated.GetTextAsync(TestContext.Current.CancellationToken)).ToString(), StringComparison.Ordinal);
+		var document = GetDocument(diagnosticSolution, Assert.Single(diagnostics));
+
+		var fixedSolution = fixAll
+			? await ApplyFixAllAsync(document, FixAllScope.Solution)
+			: await ApplyAsync(Assert.Single(await GetCodeActions(document, diagnostics[0])));
+
+		Assert.Equal(Usings + source.Replace("public class Model", "public partial class Model", StringComparison.Ordinal),
+			(await fixedSolution.GetDocument(document.Id)!.GetTextAsync(TestContext.Current.CancellationToken)).ToString());
+		var (_, remaining) = await GetDiagnostics(fixedSolution);
+		Assert.Empty(remaining);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReportsNonPartialGeneratedDeclaration(bool fixAll)
+	{
+		const string source = """
+			public partial class Model
+			{
+				[QueryProperty(nameof(Value), "value")]
+				public class Child
+				{
+					public string Value { get; set; }
+				}
+			}
+			""";
+
+		var solution = CreateSolution([source]);
+		var projectId = solution.Projects.Single().Id;
+		solution = solution.WithProjectAnalyzerReferences(projectId, [new QueryPropertyGeneratorReference(new GeneratedModelGenerator(partial: false))]);
+		var (diagnosticSolution, diagnostics) = await GetDiagnostics(solution);
+		var diagnostic = Assert.Single(diagnostics);
+		var document = GetDocument(diagnosticSolution, diagnostic);
+
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+		{
+			if (fixAll)
+				await ApplyFixAllAsync(document, FixAllScope.Solution);
+			else
+				await ApplyAsync(Assert.Single(await GetCodeActions(document, diagnostic)));
+		});
+		Assert.Contains("generated or unavailable declaration", exception.Message, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task MakesDerivedTypePartial()
 	{
@@ -690,17 +802,25 @@ public class MakeQueryPropertyTypePartialCodeFixProviderTests
 	static async Task<Solution> ApplyAsync(CodeAction action) =>
 		Assert.Single((await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>()).ChangedSolution;
 
-	sealed class QueryPropertyGeneratorReference : AnalyzerReference
+	sealed class QueryPropertyGeneratorReference(ISourceGenerator? additionalGenerator = null) : AnalyzerReference
 	{
 		static readonly ImmutableArray<ISourceGenerator> Generators = [new QueryPropertyGenerator().AsSourceGenerator()];
+		readonly ImmutableArray<ISourceGenerator> _generators = additionalGenerator is null ? Generators : Generators.Add(additionalGenerator);
 
 		public override string? FullPath => null;
 		public override object Id => nameof(QueryPropertyGeneratorReference);
 		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzers(string language) => [];
 		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzersForAllLanguages() => [];
 		public override ImmutableArray<ISourceGenerator> GetGenerators(string language) =>
-			language == LanguageNames.CSharp ? Generators : [];
-		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => Generators;
+			language == LanguageNames.CSharp ? _generators : [];
+		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => _generators;
+	}
+
+	sealed class GeneratedModelGenerator(bool partial = true) : ISourceGenerator
+	{
+		public void Initialize(GeneratorInitializationContext context) { }
+		public void Execute(GeneratorExecutionContext context) =>
+			context.AddSource("GeneratedModel.g.cs", partial ? "public partial class Model { }" : "public class Model { }");
 	}
 
 	sealed class EmptyDiagnosticProvider : FixAllContext.DiagnosticProvider

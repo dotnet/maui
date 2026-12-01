@@ -70,16 +70,23 @@ public sealed class MakeQueryPropertyTypePartialCodeFixProvider : CodeFixProvide
 		var editor = new SolutionEditor(solution);
 		foreach (var group in declarations.GroupBy(static reference => reference.SyntaxTree))
 		{
-			var document = solution.GetDocument(group.Key);
-			if (document is null)
-				continue;
-
-			var documentEditor = await editor.GetDocumentEditorAsync(document.Id, cancellationToken).ConfigureAwait(false);
+			DocumentEditor? documentEditor = null;
 			foreach (var reference in group)
 			{
-				if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is TypeDeclarationSyntax declaration
-					&& !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-					documentEditor.SetModifiers(declaration, documentEditor.Generator.GetModifiers(declaration).WithPartial(true));
+				if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is not TypeDeclarationSyntax declaration
+					|| declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+					continue;
+
+				if (documentEditor is null)
+				{
+					var document = solution.GetDocument(group.Key);
+					if (document is null or SourceGeneratedDocument)
+						throw new InvalidOperationException("Cannot make a generated or unavailable declaration partial.");
+
+					documentEditor = await editor.GetDocumentEditorAsync(document.Id, cancellationToken).ConfigureAwait(false);
+				}
+
+				documentEditor.SetModifiers(declaration, documentEditor.Generator.GetModifiers(declaration).WithPartial(true));
 			}
 		}
 

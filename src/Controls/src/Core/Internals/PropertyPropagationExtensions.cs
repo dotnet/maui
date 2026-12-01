@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -41,12 +42,36 @@ namespace Microsoft.Maui.Controls.Internals
 			if (propertyName == null || propertyName == Shell.NavBarVisibilityAnimationEnabledProperty.PropertyName)
 				BaseShellItem.PropagateFromParent(Shell.NavBarVisibilityAnimationEnabledProperty, element);
 
-			foreach (var child in children.ToArray())
+			// Propagation can mutate the children, so iterate a snapshot. Avoid allocating one for
+			// the common zero/one child cases and use a cleared pooled buffer otherwise.
+			var count = children.Count;
+			if (count == 0)
+				return;
+
+			if (count == 1)
 			{
-				if (child is IPropertyPropagationController view)
+				if (children[0] is IPropertyPropagationController single)
+					single.PropagatePropertyChanged(propertyName);
+				return;
+			}
+
+			var snapshot = ArrayPool<IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (int i = 0; i < count; i++)
+					snapshot[i] = children[i];
+
+				for (int i = 0; i < count; i++)
 				{
-					view.PropagatePropertyChanged(propertyName);
+					if (snapshot[i] is IPropertyPropagationController view)
+					{
+						view.PropagatePropertyChanged(propertyName);
+					}
 				}
+			}
+			finally
+			{
+				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
 			}
 		}
 

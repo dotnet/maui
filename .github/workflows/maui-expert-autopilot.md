@@ -59,6 +59,9 @@ on:
 
           const number = Number(context.payload.issue?.number ?? context.payload.inputs?.pr_number);
           if (!Number.isSafeInteger(number) || number < 1) return core.info('No pull request number.');
+          // Comments on issues, and other comments, are not for this workflow.
+          if (context.eventName === 'issue_comment' && (!context.payload.issue?.pull_request || !COMMAND.test(context.payload.comment?.body || '')))
+            return core.info(`#${number}: not a /review autopilot command on a pull request.`);
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
           const hasLabel = pr.labels.some(l => l.name === LABEL);
           // Only the latest status comment stays visible: earlier ones are hidden as resolved.
@@ -144,7 +147,10 @@ on:
           } else {
             requester = context.actor;
           }
-          if (pr.state !== 'open') return core.info(`#${number} is not open.`);
+          if (pr.state !== 'open') {
+            if (hasLabel) await stopLoop('');
+            return core.info(`#${number} is not open.`);
+          }
           if (!(await canWrite(requester))) {
             if (hasLabel) await stopLoop(`## MAUI Autopilot — Stopped\n\n@${requester} ❌ The maintainer who started it no longer has write access.`, 'needs-maintainer-decision');
             else await stopLoop('');
@@ -215,9 +221,10 @@ on:
                        (tests.updated_at || tests.created_at || '') < loopStart) {
                 // A test run that could not complete before this /review autopilot started: run the tests again.
                 stage = 'tests';
-              } else if (states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) {
-                stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [test run](${tests.html_url}) could not complete. A maintainer can re-run \`/review run-tests\` and comment \`/review autopilot\` again.`;
               } else {
+                // A test run that could not complete again (CI outage) does not block the result: conflicts, findings and
+                // review threads were handled before this point, and the maintainer can re-run the tests.
+                const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -246,7 +253,9 @@ on:
                   }
                 }
                 const short = head.slice(0, 7);
-                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
+                const testsCell = incomplete
+                  ? `⚠️ [Could not run](${tests.html_url}); re-run \`/review run-tests\` when CI is available`
+                  : results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY')
                   ? `[Selected](${tests.html_url}); this repository can't run them`
@@ -484,7 +493,9 @@ jobs:
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init -q repo && cd repo
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base" "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
+          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base"
+          git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr" ||
+            git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr"
           git cat-file -e "${PR_HEAD}^{commit}"
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
@@ -598,6 +609,7 @@ jobs:
           OPUS_RUN: ${{ needs.pre_activation.outputs.autopilot_opus_run }}
           LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
+          SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
         with:
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
@@ -655,11 +667,19 @@ jobs:
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
               const summary = failed
                 ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
+                : process.env.SOURCE === 'conflicts'
+                ? '❌ The merge conflicts with the base branch could not be resolved automatically. Resolve them, then comment `/review autopilot` to continue.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
               await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
+            // A PR closed or merged during the round ends the loop: nothing to retry or continue.
+            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (current.state !== 'open') {
+              await stop();
+              return core.info(`#${number} is ${current.merged ? 'merged' : 'closed'}; the loop is done.`);
+            }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
             // A failed threat detection skips publishing; count that like a failed agent.
@@ -723,7 +743,8 @@ jobs:
             const published = process.env.IS_FORK === 'true' ? !!followUp : pr.state === 'open' && pr.head.sha !== process.env.HEAD_SHA;
             if (!published) {
               // Nothing published, but if the round answered every open thread, the loop moves on (to tests or done).
-              if (pr.state === 'open' && !failed && !(await unansweredThreads())) {
+              // Not after a conflicts round: the PR still conflicts, so the next round would be the same merge again.
+              if (pr.state === 'open' && !failed && process.env.SOURCE !== 'conflicts' && !(await unansweredThreads())) {
                 await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                   ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
@@ -825,7 +846,9 @@ steps:
       cp -R .github/instructions "${TRUSTED}/instructions"
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      # GitHub sometimes has no refs/pull/<n>/head for a PR; fall back to the head commit this round was decided for.
+      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}" ||
+        git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}"
       # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
       if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
         echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
