@@ -393,19 +393,26 @@ namespace Microsoft.Maui.Controls
 
 			void RefreshNestedOwner()
 			{
-				if (newValue?.MayAttachTriggers() == true)
+				var specificity = (SetterSpecificity)objectspecificity;
+				var baseSpecificity = specificity.AsBaseStyle();
+				bool keepReplacement = newValue is not null &&
+					newValue.specificities.TryGetValue(bindable, out var existingSpecificity) &&
+					(SetterSpecificity)existingSpecificity > baseSpecificity;
+				if (!keepReplacement && newValue?.MayAttachTriggers() == true)
 				{
 					RefreshOwner();
 					return;
 				}
 
 				// Don't promote this style's triggers above the outer implicit style.
-				var specificity = (SetterSpecificity)objectspecificity;
 				foreach (var setter in Setters)
 					setter.UnApply(bindable, specificity);
 				oldValue?.UnApply(bindable, null, null, mergedStyle.ContainsStyle);
-				((IStyle)newValue)?.UnApply(bindable);
-				((IStyle)newValue)?.Apply(bindable, specificity.AsBaseStyle());
+				if (newValue is not null && !keepReplacement)
+				{
+					((IStyle)newValue).UnApply(bindable);
+					((IStyle)newValue).Apply(bindable, baseSpecificity);
+				}
 				foreach (var setter in Setters)
 					setter.Apply(bindable, specificity);
 			}

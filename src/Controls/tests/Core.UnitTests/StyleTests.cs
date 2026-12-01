@@ -1490,6 +1490,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void ReplacingNestedImplicitBasePreservesReplacementAlreadyAppliedByClass(bool hasTriggers)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			if (hasTriggers)
+				shared.Triggers.Add(new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+				});
+			var implicitStyle = new Style(typeof(Label))
+			{
+				BasedOn = new Style(typeof(Label)) { BaseResourceKey = "base" },
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			};
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					implicitStyle,
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			parent.Resources["base"] = shared;
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ReplacingImplicitBasePreservesHigherTriggerAndClassAncestor(bool removeBase)
 		{
 			var shared = new Style(typeof(Label))
