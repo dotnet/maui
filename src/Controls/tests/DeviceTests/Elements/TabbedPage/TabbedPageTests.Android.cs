@@ -91,7 +91,22 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task AutomaticRespondsToWindowWidthWithoutChangingSelection()
 		{
-			SetupBuilder();
+			const string sidebarDescription = "Custom tab navigation";
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					{
+						if (handler.PlatformView is global::Android.Views.View platformView &&
+							platformView.FindParent(view => view is CoordinatorLayout) is CoordinatorLayout layout &&
+							layout.GetFirstChildOfType<NavigationView>() is { } sidebar)
+							sidebar.ContentDescription = sidebarDescription;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
 			var tabbedPage = CreateBasicTabbedPage(false, pages: new[]
 			{
 				new ContentPage { Title = "First" },
@@ -112,8 +127,13 @@ namespace Microsoft.Maui.DeviceTests
 					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
 					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 					Assert.True(sidebar.Menu.FindItem(1).IsChecked);
+					Assert.Equal(sidebarDescription, sidebar.ContentDescription);
 					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
 					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
+					var recreatedSidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+					Assert.NotSame(sidebar, recreatedSidebar);
+					Assert.Equal(sidebarDescription, recreatedSidebar.ContentDescription);
 					Assert.Same(tabbedPage.Children[1], tabbedPage.CurrentPage);
 				}
 				finally

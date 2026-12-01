@@ -101,9 +101,14 @@ internal class TabbedViewManager
 
     void OnNavigationLayoutChanged(object sender, AView.LayoutChangeEventArgs e)
     {
-        if (_tabsVisible && DisplayMode == TabBarDisplayMode.Automatic && e.Right - e.Left != e.OldRight - e.OldLeft)
-            SetTabLayout();
+        if (_tabsVisible && DisplayMode == TabBarDisplayMode.Automatic &&
+            e.Right - e.Left != e.OldRight - e.OldLeft &&
+            IsSidebarWidth(e.Right - e.Left) != IsSidebarVisible)
+            Element?.Owner?.Handler?.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
     }
+
+    // Android's medium window size class begins at 600 density-independent pixels.
+    bool IsSidebarWidth(int width) => width >= _context.Context.ToPixels(600);
 
     void SelectSidebarTab(int index)
     {
@@ -490,10 +495,8 @@ internal class TabbedViewManager
         }
 
         var mode = DisplayMode;
-        // Android's medium window size class begins at 600 density-independent pixels.
         bool useSidebar = mode == TabBarDisplayMode.Sidebar ||
-            (mode == TabBarDisplayMode.Automatic &&
-                (_navigationLayout?.Width ?? 0) >= _context.Context.ToPixels(600));
+            (mode == TabBarDisplayMode.Automatic && IsSidebarWidth(_navigationLayout?.Width ?? 0));
         if (useSidebar)
         {
             if (_sidebar?.IsAttached != true)
