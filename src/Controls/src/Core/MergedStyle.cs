@@ -155,6 +155,11 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
+		internal bool TryRefreshImplicitSettersAbove(Style owner, Action refreshOwner)
+			=> _implicitStyle is Style implicitStyle && implicitStyle != owner &&
+				implicitStyle.ContainsStyle(owner, Target) &&
+				implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner);
+
 		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
 		{
 			var classStyles = ClassStyles;

@@ -1394,6 +1394,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingNestedImplicitBasePreservesOuterSetters()
+		{
+			var enterAction = new CountingTriggerAction();
+			var keyed = new Style(typeof(Label))
+			{
+				BaseResourceKey = "base",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var derived = new Style(typeof(Label))
+			{
+				BasedOn = keyed,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { enterAction }
+				} }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", CreateBase(20d) }, derived },
+				Content = label
+			};
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(20d, label.FontSize);
+			Assert.Equal(1, enterAction.InvokeCount);
+
+			parent.Resources["base"] = CreateBase(30d);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(1, enterAction.InvokeCount);
+
+			static Style CreateBase(double size) => new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = size } }
+			};
+		}
+
+		[Fact]
 		public void ClassStyleWithBaseResourceRunsBaseTriggerActionsOnce()
 		{
 			var enterAction = new CountingTriggerAction();

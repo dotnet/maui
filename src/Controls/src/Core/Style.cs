@@ -381,11 +381,18 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			if (GetMergedStyle(bindable)?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
+			var mergedStyle = GetMergedStyle(bindable);
+			if (mergedStyle?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
 				return;
 
-			UnApplyCore(bindable, oldValue);
-			ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
+			void RefreshOwner()
+			{
+				UnApplyCore(bindable, oldValue);
+				ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
+			}
+
+			if (mergedStyle?.TryRefreshImplicitSettersAbove(this, RefreshOwner) != true)
+				RefreshOwner();
 		}
 
 		ConditionalWeakTable<BindableObject, object> specificities = new();
@@ -479,6 +486,32 @@ namespace Microsoft.Maui.Controls
 
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
+
+		internal bool RefreshSettersAbove(BindableObject target, Style owner, Action refreshOwner)
+		{
+			if (this == owner)
+			{
+				refreshOwner();
+				return true;
+			}
+
+			var baseStyle = BasedOn ?? GetBasedOnResource(target);
+			if (baseStyle is null)
+				return false;
+
+			// Implicit inheritance shares setter slots. Clear derived setters first and restore
+			// them last without reattaching their triggers or behaviors.
+			if (specificities.TryGetValue(target, out var specificity))
+				foreach (var setter in Setters)
+					setter.UnApply(target, (SetterSpecificity)specificity);
+
+			var refreshed = baseStyle.RefreshSettersAbove(target, owner, refreshOwner);
+
+			if (_targets.TryGetValue(target, out _) && specificity is not null)
+				foreach (var setter in Setters)
+					setter.Apply(target, (SetterSpecificity)specificity);
+			return refreshed;
+		}
 
 		internal bool MayAttachTriggers()
 			=> _triggers is { Count: > 0 }
