@@ -1155,7 +1155,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			_lastSyncedPosition = position;
-			ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			if (sourceReset is null)
+			{
+				carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			}
+			else
+			{
+				WriteSourceResetPosition(carousel, sourceReset, position);
+			}
 			// A listener can replace the source again or redirect the selection during the renderer write.
 			if (sourceReset is not null && (!ReferenceEquals(sourceReset, ItemsSource) ||
 				!ReferenceEquals(carousel, ItemsView) || carousel.Position != position || _gotoPosition >= 0 ||

@@ -111,6 +111,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementResetPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3);
 
+		[Fact]
+		public Task ReplacementScrollCompletionPositionRedirectCentersRequestedItem() =>
+			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: true, target: 2);
+
 		async Task AssertReplacementPositionRedirectCentersRequestedItem(bool fromScrollCompletion, int target)
 		{
 			SetupBuilder();
