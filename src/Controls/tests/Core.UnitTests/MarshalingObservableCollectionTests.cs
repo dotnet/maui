@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
@@ -28,6 +29,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			DispatcherProvider.SetCurrent(null);
 			_dispatcherProvider.StopAllDispatchers();
 			_dispatcherProvider = null;
+		}
+
+		[Fact]
+		public void AbandonedWrapperUnsubscribesFromLiveEnumerable()
+		{
+			var source = new SubscriptionCountingEnumerable();
+			var wrapper = CreateAbandonedWrapper(source);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+
+			Assert.False(wrapper.IsAlive);
+			Assert.Equal(0, source.SubscriberCount);
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateAbandonedWrapper(SubscriptionCountingEnumerable source)
+		{
+			var wrapper = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher: null);
+			Assert.Equal(1, source.SubscriberCount);
+			return new WeakReference(wrapper);
+		}
+
+		sealed class SubscriptionCountingEnumerable : IEnumerable, INotifyCollectionChanged
+		{
+			NotifyCollectionChangedEventHandler _collectionChanged;
+			public int SubscriberCount => _collectionChanged?.GetInvocationList().Length ?? 0;
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => _collectionChanged += value;
+				remove => _collectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => Array.Empty<object>().GetEnumerator();
 		}
 
 		[Fact("Added items don't show up until they've been processed on the UI thread")]

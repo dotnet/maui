@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_dispatcher = dispatcher;
 			if (dispatcher != null && groupSource is INotifyCollectionChanged)
 			{
-				_groupSource = new MarshalingObservableCollection(groupSource, dispatcher, recoverIndexlessAdd: true);
+				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true);
 				_disposeGroupSource = true;
 			}
 			else

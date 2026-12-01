@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				case IEnumerable observable when itemsSource is INotifyCollectionChanged:
 					// During RecyclerView layout, defer the snapshot mutation together with its adapter notification.
-					return new ObservableItemsSource(new MarshalingObservableCollection(observable, dispatcher ?? container.Dispatcher,
+					return new ObservableItemsSource(new MarshalingObservableCollection.OwnedSnapshot(observable, dispatcher ?? container.Dispatcher,
 						recoverIndexlessAdd: container is CollectionView or CarouselView,
 						recoverIndexlessReplace: container is CollectionView or CarouselView), container, notifier, disposeItemsSource: true);
 				case IList list:

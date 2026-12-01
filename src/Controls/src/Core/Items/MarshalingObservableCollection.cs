@@ -55,6 +55,13 @@ namespace Microsoft.Maui.Controls
 
 		internal IEnumerable OriginalCollection => _internalCollection;
 
+		// Android item sources own these snapshots and normally dispose them with their adapters.
+		internal sealed class OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
+			: MarshalingObservableCollection(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace)
+		{
+			~OwnedSnapshot() => _proxy?.Unsubscribe();
+		}
+
 		internal sealed class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
 		{
 			public IList Items { get; }
@@ -344,6 +351,7 @@ namespace Microsoft.Maui.Controls
 		{
 			_disposed = true;
 			_proxy.Unsubscribe();
+			GC.SuppressFinalize(this);
 		}
 	}
 }
