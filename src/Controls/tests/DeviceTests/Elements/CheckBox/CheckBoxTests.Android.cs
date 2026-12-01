@@ -20,6 +20,55 @@ namespace Microsoft.Maui.DeviceTests
 				new MauiMaterialCheckBox(MauiMaterialContextThemeWrapper.Create(Context, useMaterial3: true));
 		}
 
+		public class AppCompatCheckBoxHandler : CheckBoxHandler
+		{
+			protected override AppCompatCheckBox CreatePlatformView() => new AppCompatCheckBox(Context);
+		}
+
+		[Theory]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, null, true)]
+		public Task PlainAppCompatCheckBoxMapsAndWritesBackBooleanState(bool threeState, bool? initial, bool expected)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBox { IsThreeState = threeState, IsChecked = initial };
+				var handler = CreateHandler<AppCompatCheckBoxHandler>(checkBox);
+				var native = Assert.IsType<AppCompatCheckBox>(handler.PlatformView);
+				try
+				{
+					Assert.Equal(initial == true, native.Checked);
+
+					var propertyChanges = 0;
+					var notifications = 0;
+					var commands = 0;
+					checkBox.PropertyChanged += (_, e) =>
+					{
+						if (e.PropertyName == nameof(CheckBox.IsChecked))
+							propertyChanges++;
+					};
+					checkBox.Command = new Command(() => commands++);
+					checkBox.CheckedChanged += (_, e) =>
+					{
+						Assert.Equal((bool?)expected, e.CheckedValue);
+						notifications++;
+					};
+					native.PerformClick();
+					Assert.Equal(expected, native.Checked);
+					Assert.Equal((bool?)expected, checkBox.IsChecked);
+					Assert.Equal(1, propertyChanges);
+					Assert.Equal(1, notifications);
+					Assert.Equal(1, commands);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
 		bool? GetNativeCheckedState(CheckBoxHandler handler) =>
 			Assert.IsAssignableFrom<MaterialCheckBox>(handler.PlatformView).CheckedState switch
 			{
