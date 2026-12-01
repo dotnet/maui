@@ -939,6 +939,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, exitAction.InvokeCount);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingApplicationClassResourcesBeforeCreatingWindowUpdatesLabelAndSpan(bool nestedScope)
+		{
+			var app = new MockApplication();
+			Application.Current = app;
+			app.Resources = CreateResources(Colors.Blue);
+			var span = new Span { StyleClass = new[] { "accent" } };
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+			if (nestedScope)
+			{
+				label.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+			}
+
+			var page = new ContentPage { Content = label };
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource subscription.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Empty(app.Windows);
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(Colors.Blue, span.TextColor);
+
+			app.Resources = CreateResources(Colors.Red);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Red, span.TextColor);
+
+			static ResourceDictionary CreateResources(Color color) => new ResourceDictionary
+			{
+				new Style(typeof(Label))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+				},
+				new Style(typeof(Span))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Span.TextColorProperty, Value = color } }
+				}
+			};
+		}
+
 		[Fact]
 		public void ReplacingBaseResourceRefreshesReusedClassStyle()
 		{

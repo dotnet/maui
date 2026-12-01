@@ -1082,7 +1082,7 @@ namespace Microsoft.Maui.Controls
 
 			// Only now do we look up the value - on demand
 			object value = key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
-				? this.GetMergedStyleClassResource(key)
+				? MergeNotifiedStyleClasses(this.GetMergedStyleClassResource(key), resolver(key))
 				: resolver(key);
 			if (value == null)
 			{
@@ -1107,6 +1107,27 @@ namespace Microsoft.Maui.Controls
 					_bindableResources.Add(bindableObject);
 				SetInheritedBindingContext(bindableObject, BindingContext);
 			}
+		}
+
+		static object MergeNotifiedStyleClasses(object merged, object notified)
+		{
+			// MainPage can receive application resource notifications before it has an application parent.
+			if (merged is IList<Style> localStyles && notified is IList<Style> notifiedStyles)
+			{
+				List<Style> combined = null;
+				foreach (var style in notifiedStyles)
+				{
+					if (!(combined ?? localStyles).Contains(style))
+					{
+						combined ??= new List<Style>(localStyles);
+						combined.Add(style);
+					}
+				}
+
+				return combined ?? localStyles;
+			}
+
+			return merged ?? notified;
 		}
 
 		void NotifyVisualStateChangedListeners(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
