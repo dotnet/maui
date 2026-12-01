@@ -1251,6 +1251,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(100, true)]
+		[InlineData(101, false)]
+		public Task IndexScrollToQueuedAppendWaitsForSnapshot(int index, bool reachesAppend) =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset,
+				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
+
+		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll, bool reachesAppend)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = updatingMode;
+			const string appended = "appended";
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+				{
+					Assert.True(recyclerView.IsComputingLayout);
+					items[99] = "replacement";
+				});
+				recyclerView.SetLayoutManager(manager);
+				manager.ScrollToPositionWithOffset(40, 0);
+				Layout(recyclerView);
+				Assert.True(manager.Invoked);
+				var firstVisible = manager.FindFirstVisibleItemPosition();
+				Assert.True(firstVisible > 0);
+				Assert.False(recyclerView.IsComputingLayout);
+
+				items.Add(appended);
+				Assert.Equal(100, adapter.ItemCount);
+				scroll(view, appended);
+
+				await DispatchBarrier(view);
+				Assert.Equal(101, adapter.ItemCount);
+				Layout(recyclerView);
+				if (reachesAppend)
+					Assert.Equal(100, manager.FindLastVisibleItemPosition());
+				else
+					Assert.Equal(firstVisible, manager.FindFirstVisibleItemPosition());
+			});
+		}
+
 		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{

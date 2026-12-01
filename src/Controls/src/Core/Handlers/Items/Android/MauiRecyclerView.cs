@@ -559,20 +559,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var position = DetermineTargetPosition(args);
+			var adapter = ItemsViewAdapter;
+			var isItem = position >= 0 && position < adapter.ItemCount &&
+				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
+
+			if (!isItem && retryIfPending && ItemsView is CollectionView &&
+				(args.Mode == ScrollToMode.Element ? position < 0 : args.Index >= 0) && adapter is not null &&
+				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				// Resolve against the updated snapshot without overriding a newer accepted scroll.
+				if (ItemsViewAdapter == adapter && requestId > _scrollRequests)
+					ScrollTo(args, requestId, retryIfPending: false);
+			}))
+			{
+				return;
+			}
 
 			if (position < 0)
 			{
-				if (retryIfPending && args.Mode == ScrollToMode.Element && ItemsView is CollectionView &&
-					ItemsViewAdapter is { } adapter && adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
-				{
-					// Resolve against the updated snapshot without overriding a newer accepted scroll.
-					if (ItemsViewAdapter == adapter && requestId > _scrollRequests)
-						ScrollTo(args, requestId, retryIfPending: false);
-				}))
-				{
-					return;
-				}
-
 				System.Diagnostics.Debug.WriteLine($"Invalid scroll request: position = {position}");
 				return;
 			}
@@ -582,8 +586,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// earlier that hasn't been laid out yet, which iOS doesn't do: RecyclerView ignores a position past the last one once
 			// it lays out, and scrolls to the header or footer. Animated, RecyclerView scrolls to the position, or to the last
 			// item for one past it (ItemsUpdatingScrollMode.KeepLastItemInView relies on that), which the anchor judges as a fling.
-			var itemsSource = ItemsViewAdapter.ItemsSource;
-			var isItem = position < ItemsViewAdapter.ItemCount && !itemsSource.IsHeader(position) && !itemsSource.IsFooter(position);
 			if (!isItem && !args.IsAnimated)
 			{
 				return;
