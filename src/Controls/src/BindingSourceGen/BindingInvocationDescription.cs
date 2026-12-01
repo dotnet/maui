@@ -13,7 +13,24 @@ public sealed record BindingInvocationDescription(
 	bool NullableContextEnabled,
 	InterceptedMethodType MethodType,
 	bool IsPublic = true,
-	bool RequiresAllUnsafeGetters = false);
+	bool RequiresAllUnsafeGetters = false,
+	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy);
+
+/// <summary>
+/// How generated <c>UnsafeAccessor</c> extern methods are declared.
+/// </summary>
+public enum UnsafeAccessorDeclarationMode
+{
+	/// <summary>
+	/// Unmarked <c>extern</c> methods, for compilations that use the legacy memory safety rules.
+	/// </summary>
+	Legacy,
+
+	/// <summary>
+	/// <c>safe extern</c> methods, for compilations that use the updated memory safety rules and allow unsafe code.
+	/// </summary>
+	Safe,
+}
 
 public sealed record InterceptableLocationRecord(int Version, string Data);
 

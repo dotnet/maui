@@ -125,4 +125,15 @@ internal static class DiagnosticsFactory
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true),
 		location);
+
+	public static DiagnosticInfo UnsafeAccessorsRequireUnsafeCode(Location? location)
+	=> new DiagnosticInfo(
+		new DiagnosticDescriptor(
+			id: "BSG0011",
+			title: "Inaccessible member requires unsafe code",
+			messageFormat: "The binding accesses an inaccessible member through an UnsafeAccessor method. With the updated memory safety rules, this requires AllowUnsafeBlocks to be enabled. Enable AllowUnsafeBlocks or make the member accessible.",
+			category: "Usage",
+			defaultSeverity: DiagnosticSeverity.Error,
+			isEnabledByDefault: true),
+		location);
 }
