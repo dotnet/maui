@@ -431,7 +431,10 @@ internal class KnownMarkups
 			{
 				TryGetXDataType(markupNode, context, out dataTypeSymbol);
 			}
-			else if (sourceNode is ElementNode { XmlType.Name: "RelativeSourceExtension" or "RelativeSource" } relativeSourceNode)
+			else if (sourceNode is ElementNode { XmlType.Name: "RelativeSourceExtension" or "RelativeSource" } relativeSourceNode
+				&& relativeSourceNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var relativeType)
+				&& relativeType is not null
+				&& SymbolEqualityComparer.Default.Equals(relativeType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.RelativeSourceExtension")))
 			{
 				TryGetRelativeSourceAncestorType(relativeSourceNode, context, out ancestorTypeSymbol, out isAncestorTypeSource);
 				dataTypeSymbol = ancestorTypeSymbol;

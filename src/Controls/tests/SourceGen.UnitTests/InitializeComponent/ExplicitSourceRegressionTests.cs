@@ -112,6 +112,27 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData(null)]
+	[InlineData("local:RelativeSource")]
+	public void CustomRelativeSourceElementDoesNotInferAncestorType(string? inheritedType)
+	{
+		var generated = Generate("""
+<Label>
+	<Label.Text>
+		<Binding Path="Text">
+			<Binding.Source><local:RelativeSource AncestorType="{x:Type Label}" Text="Custom" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", inheritedType);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.Label", generated, StringComparison.Ordinal);
+		if (inheritedType is null)
+			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		else
+			Assert.Contains("TypedBinding<global::Test.RelativeSource, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(StandardNamespace, true, true)]
 	[InlineData(StandardNamespace, true, false)]
 	[InlineData(StandardNamespace, false, true)]
@@ -186,6 +207,12 @@ public class SettingsProvider : IMarkupExtension<Settings>
 public class UntypedSettingsProvider : IMarkupExtension
 {
 	public object ProvideValue(System.IServiceProvider serviceProvider) => Settings.Current;
+}
+
+public class RelativeSource
+{
+	public System.Type AncestorType { get; set; }
+	public string Text { get; set; }
 }
 
 public class Reference
