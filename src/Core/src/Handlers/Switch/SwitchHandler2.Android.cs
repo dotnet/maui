@@ -34,7 +34,8 @@ public class SwitchHandler2 : SwitchHandler
 
 	public static new void MapTrackColor(ISwitchHandler handler, ISwitch view)
 	{
-		(handler.PlatformView as MaterialSwitch)?.UpdateTrackColor(view);
+		(handler.PlatformView as MaterialSwitch)?.UpdateTrackColor(view,
+			useStatefulTint: handler is SwitchHandler2 { UsesDefaultTrackColorMapping: true });
 	}
 
 	public static new void MapThumbColor(ISwitchHandler handler, ISwitch view)

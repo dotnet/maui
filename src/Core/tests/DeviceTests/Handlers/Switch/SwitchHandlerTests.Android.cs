@@ -123,25 +123,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task MaterialSwitchHandlerUpdatesConstantTrackColorOnIsOnOnlyChange(bool initiallyOn) =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task MaterialSwitchHandlerUpdatesConstantTrackColorOnIsOnOnlyChange(bool initiallyOn, bool wrapTrackColorMapping) =>
 			InvokeOnMainThreadAsync(() =>
 			{
+				const string key = nameof(ISwitch.TrackColor);
 				using var themedView = CreateMaterialSwitch(MauiContext.Context!);
 				var customColor = ContrastingTrackColor(themedView, !initiallyOn);
 				var view = new SwitchStub { IsOn = initiallyOn, TrackColor = customColor };
-				var handler = CreateMaterialSwitchHandler(view);
-				var platformView = (MaterialSwitch)handler.PlatformView;
-				var argb = customColor.ToPlatform().ToArgb();
-				Assert.Equal(initiallyOn, platformView.Checked);
-				Assert.Equal(argb, GetTrackTint(platformView, initiallyOn));
-				Assert.NotEqual(argb, GetTrackTint(platformView, !initiallyOn));
+				var originalMapper = SwitchHandler2.Mapper;
+				var trackColorCalls = 0;
+				try
+				{
+					if (wrapTrackColorMapping)
+					{
+						var mapper = new PropertyMapper<ISwitch, SwitchHandler2>(originalMapper);
+						mapper.AppendToMapping(key, (_, _) => trackColorCalls++);
+						SwitchHandler2.Mapper = mapper;
+					}
 
-				view.IsOn = !initiallyOn;
+					var handler = CreateMaterialSwitchHandler(view);
+					var platformView = (MaterialSwitch)handler.PlatformView;
+					var argb = customColor.ToPlatform().ToArgb();
+					Assert.Equal(initiallyOn, platformView.Checked);
+					Assert.Equal(argb, GetTrackTint(platformView, initiallyOn));
+					Assert.Equal(wrapTrackColorMapping ? 1 : 0, trackColorCalls);
+					if (!wrapTrackColorMapping)
+						Assert.NotEqual(argb, GetTrackTint(platformView, !initiallyOn));
 
-				Assert.Equal(!initiallyOn, platformView.Checked);
-				Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
+					view.IsOn = !initiallyOn;
+
+					Assert.Equal(!initiallyOn, platformView.Checked);
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn));
+					Assert.Equal(argb, GetTrackTint(platformView, !initiallyOn, enabled: false));
+					Assert.Equal(wrapTrackColorMapping ? 1 : 0, trackColorCalls);
+				}
+				finally
+				{
+					SwitchHandler2.Mapper = originalMapper;
+				}
 			});
 
 		[Fact]

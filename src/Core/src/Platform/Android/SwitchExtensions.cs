@@ -65,12 +65,27 @@ namespace Microsoft.Maui.Platform
 				UpdateTrackTint(materialSwitch, view, tintState);
 		}
 
-		public static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view)
+		public static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view) =>
+			materialSwitch.UpdateTrackColor(view, useStatefulTint: true);
+
+		internal static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view, bool useStatefulTint)
 		{
 			if (!_trackTintStateCache.TryGetValue(materialSwitch, out var tintState))
 			{
 				tintState = new TrackTintState(materialSwitch.TrackTintList, materialSwitch.Checked);
 				_trackTintStateCache.Add(materialSwitch, tintState);
+			}
+
+			// A custom mapper can skip future updates. Keep the last mapped color solid
+			// so changing Checked alone doesn't change the color the mapper chose.
+			if (!useStatefulTint)
+			{
+				var trackColor = view.TrackColor;
+				tintState.LastMappedIsOn = view.IsOn;
+				SetTrackTint(materialSwitch, tintState, trackColor is null
+					? tintState.ThemeTint
+					: ColorStateList.ValueOf(trackColor.ToPlatform()));
+				return;
 			}
 
 			UpdateTrackTint(materialSwitch, view, tintState);
