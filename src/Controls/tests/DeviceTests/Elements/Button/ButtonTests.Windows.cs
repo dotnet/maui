@@ -79,6 +79,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					text.HorizontalAlignment = value;
 				}
+
 				else
 				{
 					text.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
@@ -104,6 +105,44 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(HorizontalAlignment.Stretch, text.HorizontalAlignment);
 				((IElementHandler)handler).DisconnectHandler();
 				Assert.Equal(original, text.ReadLocalValue(FrameworkElement.HorizontalAlignmentProperty));
+			});
+		}
+
+		[Fact]
+		public async Task NativeOnlyJustifyKeepsTrailingImageNextToTitle()
+		{
+			var button = new Controls.Button
+			{
+				Text = "Title",
+				ImageSource = "red.png",
+				WidthRequest = 400,
+				HeightRequest = 80,
+				FlowDirection = FlowDirection.LeftToRight,
+				ContentLayout = new Controls.Button.ButtonContentLayout(Controls.Button.ButtonContentLayout.ImagePosition.Right, 10)
+			};
+			await AttachAndRun<ButtonHandler>(button, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var panel = Assert.IsAssignableFrom<FrameworkElement>(platform.Content);
+				var title = Assert.IsType<TextBlock>(platform.GetContent<TextBlock>());
+				var image = Assert.IsType<Image>(platform.GetContent<Image>());
+				platform.HorizontalContentAlignment = panel.HorizontalAlignment = HorizontalAlignment.Stretch;
+				title.HorizontalAlignment = HorizontalAlignment.Left;
+				title.TextAlignment = Microsoft.UI.Xaml.TextAlignment.Justify;
+				await WaitForImageLayout(platform, image);
+
+				double ImageLeft() => Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(image).X;
+				double CompactImageLeft() => title.DesiredSize.Width + button.ContentLayout.Spacing;
+				Assert.InRange(ImageLeft(), CompactImageLeft() - 1, CompactImageLeft() + 1);
+
+				button.HorizontalTextAlignment = MauiTextAlignment.Justify;
+				platform.UpdateLayout();
+				Assert.True(ImageLeft() > CompactImageLeft() + 10);
+
+				button.ClearValue(Controls.Button.HorizontalTextAlignmentProperty);
+				platform.UpdateLayout();
+				Assert.Equal(Microsoft.UI.Xaml.TextAlignment.Justify, title.TextAlignment);
+				Assert.InRange(ImageLeft(), CompactImageLeft() - 1, CompactImageLeft() + 1);
 			});
 		}
 

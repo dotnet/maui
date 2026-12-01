@@ -105,6 +105,7 @@ namespace Microsoft.Maui.Handlers
 					RestoreTextHorizontalAlignment();
 				}
 
+				content.ExpandTitleForJustification = horizontalAlignment == TextAlignment.Justify;
 				_horizontalTextAlignmentSet = true;
 			}
 			else
@@ -155,6 +156,7 @@ namespace Microsoft.Maui.Handlers
 			RestoreAlignmentValue(platformView, Control.HorizontalContentAlignmentProperty, _defaultHorizontalContentAlignment);
 			if (_alignmentContent is { } content)
 			{
+				content.ExpandTitleForJustification = false;
 				RestoreAlignmentValue(content, FrameworkElement.HorizontalAlignmentProperty, _defaultPanelHorizontalAlignment);
 			}
 

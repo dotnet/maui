@@ -33,6 +33,20 @@ namespace Microsoft.Maui.Platform
 		double _spacing;
 		bool _isHorizontalLayout;
 		bool _imageOnBottomOrRight;
+		bool _expandTitleForJustification;
+
+		internal bool ExpandTitleForJustification
+		{
+			get => _expandTitleForJustification;
+			set
+			{
+				if (_expandTitleForJustification == value)
+					return;
+
+				_expandTitleForJustification = value;
+				InvalidateArrange();
+			}
+		}
 
 		public DefaultMauiButtonContent()
 		{
@@ -235,7 +249,7 @@ namespace Microsoft.Maui.Platform
 
 		double GetArrangeWidth(FrameworkElement element, WSize finalSize)
 		{
-			if (element != _textBlock || _textBlock.TextAlignment != Microsoft.UI.Xaml.TextAlignment.Justify)
+			if (!_expandTitleForJustification || element != _textBlock || _textBlock.TextAlignment != Microsoft.UI.Xaml.TextAlignment.Justify)
 				return element.DesiredSize.Width;
 
 			var imageSpace = _isHorizontalLayout && _image.Visibility == UI.Xaml.Visibility.Visible
