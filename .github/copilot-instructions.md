@@ -96,6 +96,13 @@ Platform-specific files use naming conventions to control compilation:
 - Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
 - When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
 
+### Memory Safety and Unsafe Code
+
+- Preserve `MauiUpdatedMemorySafetyRules`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
+- Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
+- Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
+- Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
+
 ### Sample Projects
 
 - `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
