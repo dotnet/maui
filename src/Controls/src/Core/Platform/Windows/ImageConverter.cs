@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Internals;
@@ -15,12 +16,32 @@ namespace Microsoft.Maui.Controls.Platform
 
 			// A replacement source can be converted before it has been attached to its parent.
 			var context = parameter as IMauiContext ?? source.FindMauiContext(true);
-			return source.GetPlatformImageAsync(context).ContinueWith(task => task.Result.Value).AsAsyncValue();
+			return new ImageSourceContext(source.GetPlatformImageAsync(context).ContinueWith(task => task.Result.Value));
 		}
 
 		public object ConvertBack(object value, Type targetType, object parameter, string language)
 		{
 			throw new NotSupportedException();
+		}
+
+		// Generated binding metadata requires a non-generic type, unlike AsyncValue<T>.
+		[WinRT.GeneratedBindableCustomProperty]
+		internal sealed partial class ImageSourceContext : INotifyPropertyChanged
+		{
+			readonly AsyncValue<Microsoft.UI.Xaml.Media.ImageSource> _value;
+
+			internal ImageSourceContext(Task<Microsoft.UI.Xaml.Media.ImageSource> value)
+			{
+				_value = value.AsAsyncValue();
+				_value.PropertyChanged += OnPropertyChanged;
+			}
+
+			public Microsoft.UI.Xaml.Media.ImageSource Value => _value.Value;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			void OnPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+				PropertyChanged?.Invoke(this, e);
 		}
 	}
 }

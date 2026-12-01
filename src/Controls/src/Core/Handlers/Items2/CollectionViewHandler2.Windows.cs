@@ -39,6 +39,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
 	Action<int>? _containerPreparedHandler;
+	long _selectionModeChangedToken;
 
 
 	internal override bool PreventGestureBubbling => VirtualView.SelectionMode is not SelectionMode.None;
@@ -98,6 +99,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
+		handler.PlatformView.SelectionMode = itemsView.SelectionMode switch
+		{
+			SelectionMode.Single => ItemsViewSelectionMode.Single,
+			SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
+			_ => ItemsViewSelectionMode.None
+		};
 		handler.UpdatePlatformSelection();
 		handler.UpdateMultiSelectContentMargin();
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
@@ -169,14 +176,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is not null)
 		{
 			PlatformView.IsTabStop = false;
-			PlatformView.SetBinding(WItemsView.SelectionModeProperty,
-					new UI.Xaml.Data.Binding
-					{
-						Source = ItemsView,
-						Path = new UI.Xaml.PropertyPath("SelectionMode"),
-						Converter = new SelectionModeConverter(),
-						Mode = UI.Xaml.Data.BindingMode.TwoWay
-					});
+			_selectionModeChangedToken = PlatformView.RegisterPropertyChangedCallback(
+				WItemsView.SelectionModeProperty, OnPlatformSelectionModeChanged);
 
 			PlatformView.SelectionChanged += PlatformSelectionChanged;
 			PlatformView.Loaded += OnPlatformViewLoaded;
@@ -186,6 +187,21 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				mauiItemsViewConnect.ReattachAccessibilityHelper();
 			}
 		}
+	}
+
+	void OnPlatformSelectionModeChanged(UI.Xaml.DependencyObject sender, UI.Xaml.DependencyProperty property)
+	{
+		if (((IElementHandler)this).VirtualView is null || !ReferenceEquals(sender, PlatformView))
+			return;
+
+		var selectionMode = PlatformView.SelectionMode switch
+		{
+			ItemsViewSelectionMode.Single => SelectionMode.Single,
+			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
+			_ => SelectionMode.None
+		};
+		if (ItemsView.SelectionMode != selectionMode)
+			((IElementController)ItemsView).SetValueFromRenderer(SelectableItemsView.SelectionModeProperty, selectionMode);
 	}
 
 	void OnPlatformViewLoaded(object? sender, UI.Xaml.RoutedEventArgs e)
@@ -235,6 +251,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		platformView.SelectionChanged -= PlatformSelectionChanged;
 		platformView.Loaded -= OnPlatformViewLoaded;
+		platformView.UnregisterPropertyChangedCallback(WItemsView.SelectionModeProperty, _selectionModeChangedToken);
 		platformView.ClearValue(WItemsView.SelectionModeProperty);
 		if (platformView is MauiItemsView mauiItemsView)
 		{
@@ -576,36 +593,5 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			}
 		}
 		return -1;
-	}
-}
-
-/// <summary>
-/// Converts between MAUI <see cref="SelectionMode"/> and WinUI <see cref="ItemsViewSelectionMode"/> values.
-/// </summary>
-partial class SelectionModeConverter : UI.Xaml.Data.IValueConverter
-{
-	/// <inheritdoc />
-	public object Convert(object value, Type targetType, object parameter, string language)
-	{
-		var selectionMode = (SelectionMode)value;
-		return selectionMode switch
-		{
-			SelectionMode.Single => ItemsViewSelectionMode.Single,
-			SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
-			_ => ItemsViewSelectionMode.None,
-		};
-	}
-
-	/// <inheritdoc />
-	public object ConvertBack(object value, Type targetType, object parameter, string language)
-	{
-		var winUISelectionMode = (ItemsViewSelectionMode)value;
-		return winUISelectionMode switch
-		{
-			ItemsViewSelectionMode.None => SelectionMode.None,
-			ItemsViewSelectionMode.Single => SelectionMode.Single,
-			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
-			_ => SelectionMode.None,
-		};
 	}
 }
