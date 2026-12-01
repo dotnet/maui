@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
+		Items.IItemsViewSource _resettingSourcePosition;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
@@ -373,11 +374,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
+				var resetSource = ItemsSource;
 				var previousPosition = carousel.Position;
 				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
-				if (_gotoPosition >= 0 || _scrollToTarget >= 0 ||
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 ||
 					(carousel.Position != previousPosition && carousel.CurrentItem is { } currentItem &&
 						GetIndexForItem(currentItem).Row == carousel.Position))
 				{
@@ -385,11 +388,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				carousel.SetValueFromRenderer(CarouselView.PositionProperty, 0);
-				// The Position=0 reset above indirectly sets _gotoPosition via
-				// UpdateFromPosition -> ScrollToPosition(0, oldPos, ...); clear it so later
-				// programmatic Position/CurrentItem changes aren't suppressed.
-				_gotoPosition = -1;
+				var previousResetSource = _resettingSourcePosition;
+				_resettingSourcePosition = resetSource;
+				try
+				{
+					carousel.SetValueFromRenderer(CarouselView.PositionProperty, 0);
+				}
+				finally
+				{
+					_resettingSourcePosition = previousResetSource;
+				}
+
+				// PositionChanged runs before the mapper and can redirect the replacement.
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 ||
+					(carousel.CurrentItem is { } selectedItem && GetIndexForItem(selectedItem).Row > 0))
+				{
+					_isUpdating = false;
+					return;
+				}
+
 				if (resetNativeOffset)
 				{
 					ScrollToFirstItemAfterSourceReset();
@@ -1212,9 +1230,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			var carouselPosition = carousel.Position;
+
+			if (ReferenceEquals(_resettingSourcePosition, ItemsSource) && carouselPosition == 0)
+			{
+				// UpdateItemsSource owns the default native jump, after reset listeners have run.
+				return;
+			}
+
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
 			var currentItemPosition = currentItemIndex.Row;
-			var carouselPosition = carousel.Position;
 
 			if (_boundsSelectionSync is { } sync && ReferenceEquals(sync.Source, ItemsSource))
 			{

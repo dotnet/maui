@@ -184,6 +184,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SourceReplacementHonorsAnimatedRedirectFromPositionChanged(bool useCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				const int target = 3;
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
+
+				bool redirected = false;
+				carousel.PositionChanged += (_, e) =>
+				{
+					if (redirected || e.CurrentPosition != 0 || carousel.CurrentItem is not null)
+						return;
+
+					redirected = true;
+					if (useCurrentItem)
+						carousel.CurrentItem = replacement[target];
+					else
+						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: true);
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != target || !ReferenceEquals(carousel.CurrentItem, replacement[target]))
+						return false;
+
+					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
+						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[target]));
+					if (cell is null || cell.Hidden || cell.Bounds.Width <= 0)
+						return false;
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var bounds = collectionView.Bounds;
+					return Math.Abs((double)(frame.X + frame.Width / 2 - (bounds.X + bounds.Width / 2))) <= 1;
+				}, message: "The item requested from PositionChanged was not selected and centered.");
+			});
+		}
+
+		[Theory]
 		// Non-looping requests use the vertical collection, while looping requests use the horizontal paging axis.
 		[InlineData(false, ScrollToPosition.Center, false, 3, UICollectionViewScrollPosition.CenteredVertically)]
 		[InlineData(true, ScrollToPosition.Start, false, 3, UICollectionViewScrollPosition.Top)]
