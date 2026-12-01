@@ -58,7 +58,11 @@ namespace Microsoft.Maui.ApplicationModel.Communication
 				// even if marshalling throws after initializing only part of a descriptor.
 				unsafe
 				{
-					SetHandle((IntPtr)NativeMemory.AllocZeroed((nuint)byteCount));
+					var buffer = NativeMemory.AllocZeroed((nuint)byteCount);
+					// AllocZeroed throws on failure; keep the non-null invariant explicit before writing.
+					if (buffer is null)
+						throw new OutOfMemoryException();
+					SetHandle((IntPtr)buffer);
 				}
 				try
 				{
