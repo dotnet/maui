@@ -623,6 +623,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("add")]
 		[InlineData("remove")]
 		[InlineData("replace")]
+		[InlineData("replace-shrink")]
+		[InlineData("replace-grow")]
 		public async Task BulkRootChangesPreserveQueuedUnaffectedChildInsertion(string change)
 		{
 			var prefix = new ObservableCollection<string> { "p" };
@@ -644,6 +646,8 @@ namespace Microsoft.Maui.DeviceTests
 				"add" => new[] { "insert:4:6|p,d,e,a,b,z", "insert:17:1|p,d,e,a,b,x,z" },
 				"remove" => new[] { "remove:4:6|p,z", "insert:5:1|p,x,z" },
 				"replace" => new[] { "change:4:6|p,d,e,z", "insert:11:1|p,d,e,x,z" },
+				"replace-shrink" => new[] { "reset|p,d,z", "insert:8:1|p,d,x,z" },
+				"replace-grow" => new[] { "reset|p,d,e,b,z", "insert:14:1|p,d,e,b,x,z" },
 				_ => throw new ArgumentOutOfRangeException(nameof(change))
 			};
 
@@ -668,7 +672,13 @@ namespace Microsoft.Maui.DeviceTests
 								groups.RemoveRange(1, 2);
 								break;
 							case "replace":
-								groups.ReplaceRange(1, addedFirst, addedSecond);
+								groups.ReplaceRange(1, 2, addedFirst, addedSecond);
+								break;
+							case "replace-shrink":
+								groups.ReplaceRange(1, 2, addedFirst);
+								break;
+							case "replace-grow":
+								groups.ReplaceRange(1, 1, addedFirst, addedSecond);
 								break;
 						}
 						survivor.Insert(0, "x");
@@ -682,10 +692,17 @@ namespace Microsoft.Maui.DeviceTests
 					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 					Assert.Equal(expected, observer.Events);
 					Assert.False(observer.NotifiedDuringLayout);
-					var survivorIndex = change == "add" ? 5 : change == "remove" ? 1 : 3;
+					var survivorIndex = change switch
+					{
+						"add" => 5,
+						"remove" => 1,
+						"replace-shrink" => 2,
+						"replace-grow" => 4,
+						_ => 3
+					};
 					Assert.Same(survivorSource, source.GetGroupItemsViewSource(survivorIndex));
 					Assert.Equal(expected[1].Split('|')[1].Split(','), Items(source));
-					Assert.Equal(change == "add" ? 21 : change == "remove" ? 9 : 15, source.Count);
+					Assert.Equal(3 * (survivorIndex + 1) + 3, source.Count);
 					Layout(recyclerView);
 				}
 				finally
@@ -931,12 +948,14 @@ namespace Microsoft.Maui.DeviceTests
 					NotifyCollectionChangedAction.Remove, removed, index));
 			}
 
-			public void ReplaceRange(int index, params T[] items)
+			public void ReplaceRange(int index, int oldCount, params T[] items)
 			{
 				CheckReentrancy();
-				var removed = this.Skip(index).Take(items.Length).ToArray();
+				var removed = this.Skip(index).Take(oldCount).ToArray();
+				for (var i = 0; i < oldCount; i++)
+					Items.RemoveAt(index);
 				for (var i = 0; i < items.Length; i++)
-					Items[index + i] = items[i];
+					Items.Insert(index + i, items[i]);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 					NotifyCollectionChangedAction.Replace, items, removed, index));
 			}

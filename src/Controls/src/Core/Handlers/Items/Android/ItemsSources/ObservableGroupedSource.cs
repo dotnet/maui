@@ -447,6 +447,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (groupCount != args.OldItems.Count)
 			{
+				if (_groupSource is MarshalingObservableCollection &&
+					args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0)
+				{
+					// Keep surviving group snapshots so queued child changes are applied in order.
+					RemoveGroups(args.OldStartingIndex, args.OldItems.Count);
+					InsertGroups(args.NewStartingIndex, args.NewItems);
+					_notifier.NotifyDataSetChanged();
+					return;
+				}
+
 				// The original and replacement sets are of unequal size; this means that most everything currently in 
 				// view will have to be updated. So just reload the whole thing.
 				Reload();

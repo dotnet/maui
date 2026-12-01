@@ -158,6 +158,18 @@ namespace Microsoft.Maui.Controls
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
 			var startIndex = args.NewStartingIndex;
+			if (args.OldItems.Count != args.NewItems.Count)
+			{
+				var items = new object[args.NewItems.Count];
+				for (int i = 0; i < items.Length; i++)
+					items[i] = args.NewItems[i];
+
+				RemoveRange(args.OldStartingIndex, args.OldItems.Count);
+				InsertRange(startIndex, items);
+				OnCollectionChanged(args);
+				return;
+			}
+
 			foreach (var item in args.NewItems)
 			{
 				this[startIndex] = item;

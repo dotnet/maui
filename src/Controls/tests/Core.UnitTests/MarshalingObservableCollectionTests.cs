@@ -323,6 +323,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Theory]
+		[InlineData(2, 1)]
+		[InlineData(1, 3)]
+		public Task UnequalRangeReplaceUpdatesSnapshotBeforeNotifying(int oldCount, int newCount) => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 2 };
+			var collection = new MarshalingObservableCollection(source);
+			var snapshots = new List<object[]>();
+			var actions = new List<NotifyCollectionChangedAction>();
+			collection.CollectionChanged += (_, args) =>
+			{
+				actions.Add(args.Action);
+				snapshots.Add(collection.ToArray());
+			};
+
+			await Task.Run(() =>
+			{
+				source.ReplaceRange(1, oldCount, newCount);
+				source.Add(99);
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal(new[] { NotifyCollectionChangedAction.Replace, NotifyCollectionChangedAction.Add }, actions);
+				Assert.Equal(oldCount > newCount ? new object[] { 0, 7 } : new object[] { 0, 7, 8, 9, 2 }, snapshots[0]);
+				Assert.Equal(oldCount > newCount ? new object[] { 0, 7, 99 } : new object[] { 0, 7, 8, 9, 2, 99 }, snapshots[1]);
+			});
+		});
+
 		class RangeCollection : ObservableCollection<int>
 		{
 			public void ChangeWithoutIndex(NotifyCollectionChangedAction action)
@@ -366,6 +396,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 					NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
+			}
+
+			public void ReplaceRange(int index, int oldCount, int newCount)
+			{
+				var oldItems = new List<int>();
+				var newItems = new List<int>();
+				for (int i = 0; i < oldCount; i++)
+				{
+					oldItems.Add(Items[index]);
+					Items.RemoveAt(index);
+				}
+				for (int i = 0; i < newCount; i++)
+				{
+					newItems.Add(7 + i);
+					Items.Insert(index + i, 7 + i);
+				}
+
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+					NotifyCollectionChangedAction.Replace, newItems, oldItems, index));
 			}
 		}
 
