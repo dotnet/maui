@@ -34,3 +34,4 @@ MAUIX2016 | XamlParsing | Error | XCodeRequiresXClass
 MAUIX2017 | XamlInflation | Warning | DuplicatePropertyAssignment
 MAUIX2018 | XamlParsing | Warning | StructIntermediateNotSettable
 MAUIX2019 | XamlParsing | Error | LambdaMethodGroupReference
+MAUIG1050 | CssParsing | Warning | CssParserDiagnostic
