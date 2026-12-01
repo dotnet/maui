@@ -910,31 +910,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((2, 0), (vm.Unsubscribes, vm.ListenerCount));
 		}
 
-		// A thread finds the handlers that it used last. Bindings of more objects than that, observed in turns, are notified
-		// once by their object.
 		[Theory, MemberData(nameof(Shapes))]
 		public void BindingsOfObjectsObservedInTurnsAreEachNotifiedOnce(Shape shape)
+			=> VerifyBindingsObservedInTurns(shape, nodeCount: 6, expectedHandlerCount: 2);
+
+		// 17 live publishers in round-robin order evict the previous handler for each from the 16-entry cache.
+		[Theory, MemberData(nameof(Shapes))]
+		public void BindingsStillReceiveNotificationsAfterRecentHandlerEviction(Shape shape)
+			=> VerifyBindingsObservedInTurns(shape, nodeCount: 17, expectedHandlerCount: 3);
+
+		static void VerifyBindingsObservedInTurns(Shape shape, int nodeCount, int expectedHandlerCount)
 		{
-			var nodes = Enumerable.Range(0, 6).Select(i => new Node { Name = $"node {i}" }).ToArray();
+			var nodes = Enumerable.Range(0, nodeCount).Select(i => new Node { Name = $"node {i}" }).ToArray();
 			var gets = new int[3 * nodes.Length];
 			var targets = new MockBindable[gets.Length];
 			for (var i = 0; i < targets.Length; i++)
 			{
 				var index = i;
-				targets[i] = Bind(NodeName(shape, () => gets[index]++), nodes[i % nodes.Length]);
+				targets[i] = Bind(NodeName(shape, () => gets[index]++), nodes[i % nodeCount]);
 			}
 
-			Array.Clear(gets);
-			foreach (var node in nodes)
-				node.Name += " changed";
+			Assert.All(nodes, node => Assert.Equal((expectedHandlerCount, expectedHandlerCount), (node.Subscribes, node.ListenerCount)));
 
-			Assert.All(gets, count => Assert.Equal(1, count));
+			for (var nodeIndex = 0; nodeIndex < nodeCount; nodeIndex++)
+			{
+				Array.Clear(gets);
+				nodes[nodeIndex].Name += " changed";
+				for (var i = 0; i < targets.Length; i++)
+					Assert.Equal(i % nodeCount == nodeIndex ? 1 : 0, gets[i]);
+			}
+
 			for (var i = 0; i < targets.Length; i++)
-				Assert.Equal(nodes[i % nodes.Length].Name, targets[i].GetValue(TextProperty));
+				Assert.Equal(nodes[i % nodeCount].Name, targets[i].GetValue(TextProperty));
 
 			foreach (var target in targets)
 				target.RemoveBinding(TextProperty);
-			Assert.All(nodes, node => Assert.Equal(0, node.ListenerCount));
+			Assert.All(nodes, node => Assert.Equal((expectedHandlerCount, 0), (node.Unsubscribes, node.ListenerCount)));
 		}
 
 		// Bindings that share a handler are notified in the order in which they started to observe the object, where the second
