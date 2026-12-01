@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls
 	{
 		// Keyed by reference identity so distinct GradientStop instances that compare equal by value
 		// still get independent subscriptions.
-		Dictionary<GradientStop, (int Count, WeakNotifyPropertyChangedProxy Proxy)> _stopSubscriptions;
+		Dictionary<GradientStop, RefCountedNotifyPropertyChangedProxy> _stopSubscriptions;
 
 		// Cached delegates: WeakNotifyXProxy only holds a WeakReference to the handler, so an
 		// inline method-group delegate would have no other root and could be collected on its own.
@@ -37,9 +37,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			foreach (var subscription in _stopSubscriptions.Values)
+			foreach (var proxy in _stopSubscriptions.Values)
 			{
-				subscription.Proxy.Unsubscribe();
+				proxy.Unsubscribe();
 			}
 		}
 
@@ -170,17 +170,15 @@ namespace Microsoft.Maui.Controls
 
 			var subscriptions = _stopSubscriptions ??= new(ReferenceEqualityComparer.Instance);
 
-			if (subscriptions.TryGetValue(stop, out var subscription))
+			if (subscriptions.TryGetValue(stop, out var existing))
 			{
-				subscriptions[stop] = (subscription.Count + 1, subscription.Proxy);
+				existing.Count++;
 				return;
 			}
 
 			stop.Parent = this;
-			var proxy = new WeakNotifyPropertyChangedProxy();
 			_stopChangedHandler ??= OnGradientStopPropertyChanged;
-			proxy.Subscribe(stop, _stopChangedHandler);
-			subscriptions[stop] = (1, proxy);
+			subscriptions[stop] = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
 		}
 
 		void UnsubscribeFromGradientStop(GradientStop stop)
@@ -191,20 +189,20 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var subscriptions = _stopSubscriptions;
-			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var subscription))
+			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var proxy))
 			{
 				return;
 			}
 
-			if (subscription.Count > 1)
+			if (proxy.Count > 1)
 			{
-				subscriptions[stop] = (subscription.Count - 1, subscription.Proxy);
+				proxy.Count--;
 				return;
 			}
 
 			subscriptions.Remove(stop);
 			stop.Parent = null;
-			subscription.Proxy.Unsubscribe();
+			proxy.Unsubscribe();
 		}
 
 		void UnsubscribeFromAllGradientStops()
@@ -218,7 +216,7 @@ namespace Microsoft.Maui.Controls
 			foreach (var subscription in subscriptions)
 			{
 				subscription.Key.Parent = null;
-				subscription.Value.Proxy.Unsubscribe();
+				subscription.Value.Unsubscribe();
 			}
 
 			subscriptions.Clear();

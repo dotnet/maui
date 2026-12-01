@@ -95,6 +95,21 @@ public static class BindingCodeWriter
 	}
 
 	/// <summary>
+	/// Determines whether the generated binding method declares <c>UnsafeAccessor</c> methods to reach non-public members.
+	/// </summary>
+	public static bool RequiresUnsafeAccessors(BindingInvocationDescription binding)
+	{
+		if (!binding.NullableContextEnabled)
+		{
+			binding = new ReferenceTypesConditionalAccessTransformer().Transform(binding);
+		}
+
+		using var builder = new BindingInterceptorCodeBuilder();
+		builder.AppendBindingFactoryMethod(binding, "RequiresUnsafeAccessors");
+		return builder.HasUnsafeAccessors;
+	}
+
+	/// <summary>
 	/// Writes the <c>listenerCount</c> and <c>subscriber</c> arguments of the typed binding constructor.
 	/// </summary>
 	/// <remarks>
@@ -248,6 +263,11 @@ public static class BindingCodeWriter
 		private StringWriter _stringWriter;
 		private IndentedTextWriter _indentedTextWriter;
 
+		/// <summary>
+		/// Whether any <c>UnsafeAccessor</c> declaration was written.
+		/// </summary>
+		public bool HasUnsafeAccessors { get; private set; }
+
 		public override string ToString()
 		{
 			_indentedTextWriter.Flush();
@@ -284,6 +304,20 @@ public static class BindingCodeWriter
 
 			AppendLine('{');
 			Indent();
+
+			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
+			if (unsafeBody)
+			{
+				AppendLines("""
+					// SAFETY: Every member in the path that requires an unsafe context is inside an unsafe(...) expression
+					// in the caller's getter lambda (BSG0012 enforces this), so the caller accepted the obligations of
+					// reading and writing those members whenever the binding is applied, the source changes or the target
+					// pushes a value back.
+					unsafe
+					{
+					""");
+				Indent();
+			}
 
 			// Initialize setter
 			AppendLines($$"""
@@ -347,6 +381,12 @@ public static class BindingCodeWriter
 			}
 
 			AppendUnsafeAccessors(binding, subscriberPrefixLength);
+
+			if (unsafeBody)
+			{
+				Unindent();
+				AppendLine('}');
+			}
 
 			Unindent();
 			AppendLine('}');
@@ -541,7 +581,7 @@ public static class BindingCodeWriter
 					if (needsGetter || isWritable)
 					{
 						AppendBlankLine();
-						AppendUnsafeFieldAccessor(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafeFieldAccessor(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 				}
 				else if (member.Kind == AccessorKind.Property)
@@ -549,14 +589,14 @@ public static class BindingCodeWriter
 					if (!member.IsGetterAccessible && needsGetter)
 					{
 						AppendBlankLine();
-						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertyGetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 
 					if (!member.IsSetterAccessible && isLastPart && isWritable)
 					{
 						// We only need the unsafe setter if the item is the very last part of the path
 						AppendBlankLine();
-						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertySetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 				}
 				else
@@ -566,23 +606,65 @@ public static class BindingCodeWriter
 			}
 		}
 
-		private void AppendUnsafeFieldAccessor(string fieldName, string memberType, string containingType)
-			=> AppendLines($$"""
+		private void AppendUnsafeFieldAccessor(UnsafeAccessorDeclarationMode mode, string fieldName, string memberType, string containingType)
+		{
+			AppendUnsafeAccessorSafetyComment(mode);
+			AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "{{fieldName}}")]
-				static extern ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);
+				static {{GetExternModifiers(mode)}} ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);
 				""");
+		}
 
-		private void AppendUnsafePropertyGetAccessors(string propertyName, string memberType, string containingType)
-			=> AppendLines($$"""
+		private void AppendUnsafePropertyGetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType)
+		{
+			AppendUnsafeAccessorSafetyComment(mode);
+			AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_{{propertyName}}")]
-				static extern {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);
+				static {{GetExternModifiers(mode)}} {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);
 				""");
+		}
 
-		private void AppendUnsafePropertySetAccessors(string propertyName, string memberType, string containingType)
-			=> AppendLines($$"""
+		private void AppendUnsafePropertySetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType)
+		{
+			AppendUnsafeAccessorSafetyComment(mode);
+			AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_{{propertyName}}")]
-				static extern void {{CreateUnsafePropertyAccessorSetMethodName(propertyName)}}({{containingType}} source, {{memberType}} value);
+				static {{GetExternModifiers(mode)}} void {{CreateUnsafePropertyAccessorSetMethodName(propertyName)}}({{containingType}} source, {{memberType}} value);
 				""");
+		}
+
+		private void AppendUnsafeAccessorSafetyComment(UnsafeAccessorDeclarationMode mode)
+		{
+			HasUnsafeAccessors = true;
+
+			if (mode == UnsafeAccessorDeclarationMode.Safe)
+			{
+				// The updated memory safety rules require extern members to be marked safe or unsafe.
+				AppendLines("""
+					// SAFETY: The signature is derived from the member's symbol. The runtime binds the accessor only to an
+					// instance member with exactly this name and signature on the reference type passed in, and throws
+					// otherwise, so a returned ref always points into a live object. Bindings whose setter would write to a
+					// read-only field, or to a value nested in one, are not writable, so such a ref is only read.
+					// Members that require an unsafe context are rejected (BSG0012), so no caller obligation is bypassed.
+					""");
+			}
+			else if (mode == UnsafeAccessorDeclarationMode.Unsafe)
+			{
+				AppendLines("""
+					// The accessor is marked unsafe because it may reach a member that requires an unsafe context. It is
+					// only called from this unsafe block, whose obligations the caller accepted with unsafe(...).
+					""");
+			}
+		}
+
+		private static string GetExternModifiers(UnsafeAccessorDeclarationMode mode)
+			=> mode switch
+			{
+				UnsafeAccessorDeclarationMode.Legacy => "extern",
+				UnsafeAccessorDeclarationMode.Safe => "safe extern",
+				UnsafeAccessorDeclarationMode.Unsafe => "unsafe extern",
+				_ => throw new ArgumentOutOfRangeException(nameof(mode)),
+			};
 
 		public void Dispose()
 		{
