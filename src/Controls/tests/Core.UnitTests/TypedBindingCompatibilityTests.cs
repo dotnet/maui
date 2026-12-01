@@ -1039,6 +1039,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory, MemberData(nameof(Shapes))]
+		public void BindingAddedBeforeSharedHandlerStartsCanReceiveCurrentNotification(Shape shape)
+		{
+			VerifyBindingAddedByEarlierHandler(shape, expectedGets: 2);
+			using var _ = DisableHandlerSharing();
+			VerifyBindingAddedByEarlierHandler(shape, expectedGets: 1);
+		}
+
+		static void VerifyBindingAddedByEarlierHandler(Shape shape, int expectedGets)
+		{
+			var vm = new Node { Name = "before" };
+			MockBindable? added = null;
+			var addedGets = 0;
+			var add = false;
+			var first = Bind(NodeName(shape, () =>
+			{
+				if (!add)
+					return;
+
+				add = false;
+				added = Bind(NodeName(shape, () => addedGets++), vm);
+			}), vm);
+			var second = Bind(NodeName(shape), vm);
+
+			add = true;
+			vm.Name = "after";
+			Assert.NotNull(added);
+			Assert.Equal((expectedGets, "after"), (addedGets, added.GetValue(TextProperty)));
+
+			vm.Name = "again";
+			Assert.Equal((expectedGets + 1, "again"), (addedGets, added.GetValue(TextProperty)));
+			Assert.All(new[] { first, second }, target => Assert.Equal("again", target.GetValue(TextProperty)));
+		}
+
+		[Theory, MemberData(nameof(Shapes))]
 		public void RemovedSharedHandlerIgnoresSnapshotAfterRegistrationIsReused(Shape shape)
 		{
 			foreach (var reuseSameSource in new[] { false, true })

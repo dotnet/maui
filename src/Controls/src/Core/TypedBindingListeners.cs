@@ -636,7 +636,8 @@ namespace Microsoft.Maui.Controls.Internals
 		/// </para>
 		/// <para>
 		/// The listeners are notified in the order in which they joined, at the position of the shared handler in the handlers
-		/// of the object. A notification reaches the listeners that were in the subscription when it started, unless they left.
+		/// of the object. A notification reaches the listeners that were in the subscription when the shared handler started,
+		/// unless they left. A listener added by an earlier event handler can receive that same notification.
 		/// Listeners are added by the thread that registered the handler, and removed by any thread.
 		/// </para>
 		/// </remarks>
