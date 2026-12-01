@@ -407,6 +407,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task BulkIndexlessReplaceChecksOverlappingCandidatesInLinearTime() => DispatcherTest.Run(async () =>
+		{
+			const int size = 1_000;
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection();
+			source.InsertRange(0, Enumerable.Repeat(1, size * 2).Append(2).Concat(Enumerable.Repeat(1, size * 2)).ToArray());
+			var previous = Enumerable.Repeat(1, size).Append(2).Concat(Enumerable.Repeat(1, size)).ToArray();
+			var replacement = (int[])previous.Clone();
+			replacement[size] = 3;
+			var oldPayload = new CountingPayload(previous);
+			var newPayload = new CountingPayload(replacement);
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var events = new List<NotifyCollectionChangedEventArgs>();
+			collection.CollectionChanged += (_, args) => events.Add(args);
+
+			await Task.Run(() => source.ReplaceRange(size, previous.Length, replacement.Length, indexless: true,
+				replacement: replacement, oldPayload: oldPayload, newPayload: newPayload));
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				var change = Assert.Single(events);
+				Assert.Equal(NotifyCollectionChangedAction.Replace, change.Action);
+				Assert.Equal(size, change.NewStartingIndex);
+				Assert.InRange(oldPayload.Reads + newPayload.Reads, 1, 16 * replacement.Length);
+				Assert.Equal(source, collection.Cast<int>());
+			});
+		});
+
 		sealed class CountingPayload(int[] items) : ArrayList(items)
 		{
 			public int Reads { get; private set; }
@@ -544,7 +573,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
 			}
 
-			public void ReplaceRange(int index, int oldCount, int newCount, bool indexless = false, int[] replacement = null)
+			public void ReplaceRange(int index, int oldCount, int newCount, bool indexless = false, int[] replacement = null,
+				IList oldPayload = null, IList newPayload = null)
 			{
 				var oldItems = new List<int>();
 				var newItems = new List<int>();
@@ -561,7 +591,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
-					NotifyCollectionChangedAction.Replace, newItems, oldItems, indexless ? -1 : index));
+					NotifyCollectionChangedAction.Replace, newPayload ?? newItems, oldPayload ?? oldItems, indexless ? -1 : index));
 			}
 		}
 

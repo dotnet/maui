@@ -229,17 +229,8 @@ namespace Microsoft.Maui.Controls
 			while (end >= 0 && SameItem(this[end], items[end]))
 				end--;
 
-			int index = -1;
-			for (int start = Math.Max(0, end - length + 1); start <= lastStart; start++)
-			{
-				if (MatchesAt(this, start, change.OldItems) && MatchesAt(items, start, change.NewItems))
-				{
-					if (index >= 0)
-						return null;
-					index = start;
-				}
-			}
-
+			var index = FindUniqueMatch(new MatchSequence(this, items), new MatchSequence(change.OldItems, change.NewItems),
+				Math.Max(0, end - length + 1), lastStart);
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
 		}
 
@@ -254,11 +245,11 @@ namespace Microsoft.Maui.Controls
 			while (firstStart > 0 && SameItem(this[firstStart - 1], items[firstStart - 1 + count]))
 				firstStart--;
 
-			var index = FindUniqueMatch(items, added, firstStart, lastStart);
+			var index = FindUniqueMatch(new MatchSequence(items), new MatchSequence(added), firstStart, lastStart);
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
 		}
 
-		static int FindUniqueMatch(IList items, IList expected, int firstStart, int lastStart)
+		static int FindUniqueMatch(MatchSequence items, MatchSequence expected, int firstStart, int lastStart)
 		{
 			if (firstStart > lastStart)
 				return -1;
@@ -292,9 +283,9 @@ namespace Microsoft.Maui.Controls
 			return index;
 		}
 
-		static int MatchNext(IList expected, int[] prefixes, int matched, object item)
+		static int MatchNext(MatchSequence expected, int[] prefixes, int matched, (object First, object Second) item)
 		{
-			while (!SameItem(expected[matched], item))
+			while (!expected.Matches(matched, item))
 			{
 				if (matched == 0)
 					return 0;
@@ -315,15 +306,29 @@ namespace Microsoft.Maui.Controls
 		static bool SameItem(object previous, object current) =>
 			ReferenceEquals(previous, current) || (previous is ValueType && Equals(previous, current));
 
-		static bool MatchesAt(IList items, int start, IList expected)
+		static bool MatchesAt(MatchSequence items, int start, MatchSequence expected)
 		{
 			for (int i = 0; i < expected.Count; i++)
 			{
-				if (!SameItem(expected[i], items[start + i]))
+				if (!expected.Matches(i, items[start + i]))
 					return false;
 			}
 
 			return true;
+		}
+
+		// A replacement matches only when both payloads match at the same candidate offset.
+		readonly struct MatchSequence(IList first, IList second = null)
+		{
+			readonly IList _first = first;
+			readonly IList _second = second;
+
+			public int Count => _first.Count;
+
+			public (object First, object Second) this[int index] => (_first[index], _second?[index]);
+
+			public bool Matches(int index, (object First, object Second) item) =>
+				SameItem(_first[index], item.First) && (_second == null || SameItem(_second[index], item.Second));
 		}
 
 		internal void Dispose()
