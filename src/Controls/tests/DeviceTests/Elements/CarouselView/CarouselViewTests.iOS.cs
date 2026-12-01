@@ -246,8 +246,10 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await AssertSelection(targetIndex, 0, 7, 2, 1);
 					// The new target is an intermediate page of the previous request.
-					carousel.ScrollTo(items[4], position: ScrollToPosition.Center, animate: true);
-					await AssertSelection(0, 1);
+					carousel.ScrollTo(items[4], position: alignment, animate: true);
+					controller.SetPosition(3);
+					// The native animation can now pass page 2 on its way back to page 1.
+					await AssertSelection(0, 1, 2);
 				}
 
 				async Task AssertSelection(int originIndex, int destinationIndex, params int[] intermediatePositions)
@@ -260,7 +262,10 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						// Force the exact-page callbacks without relying on animation frame timing.
 						foreach (var position in intermediatePositions)
+						{
+							Assert.True(controller.ShouldSuppressLoopScrollToPosition(position));
 							controller.SetPosition(position);
+						}
 					}
 
 					using var indexPath = Foundation.NSIndexPath.FromItemSection(destinationIndex + 1, 0);
