@@ -358,6 +358,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements()
+	{
+		var child = new BoxView();
+		var parent = new Border { Content = child };
+		SemanticProperties.SetDescription(parent, "Chart");
+		var childHandler = await CreateHandlerAsync<NativeAccessibilityContainerHandler>(child);
+		var parentHandler = await CreateHandlerAsync<BorderHandler>(parent);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(childHandler, child.Handler);
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.Empty(childHandler.PlatformView.Subviews);
+			Assert.False(parentHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class NativeAccessibilityContainerHandler : ViewHandler<IView, UIView>
+	{
+		public NativeAccessibilityContainerHandler() : base(ViewMapper)
+		{
+		}
+
+		protected override UIView CreatePlatformView()
+		{
+			var view = new UIView();
+			using var key = new Foundation.NSString("accessibilityElements");
+			using var elements = Foundation.NSArray.FromNSObjects(new UIAccessibilityElement(view)
+			{
+				AccessibilityLabel = "Chart segment",
+				IsAccessibilityElement = true,
+			});
+			view.SetValueForKey(elements, key);
+			return view;
+		}
+	}
+
+	[Fact]
 	public async Task AccessibilityActivateUsesNativeActivationPoint()
 	{
 		var tap = new TapGestureRecognizer();

@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Foundation;
+using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -20,6 +22,8 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
 		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
+		static readonly Selector s_accessibilityElementsSelector = new("accessibilityElements");
+		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		const int MaxAccessibleSubviewDepth = 32;
 		[ThreadStatic]
 		static VisibilityRefreshBatch? s_visibilityRefreshBatch;
@@ -412,7 +416,9 @@ namespace Microsoft.Maui.Platform
 					return true;
 			}
 
-			return false;
+			// UIKit's informal container API also exposes virtual elements with no corresponding UIView.
+			return platformView.RespondsToSelector(s_accessibilityElementsSelector)
+				&& platformView.ValueForKey(s_accessibilityElementsKey) is NSArray { Count: > 0 };
 		}
 
 		sealed class ContentRoleDefault(bool value)
