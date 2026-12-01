@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <TargetFrameworks>$(_MauiDotNetTfm)</TargetFrameworks>
     <AssemblyName>GraphicsTester.Portable</AssemblyName>
     <RootNamespace>GraphicsTester</RootNamespace>
