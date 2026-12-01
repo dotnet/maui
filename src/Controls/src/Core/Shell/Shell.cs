@@ -122,15 +122,12 @@ namespace Microsoft.Maui.Controls
 		/// Controls the <see cref = "Shell" /> search functionality.
 		/// </summary>
 		/// <remarks>
-		/// On Android, the property's <see cref="BindableProperty.ReturnType"/> is <see cref="ISearchHandlerController"/>
-		/// to allow unused search views to be trimmed. Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
+		/// The property's <see cref="BindableProperty.ReturnType"/> is <see cref="ISearchHandlerController"/> so that
+		/// platform search views can be trimmed from apps that never create a <see cref="SearchHandler"/>.
+		/// Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
 		/// </remarks>
 		public static readonly BindableProperty SearchHandlerProperty =
-#if ANDROID
 			BindableProperty.CreateAttached("SearchHandler", typeof(ISearchHandlerController), typeof(Shell), null, BindingMode.OneTime,
-#else
-			BindableProperty.CreateAttached("SearchHandler", typeof(SearchHandler), typeof(Shell), null, BindingMode.OneTime,
-#endif
 				validateValue: static (bindable, value) => value is null or SearchHandler,
 				propertyChanged: OnSearchHandlerPropertyChanged);
 
