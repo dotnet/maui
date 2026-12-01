@@ -447,6 +447,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task GroupedIndexlessEmptyGroupInsertionKeepsViewport()
+		{
+			var empty = new ObservableCollection<string>();
+			var populated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(empty, empty, populated);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			view.AnchorMode = ScrollAnchorMode.None;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				view.ScrollTo(40, groupIndex: 2, position: ScrollToPosition.Start, animate: false);
+				Layout(recyclerView);
+				Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+
+				using var observer = new RecordingObserver(recyclerView, adapter.ItemsSource, 1, recordItems: false);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.InsertWithoutIndex(0, empty);
+					Assert.Equal(new[] { "reset|count=100" }, observer.Events);
+					Assert.Equal(100, adapter.ItemCount);
+					Layout(recyclerView);
+					Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public Task QueuedChildResetPreservesFollowingSiblingInsertion()
 		{
 			var first = new ObservableCollection<string> { "a" };
