@@ -172,6 +172,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task UpdatingAccessibleButtonTextDoesNotRemapAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		SemanticProperties.SetDescription(button, "First");
+		var view = new ContentView { Content = new Grid { button } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(button, "Second");
+			Assert.Equal("Second", Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView).AccessibilityLabel);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	[Fact]
 	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
 	{
 		var button = new Button { Text = "Action" };

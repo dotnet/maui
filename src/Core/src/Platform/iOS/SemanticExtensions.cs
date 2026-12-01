@@ -384,6 +384,14 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
+		internal static bool IsAccessibleLeaf(IViewHandler handler, UIView view) =>
+			view.IsAccessibilityElement && IsAccessibleBranch(view)
+				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
+					|| IsAccessibleBranch(container));
+
+		static bool IsAccessibleBranch(UIView view) =>
+			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
+
 		static bool HasAccessibleSubview(UIView platformView, int depth)
 		{
 			if (depth >= MaxAccessibleSubviewDepth || platformView.AccessibilityElementsHidden)
