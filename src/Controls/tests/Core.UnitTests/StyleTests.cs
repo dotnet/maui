@@ -1160,6 +1160,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingClassBaseWithSetterOnlyStylePreservesExplicitTriggerPrecedence()
+		{
+			var explicitEnter = new CountingTriggerAction();
+			var explicitExit = new CountingTriggerAction();
+			var explicitTrigger = CreateTrigger(Colors.Green);
+			explicitTrigger.EnterActions.Add(explicitEnter);
+			explicitTrigger.ExitActions.Add(explicitExit);
+			var label = new Label
+			{
+				Style = new Style(typeof(Label)) { Triggers = { explicitTrigger } }
+			};
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "warning", Triggers = { CreateTrigger(Colors.Red) } }
+				}
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Green, label.TextColor);
+			var enterCount = explicitEnter.InvokeCount;
+			var exitCount = explicitExit.InvokeCount;
+
+			var newBase = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			parent.Resources["base"] = newBase;
+
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(enterCount, explicitEnter.InvokeCount);
+			Assert.Equal(exitCount, explicitExit.InvokeCount);
+			label.Style = null;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			static Trigger CreateTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		[Fact]
 		public void ClassStyleWithBaseResourceRunsBaseTriggerActionsOnce()
 		{
 			var enterAction = new CountingTriggerAction();

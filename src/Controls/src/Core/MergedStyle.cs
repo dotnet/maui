@@ -155,13 +155,22 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
-		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase)
+		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
 		{
 			var classStyles = ClassStyles;
 			if (classStyles is null || classStyles.Count < 2 || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
 				return false;
 
-			// Class layers share specificity, so rebuild them in their original order.
+			if (newBase?.MayAttachTriggers() != true)
+			{
+				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
+				foreach (var classStyle in classStyles)
+					classStyle.UnApplyClassSetters(Target, owner, oldBase);
+				foreach (var classStyle in classStyles)
+					classStyle.ApplyClassSetters(Target, owner, newBase);
+				return true;
+			}
+
 			foreach (var classStyle in classStyles)
 				classStyle.UnApply(Target, owner, oldBase);
 			foreach (var classStyle in classStyles)

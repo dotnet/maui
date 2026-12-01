@@ -377,7 +377,7 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			if (GetMergedStyle(bindable)?.TryRefreshComposedClassStyles(this, oldValue) == true)
+			if (GetMergedStyle(bindable)?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
 				return;
 
 			UnApplyCore(bindable, oldValue);
@@ -475,6 +475,53 @@ namespace Microsoft.Maui.Controls
 
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
+
+		internal bool MayAttachTriggers()
+			=> _triggers is { Count: > 0 }
+				|| (LazyInitialization is not null && !Volatile.Read(ref _isInitialized))
+				|| BaseResourceKey is not null
+				|| BasedOn?.MayAttachTriggers() == true;
+
+		internal void UnApplyClassSetters(BindableObject target, Style owner, Style oldBase)
+		{
+			lock (_targets)
+			{
+				if (!_targets.TryGetValue(target, out _))
+					return;
+			}
+			if (!specificities.TryGetValue(target, out var specificity))
+				return;
+
+			foreach (var setter in Setters)
+				setter.UnApply(target, (SetterSpecificity)specificity);
+
+			if (this == owner)
+				((IStyle)oldBase)?.UnApply(target);
+			else
+				(BasedOn ?? GetBasedOnResource(target))?.UnApplyClassSetters(target, owner, oldBase);
+		}
+
+		internal void ApplyClassSetters(BindableObject target, Style owner, Style newBase)
+		{
+			lock (_targets)
+			{
+				if (!_targets.TryGetValue(target, out _))
+					return;
+			}
+			if (!specificities.TryGetValue(target, out var specificity))
+				return;
+
+			if (this == owner)
+			{
+				((IStyle)newBase)?.UnApply(target);
+				((IStyle)newBase)?.Apply(target, ((SetterSpecificity)specificity).AsBaseStyle());
+			}
+			else
+				(BasedOn ?? GetBasedOnResource(target))?.ApplyClassSetters(target, owner, newBase);
+
+			foreach (var setter in Setters)
+				setter.Apply(target, (SetterSpecificity)specificity);
+		}
 
 		bool ValidateBasedOn(Style value)
 			=> value is null || value.TargetType.IsAssignableFrom(TargetType);
