@@ -1,9 +1,120 @@
+using System.Runtime.InteropServices;
+
 namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "AOT")]
 public class AOTTemplateTest : BaseTemplateTests
 {
 	public AOTTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
+
+	[Fact]
+	public void WindowsNativeAotCollectionViewStartsAndRendersTemplatedSources()
+	{
+		if (!TestEnvironment.IsWindows)
+			return;
+
+		SetTestIdentifier();
+		const string framework = $"{DotNetCurrent}-windows10.0.19041.0";
+		var runtimeIdentifier = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
+		var projectDir = TestDirectory;
+		var projectName = Path.GetFileName(projectDir);
+		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
+		var publishDir = Path.Combine(projectDir, "obj", "smoke-publish");
+
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, output: _output),
+			"Unable to create the NativeAOT CollectionView smoke app.");
+
+		FileUtilities.ReplaceInFile(projectFile, "<WindowsPackageType>None</WindowsPackageType>", """
+			<WindowsPackageType>None</WindowsPackageType>
+			<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+			""");
+
+		var appFile = Path.Combine(projectDir, "App.xaml.cs");
+		var appSource = File.ReadAllText(appFile);
+		const string templateWindow = "new Window(new AppShell())";
+		Assert.Contains(templateWindow, appSource, StringComparison.Ordinal);
+		File.WriteAllText(appFile, appSource.Replace(templateWindow, "new Window(new CollectionViewSmokePage())", StringComparison.Ordinal) + Environment.NewLine + CollectionViewSmokePageSource);
+
+		var properties = PrepareNativeAotBuildPropsWindows(runtimeIdentifier);
+		properties.Add($"PublishDir=\"{publishDir}\"");
+		properties.Add("UseWindowsCollectionView2Handler=true");
+		Assert.True(DotnetInternal.Publish(projectFile, "Release", framework: framework, properties: properties,
+			runtimeIdentifier: runtimeIdentifier, output: _output), "NativeAOT CollectionView smoke app failed to publish.");
+
+		var executable = Path.Combine(publishDir, $"{projectName}.exe");
+		Assert.True(File.Exists(executable), $"Published executable not found: {executable}");
+		var output = ToolRunner.Run(executable, "", out var exitCode, workingDirectory: publishDir, timeoutInSeconds: 60, output: _output);
+		var progressFile = Path.Combine(publishDir, "collectionview-smoke.txt");
+		var progress = File.Exists(progressFile) ? File.ReadAllText(progressFile) : "(no progress recorded)";
+		Assert.True(exitCode == 0 && progress.TrimEnd().EndsWith("PASS", StringComparison.Ordinal),
+			$"NativeAOT smoke app did not complete successfully (exit code {exitCode}).{Environment.NewLine}{progress}{Environment.NewLine}{output}");
+	}
+
+	const string CollectionViewSmokePageSource = """
+
+		sealed class CollectionViewSmokePage : ContentPage
+		{
+			const string ProgressFile = "collectionview-smoke.txt";
+			readonly System.Collections.Generic.HashSet<string> _rendered = new();
+
+			public CollectionViewSmokePage()
+			{
+				if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+					throw new InvalidOperationException("The smoke app must run as NativeAOT.");
+
+				File.WriteAllText(ProgressFile, "Opening an empty CollectionView" + Environment.NewLine);
+				var empty = new CollectionView();
+				empty.Loaded += (_, _) => Dispatcher.Dispatch(ShowTemplatedCollections);
+				Content = empty;
+			}
+
+			void ShowTemplatedCollections()
+			{
+				File.AppendAllText(ProgressFile, "Empty CollectionView loaded" + Environment.NewLine);
+				var layout = new Grid();
+				AddCollection(0, "list", new[] { "List item" });
+				AddCollection(1, "observable", new System.Collections.ObjectModel.ObservableCollection<string> { "Observable item" });
+				AddCollection(2, "enumerable", Enumerate());
+				AddCollection(3, "grouped", new[] { new[] { "Grouped item" } }, grouped: true);
+				Content = layout;
+
+				void AddCollection(int row, string name, System.Collections.IEnumerable source, bool grouped = false)
+				{
+					layout.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+					layout.Add(new CollectionView
+					{
+						ItemsSource = source,
+						IsGrouped = grouped,
+						ItemTemplate = new DataTemplate(() =>
+						{
+							var label = new Label { Text = name };
+							label.Loaded += (_, _) =>
+							{
+								if (!_rendered.Add(name))
+									return;
+
+								File.AppendAllText(ProgressFile, $"Rendered {name}" + Environment.NewLine);
+								if (_rendered.Count == 4)
+									Dispatcher.Dispatch(Complete);
+							};
+							return label;
+						})
+					}, 0, row);
+				}
+			}
+
+			static System.Collections.Generic.IEnumerable<string> Enumerate()
+			{
+				yield return "Enumerable item";
+			}
+
+			static void Complete()
+			{
+				File.AppendAllText(ProgressFile, "PASS" + Environment.NewLine);
+				Environment.Exit(0);
+			}
+		}
+		""";
 
 	[Theory]
 	[InlineData("maui", $"{DotNetCurrent}-android", "android-arm64")]
