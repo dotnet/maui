@@ -33,7 +33,6 @@ namespace Microsoft.Maui.Platform
 			_clickListener = new PickerClearButtonClickListener(this);
 			var context = view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
 			_touchSlop = Math.Max(1, ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 0);
-			_view.Touch += OnTouch;
 		}
 
 		internal void Update(IPicker picker)
@@ -66,6 +65,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_visible = visible;
+			if (!visible || !picker.IsEnabled)
+				_trackingTouch = false;
 
 			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
 			{
@@ -104,33 +105,18 @@ namespace Microsoft.Maui.Platform
 			_clearSelection();
 		}
 
-		void OnTouch(object? sender, AView.TouchEventArgs e)
+		bool TryConsumeClearTouch(MotionEvent? motion)
 		{
-			if (_picker is not { IsEnabled: true } picker ||
-				picker is not IPickerClearButton { IsClearButtonVisible: true })
+			if (!_visible || _picker is not { IsEnabled: true } || !_view.Enabled || motion is null)
 			{
 				_trackingTouch = false;
-				return;
-			}
-
-			e.Handled = false;
-			if (!_visible)
-			{
-				_trackingTouch = false;
-				return;
-			}
-
-			var motion = e.Event;
-			if (motion is null)
-			{
-				_trackingTouch = false;
-				return;
+				return false;
 			}
 
 			switch (motion.ActionMasked)
 			{
 				case MotionEventActions.Down:
-					_trackingTouch = _visible && _picker is { IsEnabled: true } && IsInClearTarget(motion);
+					_trackingTouch = IsInClearTarget(motion);
 					if (_trackingTouch)
 					{
 						_touchDownX = motion.GetX();
@@ -145,11 +131,7 @@ namespace Microsoft.Maui.Platform
 					if (_trackingTouch)
 					{
 						_trackingTouch = false;
-						if (!HasExceededTouchSlop(motion) && IsInClearTarget(motion))
-						{
-							e.Handled = true;
-							ClearSelection();
-						}
+						return !HasExceededTouchSlop(motion) && IsInClearTarget(motion);
 					}
 					break;
 				case MotionEventActions.Cancel:
@@ -157,6 +139,25 @@ namespace Microsoft.Maui.Platform
 					_trackingTouch = false;
 					break;
 			}
+			return false;
+		}
+
+		internal bool DispatchClearTouch(MotionEvent? motion)
+		{
+			if (!TryConsumeClearTouch(motion))
+				return false;
+
+			// Let existing touch listeners and the native view reset their DOWN state,
+			// but never give them the UP that could also open the picker.
+			using var cancel = MotionEvent.Obtain(motion!);
+			if (cancel is not null)
+			{
+				cancel.Action = MotionEventActions.Cancel;
+				_view.DispatchTouchEvent(cancel);
+			}
+
+			ClearSelection();
+			return true;
 		}
 
 		bool HasExceededTouchSlop(MotionEvent motion) =>
@@ -178,7 +179,6 @@ namespace Microsoft.Maui.Platform
 
 		public void Dispose()
 		{
-			_view.Touch -= OnTouch;
 			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
 			{
 				button.SetOnClickListener(null);

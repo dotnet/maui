@@ -63,15 +63,17 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			platformView.Picker,
 			ClearSelection,
 			() => UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible)));
+		platformView.Picker.ClearButtonManager = _clearButtonManager;
 	}
 
 	protected override void DisconnectHandler(MauiMaterialPickerTextInputLayout platformView)
 	{
 		platformView.Picker.Click -= OnClick;
-		_menuPopup?.Dispose();
-		_menuPopup = null;
+		platformView.Picker.ClearButtonManager = null;
 		_clearButtonManager?.Dispose();
 		_clearButtonManager = null;
+		_menuPopup?.Dispose();
+		_menuPopup = null;
 
 		if (_dialog is not null)
 		{
