@@ -234,9 +234,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			InitialPositionSet = false;
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
-			_scrollDebounce?.Cancel();
-			_scrollDebounce?.Dispose();
-			_scrollDebounce = null;
+			CancelPositionDebounce();
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			// Remove the block-based observer using the stored token (RemoveObserver(this,...) does not remove block observers).
@@ -655,6 +653,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 
 			// A valid new item request supersedes a pending Position/CurrentItem scroll.
+			CancelPositionDebounce();
 			_gotoPosition = -1;
 			if (args.IsAnimated)
 			{
@@ -768,6 +767,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			UpdateVisualStates();
 		}
 
+		void CancelPositionDebounce()
+		{
+			_scrollDebounce?.Cancel();
+			_scrollDebounce?.Dispose();
+			_scrollDebounce = null;
+		}
+
 		internal async void UpdateFromPosition()
 		{
 			if (!InitialPositionSet)
@@ -791,11 +797,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))
 			{
-				var old = _scrollDebounce;
+				CancelPositionDebounce();
 				_scrollDebounce = new CancellationTokenSource();
-				// Cancel any pending position update to prevent race conditions
-				old?.Cancel();
-				old?.Dispose();
 				var token = _scrollDebounce.Token;
 
 				try
@@ -808,7 +811,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						MainThread.BeginInvokeOnMainThread(() =>
 						{
 							// Re-validate state after the delay to avoid operating on stale or disposed views
-							if (!InitialPositionSet)
+							if (token.IsCancellationRequested || !InitialPositionSet)
 							{
 								return;
 							}
@@ -1044,9 +1047,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					NSNotificationCenter.DefaultCenter.RemoveObserver(_orientationObserver);
 					_orientationObserver = null;
 				}
-				_scrollDebounce?.Cancel();
-				_scrollDebounce?.Dispose();
-				_scrollDebounce = null;
+				CancelPositionDebounce();
 			}
 
 			base.Dispose(disposing);

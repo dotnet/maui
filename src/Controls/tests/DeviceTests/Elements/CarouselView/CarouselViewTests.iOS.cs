@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -277,6 +278,49 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(items[originIndex], itemChange.PreviousItem);
 					Assert.Same(destination, itemChange.CurrentItem);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task ScrollToItemWithLoopSupersedesPendingPosition()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			SetupBuilder();
+			var items = Enumerable.Range(0, 17).Select(_ => new object()).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				Position = 8,
+				WidthRequest = 300,
+				HeightRequest = 100,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				using var startPath = Foundation.NSIndexPath.FromItemSection(9, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 8 && ReferenceEquals(carousel.CurrentItem, items[8]) &&
+					controller.CollectionView.CellForItem(startPath) is TemplatedCell2);
+				await WaitForQueuedInitialPositionPasses();
+
+				var itemChanges = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args.CurrentItem);
+				carousel.Position = 16;
+				carousel.ScrollTo(items[0], position: ScrollToPosition.Center, animate: true);
+
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					controller.CollectionView.CellForItem(targetPath) is TemplatedCell2 cell &&
+					Array.IndexOf(controller.CollectionView.VisibleCells, cell) >= 0);
+				await Task.Delay(500);
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(items[0], Assert.Single(itemChanges));
 			});
 		}
 
