@@ -350,6 +350,9 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
 				{
+					if (property.CoerceValueAfterPropertyChanging && property.CoerceValue is { } coerceValue)
+						newValue = coerceValue(this, newValue);
+
 					context.Values.SetValue(SetterSpecificity.Animation, newValue);
 				}
 				else
