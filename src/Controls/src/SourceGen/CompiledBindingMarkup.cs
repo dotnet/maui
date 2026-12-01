@@ -536,6 +536,8 @@ internal struct CompiledBindingMarkup
 
 						if (!CanAccessInferredProperty(indexer, previousPartType))
 							return false;
+						if (_preserveRuntimePathSemantics && HasNearerIndexer(previousPartType, indexer))
+							return false;
 
 						// Use MetadataName because for indexers with [IndexerName("CustomName")], the
 						// Name property is "this[]" but MetadataName is "CustomName" which is what
@@ -636,6 +638,19 @@ internal struct CompiledBindingMarkup
 		}
 
 		return null;
+	}
+
+	static bool HasNearerIndexer(ITypeSymbol receiverType, IPropertySymbol selected)
+	{
+		// BindingExpression and C# both consider nearer declarations, but they consider
+		// different key types applicable. Keep runtime lookup if a nearer indexer may win.
+		for (var type = receiverType; type is not null && !SymbolEqualityComparer.Default.Equals(type, selected.ContainingType); type = type.BaseType)
+		{
+			if (type.GetMembers().OfType<IPropertySymbol>().Any(property => property.IsIndexer))
+				return true;
+		}
+
+		return false;
 	}
 
 	bool CanUseInferredReceiver(ITypeSymbol receiverType, List<IPathPart> parts)

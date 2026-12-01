@@ -276,6 +276,25 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Fact]
+	public void PropertyElementReferencePreservesDerivedIndexerPriority()
+	{
+		var generated = Generate("""
+<VerticalStackLayout>
+	<local:DerivedKeys x:Name="keys" />
+	<Entry>
+		<Entry.Text>
+			<Binding Path="[123]" Mode="TwoWay">
+				<Binding.Source><x:Reference Name="keys" /></Binding.Source>
+			</Binding>
+		</Entry.Text>
+	</Entry>
+</VerticalStackLayout>
+""");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
 		var generated = Generate("""
@@ -608,6 +627,16 @@ public class ByteAndObjectKeys : Label
 	public string this[byte key] { get => "Byte"; set { } }
 	public string this[string key] { get => "String"; set { } }
 	public int this[object key] { get => 0; set { } }
+}
+
+public class BaseKeys : Label
+{
+	public string this[int key] { get => "Integer"; set { } }
+}
+
+public class DerivedKeys : BaseKeys
+{
+	public string this[string key] { get => "String"; set { } }
 }
 
 public struct Coordinates
