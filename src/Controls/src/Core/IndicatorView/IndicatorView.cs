@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Handlers;
 
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
@@ -20,6 +21,7 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[ContentProperty(nameof(IndicatorLayout))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+	[ElementHandler(typeof(IndicatorViewHandler))]
 	public partial class IndicatorView : TemplatedView, ITemplatedIndicatorView
 	{
 		const int DefaultPadding = 4;
@@ -40,7 +42,12 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IndicatorTemplate"/>.</summary>
 		public static readonly BindableProperty IndicatorTemplateProperty = BindableProperty.Create(nameof(IndicatorTemplate), typeof(DataTemplate), typeof(IndicatorView), default(DataTemplate), propertyChanging: (bindable, oldValue, newValue)
-			=> UpdateIndicatorLayout((IndicatorView)bindable, newValue));
+			=> UpdateIndicatorLayout((IndicatorView)bindable, newValue), propertyChanged: (bindable, oldValue, newValue) =>
+			{
+				var indicatorView = (IndicatorView)bindable;
+				indicatorView.Handler?.UpdateValue(nameof(ITemplatedIndicatorView.IndicatorsLayoutOverride));
+				indicatorView.InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			});
 
 		/// <summary>Bindable property for <see cref="HideSingle"/>.</summary>
 		public static readonly BindableProperty HideSingleProperty = BindableProperty.Create(nameof(HideSingle), typeof(bool), typeof(IndicatorView), BooleanBoxes.TrueBox);
@@ -146,6 +153,7 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// When set, this allows full customization of indicator appearance. When <see langword="null"/>,
 		/// indicators are rendered using <see cref="IndicatorsShape"/>, <see cref="IndicatorSize"/>, and color properties.
+		/// Changing this property updates the displayed indicators, including when a template is assigned after the view is displayed.
 		/// </remarks>
 		public DataTemplate IndicatorTemplate
 		{
@@ -232,13 +240,14 @@ namespace Microsoft.Maui.Controls
 
 		static void UpdateIndicatorLayout(IndicatorView indicatorView, object newValue)
 		{
+			(indicatorView.IndicatorLayout as IndicatorStackLayout)?.Remove();
+
 			if (newValue != null)
 			{
 				indicatorView.IndicatorLayout = new IndicatorStackLayout(indicatorView) { Spacing = DefaultPadding };
 			}
 			else if (indicatorView.IndicatorLayout is not null)
 			{
-				(indicatorView.IndicatorLayout as IndicatorStackLayout)?.Remove();
 				indicatorView.IndicatorLayout = null;
 			}
 		}

@@ -7,11 +7,13 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
+	[ElementHandler(typeof(MenuBarItemHandler))]
 	public partial class MenuBarItem : BaseMenuItem, IMenuBarItem
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty =
-			BindableProperty.Create(nameof(Text), typeof(string), typeof(MenuBarItem), null);
+			BindableProperty.Create(nameof(Text), typeof(string), typeof(MenuBarItem), null,
+				propertyChanged: (bindable, oldValue, newValue) => MenuBar.UpdateWindowMenuBar((Element)bindable));
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),

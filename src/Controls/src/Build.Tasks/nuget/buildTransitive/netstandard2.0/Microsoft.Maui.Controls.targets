@@ -1,7 +1,5 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 
-	<UsingTask TaskName="Microsoft.Maui.Controls.Build.Tasks.XamlCTask" AssemblyFile="$(MSBuildThisFileDirectory)Microsoft.Maui.Controls.Build.Tasks.dll" />
-
 	<PropertyGroup>
 		<SynthesizeLinkMetadata>true</SynthesizeLinkMetadata>
 		<EnableDefaultXamlItems Condition="'$(EnableDefaultXamlItems)'==''">True</EnableDefaultXamlItems>
@@ -16,7 +14,7 @@
          registry calls and runtime switch trim away. Set <EnableMauiIncrementalHotReload>false</...> to
          opt out (legacy XAML Hot Reload remains available as a fallback). Resolves to an explicit
          true/false so the value always flows to the source generator and runtime config. -->
-    <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == '' and '$(Configuration)' == 'Debug'">true</EnableMauiIncrementalHotReload>
+    <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == '' and '$(Configuration)' == 'Debug' and '$(MauiEnableHotReload)' != 'false' and '$(Optimize)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'">true</EnableMauiIncrementalHotReload>
     <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == ''">false</EnableMauiIncrementalHotReload>
 
     <!-- XAML Hot Reload mode for IDE communication (Legacy or SourceGen) -->
@@ -43,6 +41,7 @@
 
 	<ItemGroup Condition=" '$(DisableMauiAnalyzers)' != 'true' ">
 		<Analyzer Include="$(MSBuildThisFileDirectory)Microsoft.Maui.Controls.SourceGen.dll" IsImplicitlyDefined="true" />
+		<Analyzer Include="$(MSBuildThisFileDirectory)Microsoft.Maui.Controls.BindingSourceGen.dll" IsImplicitlyDefined="true" />
 	</ItemGroup>
 
 	<!-- Enable interceptor source generators -->
@@ -51,9 +50,6 @@
 		<_MauiHybridWebViewInterceptorsSupport Condition=" '$(_MauiHybridWebViewInterceptorsSupport)' == '' and '$(DisableMauiAnalyzers)' != 'true' ">true</_MauiHybridWebViewInterceptorsSupport>
 		<InterceptorsPreviewNamespaces Condition=" '$(_MauiBindingInterceptorsSupport)' == 'true' or '$(_MauiHybridWebViewInterceptorsSupport)' == 'true' ">$(InterceptorsPreviewNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsPreviewNamespaces>
 	</PropertyGroup>
-	<ItemGroup Condition=" '$(_MauiBindingInterceptorsSupport)' == 'true' ">
-		<Analyzer Include="$(MSBuildThisFileDirectory)Microsoft.Maui.Controls.BindingSourceGen.dll" IsImplicitlyDefined="true" />
-	</ItemGroup>
 	<ItemGroup Condition=" '$(_MauiHybridWebViewInterceptorsSupport)' == 'true' ">
 		<Analyzer Include="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.HybridWebViewSourceGen.dll" IsImplicitlyDefined="true" />
 	</ItemGroup>
@@ -92,6 +88,12 @@
 			Condition="'$(_MauiTargetsImportedAgain)' == 'True'" />
 	</Target>
 
+	<Target Name="_ValidateMauiQueryPropertyAttributeSupport" BeforeTargets="_CheckForInvalidConfigurationAndPlatform">
+		<Error Code="MAUI1004"
+			Text="The MauiQueryPropertyAttributeSupport property is no longer supported. Remove it from your project file; [QueryProperty] attributes are source-generated for partial classes."
+			Condition="'$(MauiQueryPropertyAttributeSupport)' != ''" />
+	</Target>
+
 	<!-- Validate MauiXamlHotReload values (case-insensitive) -->
 	<Target Name="_ValidateMauiXamlHotReload" BeforeTargets="_CheckForInvalidConfigurationAndPlatform">
 		<PropertyGroup>
@@ -128,6 +130,9 @@
 	</Target>
 
   <Target Name="_MauiXamlComputeInflator">
+    <Error Code="MAUI1004"
+           Text="The XamlC inflator was removed in .NET 12. Remove MauiXamlInflator to use SourceGen, or set it to Runtime for runtime XAML loading."
+           Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(MauiXamlInflator)', '(?i)(^|[,;])\s*xamlc\s*([,;]|$)'))" />
   	<ItemGroup>
       <!-- Assign the default inflator (SourceGen) to MauiXaml that don't have any -->
       <!-- there's a roslyn bug that stops parsing value at the first semicolon. replace them all https://github.com/dotnet/roslyn/issues/43970 -->
@@ -136,18 +141,19 @@
 
 	    <_MauiXaml_SG Remove="@(_MauiXaml_SG)" />
 	    <_MauiXaml_RT Remove="@(_MauiXaml_RT)" />
-	    <_MauiXaml_XC Remove="@(_MauiXaml_XC)" />
 	    <_MauiXaml_SG Include="@(MauiXaml)" Condition="$([System.String]::new('%(MauiXaml.Inflator)').ToLowerInvariant().Contains('sourcegen'))" />
 	    <_MauiXaml_RT Include="@(MauiXaml)" Condition="$([System.String]::new('%(MauiXaml.Inflator)').ToLowerInvariant().Contains('runtime'))" />
-	    <_MauiXaml_XC Include="@(MauiXaml)" Condition="$([System.String]::new('%(MauiXaml.Inflator)').ToLowerInvariant().Contains('xamlc'))" />
       <_MauiXaml_AsEmbeddedResource Include="@(_MauiXaml_RT)" />
-      <_MauiXaml_AsEmbeddedResource Include="@(_MauiXaml_XC)" KeepDuplicates="false" />      
 	</ItemGroup>
+
+    <Error Code="MAUI1004"
+           Text="The XamlC inflator was removed in .NET 12. Set Inflator on '%(MauiXaml.Identity)' to SourceGen or Runtime."
+           Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(MauiXaml.Inflator)', '(?i)(^|,)\s*xamlc\s*(,|$)'))" />
 	
-	<!-- Warn when using deprecated Runtime or XamlC inflator -->
+	<!-- Warn when using the deprecated Runtime inflator -->
 	<Warning 
 		Code="MAUI1001"
-		Text="MauiXamlInflator is set to '$(MauiXamlInflator)'. The 'Runtime' and 'XamlC' inflators are deprecated. Consider removing the MauiXamlInflator property to use the default 'SourceGen' inflator for optimal performance and debugging experience." 
+		Text="MauiXamlInflator is set to '$(MauiXamlInflator)'. The 'Runtime' inflator is deprecated. Consider removing the MauiXamlInflator property to use the default 'SourceGen' inflator for optimal performance and debugging experience."
 		Condition="'$(MauiXamlInflator)' != '' And !$([System.String]::new('$(MauiXamlInflator)').ToLowerInvariant().Contains('sourcegen'))" />
   </Target>
 
@@ -214,7 +220,7 @@
   </Target>
 
 
-  <!-- re-add MauiXaml and MauiCss as EmbeddedResources for runtime inflation and XamlC -->
+  <!-- re-add MauiXaml and MauiCss as EmbeddedResources for runtime inflation -->
   <PropertyGroup>
     <PrepareResourcesDependsOn>
       _MauiAddXamlEmbeddedResources;
@@ -232,58 +238,6 @@
       <EmbeddedResource Include="@(MauiCss)" />
     </ItemGroup>
   </Target>
-
-	<!-- XamlC -->
-	<PropertyGroup>
-		<CompileDependsOn>
-			$(CompileDependsOn);
-			XamlC;
-		</CompileDependsOn>
-	</PropertyGroup>
-
-	<Target Name="XamlC"
-		AfterTargets="AfterCompile"
-		Inputs="$(IntermediateOutputPath)$(TargetFileName)"
-		Outputs="$(IntermediateOutputPath)XamlC.stamp"
-		Condition=" '$(DesignTimeBuild)' != 'True' AND '@(MauiXaml)' != '' AND ('@(_MauiXaml_XC)' != '' OR '@(_MauiXaml_RT)' != '') ">
-		<PropertyGroup>
-			<_MauiXamlCValidateOnly>$(MauiXamlCValidateOnly)</_MauiXamlCValidateOnly>
-			<_MauiXamlCValidateOnly Condition="'$(Configuration)' == 'Debug' AND '$(_MauiForceXamlCForDebug)' != 'True'">True</_MauiXamlCValidateOnly>
-			<_MauiXamlCValidateOnly Condition="'$(BuildingForLiveUnitTesting)' == 'True' ">True</_MauiXamlCValidateOnly>
-
-			<MauiStrictXamlCompilation Condition="'$(MauiStrictXamlCompilation)' == '' and ('$(PublishAot)' == 'true' or '$(TrimMode)' == 'full')">true</MauiStrictXamlCompilation>
-			<_MauiXamlCWarningsNotAsErrors>$(WarningsNotAsErrors)</_MauiXamlCWarningsNotAsErrors>
-			<_MauiXamlCWarningsNotAsErrors Condition="'$(MauiStrictXamlCompilation)' != 'true'">$(_MauiXamlCWarningsNotAsErrors);XC0022;XC0023;XC0025</_MauiXamlCWarningsNotAsErrors>
-
-      <_MauiXamlCGenerateFullPaths Condition="'$(_MauiXamlCGenerateFullPaths)' == '' and '$(GenerateFullPaths)' == 'true'">true</_MauiXamlCGenerateFullPaths>
-      <_MauiXamlCGenerateFullPaths Condition="'$(_MauiXamlCGenerateFullPaths)' == ''">false</_MauiXamlCGenerateFullPaths>
-      <_MauiXamlCFullPathPrefix Condition="'$(_MauiXamlCFullPathPrefix)' == '' and '$(_MauiXamlCGenerateFullPaths)' == 'true'">$(MSBuildProjectDirectory)</_MauiXamlCFullPathPrefix>
-		</PropertyGroup>
-		<XamlCTask
-			Assembly = "$(IntermediateOutputPath)$(TargetFileName)"
-			ReferencePath = "@(ReferencePath)"
-			OptimizeIL = "true"
-			DebugSymbols = "$(DebugSymbols)"
-			DebugType = "$(DebugType)"
-			DefaultCompile = "true"
-      CompileBindingsWithSource = "$(MauiEnableXamlCBindingWithSourceCompilation)"
-			ValidateOnly = "$(_MauiXamlCValidateOnly)"
-			TargetFramework = "$(TargetFramework)"
-			KeepXamlResources = "$(MauiKeepXamlResources)"
-
-      WarningLevel = "$(WarningLevel)"
-      TreatWarningsAsErrors = "$(TreatWarningsAsErrors)"
-      NoWarn = "$(NoWarn)"
-      WarningsAsErrors = "$(WarningsAsErrors)"
-      WarningsNotAsErrors = "$(_MauiXamlCWarningsNotAsErrors)"
-      GenerateFullPaths = "$(_MauiXamlCGenerateFullPaths)"
-      FullPathPrefix = "$(_MauiXamlCFullPathPrefix)" />
-      
-		<Touch Files="$(IntermediateOutputPath)XamlC.stamp" AlwaysCreate="True" />
-		<ItemGroup>
-			<FileWrites Include="$(IntermediateOutputPath)XamlC.stamp" />
-		</ItemGroup>
-	</Target>
 
  <!--
     Platform Specific Targets.
@@ -317,14 +271,13 @@
            Text="The %24(TargetFrameworkVersion) for $(ProjectName) ($(TargetFrameworkVersion)) is less than the minimum required %24(TargetFrameworkVersion) for Microsoft.Maui ($(MinTargetFrameworkVersionForMaui)). You need to increase the %24(TargetFrameworkVersion) for $(ProjectName)."   />
   </Target>
 
-  <Target Name="_MauiPrepareForILLink" BeforeTargets="_PrepareTrimConfiguration;_GenerateRuntimeConfigurationFilesInputCache;XamlC">
+  <Target Name="_MauiPrepareForILLink" BeforeTargets="_PrepareTrimConfiguration;_GenerateRuntimeConfigurationFilesInputCache">
     <PropertyGroup>
       <MauiEnableIVisualAssemblyScanning Condition="'$(MauiEnableIVisualAssemblyScanning)' == ''">false</MauiEnableIVisualAssemblyScanning>
     </PropertyGroup>
     
     <PropertyGroup Condition="'$(PublishAot)' == 'true' or '$(TrimMode)' == 'full'">
       <MauiShellSearchResultsRendererDisplayMemberNameSupported Condition="'$(MauiShellSearchResultsRendererDisplayMemberNameSupported)' == ''">false</MauiShellSearchResultsRendererDisplayMemberNameSupported>
-      <MauiQueryPropertyAttributeSupport Condition="'$(MauiQueryPropertyAttributeSupport)' == ''">false</MauiQueryPropertyAttributeSupport>
       <MauiImplicitCastOperatorsUsageViaReflectionSupport Condition="'$(MauiImplicitCastOperatorsUsageViaReflectionSupport)' == ''">false</MauiImplicitCastOperatorsUsageViaReflectionSupport>
       <MauiEnableXamlCBindingWithSourceCompilation Condition="'$(MauiEnableXamlCBindingWithSourceCompilation)' == ''">true</MauiEnableXamlCBindingWithSourceCompilation>
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == '' and '@(MauiCss->Count())' == '0'">false</MauiCssEnabled>
@@ -339,10 +292,6 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported"
                                       Condition="'$(MauiShellSearchResultsRendererDisplayMemberNameSupported)' != ''"
                                       Value="$(MauiShellSearchResultsRendererDisplayMemberNameSupported)"
-                                      Trim="true" />
-      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsQueryPropertyAttributeSupported"
-                                      Condition="'$(MauiQueryPropertyAttributeSupport)' != ''"
-                                      Value="$(MauiQueryPropertyAttributeSupport)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported"
                                       Condition="'$(MauiImplicitCastOperatorsUsageViaReflectionSupport)' != ''"
@@ -391,6 +340,9 @@
                                       Condition="'$(MauiAndroidSystemBarsUseMauiChrome)' != ''"
                                       Value="$(MauiAndroidSystemBarsUseMauiChrome)"
                                       Trim="true" />
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsImageDownsamplingEnabled"
+                                      Condition="'$(MauiImageDownsamplingEnabled)' != ''"
+                                      Value="$(MauiImageDownsamplingEnabled)" />
     </ItemGroup>
   </Target>
 

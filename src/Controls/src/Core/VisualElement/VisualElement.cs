@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -225,51 +225,82 @@ namespace Microsoft.Maui.Controls
 				bindable.ClearValue(ScaleYProperty);
 				return;
 			}
-			var transforms = ((string)newValue).Split(' ');
-			foreach (var transform in transforms)
+			var transforms = ((string)newValue).AsSpan();
+			foreach (Range range in transforms.Split(' '))
 			{
-				var openBracket = transform.IndexOf("(", StringComparison.Ordinal);
-				var closeBracket = transform.IndexOf(")", StringComparison.Ordinal);
-				if (string.IsNullOrEmpty(transform) || openBracket < 0 || closeBracket < 0)
+				var transform = transforms[range];
+				var openBracket = transform.IndexOf('(');
+				var closeBracket = transform.IndexOf(')');
+				if (transform.IsEmpty || openBracket < 0 || closeBracket < 0)
 					throw new FormatException("Format for transform is 'none | transform(value) [transform(value) ]*'");
-				var transformName = transform.Substring(0, openBracket);
-				var value = transform.Substring(openBracket + 1, closeBracket - openBracket - 1);
+				var transformName = transform.Slice(0, openBracket);
+				var value = transform.Slice(openBracket + 1, closeBracket - openBracket - 1);
 				double translationX, translationY, scaleX, scaleY, rotateX, rotateY, rotate;
-				if (transformName.StartsWith("translateX", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out translationX))
+				if (transformName.StartsWith("translateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationX))
 					bindable.SetValue(TranslationXProperty, translationX);
-				else if (transformName.StartsWith("translateY", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out translationY))
+				else if (transformName.StartsWith("translateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationY))
 					bindable.SetValue(TranslationYProperty, translationY);
 				else if (transformName.StartsWith("translate", StringComparison.OrdinalIgnoreCase))
 				{
-					var translate = value.Split(',');
-					if (double.TryParse(translate[0], out translationX) && double.TryParse(translate[1], out translationY))
+					// translate(tx) is the same as translate(tx, 0)
+					SplitTransformValues(value, out var first, out var second, out var hasSecond);
+					translationY = 0;
+					if (TryParseTransformValue(first, out translationX) && (!hasSecond || TryParseTransformValue(second, out translationY)))
 					{
 						bindable.SetValue(TranslationXProperty, translationX);
 						bindable.SetValue(TranslationYProperty, translationY);
 					}
 				}
-				else if (transformName.StartsWith("scaleX", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out scaleX))
+				else if (transformName.StartsWith("scaleX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleX))
 					bindable.SetValue(ScaleXProperty, scaleX);
-				else if (transformName.StartsWith("scaleY", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out scaleY))
+				else if (transformName.StartsWith("scaleY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleY))
 					bindable.SetValue(ScaleYProperty, scaleY);
 				else if (transformName.StartsWith("scale", StringComparison.OrdinalIgnoreCase))
 				{
-					var scale = value.Split(',');
-					if (double.TryParse(scale[0], out scaleX) && double.TryParse(scale[1], out scaleY))
+					// scale(s) is the same as scale(s, s)
+					SplitTransformValues(value, out var first, out var second, out var hasSecond);
+					if (TryParseTransformValue(first, out scaleX))
 					{
-						bindable.SetValue(ScaleXProperty, scaleX);
-						bindable.SetValue(ScaleYProperty, scaleY);
+						scaleY = scaleX;
+						if (!hasSecond || TryParseTransformValue(second, out scaleY))
+						{
+							bindable.SetValue(ScaleXProperty, scaleX);
+							bindable.SetValue(ScaleYProperty, scaleY);
+						}
 					}
 				}
-				else if (transformName.StartsWith("rotateX", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out rotateX))
+				else if (transformName.StartsWith("rotateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateX))
 					bindable.SetValue(RotationXProperty, rotateX);
-				else if (transformName.StartsWith("rotateY", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out rotateY))
+				else if (transformName.StartsWith("rotateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateY))
 					bindable.SetValue(RotationYProperty, rotateY);
-				else if (transformName.StartsWith("rotate", StringComparison.OrdinalIgnoreCase) && double.TryParse(value, out rotate))
+				else if (transformName.StartsWith("rotate", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotate))
 					bindable.SetValue(RotationProperty, rotate);
 				else
 					throw new FormatException("Invalid transform name");
 			}
+		}
+
+		static bool TryParseTransformValue(ReadOnlySpan<char> value, out double result)
+			=> double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result);
+
+		// Mirrors value.Split(',')[0] and [1]; any further values are ignored
+		static void SplitTransformValues(ReadOnlySpan<char> value, out ReadOnlySpan<char> first, out ReadOnlySpan<char> second, out bool hasSecond)
+		{
+			int comma = value.IndexOf(',');
+			if (comma < 0)
+			{
+				first = value;
+				second = default;
+				hasSecond = false;
+				return;
+			}
+
+			first = value.Slice(0, comma);
+			second = value.Slice(comma + 1);
+			int nextComma = second.IndexOf(',');
+			if (nextComma >= 0)
+				second = second.Slice(0, nextComma);
+			hasSecond = true;
 		}
 
 		internal static readonly BindableProperty TransformOriginProperty =
@@ -512,7 +543,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		readonly Dictionary<Size, SizeRequest> _measureCache = new Dictionary<Size, SizeRequest>();
+		// Only used by the legacy (obsolete) measure path, so it is created lazily
+		Dictionary<Size, SizeRequest> _measureCache;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		int _batched;
@@ -618,7 +650,7 @@ namespace Microsoft.Maui.Controls
 		public double Height
 		{
 			get { return _mockHeight == -1 ? (double)GetValue(HeightProperty) : _mockHeight; }
-			private set { SetValue(HeightPropertyKey, value); }
+			private set { SetValueIfChanged(HeightPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -960,7 +992,7 @@ namespace Microsoft.Maui.Controls
 		public double Width
 		{
 			get { return _mockWidth == -1 ? (double)GetValue(WidthProperty) : _mockWidth; }
-			private set { SetValue(WidthPropertyKey, value); }
+			private set { SetValueIfChanged(WidthPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -999,7 +1031,7 @@ namespace Microsoft.Maui.Controls
 		public double X
 		{
 			get { return _mockX == -1 ? (double)GetValue(XProperty) : _mockX; }
-			private set { SetValue(XPropertyKey, value); }
+			private set { SetValueIfChanged(XPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -1018,7 +1050,7 @@ namespace Microsoft.Maui.Controls
 		public double Y
 		{
 			get { return _mockY == -1 ? (double)GetValue(YProperty) : _mockY; }
-			private set { SetValue(YPropertyKey, value); }
+			private set { SetValueIfChanged(YPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -1207,6 +1239,7 @@ namespace Microsoft.Maui.Controls
 					return _resources;
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -1214,15 +1247,19 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
+				var oldResources = _resources;
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
+					_resources.ValuesRemoved -= OnResourcesChanged;
+				}
 				_resources = value;
-				// Use key-only propagation with an on-demand resolver to avoid resolving lazy resources (issue #35500).
-				OnResourcesChangedKeys(
-					value?.MergedResourcesKeys,
-					key => value is not null && value.TryGetValue(key, out var resource) ? resource : null);
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+					_resources.ValuesRemoved += OnResourcesChanged;
+				}
+				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
@@ -1258,7 +1295,7 @@ namespace Microsoft.Maui.Controls
 		SizeRequest GetSizeRequest(double widthConstraint, double heightConstraint)
 		{
 			var constraintSize = new Size(widthConstraint, heightConstraint);
-			if (_measureCache.TryGetValue(constraintSize, out SizeRequest cachedResult))
+			if (_measureCache is not null && _measureCache.TryGetValue(constraintSize, out SizeRequest cachedResult))
 				return cachedResult;
 
 			double widthRequest = WidthRequest;
@@ -1301,7 +1338,7 @@ namespace Microsoft.Maui.Controls
 			var r = new SizeRequest(request, minimum);
 
 			if (r.Request.Width > 0 && r.Request.Height > 0)
-				_measureCache[constraintSize] = r;
+				(_measureCache ??= new Dictionary<Size, SizeRequest>())[constraintSize] = r;
 
 			return r;
 		}
@@ -1572,7 +1609,7 @@ namespace Microsoft.Maui.Controls
 
 		private protected void InvalidateMeasureCache()
 		{
-			_measureCache.Clear();
+			_measureCache?.Clear();
 		}
 
 		/// <inheritdoc/>
@@ -1601,14 +1638,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void MockBounds(Rect bounds)
 		{
-#if NETSTANDARD2_0 || NET6_0_OR_GREATER
 			(_mockX, _mockY, _mockWidth, _mockHeight) = bounds;
-#else
-			_mockX = bounds.X;
-			_mockY = bounds.Y;
-			_mockWidth = bounds.Width;
-			_mockHeight = bounds.Height;
-#endif
 		}
 
 		bool IsMocked()
@@ -2061,6 +2091,9 @@ namespace Microsoft.Maui.Controls
 		EventHandler? _loaded;
 		EventHandler? _unloaded;
 		bool _watchingPlatformLoaded;
+		// Set once OnWindowHandlerChanged has ever been subscribed, so detaching (which allocates a
+		// delegate) is skipped for elements that never subscribed.
+		bool _subscribedToWindowHandlerChanged;
 		Rect _frame = new Rect(0, 0, -1, -1);
 		event EventHandler? _windowChanged;
 		event EventHandler? _platformContainerViewChanged;
@@ -2300,6 +2333,11 @@ namespace Microsoft.Maui.Controls
 			// during an arrange pass, which indicates the actual width and height of the platform element.
 			// Changes to WidthRequestProperty and HeightRequestProperty will propagate to the handler via the `OnRequestChanged` method.
 			if (valueChanged && this.Batched && (property == HeightProperty.PropertyName || property == WidthProperty.PropertyName))
+				return;
+
+			// While the animation engine applies one frame to this element, transform updates are coalesced
+			// (see VisualElement.Animations.cs). Only the engine sets this; every other write is unchanged.
+			if (valueChanged && _animationFrameDepth > 0 && DeferTransformUpdate(property))
 				return;
 
 			base.UpdateHandlerValue(property, valueChanged);
@@ -2616,7 +2654,7 @@ namespace Microsoft.Maui.Controls
 
 			if (_unloaded is null && _loaded is null)
 			{
-				if (newWindow is not null)
+				if (newWindow is not null && _subscribedToWindowHandlerChanged)
 					newWindow.HandlerChanged -= OnWindowHandlerChanged;
 
 #if PLATFORM
@@ -2629,7 +2667,8 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (oldWindow is not null)
 			{
-				oldWindow.HandlerChanged -= OnWindowHandlerChanged;
+				if (_subscribedToWindowHandlerChanged)
+					oldWindow.HandlerChanged -= OnWindowHandlerChanged;
 				_watchingPlatformLoaded = false;
 
 				if (newWindow is null)
@@ -2643,7 +2682,10 @@ namespace Microsoft.Maui.Controls
 			if (!_watchingPlatformLoaded)
 			{
 				if (newWindow is not null)
+				{
 					newWindow.HandlerChanged += OnWindowHandlerChanged;
+					_subscribedToWindowHandlerChanged = true;
+				}
 
 				_watchingPlatformLoaded = true;
 			}

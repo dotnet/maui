@@ -7,6 +7,7 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
+	[ElementHandler(typeof(MenuBarHandler))]
 	public partial class MenuBar : Element, IMenuBar
 	{
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
@@ -126,6 +127,14 @@ namespace Microsoft.Maui.Controls
 		void NotifyHandler(string action, int index, IMenuBarItem view)
 		{
 			Handler?.Invoke(action, new Maui.Handlers.MenuBarHandlerUpdate(index, view));
+		}
+
+		// iOS and Mac Catalyst build the platform menu bar once from the current values,
+		// so changing the title of an item in it has to rebuild it.
+		internal static void UpdateWindowMenuBar(Element element)
+		{
+			if (element.FindParentOfType<MenuBarItem>(includeThis: true) is not null)
+				element.FindParentOfType<Window>()?.Handler?.UpdateValue(nameof(IMenuBarElement.MenuBar));
 		}
 	}
 }

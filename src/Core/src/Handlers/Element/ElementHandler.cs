@@ -104,6 +104,11 @@ namespace Microsoft.Maui.Handlers
 				_isExplicitPropertyUpdateBatching = false;
 			}
 
+			if (VirtualView is IControlsMapperRemappable remappable)
+			{
+				remappable.RemapForControls();
+			}
+
 			if (PlatformView is null)
 			{
 				_handlerState = ElementHandlerState.Connecting;

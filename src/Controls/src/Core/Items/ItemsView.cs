@@ -270,6 +270,16 @@ namespace Microsoft.Maui.Controls
 			OnScrolled(e);
 		}
 
+		bool? _hasOnScrolledOverride;
+
+		/// <summary>
+		/// Whether anything reads <see cref="ItemsViewScrolledEventArgs"/>: a handler of <see cref="Scrolled"/> or an
+		/// override of <see cref="OnScrolled"/>. Without one, platform code can skip finding the visible items as the view scrolls.
+		/// </summary>
+		internal bool HasScrolledObservers =>
+			Scrolled is not null ||
+			(_hasOnScrolledOverride ??= new Action<ItemsViewScrolledEventArgs>(OnScrolled).Method.DeclaringType != typeof(ItemsView));
+
 		public event EventHandler<ScrollToRequestEventArgs> ScrollToRequested;
 
 		public event EventHandler<ItemsViewScrolledEventArgs> Scrolled;

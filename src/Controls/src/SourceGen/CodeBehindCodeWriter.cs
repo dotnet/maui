@@ -8,6 +8,7 @@ using System.Xml;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 using Microsoft.Maui.Controls.Xaml;
 
@@ -37,11 +38,14 @@ static class CodeBehindCodeWriter
 			return "";
 		}
 
+		var codeBlocks = GetCodeBlocks(xamlItem, compilation, reportDiagnostic, ct);
 		var uid = Crc64.ComputeHashString($"{compilation.AssemblyName}.{itemName}");
-		if (!TryParseXaml(xamlItem, uid, compilation, xmlnsCache, typeCache, ct, reportDiagnostic, out var accessModifier, out var rootType, out var rootClrNamespace, out var generateDefaultCtor, out var addXamlCompilationAttribute, out var hideFromIntellisense, out var XamlResourceIdOnly, out var baseType, out var namedFields))
+		if (!TryParseXaml(xamlItem, uid, compilation, xmlnsCache, typeCache, ct, reportDiagnostic, out var accessModifier, out var rootType, out var rootClrNamespace, out var generateDefaultCtor, out var hideFromIntellisense, out var XamlResourceIdOnly, out var baseType, out var namedFields))
 		{
 			return "";
 		}
+
+		var eventHandlerAccessor = GetEventHandlerAccessor(projItem, compilation);
 
 		// Preserve prior fields for EnC, but do not assign fields without a compatible live element.
 		var fieldState = ReconcileNamedFieldsForHotReload(projItem!, compilation, ref namedFields);
@@ -51,6 +55,21 @@ static class CodeBehindCodeWriter
 		var warningDisable = GetWarningDisable(xamlItem.Root.OwnerDocument);
 		if (warningDisable != "")
 			sb.AppendLine($"#pragma warning disable {warningDisable}");
+
+		// Inline code follows the project's nullable context, not the generated-code default.
+		var hasUsings = codeBlocks.Any(block => block.Usings.Length > 0);
+		if (hasUsings)
+			sb.AppendLine("#nullable restore");
+		foreach (var directive in codeBlocks.SelectMany(block => block.Usings).OrderByDescending(directive => directive.IsGlobal))
+		{
+			if (projItem!.EnableLineInfo)
+				sb.AppendLine($"#line {directive.LineNumber} {SymbolDisplay.FormatLiteral(projItem.AdditionalText.Path, true)}");
+			sb.AppendLine(directive.Text);
+			if (projItem!.EnableLineInfo)
+				sb.AppendLine("#line default");
+		}
+		if (hasUsings)
+			sb.AppendLine("#nullable disable");
 
 		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem!.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.{projItem.Kind.ToLowerInvariant()}.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
 
@@ -69,24 +88,12 @@ static class CodeBehindCodeWriter
 			throw new Exception("Something went wrong");
 		}
 
-		var rootSymbol = compilation.GetTypeByMetadataName($"{rootClrNamespace}.{rootType}");
-		bool alreadyHasXamlCompilationAttribute = rootSymbol?.GetAttributes().Any(a => a.AttributeClass != null && a.AttributeClass.Equals(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.XamlCompilationAttribute")!, SymbolEqualityComparer.Default)) ?? false;
-
 		var generateInflatorSwitch = compilation.AssemblyName == "Microsoft.Maui.Controls.Xaml.UnitTests" && !generateDefaultCtor;
 		var xamlInflators = projItem.Inflator;
-
-		//if there's only the XamlC inflator, prevent non-assigned errors
-		if (xamlInflators == XamlInflator.XamlC)
-			sb.AppendLine("#pragma warning disable CS0649");
 
 		sb.AppendLine($"namespace {rootClrNamespace}");
 		sb.AppendLine("{");
 		sb.AppendLine($"\t[global::Microsoft.Maui.Controls.Xaml.XamlFilePath(\"{projItem.RelativePath?.Replace("\\", "\\\\")}\")]");
-
-#pragma warning disable CS0618 // XamlCompilation is deprecated but still generated for backcompat
-		if (!addXamlCompilationAttribute && (xamlInflators & XamlInflator.XamlC) == 0 && !alreadyHasXamlCompilationAttribute)
-			sb.AppendLine($"\t#pragma warning disable CS0618\n\t[global::Microsoft.Maui.Controls.Xaml.XamlCompilation(global::Microsoft.Maui.Controls.Xaml.XamlCompilationOptions.Skip)]\n\t#pragma warning restore CS0618");
-#pragma warning restore CS0618
 
 		if (hideFromIntellisense)
 		{
@@ -99,6 +106,26 @@ static class CodeBehindCodeWriter
 		sb.AppendLine($"\t{accessModifier} partial class {rootType} : {baseType!.ToFQDisplayString()}");
 		sb.AppendLine("\t{");
 
+		if (eventHandlerAccessor is not null)
+		{
+			const string tableType = "global::System.Runtime.CompilerServices.ConditionalWeakTable<object, global::System.Collections.Generic.Dictionary<string, global::System.Delegate>>";
+			sb.AppendLine($"\t\tprivate {tableType} {eventHandlerAccessor}_table = null!;");
+			sb.AppendLine($"\t\tprivate {tableType} {eventHandlerAccessor}() => {eventHandlerAccessor}_table ??= new();");
+		}
+
+		if (codeBlocks.Count > 0)
+			sb.AppendLine("#nullable restore");
+		foreach (var block in codeBlocks)
+		{
+			if (projItem.EnableLineInfo)
+				sb.AppendLine($"#line {block.LineNumber} {SymbolDisplay.FormatLiteral(projItem.AdditionalText.Path, true)}");
+			sb.AppendLine(block.Members);
+			if (projItem.EnableLineInfo)
+				sb.AppendLine("#line default");
+		}
+		if (codeBlocks.Count > 0)
+			sb.AppendLine("#nullable disable");
+
 		//optional default ctor
 		if (generateDefaultCtor)
 		{
@@ -110,10 +137,8 @@ static class CodeBehindCodeWriter
 		//create fields
 		if (namedFields != null)
 		{
-			//with XamlC, the body of the ctor is empty when the compiler is done, raising warnings. disable those
 			if (!generateInflatorSwitch
-				&& ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC
-					|| (projItem.Configuration != null && projItem.Configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))))
+				&& projItem.Configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))
 				sb.AppendLine("#pragma warning disable CS0169, CS0649");
 
 			foreach ((var fname, var ftype, var faccess, _, _) in namedFields)
@@ -127,50 +152,32 @@ static class CodeBehindCodeWriter
 				sb.AppendLine();
 			}
 			if (!generateInflatorSwitch
-				&& ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC
-					|| (projItem.Configuration != null && projItem.Configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))))
+				&& projItem.Configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))
 				sb.AppendLine("#pragma warning restore CS0169, CS0649");
 		}
 
-		// if the generateInflatorSwitch is false, we will, depending on the value of inflators
-		// - treat XamlInflator.Default as XamlInflator.Runtime for Debug, and XamlC for Release
-		// - generate InitializeComponent() with the LoadFromXaml call for XamlInflator.Runtime
-		// - generate an empty InitializeComponent for XamlInflator.XamlC (XamlC will replace the methodbody later)
-		// - generate the partial signature for InitializeComponent for XamlInflator.SourceGen
-
-		// if the generateInflatorSwitch is true, we will generate a switch statement in the constructor
-		// that will call the correct InitializeComponent method depending on the inflator passed in
-		// XamlInflatorDefault means all
-		// - InitializeCompnentRuntime will be used for Runtime
-		// - InitializeComponentXamlC will be used for XamlC
-		// - InitializeComponentSourceGen will be used for SourceGen
-		// - no parameterless InitializeComponent will be generated
 		if (!generateInflatorSwitch)
 		{
 			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime)
-				InitComp("InitializeComponent");
-			else if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
 				InitComp("InitializeComponent");
 			else if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
 			{
 				InitComp("InitializeComponent", partialsignature: true);
 				//generate InitCompRuntime for HotReload fallback
-				if (projItem.EnableDiagnostics)
+				if (projItem.EnableDiagnostics && projItem.EnableHotReload)
 					InitComp("InitializeComponentRuntime");
 			}
 		}
 		else
 		{
-			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime || projItem.EnableDiagnostics)
+			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime || (projItem.EnableDiagnostics && projItem.EnableHotReload))
 				InitComp("InitializeComponentRuntime");
-			if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
-				InitComp("InitializeComponentXamlC", empty: true);
 			if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
 				InitComp("InitializeComponentSourceGen", partialsignature: true);
 		}
 
 		//initializeComponent
-		void InitComp(string methodName, bool empty = false, bool partialsignature = false)
+		void InitComp(string methodName, bool partialsignature = false)
 		{
 			sb.AppendLine($"\t\t[global::System.CodeDom.Compiler.GeneratedCode(\"Microsoft.Maui.Controls.SourceGen\", \"1.0.0.0\")]");
 			// add MemberNotNull attributes
@@ -186,9 +193,6 @@ static class CodeBehindCodeWriter
 				sb.AppendLine($"#endif");
 			}
 
-			if (empty)
-				sb.AppendLine("#nullable disable");
-
 			var modifier = partialsignature ? "partial " : "";
 			var semicolon = partialsignature ? ";" : "";
 			sb.AppendLine($"\t\tprivate {modifier}void {methodName}(){semicolon}");
@@ -199,38 +203,30 @@ static class CodeBehindCodeWriter
 			}
 
 			sb.AppendLine("\t\t{");
-			if (!empty)
-			{
-				sb.AppendLine("#pragma warning disable IL2026, IL3050 // The body of InitializeComponent will be replaced by XamlC so LoadFromXaml will never be called in production builds");
-				sb.AppendLine($"\t\t\tglobal::Microsoft.Maui.Controls.Xaml.Extensions.LoadFromXaml(this, typeof({rootType}));");
+			sb.AppendLine("#pragma warning disable IL2026, IL3050 // Runtime XAML loading is not compatible with trimming or NativeAOT");
+			sb.AppendLine($"\t\t\tglobal::Microsoft.Maui.Controls.Xaml.Extensions.LoadFromXaml(this, typeof({rootType}));");
 
-				if (namedFields != null)
+			if (namedFields != null)
+			{
+				var conditionalFieldIndex = 0;
+				foreach ((var fname, var ftype, _, _, var xamlName) in namedFields)
 				{
-					var conditionalFieldIndex = 0;
-					foreach ((var fname, var ftype, _, _, var xamlName) in namedFields)
+					if (fieldState.GhostFieldNames.Contains(fname))
+						continue;
+					if (fieldState.ConditionallyAssignedFieldNames.Contains(fname))
 					{
-						if (fieldState.GhostFieldNames.Contains(fname))
-							continue;
-						if (fieldState.ConditionallyAssignedFieldNames.Contains(fname))
-						{
-							var valueName = $"__xamlField{conditionalFieldIndex++}";
-							sb.AppendLine($"\t\t\tif (global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<object>(this, {SymbolDisplay.FormatLiteral(xamlName, true)}) is {ftype} {valueName})");
-							sb.AppendLine($"\t\t\t\t{EscapeIdentifier(fname)} = {valueName};");
-						}
-						else
-						{
-							sb.AppendLine($"\t\t\t{EscapeIdentifier(fname)} = global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<{ftype}>(this, {SymbolDisplay.FormatLiteral(xamlName, true)});");
-						}
+						var valueName = $"__xamlField{conditionalFieldIndex++}";
+						sb.AppendLine($"\t\t\tif (global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<object>(this, {SymbolDisplay.FormatLiteral(xamlName, true)}) is {ftype} {valueName})");
+						sb.AppendLine($"\t\t\t\t{EscapeIdentifier(fname)} = {valueName};");
+					}
+					else
+					{
+						sb.AppendLine($"\t\t\t{EscapeIdentifier(fname)} = global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<{ftype}>(this, {SymbolDisplay.FormatLiteral(xamlName, true)});");
 					}
 				}
-				sb.AppendLine("#pragma warning restore IL2026, IL3050");
 			}
+			sb.AppendLine("#pragma warning restore IL2026, IL3050");
 			sb.AppendLine("\t\t}");
-
-			if (empty)
-			{
-				sb.AppendLine("#nullable enable");
-			}
 
 			sb.AppendLine();
 		}
@@ -257,9 +253,6 @@ static class CodeBehindCodeWriter
 				sb.AppendLine($"\t\tprivate void InitializeComponent() => InitializeComponentRuntime();");
 			else if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
 				sb.AppendLine($"\t\tprivate void InitializeComponent() => InitializeComponentSourceGen();");
-			else if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
-				sb.AppendLine($"\t\tprivate void InitializeComponent() => InitializeComponentXamlC();");
-
 
 			sb.AppendLine($"\t\t[global::System.CodeDom.Compiler.GeneratedCode(\"Microsoft.Maui.Controls.SourceGen\", \"1.0.0.0\")]");
 
@@ -271,12 +264,6 @@ static class CodeBehindCodeWriter
 			{
 				sb.AppendLine("\t\t\t\tcase global::Microsoft.Maui.Controls.Xaml.XamlInflator.Runtime:");
 				sb.AppendLine("\t\t\t\t\tInitializeComponentRuntime();");
-				sb.AppendLine("\t\t\t\t\tbreak;");
-			}
-			if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
-			{
-				sb.AppendLine("\t\t\t\tcase global::Microsoft.Maui.Controls.Xaml.XamlInflator.XamlC:");
-				sb.AppendLine("\t\t\t\t\tInitializeComponentXamlC();");
 				sb.AppendLine("\t\t\t\t\tbreak;");
 			}
 			if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
@@ -296,13 +283,127 @@ static class CodeBehindCodeWriter
 		return sb.ToString();
 	}
 
-	public static bool TryParseXaml(XamlProjectItemForCB parseResult, string uid, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic, out string? accessModifier, out string? rootType, out string? rootClrNamespace, out bool generateDefaultCtor, out bool addXamlCompilationAttribute, out bool hideFromIntellisense, out bool xamlResourceIdOnly, out INamedTypeSymbol? baseType, out IEnumerable<(string, string, string, XmlType, string)>? namedFields)
+	readonly record struct CodeUsing(string Text, int LineNumber, bool IsGlobal);
+	readonly record struct CodeBlock(string Members, int LineNumber, CodeUsing[] Usings);
+
+	internal static string? GetEventHandlerAccessor(ProjectItem? projectItem, Compilation compilation)
+	{
+		if (projectItem is null || !projectItem.EnableIncrementalHotReload)
+			return null;
+
+		var itemName = projectItem.ManifestResourceName ?? projectItem.RelativePath;
+		if (itemName is null)
+			return null;
+
+		return $"__GetXamlEventHandlers_{Crc64.ComputeHashString($"{compilation.AssemblyName}.{itemName}")}";
+	}
+
+	static List<CodeBlock> GetCodeBlocks(XamlProjectItemForCB item, Compilation compilation, Action<Diagnostic>? reportDiagnostic, CancellationToken cancellationToken)
+	{
+		var blocks = new List<CodeBlock>();
+		var source = item.SourceText!;
+		var xaml = source.ToString();
+		if (xaml.IndexOf("Code", StringComparison.Ordinal) < 0)
+			return blocks;
+
+		var projectItem = item.ProjectItem!;
+		var namespaces = item.Nsmgr!;
+		using var reader = XmlReader.Create(new StringReader(xaml),
+			new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment },
+			new XmlParserContext(namespaces.NameTable, namespaces, null, XmlSpace.None));
+		var hasClass = false;
+		while (reader.Read())
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if (reader.NodeType != XmlNodeType.Element)
+				continue;
+			if (reader.Depth == 0)
+				hasClass = reader.GetAttribute("Class", XamlParser.X2006Uri) != null || reader.GetAttribute("Class", XamlParser.X2009Uri) != null;
+			if (reader.LocalName != "Code" || (reader.NamespaceURI != XamlParser.X2006Uri && reader.NamespaceURI != XamlParser.X2009Uri))
+				continue;
+
+			var lineInfo = (IXmlLineInfo)reader;
+			var line = lineInfo.LineNumber;
+			var column = lineInfo.LinePosition;
+			var sourceLine = source.Lines[line - 1];
+			var start = Math.Min(sourceLine.Start + column - 1, sourceLine.End);
+			var span = new TextSpan(start, Math.Min(reader.Name.Length, source.Length - start));
+			var location = Location.Create(projectItem.AdditionalText.Path, span, source.Lines.GetLinePositionSpan(span));
+			var validPlacement = reader.Depth == 1 && hasClass;
+			if (reader.Depth != 1)
+				reportDiagnostic?.Invoke(Diagnostic.Create(Descriptors.XCodeNotChildOfRoot, location));
+			else if (!hasClass)
+				reportDiagnostic?.Invoke(Diagnostic.Create(Descriptors.XCodeRequiresXClass, location));
+			else
+			{
+				if (projectItem.Inflator != XamlInflator.SourceGen)
+					reportDiagnostic?.Invoke(Diagnostic.Create(Descriptors.XCodeRequiresSourceGen, location));
+				if (!projectItem.EnablePreviewFeatures)
+					reportDiagnostic?.Invoke(Diagnostic.Create(Descriptors.XCodeRequiresPreview, location));
+			}
+
+			var content = new StringBuilder();
+			var contentLine = line;
+			var nextLine = line;
+			var hasContent = false;
+			var hasElement = false;
+			using (var subtree = reader.ReadSubtree())
+			{
+				while (subtree.Read())
+				{
+					if (subtree.Depth == 0)
+						continue;
+					if (subtree.NodeType == XmlNodeType.Element)
+						hasElement = true;
+					if (subtree.NodeType is not (XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace))
+						continue;
+					if (!hasContent)
+					{
+						contentLine = ((IXmlLineInfo)subtree).LineNumber;
+						nextLine = contentLine;
+						hasContent = true;
+					}
+					while (nextLine < ((IXmlLineInfo)subtree).LineNumber)
+					{
+						content.Append('\n');
+						nextLine++;
+					}
+					content.Append(subtree.Value);
+					foreach (var character in subtree.Value)
+						if (character == '\n')
+							nextLine++;
+				}
+			}
+			if (hasElement)
+			{
+				reportDiagnostic?.Invoke(Diagnostic.Create(Descriptors.XamlParserError, location, "x:Code must contain only text or CDATA."));
+				continue;
+			}
+			if (!validPlacement)
+				continue;
+
+			var code = content.ToString();
+			var parseOptions = (compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions ?? CSharpParseOptions.Default)
+				.WithKind(SourceCodeKind.Script);
+			var syntax = CSharpSyntaxTree.ParseText(code, parseOptions, cancellationToken: cancellationToken).GetCompilationUnitRoot(cancellationToken);
+			var members = code.ToCharArray();
+			foreach (var directive in syntax.Usings)
+				for (var i = directive.SpanStart; i < directive.Span.End; i++)
+					if (members[i] != '\r' && members[i] != '\n')
+						members[i] = ' ';
+			blocks.Add(new CodeBlock(new string(members), contentLine, syntax.Usings
+				.Select(u => new CodeUsing(u.ToString(), contentLine + u.GetLocation().GetLineSpan().StartLinePosition.Line, u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))
+				.ToArray()));
+		}
+		return blocks;
+	}
+
+	public static bool TryParseXaml(XamlProjectItemForCB parseResult, string uid, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic, out string? accessModifier, out string? rootType, out string? rootClrNamespace, out bool generateDefaultCtor, out bool hideFromIntellisense, out bool xamlResourceIdOnly, out INamedTypeSymbol? baseType, out IEnumerable<(string, string, string, XmlType, string)>? namedFields)
 	{
 		accessModifier = null;
 		rootType = null;
 		rootClrNamespace = null;
 		generateDefaultCtor = false;
-		addXamlCompilationAttribute = false;
 		hideFromIntellisense = false;
 		xamlResourceIdOnly = false;
 		namedFields = null;
@@ -355,7 +456,6 @@ static class CodeBehindCodeWriter
 			rootClrNamespace = "__XamlGeneratedCode__";
 			rootType = $"__Type{uid}";
 			generateDefaultCtor = true;
-			addXamlCompilationAttribute = true;
 			hideFromIntellisense = true;
 		}
 		else if (parseResult?.ProjectItem?.ManifestResourceName != null && parseResult.ProjectItem.TargetPath != null)

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting.Internal;
 using Xunit;
@@ -11,8 +13,12 @@ using Xunit;
 namespace Microsoft.Maui.UnitTests
 {
 	[Category(TestCategory.Core, TestCategory.Lifecycle)]
-	public class AbstractViewHandlerTests
+	public class AbstractViewHandlerTests : IDisposable
 	{
+		public AbstractViewHandlerTests() => HandlerStub.PlatformViewFactory = null;
+
+		public void Dispose() => HandlerStub.PlatformViewFactory = null;
+
 		[Fact]
 		public void ConnectAndDisconnectFireAppropriateNumberOfTimes()
 		{
@@ -1231,6 +1237,42 @@ namespace Microsoft.Maui.UnitTests
 			handlerStub2.SetVirtualView(new Maui.Controls.Button());
 
 			Assert.True(handlerStub2.PlatformView is object);
+		}
+
+		[Fact]
+		public void InvokeFrameGivesTheFrameToAnInvokeOverride()
+		{
+			var handler = new InvokeRecordingHandlerStub();
+			handler.SetVirtualView(new Maui.Controls.Button());
+
+			ViewHandler.InvokeFrame(handler, new Rect(1, 2, 3, 4));
+
+			Assert.Equal(new Rect(1, 2, 3, 4), Assert.IsType<Rect>(handler.FrameArgs));
+		}
+
+		[Fact]
+		public void CoreHandlersDoNotOverrideInvoke()
+		{
+			// ViewHandler.InvokeFrame relies on this to box the frame only for a Frame command that might read it.
+			var overriding = typeof(ElementHandler).Assembly.GetTypes()
+				.Where(type => typeof(ElementHandler).IsAssignableFrom(type)
+					&& type.GetMethod(nameof(ElementHandler.Invoke), new[] { typeof(string), typeof(object) }).DeclaringType != typeof(ElementHandler))
+				.Select(type => type.FullName);
+
+			Assert.Empty(overriding);
+		}
+
+		class InvokeRecordingHandlerStub : HandlerStub
+		{
+			public object FrameArgs { get; private set; }
+
+			public override void Invoke(string command, object args)
+			{
+				if (command == nameof(IView.Frame))
+					FrameArgs = args;
+
+				base.Invoke(command, args);
+			}
 		}
 	}
 }

@@ -1,5 +1,17 @@
 <Project>
 
+  <!-- Resolve after Directory.Build.targets so late development overrides also reach the runtime switch. -->
+  <PropertyGroup>
+    <MauiEnableHotReload Condition="'$(MauiEnableHotReload)' == '' and '$(Configuration)' != 'Release' and '$(Optimize)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'">true</MauiEnableHotReload>
+    <MauiEnableHotReload Condition="'$(MauiEnableHotReload)' == ''">false</MauiEnableHotReload>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled"
+                                    Value="$(MauiEnableHotReload)"
+                                    Trim="true" />
+  </ItemGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.BundledVersions.targets" />
 
   <!-- 

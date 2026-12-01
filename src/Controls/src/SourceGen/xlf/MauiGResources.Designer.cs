@@ -243,7 +243,15 @@ namespace Microsoft.Maui.Controls.SourceGen {
 			}
 		}
 
+		internal static string ConflictingXmlnsTypeTitle => ResourceManager.GetString("ConflictingXmlnsTypeTitle", resourceCulture);
+
+		internal static string ConflictingXmlnsTypeMessage => ResourceManager.GetString("ConflictingXmlnsTypeMessage", resourceCulture);
+
 		internal static string MemberResolution => ResourceManager.GetString("MemberResolution", resourceCulture);
+
+		internal static string ExtensionPropertyResolution => ResourceManager.GetString("ExtensionPropertyResolution", resourceCulture);
+
+		internal static string ExtensionPropertyAmbiguous => ResourceManager.GetString("ExtensionPropertyAmbiguous", resourceCulture);
 
 		internal static string MethodResolution => ResourceManager.GetString("MethodResolution", resourceCulture);
 
@@ -272,5 +280,9 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string MissingEventHandler => ResourceManager.GetString("MissingEventHandler", resourceCulture);
 		internal static string DuplicatePropertyAssignmentTitle => ResourceManager.GetString("DuplicatePropertyAssignmentTitle", resourceCulture);
 		internal static string DuplicatePropertyAssignmentMessage => ResourceManager.GetString("DuplicatePropertyAssignmentMessage", resourceCulture);
+		internal static string StyleTargetTypeMismatchTitle => ResourceManager.GetString("StyleTargetTypeMismatchTitle", resourceCulture);
+		internal static string StyleTargetTypeMismatchMessage => ResourceManager.GetString("StyleTargetTypeMismatchMessage", resourceCulture);
+		internal static string ObsoleteFontSizeTitle => ResourceManager.GetString("ObsoleteFontSizeTitle", resourceCulture);
+		internal static string ObsoleteFontSizeMessage => ResourceManager.GetString("ObsoleteFontSizeMessage", resourceCulture);
 	}
 }
