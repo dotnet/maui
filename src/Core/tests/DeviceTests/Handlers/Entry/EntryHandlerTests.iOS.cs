@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -754,6 +755,49 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			await ScrollHelper(async () => await ScrollToNext(entry, editor), entry, editor);
+		}
+
+		[Fact]
+		public async Task EditorWithCursorBelowItsVisibleTextDoesNotMovePageDown()
+		{
+			var editor = new EditorStub
+			{
+				Height = 90,
+				Text = string.Join(" ", Enumerable.Repeat("Lorem ipsum dolor sit amet", 12))
+			};
+
+			var entry = new EntryStub
+			{
+				Height = 200
+			};
+
+			await ScrollHelper(async () =>
+			{
+				var textView = (UITextView)editor.ToPlatform();
+				textView.SelectedRange = new NSRange(editor.Text.Length, 0);
+				Assert.True(textView.BecomeFirstResponder());
+
+				var isKeyboardShowing = await Wait(() => KeyboardAutoManagerScroll.IsKeyboardShowing, 1000);
+
+				// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
+				if (isKeyboardShowing)
+				{
+					await Task.Delay(500);
+
+					textView.ContentOffset = CGPoint.Empty;
+					var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
+					var editorRect = textView.ConvertRectToView(textView.Bounds, null);
+					Assert.True(cursorRect?.Y >= editorRect.Bottom, "cursor below the visible text");
+
+					KeyboardAutoManagerScroll.AdjustPosition();
+
+					var editorRectAfterAdjust = textView.ConvertRectToView(textView.Bounds, null);
+					Assert.Equal(editorRect.Y, editorRectAfterAdjust.Y, 1);
+
+					textView.ResignFirstResponder();
+					await textView.WaitForKeyboardToHide();
+				}
+			}, editor, entry);
 		}
 
 		[Fact]
