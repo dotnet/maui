@@ -505,7 +505,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (int.TryParse(valueString, NumberStyles.Number, CultureInfo.InvariantCulture, out var intValue))
-				return SymbolDisplay.FormatPrimitive(intValue, true, false);
+				return SymbolDisplay.FormatPrimitive(intValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -579,7 +579,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (bool.TryParse(valueString, out var boolValue))
-				return SymbolDisplay.FormatPrimitive(boolValue, true, false);
+				return SymbolDisplay.FormatPrimitive(boolValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -588,7 +588,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (char.TryParse(valueString, out var charValue))
-				return SymbolDisplay.FormatPrimitive(charValue, true, false);
+				return SymbolDisplay.FormatPrimitive(charValue, true, false)!;
 			else
 				reportDiagnostic();
 		}

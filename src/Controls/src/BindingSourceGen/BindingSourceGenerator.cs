@@ -71,10 +71,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				return;
 			}
 
-			if (safety.UpdatedRules && binding.MethodType is InterceptedMethodType.SetBindingUnsafe or InterceptedMethodType.CreateUnsafe)
+			if (safety.UpdatedRules && binding.AcceptsUnsafeContextObligations)
 			{
-				// The generated unsafe block requires AllowUnsafeBlocks. Without it, the caller's own unsafe block
-				// (enforced by BSG0013) already fails to compile.
+				// The generated unsafe block requires AllowUnsafeBlocks. Without it, the caller's own unsafe(...)
+				// expression already fails to compile (CS0227).
 				if (!safety.AllowUnsafe)
 				{
 					return;
@@ -99,8 +99,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			{
 				InterceptedMethodType.SetBinding => "SetBinding",
 				InterceptedMethodType.Create => "Create",
-				InterceptedMethodType.SetBindingUnsafe => "SetBindingUnsafe",
-				InterceptedMethodType.CreateUnsafe => "CreateUnsafe",
 				_ => throw new NotSupportedException()
 			};
 
@@ -149,7 +147,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 	private static bool IsSetBindingMethod(SyntaxNode node)
 	{
 		return node is InvocationExpressionSyntax invocation
-			&& GetInvokedMethodName(invocation.Expression)?.Identifier.Text is "SetBinding" or "SetBindingUnsafe"
+			&& GetInvokedMethodName(invocation.Expression)?.Identifier.Text == "SetBinding"
 			&& invocation.ArgumentList.Arguments.Count >= 2
 			&& invocation.ArgumentList.Arguments[1].Expression is not LiteralExpressionSyntax
 			&& invocation.ArgumentList.Arguments[1].Expression is not ObjectCreationExpressionSyntax;
@@ -169,7 +167,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 	{
 		return node is InvocationExpressionSyntax invocation
 			&& invocation.Expression is MemberAccessExpressionSyntax method
-			&& method.Name.Identifier.Text is "Create" or "CreateUnsafe"
+			&& method.Name.Identifier.Text == "Create"
 			&& invocation.ArgumentList.Arguments.Count >= 1
 			&& invocation.ArgumentList.Arguments[0].Expression is not LiteralExpressionSyntax
 			&& invocation.ArgumentList.Arguments[0].Expression is not ObjectCreationExpressionSyntax
@@ -247,16 +245,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var methodType = interceptedMethodTypeResult.Value;
-		var acceptsUnsafeObligations = methodType is InterceptedMethodType.SetBindingUnsafe or InterceptedMethodType.CreateUnsafe;
-		if (acceptsUnsafeObligations
-			&& MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules
-			&& !IsInUnsafeBlock(invocation))
-		{
-			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnsafeBindingRequiresUnsafeContext(methodName.GetLocation()));
-		}
-
-		var pathParser = new PathParser(context, enabledNullable, allowMembersRequiringUnsafeContext: acceptsUnsafeObligations);
+		var pathParser = new PathParser(context, enabledNullable);
 		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
 		if (pathParseResult.HasDiagnostics)
 		{
@@ -278,7 +267,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			SetterOptions: setterOptions,
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
-			IsPublic: true);
+			IsPublic: true,
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -287,11 +277,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 
 		return Result<BindingInvocationDescription>.Success(binding);
 	}
-
-	// With the updated memory safety rules, only unsafe blocks create an unsafe context; the unsafe modifier on a
-	// member does not. Lambdas and local functions declared in an unsafe block inherit its context.
-	private static bool IsInUnsafeBlock(SyntaxNode node)
-		=> node.Ancestors().Any(static ancestor => ancestor is UnsafeStatementSyntax);
 
 	private static bool IsNullableContextEnabled(GeneratorSyntaxContext context)
 	{
@@ -304,8 +289,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var argumentList = invocation.ArgumentList.Arguments;
 		var expression = methodType switch
 		{
-			InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => argumentList[1].Expression,
-			InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe => argumentList[0].Expression,
+			InterceptedMethodType.SetBinding => argumentList[1].Expression,
+			InterceptedMethodType.Create => argumentList[0].Expression,
 			_ => throw new NotSupportedException()
 		};
 
@@ -415,6 +400,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			BinaryExpressionSyntax binary when binary.Kind() == SyntaxKind.AsExpression => binary.Left,
 			CastExpressionSyntax cast => cast.Expression,
 			ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+			UnsafeExpressionSyntax unsafeExpression => unsafeExpression.Expression,
 			_ => null,
 		};
 

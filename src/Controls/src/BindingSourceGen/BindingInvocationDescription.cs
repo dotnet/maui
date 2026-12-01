@@ -14,7 +14,8 @@ public sealed record BindingInvocationDescription(
 	InterceptedMethodType MethodType,
 	bool IsPublic = true,
 	bool RequiresAllUnsafeGetters = false,
-	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy);
+	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
+	bool AcceptsUnsafeContextObligations = false);
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.
@@ -32,8 +33,9 @@ public enum UnsafeAccessorDeclarationMode
 	Safe,
 
 	/// <summary>
-	/// <c>unsafe extern</c> methods, for bindings created by <c>SetBindingUnsafe</c> or <c>CreateUnsafe</c> in compilations that use the updated
-	/// memory safety rules. The generated binding method body is an <c>unsafe</c> block.
+	/// <c>unsafe extern</c> methods, for bindings whose getter lambda wraps members that require an unsafe context in
+	/// <c>unsafe(...)</c> expressions, in compilations that use the updated memory safety rules. The generated binding
+	/// method body is an <c>unsafe</c> block.
 	/// </summary>
 	Unsafe,
 }
@@ -86,9 +88,7 @@ public sealed record TypeDescription(
 public enum InterceptedMethodType
 {
 	SetBinding,
-	Create,
-	SetBindingUnsafe,
-	CreateUnsafe,
+	Create
 }
 
 [Flags]

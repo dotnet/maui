@@ -309,9 +309,10 @@ public static class BindingCodeWriter
 			if (unsafeBody)
 			{
 				AppendLines("""
-					// SAFETY: The unsafe binding API was called inside an unsafe block (BSG0013 enforces this), so the caller
-					// accepted the obligations of the members that require an unsafe context and that this binding reads
-					// or writes whenever it is applied, the source changes or the target pushes a value back.
+					// SAFETY: Every member in the path that requires an unsafe context is inside an unsafe(...) expression
+					// in the caller's getter lambda (BSG0012 enforces this), so the caller accepted the obligations of
+					// reading and writing those members whenever the binding is applied, the source changes or the target
+					// pushes a value back.
 					unsafe
 					{
 					""");
@@ -366,11 +367,11 @@ public static class BindingCodeWriter
 			AppendBlankLine();
 
 			// Set binding
-			if (binding.MethodType is InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe)
+			if (binding.MethodType == InterceptedMethodType.SetBinding)
 			{
 				AppendLine("bindableObject.SetBinding(bindableProperty, binding);");
 			}
-			else if (binding.MethodType is InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe)
+			else if (binding.MethodType == InterceptedMethodType.Create)
 			{
 				AppendLine("return binding;");
 			}
@@ -396,7 +397,7 @@ public static class BindingCodeWriter
 			AppendLine('(');
 			Indent();
 
-			if (binding.MethodType is InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe)
+			if (binding.MethodType == InterceptedMethodType.SetBinding)
 			{
 				AppendLines($$"""
 					this global::Microsoft.Maui.Controls.BindableObject bindableObject,
@@ -421,8 +422,8 @@ public static class BindingCodeWriter
 		private static string GetShouldUseSetterCall(InterceptedMethodType interceptedMethodType) =>
 			interceptedMethodType switch
 			{
-				InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => "ShouldUseSetter(mode, bindableProperty)",
-				InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe => "ShouldUseSetter(mode)",
+				InterceptedMethodType.SetBinding => "ShouldUseSetter(mode, bindableProperty)",
+				InterceptedMethodType.Create => "ShouldUseSetter(mode)",
 				_ => throw new ArgumentOutOfRangeException(nameof(interceptedMethodType))
 			};
 
@@ -432,8 +433,8 @@ public static class BindingCodeWriter
 			var visibility = binding.IsPublic ? "public " : "";
 			var returnType = binding.MethodType switch
 			{
-				InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => "void",
-				InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe => "global::Microsoft.Maui.Controls.BindingBase",
+				InterceptedMethodType.SetBinding => "void",
+				InterceptedMethodType.Create => "global::Microsoft.Maui.Controls.BindingBase",
 				_ => throw new ArgumentOutOfRangeException(nameof(binding.MethodType))
 			};
 
@@ -651,7 +652,7 @@ public static class BindingCodeWriter
 			{
 				AppendLines("""
 					// The accessor is marked unsafe because it may reach a member that requires an unsafe context. It is
-					// only called from this unsafe block, whose obligations the caller of the unsafe binding API accepted.
+					// only called from this unsafe block, whose obligations the caller accepted with unsafe(...).
 					""");
 			}
 		}
