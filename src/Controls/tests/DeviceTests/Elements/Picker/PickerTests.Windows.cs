@@ -97,7 +97,10 @@ namespace Microsoft.Maui.DeviceTests
 					await host.AttachAndRun(async () =>
 					{
 						await AssertEventually(() => handler.PlatformView.IsLoaded);
-						Assert.Same(explicitStyle ? applicationStyle : scopedStyle, handler.PlatformView.Style);
+						if (explicitStyle)
+							Assert.Same(applicationStyle, handler.PlatformView.Style);
+						else
+							Assert.Same(scopedStyle, handler.PlatformView.Style.BasedOn);
 						Assert.Equal(new UI.Xaml.CornerRadius(explicitStyle ? 12 : 24), handler.PlatformView.CornerRadius);
 					}, MauiContext);
 				}
@@ -110,6 +113,51 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PickerUsesExplicitOrNewScopedStyleOnReattach(bool setExplicitStyle) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<PickerHandler>(new Picker { Items = { "One" } });
+				var native = handler.PlatformView;
+				var styleA = CreateRadiusStyle(12);
+				var firstHost = new StackPanel { Children = { native } };
+				firstHost.Resources[typeof(ComboBox)] = styleA;
+				var styleB = CreateRadiusStyle(24);
+				var secondHost = new StackPanel();
+				secondHost.Resources[typeof(ComboBox)] = styleB;
+				var root = new StackPanel { Children = { firstHost, secondHost } };
+				await root.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => native.IsLoaded);
+					Assert.Equal(new UI.Xaml.CornerRadius(12), native.CornerRadius);
+					if (setExplicitStyle)
+						native.Style = styleA;
+
+					firstHost.Children.Remove(native);
+					await AssertEventually(() => !native.IsLoaded);
+					secondHost.Children.Add(native);
+					await AssertEventually(() => native.IsLoaded);
+					if (setExplicitStyle)
+						Assert.Same(styleA, native.Style);
+					else
+						Assert.Same(styleB, native.Style.BasedOn);
+					Assert.Equal(new UI.Xaml.CornerRadius(setExplicitStyle ? 12 : 24), native.CornerRadius);
+				}, MauiContext);
+
+				static UI.Xaml.Style CreateRadiusStyle(double radius)
+				{
+					var style = new UI.Xaml.Style(typeof(ComboBox));
+					style.Setters.Add(new UI.Xaml.Setter
+					{
+						Property = UI.Xaml.Controls.Control.CornerRadiusProperty,
+						Value = new UI.Xaml.CornerRadius(radius)
+					});
+					return style;
+				}
+			});
 
 		[Theory]
 		[InlineData(false)]
