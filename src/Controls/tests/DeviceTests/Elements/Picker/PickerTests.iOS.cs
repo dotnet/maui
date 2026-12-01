@@ -13,6 +13,49 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+#if MACCATALYST
+		[Fact]
+		public Task DefaultAlertUnfocusRaisesClosedBeforeUnfocused() => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { ItemsSource = new[] { "One" } };
+			var notifications = new List<string>();
+			bool? openWhenUnfocused = null;
+			picker.Closed += (_, _) => notifications.Add(nameof(Picker.Closed));
+			picker.Unfocused += (_, _) =>
+			{
+				openWhenUnfocused = picker.IsOpen;
+				notifications.Add(nameof(Picker.Unfocused));
+			};
+
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				await field.AttachAndRun(async () =>
+				{
+					var presenter = field.Window.RootViewController;
+					while (presenter.PresentedViewController is { } presented)
+						presenter = presented;
+
+					picker.Focus();
+					await AssertHelpers.AssertEventually(() =>
+						picker.IsOpen && picker.IsFocused && presenter.PresentedViewController is UIAlertController);
+
+					picker.Unfocus();
+					await AssertHelpers.AssertEventually(() => !picker.IsOpen && !picker.IsFocused &&
+						presenter.PresentedViewController is null);
+
+					Assert.Equal(new[] { nameof(Picker.Closed), nameof(Picker.Unfocused) }, notifications);
+					Assert.False(openWhenUnfocused);
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+#endif
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

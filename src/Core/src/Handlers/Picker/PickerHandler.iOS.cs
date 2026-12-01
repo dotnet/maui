@@ -260,9 +260,11 @@ namespace Microsoft.Maui.Handlers
 				owner.PresentationMode != PickerPresentationMode.Default || _pickerController is not null)
 				return;
 
-			owner.IsFocused = false;
-			if (((IElementHandler)this).VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default && _pickerController is null)
-				owner.IsOpen = false;
+			// Default pickers historically raise Closed before Unfocused.
+			owner.IsOpen = false;
+			if (((IElementHandler)this).VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default &&
+				_pickerController is null && !owner.IsOpen)
+				owner.IsFocused = false;
 		}
 #endif
 
