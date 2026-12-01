@@ -290,6 +290,9 @@ namespace Microsoft.Maui.Controls
 		void SetValueActual<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			T original = context.TypedValues.GetValue();
+			// Like object.Equals, honor reference identity before comparing values.
+			// Capture it before removing a handler value can clear the original box.
+			bool sameBox = typeof(T).IsValueType && context.IsSameBox(box);
 
 			if (originalSpecificity == SetterSpecificity.FromHandler)
 			{
@@ -303,7 +306,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			bool sameValue = IsSameValue(property, value, original);
+			bool sameValue = sameBox || IsSameValue(property, value, original);
 			if (!sameValue)
 			{
 				property.TypedPropertyChanging?.Invoke(this, original, value);
@@ -364,6 +367,9 @@ namespace Microsoft.Maui.Controls
 
 			// Box of TypedValues.GetValue(), value types only. Cleared when the effective entry changes.
 			object _boxedValue;
+
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			internal bool IsSameBox(object box) => box is not null && ReferenceEquals(box, _boxedValue);
 
 			// The box of the effective value survives writes and removals that leave the effective entry alone, as it
 			// does in .NET 11's object storage.

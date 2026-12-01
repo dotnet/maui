@@ -158,6 +158,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public void ObjectSetGridLengthNotifiesForDistinctBoxesOnly(bool column, bool firstWriteFromHandler)
+		{
+			BindableObject definition = column ? new ColumnDefinition() : new RowDefinition();
+			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
+			int changing = 0, changed = 0, sizeChanged = 0;
+
+			definition.PropertyChanging += (_, e) => { if (e.PropertyName == property.PropertyName) changing++; };
+			definition.PropertyChanged += (_, e) => { if (e.PropertyName == property.PropertyName) changed++; };
+			((IDefinition)definition).SizeChanged += (_, _) => sizeChanged++;
+
+			object first = new GridLength(double.PositiveInfinity);
+			object second = new GridLength(double.PositiveInfinity);
+			if (firstWriteFromHandler)
+				definition.SetValueCore(property, first, SetValueFlags.None, BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.FromHandler);
+			else
+				definition.SetValue(property, first);
+			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
+
+			definition.SetValue(property, first);
+			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
+
+			definition.SetValue(property, second);
+			Assert.Equal((2, 2, 2), (changing, changed, sizeChanged));
+			Assert.Same(second, definition.GetValue(property));
+		}
+
 		[Fact]
 		public void TypedPropertyChangedReceivesOldAndNewValuesFromBothApis()
 		{
