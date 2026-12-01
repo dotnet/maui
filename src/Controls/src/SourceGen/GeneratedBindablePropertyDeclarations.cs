@@ -441,7 +441,7 @@ sealed class GeneratedBindablePropertyContract
 		if (ValueTypeGenericArgument != NotSpecified)
 		{
 			var typeArguments = attribute.AttributeClass?.TypeArguments ?? default;
-			valueType = ValueTypeGenericArgument < typeArguments.Length ? typeArguments[ValueTypeGenericArgument] : null;
+			valueType = ValueTypeGenericArgument >= 0 && ValueTypeGenericArgument < typeArguments.Length ? typeArguments[ValueTypeGenericArgument] : null;
 		}
 		else if (ValueTypeConstructorArgument != NotSpecified)
 		{

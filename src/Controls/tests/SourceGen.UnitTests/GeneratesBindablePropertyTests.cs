@@ -762,6 +762,27 @@ namespace Test
 		Assert.Contains("GetLevel(", stub, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(-2)]
+	[InlineData(1)]
+	public void OutOfRangeGenericValueTypeIndex_LeavesOnlyTheField(int index)
+	{
+		var library = MarkerAndLibraryAttributes.Replace("ValueTypeGenericArgument = 0)]",
+			$"ValueTypeGenericArgument = {index})]", StringComparison.Ordinal);
+		var hosts = HostsWith("""
+			[Acme.Attached<int>("Level")]
+			public static partial class Emphasis;
+			""");
+		var (result, output) = RunGenerator(Page("<Label local:Emphasis.Level=\"{Binding Number}\" />"),
+			$"{library}\n{hosts}", assertNoCompilationErrors: false);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("SetBinding(global::Test.Emphasis.LevelProperty,", output!, StringComparison.Ordinal);
+		var stub = Assert.Single(GetStubs(result));
+		Assert.DoesNotContain("GetLevel(", stub, StringComparison.Ordinal);
+		Assert.DoesNotContain("SetLevel(", stub, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AccessibilityEnumOfAnyVocabulary_IsMappedByTheLibrary()
 	{
