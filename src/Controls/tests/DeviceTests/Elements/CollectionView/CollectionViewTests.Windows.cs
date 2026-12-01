@@ -86,6 +86,52 @@ namespace Microsoft.Maui.DeviceTests
 			};
 		}
 
+		[Fact]
+		public async Task LegacyCollectionHeaderAndFooterSurviveGroupFooterTemplateChange()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 400,
+				Header = new object(),
+				HeaderTemplate = new Controls.DataTemplate(() => new Label { Text = "Collection header" }),
+				Footer = new object(),
+				FooterTemplate = new Controls.DataTemplate(() => new Label { Text = "Collection footer" }),
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Item" } },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { Text = "Group footer" }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				bool HasText(string text) => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(label => label.Text == text && label.IsLoaded);
+
+				await AssertEventually(() => HasText("Collection header") && HasText("Collection footer") &&
+					HasText("Group footer"));
+
+				var labels = collectionView.LogicalChildrenInternal.OfType<Label>();
+				var header = Assert.Single(labels, label => label.Text == "Collection header");
+				var footer = Assert.Single(labels, label => label.Text == "Collection footer");
+				var headerHandler = header.Handler;
+				var footerHandler = footer.Handler;
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(footerHandler);
+
+				collectionView.GroupFooterTemplate = new Controls.DataTemplate(() => new Label { Text = "Updated group footer" });
+
+				await AssertEventually(() => HasText("Updated group footer") && HasText("Collection header") &&
+					HasText("Collection footer"));
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(footerHandler, footer.Handler);
+				Assert.Contains(header, collectionView.LogicalChildrenInternal);
+				Assert.Contains(footer, collectionView.LogicalChildrenInternal);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
