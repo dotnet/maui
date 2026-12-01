@@ -17,15 +17,15 @@ internal struct CompiledBindingMarkup
 	private readonly ElementNode _node;
 	private readonly string _path;
 	private readonly ILocalValue _bindingExtension;
-	private readonly bool _useStringObjectIndexerKeys;
+	private readonly bool _preserveRuntimePathSemantics;
 
-	public CompiledBindingMarkup(ElementNode node, string path, ILocalValue bindingExtension, SourceGenContext context, bool useStringObjectIndexerKeys = false)
+	public CompiledBindingMarkup(ElementNode node, string path, ILocalValue bindingExtension, SourceGenContext context, bool preserveRuntimePathSemantics = false)
 	{
 		_context = context;
 		_node = node;
 		_path = path;
 		_bindingExtension = bindingExtension;
-		_useStringObjectIndexerKeys = useStringObjectIndexerKeys;
+		_preserveRuntimePathSemantics = preserveRuntimePathSemantics;
 	}
 
 	private Location GetLocation(INode node, string? context = null)
@@ -189,7 +189,10 @@ internal struct CompiledBindingMarkup
 		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
 		code.Indent++;
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
-		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+		if (_preserveRuntimePathSemantics && binding.Path.Any(part => part is ConditionalAccess))
+			AppendGuardedGetter(code, binding);
+		else
+			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
 		code.Write("handlers: ");
 		AppendHandlersArray(code, binding);
@@ -462,12 +465,9 @@ internal struct CompiledBindingMarkup
 						.OrderByDescending(p => p.Type.SpecialType != SpecialType.System_Object)
 						.FirstOrDefault();
 
-					// Try enum indexer before object: Dictionary<TEnum,TValue> also implements the non-generic
-					// IDictionary (object indexer), which would otherwise match first and generate incorrect code.
-					indexer ??= previousPartType
 					// Before string keys were quoted, C# resolved a numeric argument to the
 					// callable object overload even when discovery found the string indexer.
-					if (isNumericIndex && !_useStringObjectIndexerKeys
+					if (isNumericIndex && !_preserveRuntimePathSemantics
 						&& indexer?.Parameters[0].Type.SpecialType == SpecialType.System_String)
 					{
 						var context = _context;
@@ -481,6 +481,9 @@ internal struct CompiledBindingMarkup
 							?? indexer;
 					}
 
+					// Try enum indexer before object: Dictionary<TEnum,TValue> also implements the non-generic
+					// IDictionary (object indexer), which would otherwise match first and generate incorrect code.
+					indexer ??= previousPartType
 						.GetAllProperties(indexerName, _context)
 						.FirstOrDefault(property =>
 							property.GetMethod != null
@@ -528,7 +531,7 @@ internal struct CompiledBindingMarkup
 						var parameterType = indexer.Parameters[0].Type;
 						// Object indexers historically receive boxed integers for numeric paths.
 						if (isNumericIndex && (parameterType.SpecialType == SpecialType.System_Int32
-							|| (parameterType.SpecialType == SpecialType.System_Object && !_useStringObjectIndexerKeys)))
+							|| (parameterType.SpecialType == SpecialType.System_Object && !_preserveRuntimePathSemantics)))
 						{
 							index = indexArgInt;
 						}
@@ -601,6 +604,34 @@ internal struct CompiledBindingMarkup
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
 		return true;
+	}
+
+	static void AppendGuardedGetter(IndentedTextWriter code, BindingInvocationDescription binding)
+	{
+		code.WriteLine("getter: static source =>");
+		code.WriteLine("{");
+		code.Indent++;
+		var expression = "source";
+		int receiverIndex = 0;
+		foreach (var part in binding.Path)
+		{
+			if (part is ConditionalAccess conditional)
+			{
+				var receiver = $"receiver{receiverIndex++}";
+				code.WriteLine($"if ({expression} is not {{ }} {receiver})");
+				code.Indent++;
+				code.WriteLine("return (default!, false);");
+				code.Indent--;
+				expression = AccessExpressionBuilder.ExtendExpression(receiver, conditional.Part);
+			}
+			else
+			{
+				expression = AccessExpressionBuilder.ExtendExpression(expression, part);
+			}
+		}
+		code.WriteLine($"return ({expression}, true);");
+		code.Indent--;
+		code.WriteLine("},");
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)

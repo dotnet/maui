@@ -109,6 +109,26 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData("Child.Name", "Name")]
+	[InlineData("Child.Count", "Count")]
+	public void PropertyElementReferenceUsesFallbackWhenTraversalFails(string path, string member)
+	{
+		var generated = Generate($"""
+<Label>
+	<Label.Text>
+		<Binding Path="{path}" FallbackValue="Loading" TargetNullValue="None">
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""");
+		Assert.Contains("TypedBinding<global::Test.TestPage,", generated, StringComparison.Ordinal);
+		Assert.Contains("if (source.Child is not { } receiver0)", generated, StringComparison.Ordinal);
+		Assert.Contains("return (default!, false);", generated, StringComparison.Ordinal);
+		Assert.Contains($"return (receiver0.{member}, true);", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(null, "ObjectKeys", "\"123\"")]
 	[InlineData("local:ObjectKeysBase", "ObjectKeysBase", "123")]
 	[InlineData("local:OverloadedKeys", "ObjectKeys", "\"123\"")]
@@ -334,6 +354,7 @@ public partial class TestPage : ContentPage
 {
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
+	public SealedSettings? Child => null;
 	public string @class { get; set; } = "";
 	public string this[string key] { get => key; set { } }
 }

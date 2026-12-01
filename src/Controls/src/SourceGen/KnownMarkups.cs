@@ -472,7 +472,7 @@ internal class KnownMarkups
 					if (TryGetCompatibleXDataType(markupNode, dataTypeSymbol, true, context, compiledBindingMarkup) is { } inheritedType)
 						dataTypeSymbol = inheritedType;
 					else
-						compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, useStringObjectIndexerKeys: true);
+						compiledBindingMarkup = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context, preserveRuntimePathSemantics: true);
 				}
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
