@@ -95,6 +95,65 @@ public class MemorySafetyRulesTests
 		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData Child { get; unsafe set; } = new();", "sc.Child.Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData Child { get; private unsafe set; } = new();", "sc.Child.Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData? Child { get; unsafe set; } = new();", "sc.Child?.Name")]
+	[InlineData("public struct ChildData { public string Name { get; } }", "public ChildData Child { get; unsafe set; }", "sc.Child.Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData this[int i] { get => new(); unsafe set { } }", "sc[0].Name")]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData this[int i] { get => new(); unsafe set { } }", "sc?[0].Name")]
+	public void UpdatedRulesAllowUnusedUnsafeIntermediateSetter(string childType, string member, string path)
+	{
+		var source = CreateUnsafeMemberSource($"{childType} {member}", path);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.NotEmpty(SourceGenHelpers.GetGeneratedBindingSource(result));
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Theory]
+	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; }", "public ChildData Child { unsafe get; set; } = new();", "sc.Child.Name")]
+	[InlineData("public struct ChildData { public string Name { get; set; } }", "public ChildData Child { get; unsafe set; }", "sc.Child.Name")]
+	[InlineData("public struct ChildData { public string Name { get; set; } }", "public ChildData this[int i] { get => new(); unsafe set { } }", "sc[0].Name")]
+	public void UpdatedRulesRejectUnsafeIntermediateAccessorsUsedByGeneratedBinding(string childType, string member, string path)
+	{
+		var source = CreateUnsafeMemberSource($"{childType} {member}", path);
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Equal("BSG0012", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+		Assert.DoesNotContain(result.GeneratedFiles.Keys, key => key.StartsWith(SourceGenHelpers.BindingGeneratedSourceHintNamePrefix, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void UpdatedRulesAllowUnsafeInitAccessorWhenNoSetterIsGenerated()
+	{
+		var source = CreateUnsafeMemberSource("public string Value { get; unsafe init; } = \"\";", "sc.Value");
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.NotEmpty(SourceGenHelpers.GetGeneratedBindingSource(result));
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void UnsafeSetterChecksFollowNullablePathTransformation(bool nullableEnabled)
+	{
+		var nullableDirective = nullableEnabled ? "#nullable enable\n" : "#nullable disable\n";
+		var source = CreateUnsafeMemberSource(
+			"public struct ChildData { public string Name { get; set; } } public ChildData Child { get; unsafe set; }",
+			"sc.Child.Name");
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(nullableDirective + source, updatedMemorySafetyRules: true, allowUnsafe: true);
+
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Equal("BSG0012", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+	}
+
 	[Fact]
 	public void LegacyRulesKeepBindingMembersMarkedUnsafe()
 	{

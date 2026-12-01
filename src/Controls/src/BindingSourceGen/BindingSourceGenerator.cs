@@ -271,6 +271,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true);
+
+		if (pathParser.ValidateUnsafeSetters(binding) is { } unsafeSetterDiagnostic)
+		{
+			return Result<BindingInvocationDescription>.Failure(unsafeSetterDiagnostic);
+		}
+
 		return Result<BindingInvocationDescription>.Success(binding);
 	}
 
