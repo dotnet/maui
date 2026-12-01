@@ -234,6 +234,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlowDirectionDoesNotReplayInheritedUnsetAlignment(bool clearAlignmentFirst)
+		{
+			var button = new Button { Text = "Title", FlowDirection = FlowDirection.LeftToRight };
+			var handler = await CreateHandlerAsync<InheritedTextAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				Assert.Equal(UISemanticContentAttribute.ForceLeftToRight, platform.SemanticContentAttribute);
+				Assert.Equal(UIControlContentHorizontalAlignment.Leading, platform.HorizontalAlignment);
+				if (clearAlignmentFirst)
+				{
+					button.HorizontalTextAlignment = TextAlignment.Center;
+					button.ClearValue(Button.HorizontalTextAlignmentProperty);
+				}
+
+				platform.HorizontalAlignment = UIControlContentHorizontalAlignment.Right;
+				platform.TitleLabel.TextAlignment = UITextAlignment.Right;
+				button.FlowDirection = FlowDirection.RightToLeft;
+				Assert.Equal(UISemanticContentAttribute.ForceRightToLeft, platform.SemanticContentAttribute);
+				Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
+				Assert.Equal(UITextAlignment.Right, platform.TitleLabel.TextAlignment);
+			});
+		}
+
+		[Fact]
+		public async Task FlowDirectionRefreshesExplicitHorizontalAlignment()
+		{
+			var button = new Button
+			{
+				Text = "Title",
+				FlowDirection = FlowDirection.LeftToRight,
+				HorizontalTextAlignment = TextAlignment.Start
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				Assert.Equal(UITextAlignment.Left, platform.TitleLabel.TextAlignment);
+				button.FlowDirection = FlowDirection.RightToLeft;
+				Assert.Equal(UIControlContentHorizontalAlignment.Leading, platform.HorizontalAlignment);
+				Assert.Equal(UITextAlignment.Right, platform.TitleLabel.TextAlignment);
+			});
+		}
+
 #if IOS && !MACCATALYST
 		[Fact]
 		public async Task NativeAlignmentIsNotRewrittenWhenUnset()
