@@ -53,11 +53,30 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[InlineData("<Binding.Source><local:Settings /></Binding.Source>")]
 	[InlineData("<Binding.Source><local:DerivedSettings /></Binding.Source>")]
 	[InlineData("<Binding.Source><x:Static Member=\"local:Settings.Current\" /></Binding.Source>")]
+	[InlineData("<Binding.Source><local:SettingsProvider /></Binding.Source>")]
 	public void MatchingPropertyElementSourceRetainsCompiledBinding(string source)
 	{
 		var generated = Generate($"<Label><Label.Text><Binding Path=\"Name\">{source}</Binding></Label.Text></Label>", "local:Settings");
 		Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("SettingsProvider", "local:Reference")]
+	[InlineData("UntypedSettingsProvider", "local:Settings")]
+	public void PropertyElementProviderWithoutCompatibleKnownTypeUsesRuntimeBinding(string provider, string inheritedType)
+	{
+		var generated = Generate($"""
+<Label>
+	<Label.Text>
+		<Binding Path="Name">
+			<Binding.Source><local:{provider} /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", inheritedType);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -154,6 +173,19 @@ public class Settings
 
 public class DerivedSettings : Settings
 {
+}
+
+[AcceptEmptyServiceProvider]
+public class SettingsProvider : IMarkupExtension<Settings>
+{
+	public Settings ProvideValue(System.IServiceProvider serviceProvider) => Settings.Current;
+	object IMarkupExtension.ProvideValue(System.IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+}
+
+[AcceptEmptyServiceProvider]
+public class UntypedSettingsProvider : IMarkupExtension
+{
+	public object ProvideValue(System.IServiceProvider serviceProvider) => Settings.Current;
 }
 
 public class Reference

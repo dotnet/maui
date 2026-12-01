@@ -817,10 +817,18 @@ internal class KnownMarkups
 				return sourceValue.Type.SpecialType == SpecialType.System_Object ? null : sourceValue.Type;
 			}
 
-			return isSourcePropertyElement
-				&& elementType.Equals(sourceValue.Type, SymbolEqualityComparer.Default)
-				&& !elementType.IsValueProvider(context, out _, out _, out _, out _)
-				? elementType : null;
+			if (!isSourcePropertyElement)
+				return null;
+
+			if (elementType.IsValueProvider(context, out var returnType, out var providerInterface, out _, out _))
+			{
+				return providerInterface is INamedTypeSymbol { IsGenericType: true }
+					&& returnType.SpecialType != SpecialType.System_Object
+					&& SymbolEqualityComparer.Default.Equals(returnType, sourceValue.Type)
+					? sourceValue.Type : null;
+			}
+
+			return elementType.Equals(sourceValue.Type, SymbolEqualityComparer.Default) ? elementType : null;
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
