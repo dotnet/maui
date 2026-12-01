@@ -1,4 +1,6 @@
 using System;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -300,6 +302,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
+	}
+
+	[Fact]
+	public async Task BindableLayoutRangeAddRefreshesContentHostOnce()
+	{
+		var items = new RangeObservableCollection();
+		var layout = new VerticalStackLayout();
+		BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Button { Text = "Action" }));
+		BindableLayout.SetItemsSource(layout, items);
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			items.AddRange(new[] { 1, 2, 3 });
+			Assert.Equal(3, layout.Children.Count);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class RangeObservableCollection : ObservableCollection<int>
+	{
+		public void AddRange(int[] values)
+		{
+			var index = Count;
+			foreach (var value in values)
+				Items.Add(value);
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, values, index));
+		}
 	}
 
 	[Fact]
