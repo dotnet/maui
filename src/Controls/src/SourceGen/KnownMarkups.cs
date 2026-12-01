@@ -27,8 +27,14 @@ internal class KnownMarkups
 		returnType = context.Compilation.ObjectType;
 		if (!markupNode.Properties.TryGetValue(new XmlName("", "Member"), out INode ntype)
 			&& !markupNode.Properties.TryGetValue(new XmlName(null, "Member"), out ntype))
+		{
+			if (markupNode.CollectionItems.Count == 0)
+				throw new XamlParseException("Syntax for x:Static is [Member=][prefix:]typeName.staticMemberName", markupNode as IXmlLineInfo);
+
 			ntype = markupNode.CollectionItems[0];
-		var member = ((ValueNode)ntype).Value as string;
+		}
+
+		var member = (ntype as ValueNode)?.Value as string;
 
 		if (IsNullOrEmpty(member) || !member!.Contains("."))
 		{
@@ -751,10 +757,7 @@ internal class KnownMarkups
 				var namescope = currentContext.Scopes[node];
 				if (namescope.namesInScope != null && namescope.namesInScope.ContainsKey(name))
 					return namescope.namesInScope[name].Type;
-				INode n = node;
-				while (n.Parent is ListNode ln)
-					n = ln.Parent;
-				node = n.Parent as ElementNode;
+				node = GetParentElement(node);
 			}
 
 			return null;
@@ -822,6 +825,14 @@ internal class KnownMarkups
 
 			return false;
 		}
+	}
+
+	static ElementNode? GetParentElement(INode node)
+	{
+		INode? parent = node.Parent;
+		while (parent is ListNode listNode)
+			parent = listNode.Parent;
+		return parent as ElementNode;
 	}
 
 	internal static bool ProvideValueForDataTemplateExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
@@ -892,10 +903,7 @@ internal class KnownMarkups
 				value = $"{namescope.namesInScope[name!].ValueAccessor}";
 				return true;
 			}
-			INode n = node;
-			while (n.Parent is ListNode ln)
-				n = ln.Parent;
-			node = n.Parent as ElementNode;
+			node = GetParentElement(node);
 		}
 
 		//TODO report diagnostic
