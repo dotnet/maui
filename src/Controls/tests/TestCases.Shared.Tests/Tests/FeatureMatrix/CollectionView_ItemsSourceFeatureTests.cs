@@ -116,9 +116,11 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 
 	private void AssertCollectionItemsAreNotRendered(params string[] itemCaptions)
 	{
+		var collectionView = App.WaitForElement(() => App.FindElement(CollectionViewItemsSource));
+
 		foreach (var itemCaption in itemCaptions)
 			App.WaitForNoElement(
-				itemCaption,
+				() => FindCollectionItem(collectionView, itemCaption),
 				$"CollectionView should not render '{itemCaption}'.");
 	}
 
@@ -1579,6 +1581,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 	{
 		ConfigureItemsSource(ItemsSourceObservableCollection, ItemsLayoutVerticalList);
 		VerifyItemsSourceState(4, InitialStringItemsOrder);
+		WaitForCollectionItem("Apple");
 
 		for (var i = 0; i < 4; i++)
 		{
@@ -1587,7 +1590,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		}
 
 		VerifyItemsSourceState(0, string.Empty);
-		AssertCollectionItemsAreNotRendered("Banana", "Carrot", "Broccoli");
+		AssertCollectionItemsAreNotRendered("Apple", "Banana", "Carrot", "Broccoli");
 		App.Tap(RemoveItems);
 		VerifyItemsSourceState(0, string.Empty);
 		App.Tap(AddItems);
@@ -1601,12 +1604,13 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 	{
 		ConfigureItemsSource(ItemsSourceGroupedList, ItemsLayoutVerticalList, grouped: true);
 		VerifyItemsSourceState(6, InitialGroupedStringItemsOrder);
+		WaitForCollectionItem("Apple");
 
 		for (var i = 0; i < 6; i++)
 			App.Tap(RemoveItems);
 
 		VerifyItemsSourceState(0, string.Empty);
-		AssertCollectionItemsAreNotRendered("Banana", "Orange", "Carrot", "Broccoli", "Spinach");
+		AssertCollectionItemsAreNotRendered("Apple", "Banana", "Orange", "Carrot", "Broccoli", "Spinach");
 		App.Tap(RemoveItems);
 		VerifyItemsSourceState(0, string.Empty);
 		App.Tap(AddItems);
