@@ -331,6 +331,33 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains($"TypedBinding<global::Test.{expectedType}, string>", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(StandardNamespace, "AncestorType=\"{x:Type local:TestPage}\"", true)]
+	[InlineData(GlobalNamespace, "AncestorType=\"{x:Type local:TestPage}\"", true)]
+	[InlineData(StandardNamespace, "Mode=\"Self\"", false)]
+	[InlineData(GlobalNamespace, "Mode=\"Self\"", false)]
+	[InlineData(StandardNamespace, "Mode=\"TemplatedParent\"", false)]
+	[InlineData(GlobalNamespace, "Mode=\"TemplatedParent\"", false)]
+	public void PropertyElementRelativeSourceDoesNotUseIncompatibleInheritedType(string mauiNamespace, string attributes, bool compiled)
+	{
+		var generated = Generate($"""
+<Label>
+	<Label.Text>
+		<Binding Path="Text">
+			<Binding.Source><RelativeSource {attributes} /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", "local:Reference", mauiNamespace);
+		if (compiled)
+			Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		else
+		{
+			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		}
+	}
+
 	string Generate(string content, string? inheritedType = null, string mauiNamespace = StandardNamespace)
 	{
 		var dataType = inheritedType is null ? "" : $"""x:DataType="{inheritedType}" """;
