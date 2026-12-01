@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Handlers
 			using var contents = submenu.ToPlatformMenu(context);
 			PlatformView = PlatformView.GetMenuByReplacingChildren(contents.Children);
 			_childrenChanged = false;
+			_mapper.UpdateProperties(this, VirtualView);
 		}
 
 		internal bool RefreshContextMetadata()

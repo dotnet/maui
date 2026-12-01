@@ -1438,6 +1438,91 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RefreshingSubmenuChildrenReplaysInitializationMappings(bool programmatic)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			// Only Catalyst registers the root handler used by gesture menus.
+			if (!programmatic && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			var originalMapper = MenuFlyoutSubItemHandler.Mapper;
+			var mapper = new PropertyMapper<IMenuFlyoutSubItem, IMenuFlyoutSubItemHandler>(originalMapper);
+			mapper.AppendToMapping("DisableSubmenuActions", (handler, _) =>
+			{
+				foreach (var action in handler.PlatformView.Children.OfType<UIAction>())
+					action.Attributes |= UIMenuElementAttributes.Disabled;
+			});
+			MenuFlyoutSubItemHandler.Mapper = mapper;
+			try
+			{
+				SetupBuilder();
+				var submenu = new MenuFlyoutSubItem { Text = "Group" };
+				submenu.Add(new MenuFlyoutItem { Text = "Original action" });
+				var flyout = new MenuFlyout { submenu };
+				var label = CreateContextFlyoutTarget();
+				FlyoutBase.SetContextFlyout(label, flyout);
+
+				await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+				{
+					var submenuHandler = Assert.IsType<MenuFlyoutSubItemHandler>(submenu.ToHandler(handler.MauiContext));
+					var originalAction = Assert.IsType<UIAction>(Assert.Single(submenuHandler.PlatformView.Children));
+					Assert.True(originalAction.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+
+					if (programmatic)
+					{
+						var view = handler.PlatformView;
+						var controller = GetContextFlyoutPresentingController(view);
+						async Task OpenAndInspectSubmenu(Action<UIMenu> inspect)
+						{
+							try
+							{
+								FlyoutBase.ShowContextFlyout(label);
+								Assert.Single(view.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+								inspect(submenuHandler.PlatformView);
+							}
+							finally
+							{
+								ProgrammaticContextFlyoutPresenter.Remove(view);
+								await AssertEventually(() => !view.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any() &&
+									controller.PresentedViewController is null);
+							}
+						}
+
+						await OpenAndInspectSubmenu(menu => Assert.Single(menu.Children));
+						submenu.Add(new MenuFlyoutItem { Text = "Added action" });
+						await OpenAndInspectSubmenu(AssertActionsDisabled);
+					}
+					else
+					{
+						Assert.Null(flyout.Handler);
+						submenu.Add(new MenuFlyoutItem { Text = "Added action" });
+						var interaction = Assert.Single(handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>());
+						using var configuration = interaction.GetConfigurationForMenu();
+						Assert.NotNull(configuration);
+						var root = Assert.IsType<UIMenu>(flyout.Handler.PlatformView);
+						AssertActionsDisabled(Assert.IsType<UIMenu>(Assert.Single(root.Children)));
+					}
+
+					void AssertActionsDisabled(UIMenu menu)
+					{
+						Assert.Same(submenuHandler, submenu.Handler);
+						var actions = menu.Children.Cast<UIAction>().ToArray();
+						Assert.Equal(new[] { "Original action", "Added action" }, actions.Select(action => action.Title));
+						Assert.All(actions, action => Assert.True(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled)));
+					}
+				});
+			}
+			finally
+			{
+				MenuFlyoutSubItemHandler.Mapper = originalMapper;
+			}
+		}
+
 		sealed class NativeActionSubmenuHandler : MenuFlyoutSubItemHandler
 		{
 			protected override UIMenu CreatePlatformElement()
