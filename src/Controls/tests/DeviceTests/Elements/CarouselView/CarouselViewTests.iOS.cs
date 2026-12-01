@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Handlers.Items2;
@@ -113,7 +114,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, ScrollToPosition.Start, true, 3)]
 		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(bool scrollToItem, ScrollToPosition alignment, bool loop, int target)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var carousel = new CarouselView
 			{
@@ -126,9 +134,9 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
-				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
 				controller.UpdateResizeState();
 				var collectionView = controller.CollectionView;
@@ -150,21 +158,35 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
 				controller.ViewWillLayoutSubviews();
 				Assert.Equal(target, controller.PositionBeforeBoundsChange);
-				if (loop && alignment == ScrollToPosition.Start)
-				{
-					// Full-width pages land at the same offset for Start and Center.
-					var capturedAlignment = typeof(CarouselViewController2).GetField("_boundsScrollToAlignment", BindingFlags.Instance | BindingFlags.NonPublic);
-					Assert.NotNull(capturedAlignment);
-					Assert.Equal(UICollectionViewScrollPosition.Left,
-						Assert.IsType<UICollectionViewScrollPosition>(capturedAlignment.GetValue(controller)));
-				}
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 
+				var expectedAlignment = alignment == ScrollToPosition.Start
+					? UICollectionViewScrollPosition.Left
+					: UICollectionViewScrollPosition.CenteredHorizontally;
+				Assert.Equal(expectedAlignment, Assert.Single(controller.ReplayedAlignments));
 				Assert.Equal(0, carousel.Position);
 				await AssertEventually(() => carousel.Position == target && ReferenceEquals(carousel.CurrentItem, items[target]));
 				Assert.Equal(1, requests);
 			});
+		}
+
+		public class ReplayTrackingCarouselViewHandler : CarouselViewHandler2
+		{
+			protected override CarouselViewController2 CreateController(CarouselView newElement, UICollectionViewLayout layout) =>
+				new ReplayTrackingCarouselViewController(newElement, layout);
+		}
+
+		class ReplayTrackingCarouselViewController(CarouselView itemsView, UICollectionViewLayout layout)
+			: CarouselViewController2(itemsView, layout)
+		{
+			public List<UICollectionViewScrollPosition> ReplayedAlignments { get; } = new();
+
+			internal override void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment)
+			{
+				ReplayedAlignments.Add(alignment);
+				base.ReplayAnimatedScrollToItem(indexPath, alignment);
+			}
 		}
 
 		[Fact]

@@ -271,7 +271,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (alignment is { } nativeAlignment)
 				{
 					// Replay the original native request without raising the public event again.
-					CollectionView.ScrollToItem(indexPath, nativeAlignment, true);
+					ReplayAnimatedScrollToItem(indexPath, nativeAlignment);
 				}
 				else
 				{
@@ -322,6 +322,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 		}
+
+		internal virtual void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment) =>
+			CollectionView.ScrollToItem(indexPath, alignment, true);
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
