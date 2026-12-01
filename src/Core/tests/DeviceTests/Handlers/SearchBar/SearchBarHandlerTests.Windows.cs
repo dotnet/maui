@@ -268,6 +268,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReusedHandlerKeepsTheDeleteButtonEnabledWithRetainedFocus()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+				Assert.False(replacement.IsFocused);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.NotEqual(Microsoft.UI.Xaml.FocusState.Unfocused, editor.FocusState);
+				Assert.True(replacement.IsFocused);
+				Assert.True(deleteButton.IsEnabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]

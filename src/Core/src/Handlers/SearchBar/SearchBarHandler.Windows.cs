@@ -52,6 +52,24 @@ namespace Microsoft.Maui.Handlers
 			SetQueryTextBox(null);
 		}
 
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			var handler = (IElementHandler)this;
+			var retainedPlatformView = handler.PlatformView as AutoSuggestBox;
+			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			base.SetVirtualView(view);
+
+			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+				!view.IsFocused &&
+				(retainedPlatformView is { FocusState: not FocusState.Unfocused } ||
+					retainedPlatformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused }))
+			{
+				RestoreRetainedFocus(handler, view, retainedPlatformView);
+			}
+		}
+
 		public static void MapBackground(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateBackground(searchBar);

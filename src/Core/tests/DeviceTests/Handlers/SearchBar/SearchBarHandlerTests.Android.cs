@@ -200,6 +200,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedHandlerKeepsTheClearButtonVisibleWithRetainedFocus(bool material3)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.True(editor.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+		}
+
+		[Theory]
 		[InlineData(false, ClearButtonVisibility.Never)]
 		[InlineData(false, ClearButtonVisibility.WhileEditing)]
 		[InlineData(true, ClearButtonVisibility.Never)]

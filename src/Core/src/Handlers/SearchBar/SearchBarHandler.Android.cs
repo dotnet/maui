@@ -20,6 +20,22 @@ namespace Microsoft.Maui.Handlers
 
 		public EditText? QueryEditor => _platformSearchView?._queryEditor;
 
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			var handler = (IElementHandler)this;
+			var retainedPlatformView = handler.PlatformView;
+			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			base.SetVirtualView(view);
+
+			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+				!view.IsFocused && QueryEditor is { HasFocus: true })
+			{
+				RestoreRetainedFocus(handler, view, retainedPlatformView);
+			}
+		}
+
 		protected override SearchView CreatePlatformView()
 		{
 			_platformSearchView = new MauiSearchView(Context);

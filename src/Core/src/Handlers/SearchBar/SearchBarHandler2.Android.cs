@@ -46,6 +46,22 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public EditText? QueryEditor => PlatformView?.EditText;
 
+    /// <inheritdoc/>
+    public override void SetVirtualView(IView view)
+    {
+        var handler = (IElementHandler)this;
+        var retainedPlatformView = handler.PlatformView;
+        var replacing = !ReferenceEquals(handler.VirtualView, view);
+        base.SetVirtualView(view);
+
+        if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+            ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+            !view.IsFocused && QueryEditor is { HasFocus: true })
+        {
+            SearchBarHandler.RestoreRetainedFocus(handler, view, retainedPlatformView);
+        }
+    }
+
     public SearchBarHandler2() : base(Mapper, CommandMapper)
     {
     }
