@@ -81,6 +81,16 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateIsEnabled(view);
 		}
 
+		public override void SetVirtualView(IElement view)
+		{
+			// A rebound item reuses its action. Seed the title before the bulk mapper runs.
+			if (view is IMenuFlyoutItem item &&
+				(IElementHandler)this is { PlatformView: UIAction action, VirtualView: var previous } &&
+				!ReferenceEquals(previous, view))
+				action.Title = item.Text;
+			base.SetVirtualView(view);
+		}
+
 		public override void UpdateValue(string property)
 		{
 			// Initialize before any app Text mapping, without changing its place in mapper initialization.

@@ -260,7 +260,9 @@ namespace Microsoft.Maui.DeviceTests
 					FlyoutBase.ShowContextFlyout(label);
 					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 					var section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
-					button.SendAction(Assert.IsType<UIAction>(Assert.Single(section.Children)));
+					var action = Assert.IsType<UIAction>(Assert.Single(section.Children));
+					Assert.Equal("Current", action.Title);
+					button.SendAction(action);
 					Assert.Equal(0, originalClicks);
 					Assert.Equal(1, currentClicks);
 					GC.KeepAlive(original);
