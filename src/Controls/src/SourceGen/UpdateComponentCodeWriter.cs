@@ -2144,7 +2144,7 @@ static class UpdateComponentCodeWriter
 		if (propDiff.NewNode != null)
 		{
 			// Markup values (bindings, resources) can also target a bindable property directly.
-			if (nodeType != null && !HasSettableProperty(nodeType, propName)
+			if (nodeType != null && !HasSettableProperty(nodeType, propName, compilation, rootType)
 				&& !TryResolveBindablePropertyFieldFqn(nodeType, propName, out _, qualifyWithOwnerType: true))
 				return false;
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
@@ -2153,7 +2153,7 @@ static class UpdateComponentCodeWriter
 			return true;
 		}
 
-		if (nodeType != null && !HasSettableProperty(nodeType, propName))
+		if (nodeType != null && !HasSettableProperty(nodeType, propName, compilation, rootType))
 			return false;
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
@@ -2172,13 +2172,14 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	static bool HasSettableProperty(INamedTypeSymbol type, string propertyName)
+	static bool HasSettableProperty(INamedTypeSymbol type, string propertyName, Compilation compilation, INamedTypeSymbol rootType)
 	{
 		for (var current = type; current != null; current = current.BaseType)
 		{
 			var property = current.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault(p => !p.IsStatic && !p.IsIndexer);
 			if (property != null)
-				return property.SetMethod is { IsInitOnly: false } setter && setter.IsPublic();
+				return property.SetMethod is { IsInitOnly: false } setter
+					&& compilation.IsSymbolAccessibleWithin(setter, rootType, throughType: type);
 		}
 		return true;
 	}

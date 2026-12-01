@@ -1,0 +1,57 @@
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
+
+[Collection("XamlHotReloadTests")]
+public class SetterAccessibilityHotReloadTests
+{
+	[MetadataUpdateFact]
+	public void ChildWithInternalSetter_UpdatesAlongsideAnotherProperty()
+	{
+		const string source = """
+			using Microsoft.Maui.Controls;
+
+			namespace TestSetterAccessibility;
+
+			public partial class MainPage : ContentPage
+			{
+				public MainPage() => InitializeComponent();
+			}
+
+			public class CustomLabel : Label
+			{
+				public static readonly BindableProperty CaptionProperty =
+					BindableProperty.Create(nameof(Caption), typeof(string), typeof(CustomLabel),
+						propertyChanged: (bindable, _, value) => ((CustomLabel)bindable).Text = (string)value);
+
+				public string Caption
+				{
+					get => (string)GetValue(CaptionProperty);
+					internal set => SetValue(CaptionProperty, value);
+				}
+			}
+			""";
+		static string Xaml(string caption, double opacity) => $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestSetterAccessibility"
+			             x:Class="TestSetterAccessibility.MainPage">
+			    <local:CustomLabel Caption="{{caption}}" Opacity="{{opacity}}" />
+			</ContentPage>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(ChildWithInternalSetter_UpdatesAlongsideAnotherProperty),
+			"TestSetterAccessibility.MainPage", source);
+		var generation = harness.Generate(Xaml("before", 1), Xaml("after", 0));
+
+		harness.RunLive(generation, live =>
+		{
+			var label = Assert.IsAssignableFrom<Label>(live.GetInstance<ContentPage>().Content);
+			Assert.Equal("before", label.Text);
+			Assert.Equal(1d, label.Opacity);
+
+			Assert.Same(label, live.ApplyUpdate<ContentPage>(1).Content);
+			Assert.Equal("after", label.Text);
+			Assert.Equal(0d, label.Opacity);
+		});
+	}
+}
