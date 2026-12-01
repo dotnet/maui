@@ -252,6 +252,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DescendantEventsFollowDescendantsOrderForLargeSubtrees()
+		{
+			var root = new TestElement();
+			var child = new TestElement();
+			for (var i = 0; i < 20; i++)
+			{
+				var branch = new TestElement();
+				branch.Children.Add(new TestElement());
+				branch.Children.Add(new TestElement());
+				child.Children.Add(branch);
+			}
+
+			var expected = new List<Element> { child };
+			expected.AddRange(child.Descendants());
+			Assert.Equal(61, expected.Count);
+
+			var added = new List<Element>();
+			var removed = new List<Element>();
+			root.DescendantAdded += (sender, args) => added.Add(args.Element);
+			root.DescendantRemoved += (sender, args) => removed.Add(args.Element);
+
+			root.Children.Add(child);
+			root.Children.Remove(child);
+
+			Assert.Equal(expected, added);
+			Assert.Equal(expected, removed);
+		}
+
+		[Fact]
 		public void DescendantRemovedLevel1()
 		{
 			var root = new TestElement();

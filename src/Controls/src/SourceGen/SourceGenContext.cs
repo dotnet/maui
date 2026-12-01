@@ -13,6 +13,8 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 {
 	static readonly Action<Diagnostic> s_noOpDiagnosticReporter = static _ => { };
 	List<Diagnostic>? _bufferedDiagnostics;
+	IDictionary<ElementNode, XDataTypeScope> _xDataTypeScopes = new Dictionary<ElementNode, XDataTypeScope>();
+	SourceGenContext? _parentContext;
 
 	internal static SourceGenContext CreateNewForTests(Action<Diagnostic>? diagnosticReporter = null) => new SourceGenContext(
 		null!,
@@ -87,9 +89,23 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 
 	public IDictionary<INode, ILocalValue> ServiceProviders { get; } = new Dictionary<INode, ILocalValue>();
 	public IDictionary<INode, (ILocalValue namescope, IDictionary<string, ILocalValue> namesInScope)> Scopes = new Dictionary<INode, (ILocalValue, IDictionary<string, ILocalValue>)>();
-	public SourceGenContext? ParentContext { get; set; }
+	public SourceGenContext? ParentContext
+	{
+		get => _parentContext;
+		set
+		{
+			_parentContext = value;
+			if (value is not null)
+			{
+				foreach (var scope in _xDataTypeScopes)
+					value.XDataTypeScopes[scope.Key] = scope.Value;
+				_xDataTypeScopes = value.XDataTypeScopes;
+			}
+		}
+	}
 	public ITypeSymbol? BaseType { get; } = baseType;
 	public IDictionary<INode, ITypeSymbol> Types { get; } = new Dictionary<INode, ITypeSymbol>();
+	public IDictionary<ElementNode, XDataTypeScope> XDataTypeScopes => _xDataTypeScopes;
 	public IDictionary<ILocalValue, HashSet<string>> KeysInRD { get; } = new Dictionary<ILocalValue, HashSet<string>>();
 	public IDictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue> VariablesProperties { get; } = new Dictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue>();
 	public IList<string> LocalMethods { get; } = new List<string>();
@@ -137,4 +153,7 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	internal Dictionary<ITypeSymbol, IKnownMarkupValueProvider>? knownSGValueProviders;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGEarlyMarkupExtensions;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGLateMarkupExtensions;
+
+	internal bool TryGetXDataTypeScope(ElementNode node, out XDataTypeScope scope)
+		=> XDataTypeScopes.TryGetValue(node, out scope);
 }

@@ -247,6 +247,8 @@ namespace Microsoft.Maui.Controls
 
 		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
 
+		internal int ImplicitStyleRemovalOrder { get; set; }
+
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 
 		internal CreateDefaultValueDelegate DefaultValueCreator { get; }

@@ -459,11 +459,21 @@ namespace Microsoft.Maui.Controls
 
 		void InitItemProperties(IView view, Flex.Item item)
 		{
+			InitFlexProperties(view, item);
+			UpdateItemProperties(view, item);
+		}
+
+		void InitFlexProperties(IView view, Flex.Item item)
+		{
 			item.Order = GetOrder(view);
 			item.Grow = GetGrow(view);
 			item.Shrink = GetShrink(view);
 			item.Basis = GetBasis(view).ToFlexBasis();
 			item.AlignSelf = (Flex.AlignSelf)GetAlignSelf(view);
+		}
+
+		void UpdateItemProperties(IView view, Flex.Item item)
+		{
 			var (mleft, mtop, mright, mbottom) = GetMargin(view);
 			item.MarginLeft = (float)mleft;
 			item.MarginTop = (float)mtop;
@@ -635,7 +645,14 @@ namespace Microsoft.Maui.Controls
 				var child = this[n];
 				var flexItem = GetFlexItem(child);
 
-				InitItemProperties(child, flexItem);
+				// For bindable children, the attached property changed handlers keep
+				// Order, Grow, Shrink, Basis and AlignSelf in sync with the Flex.Item.
+				if (child is not BindableObject)
+				{
+					InitFlexProperties(child, flexItem);
+				}
+
+				UpdateItemProperties(child, flexItem);
 			}
 		}
 
@@ -647,22 +664,11 @@ namespace Microsoft.Maui.Controls
 			if (_root.Parent != null)   //Layout is only computed at root level
 				return;
 
-			var useMeasureHack = NeedsMeasureHack(width, height);
-			if (useMeasureHack)
-			{
-				PrepareMeasureHack();
-			}
-
 			EnsureFlexItemPropertiesUpdated();
 
 			_root.Width = !double.IsPositiveInfinity((width)) ? (float)width : 0;
 			_root.Height = !double.IsPositiveInfinity((height)) ? (float)height : 0;
 			_root.Layout(InMeasureMode);
-
-			if (useMeasureHack)
-			{
-				RestoreValues();
-			}
 		}
 
 		protected override void OnParentSet()
@@ -729,43 +735,6 @@ namespace Microsoft.Maui.Controls
 			base.OnClear();
 			ClearLayout();
 			PopulateLayout();
-		}
-
-		static bool NeedsMeasureHack(double widthConstraint, double heightConstraint)
-		{
-			return double.IsInfinity(widthConstraint) || double.IsInfinity(heightConstraint);
-		}
-
-		void PrepareMeasureHack()
-		{
-			// FlexLayout's Shrink and Stretch features require a fixed area to measure/layout correctly;
-			// when the dimensions they are working in are infinite, they don't really make sense. We can
-			// get a sensible measure by temporarily setting the Shrink values of all items to 0 and the 
-			// Stretch alignment values to Start. So we prepare for that here.
-
-			foreach (var child in Children)
-			{
-				if (GetFlexItem(child) is Flex.Item item)
-				{
-					item.Shrink = 0;
-					item.AlignSelf = Flex.AlignSelf.Start;
-				}
-			}
-		}
-
-		void RestoreValues()
-		{
-			// If we had to modify the Shrink and Stretch values of the FlexItems for measurement, we 
-			// restore them to their original values.
-
-			foreach (var child in Children)
-			{
-				if (GetFlexItem(child) is Flex.Item item)
-				{
-					item.Shrink = GetShrink(child);
-					item.AlignSelf = (Flex.AlignSelf)GetAlignSelf(child);
-				}
-			}
 		}
 	}
 }

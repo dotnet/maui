@@ -1252,6 +1252,7 @@ namespace Microsoft.Maui.Controls
 					return _resources;
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -1259,15 +1260,19 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
+				var oldResources = _resources;
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
+					_resources.ValuesRemoved -= OnResourcesChanged;
+				}
 				_resources = value;
-				// Use key-only propagation with an on-demand resolver to avoid resolving lazy resources (issue #35500).
-				OnResourcesChangedKeys(
-					value?.MergedResourcesKeys,
-					key => value is not null && value.TryGetValue(key, out var resource) ? resource : null);
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+					_resources.ValuesRemoved += OnResourcesChanged;
+				}
+				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
@@ -2099,6 +2104,9 @@ namespace Microsoft.Maui.Controls
 		EventHandler? _loaded;
 		EventHandler? _unloaded;
 		bool _watchingPlatformLoaded;
+		// Set once OnWindowHandlerChanged has ever been subscribed, so detaching (which allocates a
+		// delegate) is skipped for elements that never subscribed.
+		bool _subscribedToWindowHandlerChanged;
 		Rect _frame = new Rect(0, 0, -1, -1);
 		event EventHandler? _windowChanged;
 		event EventHandler? _platformContainerViewChanged;
@@ -2659,7 +2667,7 @@ namespace Microsoft.Maui.Controls
 
 			if (_unloaded is null && _loaded is null)
 			{
-				if (newWindow is not null)
+				if (newWindow is not null && _subscribedToWindowHandlerChanged)
 					newWindow.HandlerChanged -= OnWindowHandlerChanged;
 
 #if PLATFORM
@@ -2672,7 +2680,8 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (oldWindow is not null)
 			{
-				oldWindow.HandlerChanged -= OnWindowHandlerChanged;
+				if (_subscribedToWindowHandlerChanged)
+					oldWindow.HandlerChanged -= OnWindowHandlerChanged;
 				_watchingPlatformLoaded = false;
 
 				if (newWindow is null)
@@ -2686,7 +2695,10 @@ namespace Microsoft.Maui.Controls
 			if (!_watchingPlatformLoaded)
 			{
 				if (newWindow is not null)
+				{
 					newWindow.HandlerChanged += OnWindowHandlerChanged;
+					_subscribedToWindowHandlerChanged = true;
+				}
 
 				_watchingPlatformLoaded = true;
 			}
