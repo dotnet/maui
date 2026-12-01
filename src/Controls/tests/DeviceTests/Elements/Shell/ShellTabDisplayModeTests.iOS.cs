@@ -66,6 +66,61 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task CompactAutomaticOverflowSectionUsesMoreNavigationStack(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 5; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+
+				var overflow = new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } };
+				tabs.Items.Add(overflow);
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+				shell.CurrentItem = overflow;
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(shell), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				var more = controller.MoreNavigationController;
+				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == nativeRoot);
+				var detail = new ContentPage { Title = "Detail" };
+				var inserted = new ContentPage { Title = "Inserted" };
+				await root.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => detail.Handler is IPlatformViewHandler { ViewController: { } detailController } &&
+					more.TopViewController == detailController);
+
+				detail.Navigation.InsertPageBefore(inserted, detail);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
+					more.ViewControllers is { Length: >= 2 } stack && stack[^2] == insertedController);
+
+				detail.Navigation.RemovePage(detail);
+				await AssertEventually(() => shell.CurrentPage == inserted &&
+					inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
+					more.TopViewController == insertedController);
+				await inserted.Navigation.PopToRootAsync(false);
+				await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == nativeRoot);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task TabDisplayModeTracksShellAndItemChanges(bool useShellHandlerHierarchy)
 		{
 			if (useShellHandlerHierarchy)
