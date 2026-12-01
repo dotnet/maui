@@ -600,7 +600,7 @@ $"""
 
 		var diagnostic = Assert.Single(diagnostics);
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-		Assert.Equal($"Binding: \"{path}\" on \"global::Test.ViewModel\" has no public setter, so the {expectedMode} binding cannot update the source. Set Mode=OneWay, or make the setter public.", diagnostic.GetMessage());
+		Assert.Equal($"Binding: \"{path}\" on \"global::Test.ViewModel\" has no public set accessor usable after initialization, so the {expectedMode} binding cannot update the source. Set Mode=OneWay, or provide a public set accessor (not an init accessor).", diagnostic.GetMessage());
 		Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
 	}
 
