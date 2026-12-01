@@ -602,6 +602,55 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ProgrammaticFallbackReopensAfterDismissalCallback(bool usePopoverCallback)
+		{
+			if ((!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15)) ||
+				OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			SetupBuilder();
+			var label = CreateContextFlyoutTarget();
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var target = handler.PlatformView;
+				var controller = GetContextFlyoutPresentingController(target);
+				try
+				{
+					for (int opening = 0; opening < 2; opening++)
+					{
+						FlyoutBase.ShowContextFlyout(label);
+						await AssertEventually(() => controller.PresentedViewController is UINavigationController presented &&
+							!presented.IsBeingPresented && presented.View.Window is not null);
+						var navigation = Assert.IsType<UINavigationController>(controller.PresentedViewController);
+						var popover = navigation.PopoverPresentationController;
+						Assert.NotNull(popover);
+						var popoverDelegate = Assert.IsAssignableFrom<UIPopoverPresentationControllerDelegate>(popover.Delegate);
+						Assert.Single(target.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+
+						// Programmatic UIKit dismissal does not notify the delegate, so deliver the
+						// callback explicitly to test the sequence used after an outside dismissal.
+						var dismissed = new TaskCompletionSource();
+						navigation.DismissViewController(false, () => dismissed.SetResult());
+						await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						if (usePopoverCallback)
+							popoverDelegate.DidDismissPopover(popover);
+						else
+							popoverDelegate.DidDismiss(popover);
+
+						Assert.Empty(target.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+						Assert.Null(controller.PresentedViewController);
+					}
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(target);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ProgrammaticFallbackKeyCommandsSkipDisabledRowsAndNavigateSubmenu()
 		{
