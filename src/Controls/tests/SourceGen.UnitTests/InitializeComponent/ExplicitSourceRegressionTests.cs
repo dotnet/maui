@@ -157,6 +157,35 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData("local:Settings", true)]
+	[InlineData("local:Reference", false)]
+	public void PropertyElementStaticResourceUsesCompatibleInheritedType(string inheritedType, bool compiled)
+	{
+		var generated = Generate("""
+<ContentPage.Resources>
+	<local:HiddenSettings x:Key="Current" />
+</ContentPage.Resources>
+<Label>
+	<Label.Text>
+		<Binding Path="Name">
+			<Binding.Source><StaticResource Key="Current" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", inheritedType);
+		if (compiled)
+		{
+			Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
+			Assert.Contains("source.Name", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		}
+	}
+
+	[Theory]
 	[InlineData(null)]
 	[InlineData("local:Reference")]
 	public void CustomReferenceElementIsNotAnXReference(string? inheritedType)

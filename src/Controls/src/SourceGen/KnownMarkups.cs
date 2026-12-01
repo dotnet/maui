@@ -839,6 +839,9 @@ internal class KnownMarkups
 			if (!isSourcePropertyElement)
 				return null;
 
+			if (elementType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension"), SymbolEqualityComparer.Default))
+				return sourceValue.Type.SpecialType == SpecialType.System_Object ? null : sourceValue.Type;
+
 			if (elementType.IsValueProvider(context, out var returnType, out var providerInterface, out _, out _))
 			{
 				return providerInterface is INamedTypeSymbol { IsGenericType: true }
