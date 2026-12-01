@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
@@ -126,13 +127,19 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await recyclerView.WaitForLayoutOrNonZeroSize();
 
-				await AssertEventually(() => carousel.Position == 0 &&
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == 0 &&
 					ReferenceEquals(carousel.CurrentItem, items[0]) &&
 					GetPlatformPosition(handler) >= items.Count &&
 					GetPlatformPosition(handler) % items.Count == 0,
 					message: "The carousel did not settle on the first item in the loop.");
 
 				var expectedAdapterPosition = GetPlatformPosition(handler) + targetIndex;
+				var positions = new List<PositionChangedEventArgs>();
+				var currentItems = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positions.Add(args);
+				carousel.CurrentItemChanged += (_, args) => currentItems.Add(args);
+
 				carousel.ScrollTo(target, position: ScrollToPosition.MakeVisible, animate: true);
 
 				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
@@ -140,6 +147,13 @@ namespace Microsoft.Maui.DeviceTests
 					ReferenceEquals(carousel.CurrentItem, target) &&
 					GetPlatformPosition(handler) == expectedAdapterPosition,
 					message: "The carousel did not snap to the nearest copy of the requested item.");
+
+				var positionChange = Assert.Single(positions);
+				Assert.Equal(0, positionChange.PreviousPosition);
+				Assert.Equal(targetIndex, positionChange.CurrentPosition);
+				var itemChange = Assert.Single(currentItems);
+				Assert.Same(items[0], itemChange.PreviousItem);
+				Assert.Same(target, itemChange.CurrentItem);
 			});
 		}
 
