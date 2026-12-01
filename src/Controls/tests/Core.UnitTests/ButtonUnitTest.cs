@@ -88,6 +88,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, late);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void TextAlignmentDescendantCapturesAncestorAtRegistration(bool horizontal)
+		{
+			var key = horizontal ? nameof(Button.HorizontalTextAlignment) : nameof(Button.VerticalTextAlignment);
+			var calls = "";
+			var ancestor = new PropertyMapper<ITextButton, IButtonHandler>();
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(ancestor).WithFrameworkMappingsSealed();
+			var custom = new PropertyMapper<Button, IButtonHandler>(mapper);
+			Button.RemapTextAlignment(mapper);
+			ancestor.AppendToMapping(key, (_, _) => calls += "A");
+			custom.AppendToMapping(key, (_, _) => calls += "C");
+			ancestor.AppendToMapping(key, (_, _) => calls += "B");
+
+			var customButton = new Button { Text = "Title", Handler = new ButtonHandlerStub(custom) };
+			var defaultButton = new Button { Text = "Title", Handler = new ButtonHandlerStub(mapper) };
+			calls = "";
+			customButton.Handler.UpdateValue(key);
+			Assert.Equal("AC", calls);
+			calls = "";
+			defaultButton.Handler.UpdateValue(key);
+			Assert.Equal("AB", calls);
+		}
+
 		class ButtonHandlerStub : ButtonHandler
 		{
 			public ButtonHandlerStub(IPropertyMapper mapper) : base(mapper)

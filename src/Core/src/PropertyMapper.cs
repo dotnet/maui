@@ -691,6 +691,17 @@ namespace Microsoft.Maui
 					return false;
 				}
 
+				if (count == 0 && _keepInheritedMappingLive && !_hasLocalMapping)
+				{
+					// A descendant's capture must not inherit the live delegate registered for direct updates.
+					var chained = _customizations.Count == 0 ? _owner.Chained : Chained;
+					mapping = GetChainedPropertyAsOf(chained, _key, sequence);
+					var modificationCount = _frameworkModifications.Count;
+					for (var i = 0; i < modificationCount; i++)
+						mapping = _frameworkModifications[i](mapping);
+					return true;
+				}
+
 				mapping = (count < _registeredMappings.Count ? _registeredMappings[count] : null)
 					?? GetMappingAt(count);
 				return true;
