@@ -13,6 +13,38 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuCanUnfocusFromOpened(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			bool? focusedWhenOpened = null;
+			picker.Opened += (_, _) =>
+			{
+				focusedWhenOpened = picker.IsFocused;
+				picker.Unfocus();
+			};
+
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var platform = (Android.Views.View)handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
+					Assert.True(anchor.CallOnClick());
+					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+					Assert.True(focusedWhenOpened == true);
+					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		protected Task<string> GetPlatformControlText(MauiPicker platformView)
 		{
 			return InvokeOnMainThreadAsync(() => platformView.Text);

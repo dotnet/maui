@@ -63,27 +63,31 @@ namespace Microsoft.Maui.Handlers
 
 			// The UIPickerView is displayed as a subview of the UIAlertController when an empty string is provided as the title, instead of using the VirtualView title. 
 			// This behavior deviates from the expected native macOS behavior.
-			_pickerController = UIAlertController.Create("", "", UIAlertControllerStyle.ActionSheet);
+			var owner = VirtualView;
+			var controller = _pickerController = UIAlertController.Create("", "", UIAlertControllerStyle.ActionSheet);
+			var weakController = new WeakReference<UIAlertController>(controller);
 
 			// needs translation
 			// Handle picker dismissal directly in the Done action instead of using EditingDidEnd event
 			// This simplifies the cleanup logic, avoids duplicate dismiss calls, and prevents VoiceOver issues
 			// Note: EditingDidEnd event breaks VoiceOver accessibility when dismissing the picker, which is why it hasn't been used
-			_pickerController.AddAction(UIAlertAction.Create("Done",
+			controller.AddAction(UIAlertAction.Create("Done",
 								UIAlertActionStyle.Default,
 								action =>
 								{
+									if (!weakController.TryGetTarget(out var activeController) ||
+										_pickerController != activeController || VirtualView != owner)
+										return;
+
+									_pickerController = null;
 									FinishSelectItem(pickerView, uITextField);
-									if (VirtualView is IPicker virtualView)
-										virtualView.IsFocused = virtualView.IsOpen = false;
+									ClearAlertState(owner);
 								}
 							));
 
-			if (_pickerController.View != null && pickerView != null)
+			if (controller.View is { } container && pickerView != null)
 			{
-				_pickerController.View.AddSubview(pickerView);
-				
-				var container = _pickerController.View;
+				container.AddSubview(pickerView);
 				pickerView.TranslatesAutoresizingMaskIntoConstraints = false;
 				NSLayoutConstraint.ActivateConstraints(
 				[
@@ -94,11 +98,11 @@ namespace Microsoft.Maui.Handlers
 				]);
 
 				var doneButtonHeight = 90;
-				var height = NSLayoutConstraint.Create(_pickerController.View, NSLayoutAttribute.Height, NSLayoutRelation.Equal, null, NSLayoutAttribute.NoAttribute, 1, pickerHeight + doneButtonHeight);
-				_pickerController.View.AddConstraint(height);
+				var height = NSLayoutConstraint.Create(container, NSLayoutAttribute.Height, NSLayoutRelation.Equal, null, NSLayoutAttribute.NoAttribute, 1, pickerHeight + doneButtonHeight);
+				container.AddConstraint(height);
 			}
 
-			var popoverPresentation = _pickerController.PopoverPresentationController;
+			var popoverPresentation = controller.PopoverPresentationController;
 			if (popoverPresentation != null)
 			{
 				popoverPresentation.SourceView = uITextField;
@@ -111,13 +115,21 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
 			platformWindow.BeginInvokeOnMainThread(() =>
 			{
+				if (_pickerController != controller || VirtualView != owner || PlatformView != uITextField ||
+					owner.PresentationMode == PickerPresentationMode.Menu || !owner.IsOpen)
+					return;
+
+				var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
 				if (currentViewController is not null)
 				{
-					currentViewController.PresentViewControllerAsync(_pickerController, true)
-						.ContinueWith(_ => pickerView?.PostAccessibilityFocusNotification(), TaskScheduler.FromCurrentSynchronizationContext())
+					currentViewController.PresentViewControllerAsync(controller, true)
+						.ContinueWith(_ =>
+						{
+							if (_pickerController == controller)
+								pickerView?.PostAccessibilityFocusNotification();
+						}, TaskScheduler.FromCurrentSynchronizationContext())
 						.FireAndForget();
 				}
 			});
@@ -188,15 +200,15 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapUnfocus(IPickerHandler handler, IPicker picker, object? args)
 		{
-			if (handler is PickerHandler { _menuButton: { } button })
+			if (handler is PickerHandler { _menuButton: not null } pickerHandler)
 			{
-				button.ContextMenuInteraction?.DismissMenu();
+				pickerHandler.DismissMenu();
 				return;
 			}
 #if MACCATALYST
 			DismissAlertAsync(handler).FireAndForget(handler);
 #else
-			ViewHandler.MapUnfocus(handler, picker, args);
+			CommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Unfocus), args);
 #endif
 		}
 
@@ -204,20 +216,40 @@ namespace Microsoft.Maui.Handlers
 		static async Task DismissAlertAsync(IPickerHandler handler)
 		{
 			if (handler is PickerHandler pickerHandler && 
-				pickerHandler._pickerController is not null)
+				pickerHandler._pickerController is { } controller)
 			{
+				var owner = handler.VirtualView;
+				if (controller.PresentingViewController is null)
+				{
+					pickerHandler.DismissPicker();
+					return;
+				}
+
 				try
 				{
-					await pickerHandler._pickerController.DismissViewControllerAsync(true);
+					await controller.DismissViewControllerAsync(true);
 				}
 				catch (ObjectDisposedException)
 				{
 					// Already dismissed - safe to ignore
 				}
 				
-				if (handler.VirtualView is IPicker virtualView)
-					virtualView.IsFocused = virtualView.IsOpen = false;
+				if (pickerHandler._pickerController == controller && handler.VirtualView == owner)
+				{
+					pickerHandler._pickerController = null;
+					pickerHandler.ClearAlertState(owner);
+				}
 			}
+		}
+
+		void ClearAlertState(IPicker? owner)
+		{
+			if (owner is null || VirtualView != owner || owner.PresentationMode != PickerPresentationMode.Default || _pickerController is not null)
+				return;
+
+			owner.IsFocused = false;
+			if (VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default && _pickerController is null)
+				owner.IsOpen = false;
 		}
 #endif
 
@@ -269,7 +301,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapIsOpen(IPickerHandler handler, IPicker picker)
 		{
-			if (handler is PickerHandler { _menuButton: { } button } pickerHandler)
+			if (handler is PickerHandler { _menuButton: not null } pickerHandler)
 			{
 				if (picker.IsOpen && picker.IsEnabled && picker.GetCount() > 0)
 				{
@@ -278,7 +310,7 @@ namespace Microsoft.Maui.Handlers
 				}
 				else
 				{
-					button.ContextMenuInteraction?.DismissMenu();
+					pickerHandler.DismissMenu();
 					picker.IsOpen = false;
 				}
 				return;
@@ -350,11 +382,22 @@ namespace Microsoft.Maui.Handlers
 #if MACCATALYST
 			// On MacCatalyst, dismiss the UIAlertController and clean up the tap gesture directly,
 			// since ResignFirstResponder is not called here and OnEnded will not fire.
-			if (_pickerController is not null)
+			if (_pickerController is { } controller)
 			{
-				_pickerController.DismissViewController(true, null);
-				if (VirtualView is IPicker virtualView)
-					virtualView.IsFocused = virtualView.IsOpen = false;
+				var owner = VirtualView;
+				_pickerController = null;
+				if (controller.PresentingViewController is not null)
+					controller.DismissViewController(true, null);
+				if (owner?.PresentationMode == PickerPresentationMode.Menu)
+				{
+					owner.IsFocused = false;
+					if (VirtualView == owner && _menuButton is null)
+						owner.IsOpen = false;
+				}
+				else
+				{
+					ClearAlertState(owner);
+				}
 			}
 			RemoveTouchDismissGesture();
 #else
@@ -426,7 +469,9 @@ namespace Microsoft.Maui.Handlers
 					platformView.PostAccessibilityFocusNotification(platformView.InputView);
 				}
 #if MACCATALYST
-				if (Handler is not PickerHandler handler)
+				if (Handler is not PickerHandler handler || VirtualView is not { IsOpen: true } owner ||
+					owner.PresentationMode == PickerPresentationMode.Menu || handler.VirtualView != owner ||
+					handler.PlatformView != sender)
 					return;
 
 				int selectedIndex = handler.VirtualView?.SelectedIndex ?? 0;

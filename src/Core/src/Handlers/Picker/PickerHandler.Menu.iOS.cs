@@ -8,6 +8,7 @@ public partial class PickerHandler
 {
 	PickerMenuButton? _menuButton;
 	int _menuVersion;
+	int _menuPresentation;
 	bool _isMenuOpen;
 
 	public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
@@ -40,18 +41,25 @@ public partial class PickerHandler
 
 	internal static void MapMenuIsEnabled(IPickerHandler handler, IPicker picker)
 	{
-		ViewHandler.MapIsEnabled(handler, picker);
-		if (handler is PickerHandler { _menuButton: { } button })
+		DefaultMapper.UpdateChainedProperty(nameof(IView.IsEnabled), handler, picker);
+		if (handler is PickerHandler { _menuButton: { } button } pickerHandler)
 		{
 			button.Enabled = picker.IsEnabled && picker.GetCount() > 0;
 			if (!picker.IsEnabled)
-				button.ContextMenuInteraction?.DismissMenu();
+				pickerHandler.DismissMenu();
 		}
 	}
 
 	internal static void MapMenuSemantics(IPickerHandler handler, IPicker picker)
 	{
-		ViewHandler.MapSemantics(handler, picker);
+		DefaultMapper.UpdateChainedProperty(nameof(IView.Semantics), handler, picker);
+		if (handler is PickerHandler pickerHandler)
+			pickerHandler.UpdateMenuAccessibility();
+	}
+
+	internal static void MapMenuAutomationId(IPickerHandler handler, IPicker picker)
+	{
+		DefaultMapper.UpdateChainedProperty(nameof(IView.AutomationId), handler, picker);
 		if (handler is PickerHandler pickerHandler)
 			pickerHandler.UpdateMenuAccessibility();
 	}
@@ -66,7 +74,7 @@ public partial class PickerHandler
 			return;
 		}
 
-		ViewHandler.MapFocus(handler, picker, args);
+		CommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Focus), args);
 	}
 
 	bool TryOpenMenu()
@@ -85,21 +93,32 @@ public partial class PickerHandler
 		return false;
 	}
 
+	void DismissMenu()
+	{
+		_menuPresentation++;
+		_isMenuOpen = false;
+		_menuButton?.ContextMenuInteraction?.DismissMenu();
+	}
+
 	void RemoveMenuButton(MauiPicker platformView)
 	{
 		_menuVersion++;
 		if (_menuButton is not { } button)
 			return;
 
+		_menuButton = null;
+		_isMenuOpen = false;
 		button.ContextMenuInteraction?.DismissMenu();
 		button.Menu = null;
 		button.RemoveFromSuperview();
 		button.Dispose();
-		_menuButton = null;
-		_isMenuOpen = false;
 		platformView.IsAccessibilityElement = true;
 		if (VirtualView is { } picker)
-			picker.IsFocused = picker.IsOpen = false;
+		{
+			picker.IsFocused = false;
+			if (_menuButton is null && VirtualView == picker)
+				picker.IsOpen = false;
+		}
 	}
 
 	void UpdateMenu()
@@ -124,12 +143,16 @@ public partial class PickerHandler
 			actions[i] = action;
 		}
 
-		var menu = UIMenu.Create(actions);
+		SetNativeMenu(button, UIMenu.Create(actions));
+		button.Enabled = picker.IsEnabled && actions.Length > 0;
+		UpdateMenuAccessibility();
+	}
+
+	void SetNativeMenu(PickerMenuButton button, UIMenu menu)
+	{
 		button.Menu = menu;
 		if (_isMenuOpen)
 			button.ContextMenuInteraction?.UpdateVisibleMenu(_ => menu);
-		button.Enabled = picker.IsEnabled && actions.Length > 0;
-		UpdateMenuAccessibility();
 	}
 
 	void UpdateMenuAccessibility()
@@ -140,6 +163,9 @@ public partial class PickerHandler
 		button.AccessibilityLabel = PlatformView.AccessibilityLabel ?? picker.Title;
 		button.AccessibilityHint = PlatformView.AccessibilityHint;
 		button.AccessibilityValue = picker.SelectedIndex >= 0 ? picker.GetItem(picker.SelectedIndex) : null;
+		button.AccessibilityIdentifier = PlatformView.AccessibilityIdentifier;
+		button.AccessibilityTraits = (button.AccessibilityTraits & ~UIAccessibilityTrait.Header) |
+			(PlatformView.AccessibilityTraits & UIAccessibilityTrait.Header);
 	}
 
 	sealed class PickerMenuButton : UIButton
@@ -152,20 +178,25 @@ public partial class PickerHandler
 		public override void WillDisplayMenu(UIContextMenuInteraction interaction, UIContextMenuConfiguration configuration, IUIContextMenuInteractionAnimating? animator)
 		{
 			base.WillDisplayMenu(interaction, configuration, animator);
-			if (_handler.TryGetTarget(out var handler) && handler._menuButton == this && handler.VirtualView is not null)
-			{
-				handler._isMenuOpen = true;
-				if (animator is null)
-					OnPresented();
-				else
-					animator.AddCompletion(OnPresented);
-			}
+			if (!_handler.TryGetTarget(out var handler) || handler._menuButton != this || handler.VirtualView is null)
+				return;
+
+			int presentation = ++handler._menuPresentation;
+			handler._isMenuOpen = true;
+			if (animator is null)
+				OnPresented();
+			else
+				animator.AddCompletion(OnPresented);
 
 			void OnPresented()
 			{
 				if (_handler.TryGetTarget(out var handler) && handler._menuButton == this &&
-					handler._isMenuOpen && handler.VirtualView is { } picker)
-					picker.IsFocused = picker.IsOpen = true;
+					handler._menuPresentation == presentation && handler.VirtualView is { } picker)
+				{
+					picker.IsFocused = true;
+					if (handler._menuButton == this && handler._menuPresentation == presentation && handler.VirtualView == picker)
+						picker.IsOpen = true;
+				}
 			}
 		}
 
@@ -174,8 +205,11 @@ public partial class PickerHandler
 			base.WillEnd(interaction, configuration, animator);
 			if (_handler.TryGetTarget(out var handler) && handler._menuButton == this && handler.VirtualView is { } picker)
 			{
+				int presentation = ++handler._menuPresentation;
 				handler._isMenuOpen = false;
-				picker.IsFocused = picker.IsOpen = false;
+				picker.IsFocused = false;
+				if (handler._menuButton == this && handler._menuPresentation == presentation && handler.VirtualView == picker)
+					picker.IsOpen = false;
 			}
 		}
 	}

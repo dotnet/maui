@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class PickerHandler : IPickerHandler
 	{
-		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
+		static readonly PropertyMapper<IPicker, PickerHandler> DefaultMapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
 		{
 #if __ANDROID__ || WINDOWS
 			[nameof(IPicker.Background)] = MapBackground,
@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Handlers
 #if IOS || MACCATALYST
 			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
 			[nameof(IView.Semantics)] = MapMenuSemantics,
+			[nameof(IView.AutomationId)] = MapMenuAutomationId,
 #endif
 			[nameof(IPicker.CharacterSpacing)] = MapCharacterSpacing,
 			[nameof(IPicker.Font)] = MapFont,
@@ -36,6 +37,8 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 		}.WithFrameworkMappingsSealed();
+
+		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
 
 		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = new(ViewCommandMapper)
 		{

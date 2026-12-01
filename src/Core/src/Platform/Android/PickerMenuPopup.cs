@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Widget;
+using AView = Android.Views.View;
 using ListPopupWindow = AndroidX.AppCompat.Widget.ListPopupWindow;
 
 namespace Microsoft.Maui.Platform;
@@ -9,6 +10,9 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 	readonly ListPopupWindow _popup;
 	ArrayAdapter<string>? _adapter;
 	IPicker? _picker;
+	AView? _pendingAnchor;
+	IPicker? _pendingPicker;
+	int _presentation;
 	bool _disposed;
 
 	internal PickerMenuPopup(Context context)
@@ -18,15 +22,33 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		_popup.SetOnDismissListener(this);
 	}
 
-	internal void Show(IPicker picker, global::Android.Views.View anchor)
+	internal void Show(IPicker picker, AView anchor)
 	{
-		if (!picker.IsEnabled || picker.GetCount() == 0 || _popup.IsShowing)
+		if (_disposed || _popup.IsShowing)
+			return;
+
+		if (!picker.IsEnabled || picker.GetCount() == 0)
 		{
-			if (!_popup.IsShowing)
-				picker.IsOpen = false;
+			ClearPending();
+			picker.IsOpen = false;
 			return;
 		}
 
+		if (!anchor.IsAttachedToWindow || anchor.WindowToken is null || !anchor.IsLaidOut || anchor.Width <= 0)
+		{
+			if (_pendingAnchor != anchor)
+			{
+				ClearPending();
+				_pendingAnchor = anchor;
+				anchor.ViewAttachedToWindow += OnAnchorAttached;
+				anchor.LayoutChange += OnAnchorLayout;
+			}
+			_pendingPicker = picker;
+			return;
+		}
+
+		ClearPending();
+		int presentation = ++_presentation;
 		_picker = picker;
 		_popup.AnchorView = anchor;
 		_popup.Width = anchor.Width;
@@ -44,7 +66,37 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 			list.LayoutDirection = anchor.LayoutDirection;
 		}
 		UpdateSelection(picker);
-		picker.IsFocused = picker.IsOpen = true;
+		picker.IsFocused = true;
+		if (_presentation == presentation && !_disposed && _popup.IsShowing)
+			picker.IsOpen = true;
+	}
+
+	void OnAnchorAttached(object? sender, AView.ViewAttachedToWindowEventArgs args) => TryShowPending(sender);
+
+	void OnAnchorLayout(object? sender, AView.LayoutChangeEventArgs args)
+	{
+		// IsLaidOut is set after the first layout-change notification.
+		if (sender is AView anchor)
+			anchor.Post(() => TryShowPending(anchor));
+	}
+
+	void TryShowPending(object? sender)
+	{
+		if (_pendingAnchor is { } anchor && sender == anchor && _pendingPicker is { } picker)
+			Show(picker, anchor);
+	}
+
+	IPicker? ClearPending()
+	{
+		var picker = _pendingPicker;
+		_pendingPicker = null;
+		if (_pendingAnchor is { } anchor)
+		{
+			_pendingAnchor = null;
+			anchor.ViewAttachedToWindow -= OnAnchorAttached;
+			anchor.LayoutChange -= OnAnchorLayout;
+		}
+		return picker;
 	}
 
 	internal void UpdateSelection(IPicker picker)
@@ -63,24 +115,36 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 
 	internal void Dismiss()
 	{
-		if (!_disposed)
-			_popup.Dismiss();
+		if (_disposed)
+			return;
+
+		var pending = ClearPending();
+		_popup.Dismiss();
+		if (pending is not null)
+			pending.IsOpen = false;
 	}
 
 	public void OnItemClick(AdapterView? parent, global::Android.Views.View? view, int position, long id)
 	{
+		int presentation = _presentation;
 		if (_picker is { IsEnabled: true } picker && position >= 0 && position < picker.GetCount())
 			picker.SelectedIndex = position;
 
-		Dismiss();
+		if (_presentation == presentation)
+			Dismiss();
 	}
 
 	public void OnDismiss()
 	{
 		var picker = _picker;
 		_picker = null;
+		int presentation = ++_presentation;
 		if (picker is not null)
-			picker.IsFocused = picker.IsOpen = false;
+		{
+			picker.IsFocused = false;
+			if (_presentation == presentation)
+				picker.IsOpen = false;
+		}
 	}
 
 	protected override void Dispose(bool disposing)
@@ -88,6 +152,7 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		if (disposing && !_disposed)
 		{
 			_disposed = true;
+			var pending = ClearPending();
 			_popup.Dismiss();
 			_popup.SetOnItemClickListener(null);
 			_popup.SetOnDismissListener(null);
@@ -97,6 +162,8 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 			_adapter?.Dispose();
 			_adapter = null;
 			_picker = null;
+			if (pending is not null)
+				pending.IsOpen = false;
 		}
 
 		base.Dispose(disposing);
