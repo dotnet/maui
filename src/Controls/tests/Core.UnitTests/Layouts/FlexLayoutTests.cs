@@ -654,6 +654,104 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void OrderClearedFromPropertyChangedHandlerIsApplied()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.OrderProperty.PropertyName && l[0].IsSet(FlexLayout.OrderProperty))
+					l[0].ClearValue(FlexLayout.OrderProperty);
+			};
+
+			FlexLayout.SetOrder(l[0], 1);
+
+			Assert.False(l[0].IsSet(FlexLayout.OrderProperty));
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+		}
+
+		[Fact]
+		public void FlexPropertiesClearedFromPropertyChangedHandlerAreApplied()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			((FlexLayout)flexLayout).Direction = FlexDirection.Row;
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.GrowProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.GrowProperty);
+				else if (e.PropertyName == FlexLayout.ShrinkProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.ShrinkProperty);
+				else if (e.PropertyName == FlexLayout.BasisProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.BasisProperty);
+				else if (e.PropertyName == FlexLayout.AlignSelfProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.AlignSelfProperty);
+			};
+
+			FlexLayout.SetGrow(l[0], 1);
+			FlexLayout.SetShrink(l[0], 0);
+			FlexLayout.SetBasis(l[0], new FlexBasis(30));
+			FlexLayout.SetAlignSelf(l[0], FlexAlignSelf.Start);
+			FlexLayout.SetBasis(l[1], new FlexBasis(95));
+
+			var expectedLayout = SetUpOrderTest(out var expected, 2);
+			((FlexLayout)expectedLayout).Direction = FlexDirection.Row;
+			FlexLayout.SetBasis(expected[1], new FlexBasis(95));
+
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			_ = expectedLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(expectedLayout.GetFlexFrame(expected[0]), flexLayout.GetFlexFrame(l[0]));
+			Assert.Equal(expectedLayout.GetFlexFrame(expected[1]), flexLayout.GetFlexFrame(l[1]));
+		}
+
+		[Fact]
+		public void FlexPropertyChangesInNestedFlexLayoutAreApplied()
+		{
+			var root = new Grid();
+			var outer = new FlexLayout { Direction = FlexDirection.Column };
+			root.Add(outer);
+			var inner = new FlexLayout { Direction = FlexDirection.Row };
+			(outer as IFlexLayout).Add(inner);
+			var item0 = new FixedSizeLabel(10, 10);
+			var item1 = new FixedSizeLabel(10, 10);
+			(inner as IFlexLayout).Add(item0);
+			(inner as IFlexLayout).Add(item1);
+
+			_ = (outer as IFlexLayout).CrossPlatformMeasure(100, 100);
+			Assert.Equal(10, inner.GetFlexFrame(item0).Width);
+
+			FlexLayout.SetGrow(item0, 1);
+			FlexLayout.SetOrder(item0, 1);
+			_ = (outer as IFlexLayout).CrossPlatformMeasure(100, 100);
+
+			Assert.Equal(90, inner.GetFlexFrame(item0).Width);
+			Assert.Equal(10, inner.GetFlexFrame(item0).X);
+		}
+
+		[Fact]
+		public void MeasureFromPropertyChangedHandlerSeesNewOrder()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+
+			double? yDuringNotification = null;
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.OrderProperty.PropertyName)
+				{
+					_ = flexLayout.CrossPlatformMeasure(100, 1000);
+					yDuringNotification = flexLayout.GetFlexFrame(l[0]).Y;
+				}
+			};
+
+			FlexLayout.SetOrder(l[0], 1);
+
+			Assert.Equal(10, yDuringNotification);
+		}
+
+		[Fact]
 		public void CoreViewFlexPropertyChangesAfterLayoutAreApplied()
 		{
 			var root = new Grid();
