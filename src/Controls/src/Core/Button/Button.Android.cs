@@ -12,8 +12,11 @@ namespace Microsoft.Maui.Controls
 		public static void MapText(IButtonHandler handler, Button button)
 		{
 			handler.PlatformView?.UpdateText(button);
-			handler.UpdateValue(nameof(HorizontalTextAlignment));
-			handler.UpdateValue(nameof(VerticalTextAlignment));
+			var buttonHandler = handler as ButtonHandler;
+			if (button.HasTextAlignment(HorizontalTextAlignmentProperty) || buttonHandler?.OwnsHorizontalTextAlignment == true)
+				handler.UpdateValue(nameof(HorizontalTextAlignment));
+			if (button.HasTextAlignment(VerticalTextAlignmentProperty) || buttonHandler?.OwnsVerticalTextAlignment == true)
+				handler.UpdateValue(nameof(VerticalTextAlignment));
 		}
 
 		public static void MapText(ButtonHandler handler, Button button) =>

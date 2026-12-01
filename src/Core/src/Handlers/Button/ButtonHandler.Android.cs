@@ -33,6 +33,9 @@ namespace Microsoft.Maui.Handlers
 		bool _horizontalTextAlignmentSet;
 		bool _verticalTextAlignmentSet;
 
+		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
+		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
+
 		protected override MaterialButton CreatePlatformView()
 		{
 			MaterialButton platformButton = new MauiMaterialButton(Context)

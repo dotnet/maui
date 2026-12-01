@@ -52,11 +52,15 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task NativeAlignmentIsNotRewrittenWhenUnset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeAlignmentIsNotRewrittenWhenUnset(bool withInheritedMapping)
 		{
 			var button = new Button { Text = "Initial title" };
-			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			var handler = withInheritedMapping
+				? await CreateHandlerAsync<InheritedAlignmentButtonHandler>(button)
+				: await CreateHandlerAsync<ButtonHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = handler.PlatformView;
@@ -67,6 +71,28 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(gravity, platform.Gravity);
 				Assert.Equal(global::Android.Views.TextAlignment.ViewEnd, platform.TextAlignment);
 			});
+		}
+
+		class InheritedAlignmentButtonHandler : ButtonHandler
+		{
+			public InheritedAlignmentButtonHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var inherited = new PropertyMapper<ITextButton, IButtonHandler>
+				{
+					[nameof(Button.HorizontalTextAlignment)] = (handler, _) =>
+					{
+						handler.PlatformView.Gravity = GravityFlags.Start | GravityFlags.Top;
+						handler.PlatformView.TextAlignment = global::Android.Views.TextAlignment.ViewStart;
+					}
+				};
+				var mapper = new PropertyMapper<IButton, IButtonHandler>(inherited, ButtonHandler.Mapper);
+				Button.RemapTextAlignment(mapper);
+				return mapper;
+			}
 		}
 
 		[Fact]
