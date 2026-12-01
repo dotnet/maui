@@ -53,6 +53,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal IEnumerable OriginalCollection => _internalCollection;
+
 		internal sealed class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
 		{
 			public IList Items { get; }

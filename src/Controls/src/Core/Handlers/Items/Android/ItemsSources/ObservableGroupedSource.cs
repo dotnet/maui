@@ -349,8 +349,51 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
-			UpdateGroupTracking();
+			if (_groupSource is MarshalingObservableCollection)
+				ReconcileGroupTracking();
+			else
+				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
+		}
+
+		void ReconcileGroupTracking()
+		{
+			// The root snapshot has already changed. Match child snapshots by reference,
+			// keeping one per occurrence so repeated groups still notify each position.
+			var snapshots = new Dictionary<IEnumerable, Queue<ObservableItemsSource>>(ReferenceEqualityComparer.Instance);
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var source = _groups[n];
+				if (source is ObservableItemsSource observable && observable.OriginalCollection is { } group)
+				{
+					if (!snapshots.TryGetValue(group, out var matches))
+						snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
+					matches.Enqueue(observable);
+				}
+				else
+				{
+					source.Dispose();
+				}
+			}
+
+			_groups.Clear();
+			for (int n = 0; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable group && group is not string)
+				{
+					if (snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source))
+						_groups.Add(source);
+					else
+						_groups.Add(CreateGroupSource(group));
+				}
+			}
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+
+			foreach (var remaining in snapshots.Values)
+			{
+				while (remaining.TryDequeue(out var source))
+					source.Dispose();
+			}
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)

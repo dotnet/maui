@@ -486,6 +486,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task GroupedRootResetPreservesQueuedChildInsertion()
+		{
+			var first = new ObservableCollection<string> { "a" };
+			var second = new ObservableCollection<string> { "b" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(first, second);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				var removedSource = source.GetGroupItemsViewSource(0);
+				var survivingSource = source.GetGroupItemsViewSource(1);
+				using var observer = new RecordingObserver(recyclerView, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						groups.RemoveWithoutIndex(0);
+						first.Add("discarded");
+						second.Add("x");
+						AssertItems(source, "a", "b");
+						Assert.Empty(observer.Events);
+					});
+					recyclerView.SetLayoutManager(manager);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new[] { "reset|b", "insert:1:1|b,x" }, observer.Events);
+					Assert.Same(survivingSource, source.GetGroupItemsViewSource(0));
+					Assert.Equal(1, removedSource.Count);
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recyclerView);
+					Assert.NotNull(recyclerView.FindViewHolderForAdapterPosition(1));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("d")]
 		[InlineData("a")]
@@ -1235,6 +1281,14 @@ namespace Microsoft.Maui.DeviceTests
 				CheckReentrancy();
 				Items.Insert(index, item);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void RemoveWithoutIndex(int index)
+			{
+				CheckReentrancy();
+				var item = Items[index];
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
 			}
 
 			public void InsertRange(int index, params T[] items)
