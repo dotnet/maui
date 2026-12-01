@@ -562,6 +562,28 @@ namespace Microsoft.Maui.DeviceTests
 				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
 				await DrainSearchBarMainQueue();
 				Assert.Equal(overlay?.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.False(platformView.ShowsCancelButton);
+				Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+
+				// A tagged view makes an otherwise redundant subtree search observable.
+				using var untracked = new UIView { Tag = SearchBarExtensions.CancelButtonColorOverlayTag };
+				platformView.AddSubview(untracked);
+				try
+				{
+					handler.QueryEditor.Text = "still typing";
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					await DrainSearchBarMainQueue();
+					Assert.Equal("still typing", searchBar.Text);
+					Assert.False(platformView.ShowsCancelButton);
+					Assert.Equal(untracked.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
+				}
+				finally
+				{
+					untracked.RemoveFromSuperview();
+				}
 			});
 		}
 

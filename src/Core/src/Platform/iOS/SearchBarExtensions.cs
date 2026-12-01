@@ -203,8 +203,12 @@ namespace Microsoft.Maui.Platform
 			if (changed)
 				uiSearchBar.ShowsCancelButton = showCancelButton;
 
-			if (!uiSearchBar.ShowsCancelButton && OperatingSystem.IsIOSVersionAtLeast(26))
+			// A steady hidden state has no overlay to find unless we still track one.
+			if (!uiSearchBar.ShowsCancelButton && OperatingSystem.IsIOSVersionAtLeast(26) &&
+				(changed || s_overlayStates.TryGetValue(uiSearchBar, out _)))
+			{
 				RemoveCancelButtonOverlay(uiSearchBar);
+			}
 
 			return changed;
 		}
