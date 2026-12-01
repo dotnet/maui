@@ -424,7 +424,11 @@ namespace Microsoft.Maui.Controls
 
 			private protected override object TypedGetValue(SetterSpecificity specificity) => TypedValues.GetValue(specificity);
 			private protected override object TypedGetClearedValue() => TypedValues.GetClearedValue();
-			private protected override object TypedGetClearedValue(SetterSpecificity specificity) => TypedValues.GetClearedValue(specificity);
+			// Removing a lower or absent specificity leaves the effective entry (and its box) unchanged.
+			private protected override object TypedGetClearedValue(SetterSpecificity specificity)
+				=> TypedValues.Count == 0 || specificity == TypedValues.GetSpecificity()
+					? TypedGetClearedValue()
+					: TypedGetValue();
 
 			private protected override KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue()
 			{

@@ -189,6 +189,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(second, definition.GetValue(property));
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ClearingUnsetGridLengthDoesNotNotify(bool column)
+		{
+			BindableObject definition = column ? new ColumnDefinition() : new RowDefinition();
+			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
+			var source = new GridLengthSource { Value = new GridLength(double.PositiveInfinity) };
+			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: source));
+			Assert.Same(source.Value, definition.GetValue(property));
+
+			int changing = 0, changed = 0, sizeChanged = 0;
+			definition.PropertyChanging += (_, e) => { if (e.PropertyName == property.PropertyName) changing++; };
+			definition.PropertyChanged += (_, e) => { if (e.PropertyName == property.PropertyName) changed++; };
+			((IDefinition)definition).SizeChanged += (_, _) => sizeChanged++;
+
+			definition.ClearValue(property);
+			definition.ClearValue(property);
+
+			Assert.Equal((0, 0, 0), (changing, changed, sizeChanged));
+			Assert.Same(source.Value, definition.GetValue(property));
+		}
+
+		class GridLengthSource
+		{
+			public object Value { get; set; }
+		}
+
 		[Fact]
 		public void TypedPropertyChangedReceivesOldAndNewValuesFromBothApis()
 		{
