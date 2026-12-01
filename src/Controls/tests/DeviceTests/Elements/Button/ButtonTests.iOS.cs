@@ -612,7 +612,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
-						handlers.AddHandler<Button, ButtonHandler>();
+						handlers.AddHandler<Button, LegacyImageGroupButtonHandler>();
 					}
 				});
 			});
@@ -631,7 +631,7 @@ namespace Microsoft.Maui.DeviceTests
 				Padding = new Thickness(24, 12, 8, 20),
 				FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
 				TextColor = Colors.Blue,
-				ContentLayout = new Button.ButtonContentLayout(position, 8)
+				ContentLayout = new Button.ButtonContentLayout(position, configured ? 8 : 24)
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
@@ -639,7 +639,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0 && platform.Bounds.Height > 0);
 				var originalConfiguration = platform.Configuration;
 				var originalContentInsets = originalConfiguration?.ContentInsets;
-				Assert.True(!configured || originalConfiguration is not null);
+				Assert.Equal(configured, originalConfiguration is not null);
 				(TextAlignment? Horizontal, TextAlignment? Vertical)[] alignments =
 				[
 					(TextAlignment.Start, TextAlignment.End),
@@ -675,6 +675,19 @@ namespace Microsoft.Maui.DeviceTests
 					var bitmap = await button.AsRawBitmapAsync();
 					var image = GetRenderedRedImageBounds(bitmap);
 					var ink = GetRenderedBlueTextBounds(bitmap);
+					if (!configured)
+					{
+						var gap = position switch
+						{
+							Button.ButtonContentLayout.ImagePosition.Top => ink.Top - image.Bottom,
+							Button.ButtonContentLayout.ImagePosition.Bottom => image.Top - ink.Bottom,
+							_ when (position == Button.ButtonContentLayout.ImagePosition.Left) != rtl => ink.Left - image.Right,
+							_ => image.Left - ink.Right
+						};
+						// A positive gap checks ordering; glyph bearings and line leading can increase the visible gap.
+						Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= 10,
+							$"{position}, RTL={rtl}, alignment=({horizontal}, {vertical}): expected a {button.ContentLayout.Spacing}-point gap, got {gap} (image {image}, title {ink}).");
+					}
 					var left = Math.Min(image.Left, ink.Left);
 					var top = Math.Min(image.Top, ink.Top);
 					var group = new Rect(left, top,
