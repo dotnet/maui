@@ -364,6 +364,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("original")]
+		[InlineData("replacement")]
+		public async Task RetainedFocusCanDisconnectTheReplacementSearchBar(string replacementText)
+		{
+			var original = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new Controls.SearchBar { Text = replacementText, Placeholder = "replacement prompt" };
+
+			await AttachAndRun(original, handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
+
+				var elementHandler = (IElementHandler)handler;
+				var focused = false;
+				replacement.Focused += (_, _) =>
+				{
+					focused = true;
+					elementHandler.DisconnectHandler();
+				};
+
+				handler.SetVirtualView(replacement);
+
+				Assert.True(focused);
+				Assert.Null(elementHandler.PlatformView);
+				Assert.Null(elementHandler.VirtualView);
+			});
+		}
+
 		[Fact]
 		public async Task VisibilityDoesNotDependOnTheCancelButtonColorMapper()
 		{

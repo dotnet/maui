@@ -13,6 +13,23 @@ namespace Microsoft.Maui.Handlers
 
 		public UITextField? QueryEditor => _editor;
 
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			var handler = (IElementHandler)this;
+			var retainedPlatformView = handler.PlatformView;
+			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			base.SetVirtualView(view);
+
+			// Raising Focused can disconnect the handler. Wait until bulk mapping has completed.
+			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+				!view.IsFocused && QueryEditor is { IsFirstResponder: true })
+			{
+				RestoreRetainedFocus(handler, view, retainedPlatformView);
+			}
+		}
+
 		protected override MauiSearchBar CreatePlatformView()
 		{
 			var searchBar = new MauiSearchBar() { BarStyle = UIBarStyle.Default };
@@ -177,19 +194,6 @@ namespace Microsoft.Maui.Handlers
 			var elementHandler = (IElementHandler)handler;
 			if (elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
-
-			// A reused editor can still be first responder without raising another editing-start event.
-			if (elementHandler.IsReconnectingHandler() && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
-				!searchBar.IsFocused && handler.QueryEditor is { IsFirstResponder: true })
-			{
-				searchBar.IsFocused = true;
-
-				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
-					!ReferenceEquals(elementHandler.VirtualView, searchBar))
-				{
-					return;
-				}
-			}
 
 			platformView.UpdateClearButtonMode(
 				(searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility);

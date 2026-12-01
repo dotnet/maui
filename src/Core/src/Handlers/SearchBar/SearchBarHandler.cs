@@ -64,6 +64,14 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
+		internal static void RestoreRetainedFocus(IElementHandler handler, IView view, object retainedPlatformView)
+		{
+			// The Focused callback can disconnect the handler or attach it to another view.
+			view.IsFocused = true;
+			if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, retainedPlatformView))
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+		}
+
 		ISearchBar ISearchBarHandler.VirtualView => VirtualView;
 
 		PlatformView ISearchBarHandler.PlatformView => PlatformView;
