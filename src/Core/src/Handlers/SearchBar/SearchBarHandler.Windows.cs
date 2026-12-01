@@ -227,15 +227,13 @@ namespace Microsoft.Maui.Handlers
 		void OnGotFocus(object sender, UI.Xaml.RoutedEventArgs e)
 		{
 			UpdateIsFocused(true);
-			if (VirtualView != null)
-				UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		void OnLostFocus(object sender, UI.Xaml.RoutedEventArgs e)
 		{
 			UpdateIsFocused(false);
-			if (VirtualView != null)
-				UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		void OnPlatformSelectionChanged(object sender, UI.Xaml.RoutedEventArgs e)

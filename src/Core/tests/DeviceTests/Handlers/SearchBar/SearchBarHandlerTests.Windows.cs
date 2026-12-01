@@ -10,6 +10,31 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SearchBarHandlerTests
 	{
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task FocusCallbacksCanDisconnectTheHandler(bool disconnectOnFocus)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(handler.PlatformView.GetFirstDescendant<TextBox>());
+				if (disconnectOnFocus)
+					searchBar.Focused += (_, _) => handler.DisconnectHandler();
+
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				if (!disconnectOnFocus)
+				{
+					await AssertEventually(() => searchBar.IsFocused);
+					searchBar.Unfocused += (_, _) => handler.DisconnectHandler();
+					searchBar.Unfocus();
+				}
+
+				await AssertEventually(() => ((IViewHandler)handler).VirtualView is null);
+			});
+		}
+
+		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
 		[InlineData(ClearButtonVisibility.Never)]
 		public async Task CancelButtonVisibilityFollowsRuntimeChanges(ClearButtonVisibility visibility)
