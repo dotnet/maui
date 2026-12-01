@@ -863,24 +863,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized()
+		[Theory]
+		[InlineData(-1, 0)]
+		[InlineData(10, 10)]
+		public Task InitiallyMappedGradientKeepsItsRadiusWhenButtonRadiusIsCustomized(int initialRadius, int gradientRadius)
 		{
 			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
 			mapper.AppendToMapping(nameof(IImageButton.Background), (handler, _) =>
 			{
 				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
-				Assert.Equal(10, (double)gradient.CornerRadius, Precision);
-				if (gradient.CornerRadius != 10)
-					gradient.CornerRadius = 10;
+				Assert.Equal(gradientRadius, (double)gradient.CornerRadius, Precision);
+				if ((double)gradient.CornerRadius != gradientRadius)
+					gradient.CornerRadius = gradientRadius;
 			});
 			mapper.AppendToMapping(nameof(IButtonStroke.CornerRadius),
 				(handler, _) => handler.PlatformView.Layer.CornerRadius = 3);
 			var imageButton = new ImageButtonStub
 			{
 				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
-				CornerRadius = 10,
+				CornerRadius = initialRadius,
 				PropertyMapperOverrides = mapper
 			};
 
@@ -893,7 +895,37 @@ namespace Microsoft.Maui.DeviceTests
 				imageButton.CornerRadius = 20;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				Assert.Equal(3, (double)button.Layer.CornerRadius, Precision);
-				Assert.Equal(10, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(gradientRadius, (double)gradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Fact]
+		public Task DefaultCornerRadiusMappingDoesNotDeferResizeAfterNestedUpdate()
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			mapper.AppendToMapping(radiusKey, (handler, view) =>
+			{
+				if (view.CornerRadius >= 0)
+					return;
+
+				var button = handler.PlatformView;
+				imageButton.CornerRadius = 30;
+				handler.UpdateValue(radiusKey);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+			});
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformView.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = -1;
+				handler.UpdateValue(radiusKey);
+				Assert.Equal(20, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				return true;
 			});
 		}
