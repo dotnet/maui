@@ -22,18 +22,10 @@ namespace Microsoft.Maui.Platform
 		int _popupContentRow;
 		bool _clearButtonsEnabled;
 		bool _showClearButtons;
-		Style? _applicationComboBoxStyle;
-		Style? _appliedScopedComboBoxStyle;
+		Style? _appliedImplicitComboBoxStyle;
 
 		internal MauiPicker()
 		{
-			if (Application.Current.Resources.TryGetValue(typeof(ComboBox), out var comboBoxStyle) &&
-				comboBoxStyle is Style style)
-			{
-				_applicationComboBoxStyle = style;
-				Style = style;
-			}
-
 			Loaded += OnLoaded;
 		}
 
@@ -75,14 +67,15 @@ namespace Microsoft.Maui.Platform
 
 		void ApplyScopedComboBoxStyle()
 		{
+			// Defer the ComboBox fallback until Loaded so even an explicit assignment of the
+			// application Style instance takes precedence on the first attachment.
 			var localStyle = ReadLocalValue(StyleProperty);
-			var isApplicationStyle = _applicationComboBoxStyle is not null &&
-				ReferenceEquals(localStyle, _applicationComboBoxStyle);
-			var isAppliedScopedStyle = _appliedScopedComboBoxStyle is not null &&
-				ReferenceEquals(localStyle, _appliedScopedComboBoxStyle);
+			var isAppliedImplicitStyle = _appliedImplicitComboBoxStyle is not null &&
+				ReferenceEquals(localStyle, _appliedImplicitComboBoxStyle);
 			if (GetBindingExpression(StyleProperty) is not null ||
-				(localStyle != DependencyProperty.UnsetValue && !isApplicationStyle && !isAppliedScopedStyle))
+				(localStyle != DependencyProperty.UnsetValue && !isAppliedImplicitStyle))
 			{
+				_appliedImplicitComboBoxStyle = null;
 				return;
 			}
 
@@ -93,26 +86,30 @@ namespace Microsoft.Maui.Platform
 					element.Resources.TryGetValue(typeof(ComboBox), out var comboBoxStyle) &&
 					comboBoxStyle is Style style)
 				{
-					_appliedScopedComboBoxStyle = style;
-					Style = style;
+					ApplyImplicitComboBoxStyle(style);
 					return;
 				}
 
 				current = VisualTreeHelper.GetParent(current);
 			}
 
-			if (isAppliedScopedStyle)
+			if (Application.Current?.Resources is { } resources &&
+				resources.TryGetValue(typeof(ComboBox), out var applicationStyle) &&
+				applicationStyle is Style fallback)
 			{
-				_appliedScopedComboBoxStyle = null;
-				if (_applicationComboBoxStyle is not null)
-				{
-					Style = _applicationComboBoxStyle;
-				}
-				else
-				{
-					ClearValue(StyleProperty);
-				}
+				ApplyImplicitComboBoxStyle(fallback);
 			}
+			else if (isAppliedImplicitStyle)
+			{
+				_appliedImplicitComboBoxStyle = null;
+				ClearValue(StyleProperty);
+			}
+		}
+
+		void ApplyImplicitComboBoxStyle(Style style)
+		{
+			_appliedImplicitComboBoxStyle = style;
+			Style = style;
 		}
 
 		internal void DisconnectClearButtons()
