@@ -121,7 +121,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task ChangingTabBarDisplayModeKeepsCurrentPage()
 		{
 			SetupBuilder();
-			var page = CreateBasicTabbedPage();
+			var page = CreateBasicTabbedPage(pages: new[] { new ContentPage(), new ContentPage() });
 			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, handler =>
 			{

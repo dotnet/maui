@@ -17,7 +17,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task PreconfiguredTabDisplayModePreservesSelection(TabBarDisplayMode mode)
 		{
 			SetupBuilder();
-			var page = CreateBasicTabbedPage();
+			var page = CreateBasicTabbedPage(pages: new[] { new ContentPage { Title = "First" }, new ContentPage { Title = "Second" } });
 			page.TabBarDisplayMode = mode;
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
