@@ -383,6 +383,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task CreatedEventTriggerInRootedStyleDoesNotRetainTarget()
+		{
+			var eventTrigger = EventTrigger.Create<MockViewWithEvent, EventHandler>(
+				"MockEvent",
+				static (target, handler) => target.MockEvent += handler,
+				static (target, handler) => target.MockEvent -= handler,
+				static invoke => (sender, args) => invoke());
+			var action = new CountingTriggerAction();
+			eventTrigger.Actions.Add(action);
+			var style = new Style(typeof(MockViewWithEvent))
+			{
+				Triggers = { eventTrigger }
+			};
+
+			var viewReference = ApplyStyleToNewView(style, action);
+
+			Assert.False(await viewReference.WaitForCollect());
+			GC.KeepAlive(style);
+			GC.KeepAlive(eventTrigger);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference ApplyStyleToNewView(Style style, CountingTriggerAction action)
+		{
+			var view = new MockViewWithEvent { Style = style };
+			view.FireEvent();
+			Assert.Equal(1, action.InvokeCount);
+			return new WeakReference(view);
+		}
+
+		[Fact]
 		public void ReflectionEventTriggerPassesForwardedBindableSender()
 		{
 			var owner = new MockViewWithForwardedEvent();
@@ -398,6 +429,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			owner.Inner.FireEvent();
 
 			Assert.Same(owner.Inner, action.Sender);
+			Assert.Equal(1, counter.InvokeCount);
+
+			owner.Triggers.Remove(trigger);
+			owner.Inner.FireEvent();
+			Assert.Equal(1, counter.InvokeCount);
 		}
 
 		sealed class CaptureEventSenderAction : TriggerAction<BindableObject>
@@ -429,11 +465,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Fact]
 		public async Task StaticCreatedEventTriggerDoesNotRetainOwners()
-			Assert.Equal(1, counter.InvokeCount);
-
-			owner.Triggers.Remove(trigger);
-			owner.Inner.FireEvent();
-			Assert.Equal(1, counter.InvokeCount);
 		{
 			var source = new TestStaticEventSource();
 			var (viewReference, triggerReference) = CreateStaticEventSubscription(source);
