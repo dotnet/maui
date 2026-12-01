@@ -1081,6 +1081,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			Assert.False(platform.AllowsSelection);
 			platform.AllowsSelection = true;
+			collectionView.Handler.UpdateValue(SelectableItemsView.IsItemTapEnabledMapperKey);
+			Assert.True(platform.AllowsSelection);
 
 			using var index = NSIndexPath.FromItemSection(0, 0);
 			Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
@@ -1088,6 +1090,80 @@ namespace Microsoft.Maui.DeviceTests
 			collectionView.ItemTappedCommand = new Command(() => { });
 			Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
 			collectionView.ItemTappedCommand = null;
+			Assert.True(platform.AllowsSelection);
+			Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+
+			collectionView.ItemTappedCommand = new Command(() => { });
+			platform.AllowsSelection = false;
+			collectionView.ItemTappedCommand = null;
+			Assert.False(platform.AllowsSelection);
+
+			collectionView.SelectionMode = SelectionMode.Single;
+			collectionView.ItemTappedCommand = new Command(() => { });
+			collectionView.SelectionMode = SelectionMode.None;
+			Assert.True(platform.AllowsSelection);
+			collectionView.ItemTappedCommand = null;
+			Assert.False(platform.AllowsSelection);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ItemTappedPreservesNativeSelectionMapping(bool useItems2)
+		{
+			EnsureHandlerCreated();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = CreateNativeSelectionCollectionView();
+				const string key = nameof(SelectableItemsView.SelectionMode);
+				IElementHandler handler;
+				UICollectionView platform;
+				if (useItems2)
+				{
+					var mapper = new PropertyMapper<CollectionView, CollectionViewHandler2>(CollectionViewHandler2.Mapper);
+					mapper.AppendToMapping(key, (h, _) => h.Controller.CollectionView.AllowsSelection = true);
+					var items2 = new CollectionViewHandler2(mapper);
+					handler = items2;
+					Attach();
+					platform = items2.Controller.CollectionView;
+				}
+				else
+				{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+					var mapper = new PropertyMapper<CollectionView, CollectionViewHandler>(CollectionViewHandler.Mapper);
+					mapper.AppendToMapping(key, (h, _) => h.Controller.CollectionView.AllowsSelection = true);
+					var legacy = new CollectionViewHandler(mapper);
+					handler = legacy;
+					Attach();
+					platform = legacy.Controller.CollectionView;
+#pragma warning restore CS0618
+				}
+
+				try
+				{
+					using var index = NSIndexPath.FromItemSection(0, 0);
+					Assert.True(platform.AllowsSelection);
+					Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+
+					collectionView.SelectionMode = SelectionMode.Single;
+					collectionView.SelectionMode = SelectionMode.None;
+					Assert.True(platform.AllowsSelection);
+					collectionView.ItemTappedCommand = new Command(() => { });
+					Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+					collectionView.ItemTappedCommand = null;
+					Assert.True(platform.AllowsSelection);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+
+				void Attach()
+				{
+					handler.SetMauiContext(MauiContext);
+					collectionView.Handler = handler;
+				}
+			});
 		}
 
 		[Fact]

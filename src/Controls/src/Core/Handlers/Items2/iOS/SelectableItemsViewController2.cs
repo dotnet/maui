@@ -129,14 +129,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return ItemsView.CreateItemTappedEventArgs(item, null, -1, (int)indexPath.Item);
 		}
 
+		// Track only selection enabled by the tap feature, not selection enabled by the app.
+		bool _enabledSelectionForItemTap;
+
 		internal void UpdateItemTapEnabled()
 		{
-			if (ItemsView.SelectionMode == SelectionMode.None)
-			{
-				CollectionView.AllowsSelection = ItemsView.IsEnabled && ItemsView.IsItemTapEnabled;
-			}
-
+			UpdateItemTapSelection();
 			CollectionView.UpdateAccessibilityTraits(ItemsView);
+		}
+
+		void UpdateItemTapSelection()
+		{
+			if (ItemsView.SelectionMode == SelectionMode.None && ItemsView.IsEnabled && ItemsView.IsItemTapEnabled)
+			{
+				if (!CollectionView.AllowsSelection)
+				{
+					CollectionView.AllowsSelection = true;
+					_enabledSelectionForItemTap = true;
+				}
+			}
+			else if (_enabledSelectionForItemTap)
+			{
+				_enabledSelectionForItemTap = false;
+				CollectionView.AllowsSelection = false;
+			}
 		}
 
 		// Called by Forms to mark an item selected 
@@ -296,11 +312,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var mode = ItemsView.SelectionMode;
 			var isEnabled = ItemsView.IsEnabled;
 
+			_enabledSelectionForItemTap = false;
 			switch (mode)
 			{
 				case SelectionMode.None:
-					// Selection stays enabled while item taps are observed; ShouldSelectItemCore reports the tap and refuses the selection
-					CollectionView.AllowsSelection = isEnabled && ItemsView.IsItemTapEnabled;
+					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;
+					CollectionView.AllowsSelection = _enabledSelectionForItemTap;
 					CollectionView.AllowsMultipleSelection = false;
 					ClearsSelectionOnViewWillAppear = true;
 					break;
