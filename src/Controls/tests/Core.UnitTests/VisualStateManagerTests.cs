@@ -654,6 +654,517 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		//https://github.com/dotnet/maui/issues/26208
+		public void RemovingImplicitStyleUnappliesItsVisualStateSetters()
+		{
+			Application.Current.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = {
+					new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue },
+					new Setter {
+						Property = VisualStateManager.VisualStateGroupsProperty,
+						Value = new VisualStateGroupList {
+							new VisualStateGroup {
+								Name = CommonStatesGroupName,
+								States = {
+									new VisualState { Name = NormalStateName },
+									new VisualState { Name = DisabledStateName },
+								}
+							}
+						}
+					},
+				}
+			});
+
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			Application.Current.MainPage = page;
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Green));
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(VisualElement.BackgroundColorProperty.DefaultValue, button.BackgroundColor);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Fact]
+		public void RemovingImplicitStyleUnappliesActiveStateAndPreservesExplicitStyle()
+		{
+			var implicitStyle = CreateVisualStateBackgroundStyle(Colors.Red);
+			var groups = (VisualStateGroupList)implicitStyle.Setters[0].Value;
+			groups[0].States[1].Setters.Add(new Setter
+			{
+				Property = VisualElement.BackgroundProperty,
+				Value = new SolidColorBrush(Colors.Green),
+			});
+			var explicitStyle = new Style(typeof(Button))
+			{
+				Setters = { new Setter { Property = Button.TextColorProperty, Value = Colors.Blue } },
+			};
+			var button = new Button { Style = explicitStyle };
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(implicitStyle);
+			Application.Current.MainPage = page;
+
+			Assert.True(VisualStateManager.GoToState(button, "PointerOver"));
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+			Assert.Same(explicitStyle, button.Style);
+			Assert.Equal(Colors.Blue, button.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingImplicitStylePreservesShellSelectedStateOnFallback(bool replaceWithNull)
+		{
+			var fallback = CreateVisualStateBackgroundStyle(Colors.Blue);
+			fallback.ApplyToDerivedTypes = replaceWithNull;
+			var fallbackGroup = ((VisualStateGroupList)fallback.Setters[0].Value)[0];
+			fallbackGroup.States[0].Setters[0].Property = VisualElement.BackgroundColorProperty;
+			fallbackGroup.States[0].Setters[0].Value = Colors.Blue;
+			fallbackGroup.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Green } },
+			});
+			Application.Current.Resources.Add(fallback);
+
+			var local = CreateVisualStateBackgroundStyle(Colors.Red, replaceWithNull ? typeof(DerivedButton) : typeof(Button));
+			var localGroup = ((VisualStateGroupList)local.Setters[0].Value)[0];
+			localGroup.States[0].Setters[0].Property = VisualElement.BackgroundColorProperty;
+			localGroup.States[0].Setters[0].Value = Colors.Red;
+			localGroup.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Orange } },
+			});
+			var button = replaceWithNull ? new DerivedButton() : new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(local);
+			Application.Current.MainPage = page;
+			var updating = false;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) =>
+			{
+				if (updating)
+					return;
+				try
+				{
+					updating = true;
+					notifications++;
+					VisualStateManager.GoToState(button, "Selected", force: true);
+				}
+				finally
+				{
+					updating = false;
+				}
+			});
+			Assert.True(VisualStateManager.GoToState(button, "Selected", force: true));
+			Assert.Equal(Colors.Orange, button.BackgroundColor);
+
+			if (replaceWithNull)
+				page.Resources[typeof(DerivedButton).FullName] = null;
+			else
+				page.Resources.Remove(typeof(Button).FullName);
+
+			Assert.Equal(Colors.Green, button.BackgroundColor);
+			Assert.Equal(replaceWithNull ? 2 : 1, notifications);
+		}
+
+		[Fact]
+		public void RemovingShadowedImplicitStyleDoesNotNotifyOrdinaryListeners()
+		{
+			var first = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Blue) };
+			var last = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.MergedDictionaries.Add(first);
+			page.Resources.MergedDictionaries.Add(last);
+			Application.Current.MainPage = page;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) => notifications++);
+
+			page.Resources.MergedDictionaries.Remove(first);
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
+		public void RemovingLessSpecificImplicitStyleDoesNotNotifyOrdinaryListeners()
+		{
+			var baseStyle = CreateVisualStateBackgroundStyle(Colors.Blue);
+			baseStyle.ApplyToDerivedTypes = true;
+			Application.Current.Resources.Add(baseStyle);
+			var button = new DerivedButton();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red, typeof(DerivedButton)));
+			Application.Current.MainPage = page;
+			var notifications = 0;
+			((IElementDefinition)button).AddResourcesChangedListener((sender, e) => notifications++);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
+		public void RemovingApplicationImplicitStyleUpdatesWindowContent()
+		{
+			var button = new Button();
+			Application.Current.AddWindow(new Window(new ContentPage { Content = button }));
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Theory]
+		[InlineData("Clear")]
+		[InlineData("KeyValuePair")]
+		[InlineData("MergedRemove")]
+		[InlineData("MergedClear")]
+		[InlineData("MergedReplace")]
+		//https://github.com/dotnet/maui/issues/26208
+		public void RemovingImplicitStyleFromResourcesRestoresApplicationStyle(string removal)
+		{
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+			var pageStyle = CreateVisualStateBackgroundStyle(Colors.Red);
+			var merged = new ResourceDictionary { pageStyle };
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			Application.Current.MainPage = page;
+
+			if (removal.StartsWith("Merged", StringComparison.Ordinal))
+				page.Resources.MergedDictionaries.Add(merged);
+			else
+				page.Resources.Add(pageStyle);
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			switch (removal)
+			{
+				case "Clear":
+					page.Resources.Clear();
+					break;
+				case "KeyValuePair":
+					var collection = (ICollection<KeyValuePair<string, object>>)page.Resources;
+					Assert.False(collection.Remove(new KeyValuePair<string, object>(typeof(Button).FullName, new Style(typeof(Button)))));
+					Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+					Assert.True(collection.Remove(new KeyValuePair<string, object>(typeof(Button).FullName, pageStyle)));
+					break;
+				case "MergedRemove":
+					Assert.True(page.Resources.MergedDictionaries.Remove(merged));
+					break;
+				case "MergedClear":
+					page.Resources.MergedDictionaries.Clear();
+					break;
+				case "MergedReplace":
+					((IList<ResourceDictionary>)page.Resources.MergedDictionaries)[0] = new ResourceDictionary();
+					break;
+			}
+
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+
+			Application.Current.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Fact]
+		public void RemovingMergedImplicitStyleFallsBackToNextDictionary()
+		{
+			var first = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Blue) };
+			var last = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.MergedDictionaries.Add(first);
+			page.Resources.MergedDictionaries.Add(last);
+			Application.Current.MainPage = page;
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			page.Resources.MergedDictionaries.Remove(last);
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+			page.Resources.MergedDictionaries.Remove(first);
+			Assert.Equal(Brush.Default, button.Background);
+
+			last[typeof(Button).FullName] = CreateVisualStateBackgroundStyle(Colors.Green);
+			Assert.Equal(Brush.Default, button.Background);
+			page.Resources.MergedDictionaries.Add(last);
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Fact]
+		public void ReplacingMergedImplicitStyleWithNullUnappliesState()
+		{
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.MergedDictionaries.Add(new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) });
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var merged = (IList<ResourceDictionary>)page.Resources.MergedDictionaries;
+			merged[0] = new ResourceDictionary { { typeof(Button).FullName, null } };
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+
+			merged[0] = new ResourceDictionary();
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Fact]
+		public void RemovingParentImplicitStylePreservesChildMergedStyle()
+		{
+			var protectedButton = new Button();
+			var inheritedButton = new Button();
+			var page = new ContentPage
+			{
+				Content = new VerticalStackLayout { Children = { protectedButton, inheritedButton } },
+			};
+			page.Resources.MergedDictionaries.Add(new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Green) });
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Application.Current.MainPage = page;
+			protectedButton.Resources.MergedDictionaries.Add(new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Blue) });
+
+			Assert.Equal(Colors.Blue, (protectedButton.Background as SolidColorBrush)?.Color);
+			Assert.Equal(Colors.Red, (inheritedButton.Background as SolidColorBrush)?.Color);
+
+			page.Resources.Remove(typeof(Button).FullName);
+
+			Assert.Equal(Colors.Blue, (protectedButton.Background as SolidColorBrush)?.Color);
+			Assert.Equal(Colors.Green, (inheritedButton.Background as SolidColorBrush)?.Color);
+		}
+
+		[Fact]
+		public void RemovingImplicitStyleWithNullFallbackUnappliesState()
+		{
+			Application.Current.Resources.Add(typeof(Button).FullName, null);
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Application.Current.MainPage = page;
+
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+		}
+
+		[Fact]
+		public void ReplacingImplicitStyleWithNullUnappliesState()
+		{
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			page.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Red));
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			page.Resources[typeof(Button).FullName] = null;
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+
+			page.Resources.Remove(typeof(Button).FullName);
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Theory]
+		[InlineData("Page", false)]
+		[InlineData("Page", true)]
+		[InlineData("Source", false)]
+		[InlineData("Source", true)]
+		[InlineData("Application", false)]
+		[InlineData("Application", true)]
+		public void ReplacingResourceDictionaryUpdatesRemovedImplicitStyle(string owner, bool nullStyle)
+		{
+			var button = new Button();
+			var page = new ContentPage { Content = button };
+			Application.Current.MainPage = page;
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+
+			var initial = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			if (owner == "Page")
+				page.Resources = initial;
+			else if (owner == "Source")
+				page.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), initial);
+			else
+				Application.Current.Resources = initial;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var replacement = new ResourceDictionary();
+			if (nullStyle)
+				replacement.Add(typeof(Button).FullName, null);
+			if (owner == "Page")
+				page.Resources = replacement;
+			else if (owner == "Source")
+				page.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), replacement);
+			else
+				Application.Current.Resources = replacement;
+
+			if (owner == "Application" || nullStyle)
+			{
+				Assert.Equal(Brush.Default, button.Background);
+				Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+			}
+			else
+				Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingResourceDictionaryDoesNotTemporarilyRestoreOldBaseStyle(bool sourceDictionary)
+		{
+			var oldBase = CreateVisualStateBackgroundStyle(Colors.Blue);
+			oldBase.ApplyToDerivedTypes = true;
+			Application.Current.Resources.Add(oldBase);
+
+			var initial = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red, typeof(DerivedButton)) };
+			var button = new DerivedButton();
+			var page = new ContentPage { Content = button };
+			if (sourceDictionary)
+				page.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), initial);
+			else
+				page.Resources = initial;
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var observed = new List<Color>();
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Background) && button.Background is SolidColorBrush background)
+					observed.Add(background.Color);
+			};
+
+			var newBase = CreateVisualStateBackgroundStyle(Colors.Green);
+			newBase.ApplyToDerivedTypes = true;
+			var replacement = new ResourceDictionary { newBase };
+			if (sourceDictionary)
+				page.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), replacement);
+			else
+				page.Resources = replacement;
+
+			Assert.Equal(Colors.Green, (button.Background as SolidColorBrush)?.Color);
+			Assert.DoesNotContain(Colors.Blue, observed);
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public void ClearingDerivedAndBaseImplicitStylesUnappliesBoth(bool derivedFirst, bool merged)
+		{
+			var derivedStyle = CreateVisualStateBackgroundStyle(Colors.Red, typeof(DerivedButton));
+			var baseStyle = CreateVisualStateBackgroundStyle(Colors.Blue);
+			baseStyle.ApplyToDerivedTypes = true;
+			var resources = new ResourceDictionary();
+			resources.Add(derivedFirst ? derivedStyle : baseStyle);
+			resources.Add(derivedFirst ? baseStyle : derivedStyle);
+			var button = new DerivedButton();
+			var page = new ContentPage { Content = button };
+			if (merged)
+				page.Resources.MergedDictionaries.Add(resources);
+			else
+				page.Resources = resources;
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			var backgroundsDuringClear = new List<Color>();
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Background) && button.Background is SolidColorBrush background)
+					backgroundsDuringClear.Add(background.Color);
+			};
+			if (merged)
+				page.Resources.MergedDictionaries.Clear();
+			else
+				page.Resources.Clear();
+			Assert.Equal(Brush.Default, button.Background);
+			Assert.Empty(VisualStateManager.GetVisualStateGroups(button));
+			Assert.DoesNotContain(Colors.Blue, backgroundsDuringClear);
+
+			page.Resources.Add(baseStyle);
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+			page.Resources.Add(derivedStyle);
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+			page.Resources.Remove(typeof(DerivedButton).FullName);
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingImplicitStyleFromNestedDictionaryRestoresApplicationStyle(bool sourceDictionary)
+		{
+			Application.Current.Resources.Add(CreateVisualStateBackgroundStyle(Colors.Blue));
+			var inner = new ResourceDictionary { CreateVisualStateBackgroundStyle(Colors.Red) };
+			var outer = new ResourceDictionary();
+			if (sourceDictionary)
+				outer.SetSource(new Uri("Source.xaml", UriKind.Relative), inner);
+			else
+				outer.MergedDictionaries.Add(inner);
+
+			var button = new Button();
+			var page = new ContentPage { Resources = outer, Content = button };
+			Application.Current.MainPage = page;
+			Assert.Equal(Colors.Red, (button.Background as SolidColorBrush)?.Color);
+
+			inner.Clear();
+
+			Assert.Equal(Colors.Blue, (button.Background as SolidColorBrush)?.Color);
+		}
+
+		sealed class DerivedButton : Button
+		{
+		}
+
+		static Style CreateVisualStateBackgroundStyle(Color normal, Type targetType = null) => new Style(targetType ?? typeof(Button))
+		{
+			Setters = {
+				new Setter {
+					Property = VisualStateManager.VisualStateGroupsProperty,
+					Value = new VisualStateGroupList {
+						new VisualStateGroup {
+							Name = CommonStatesGroupName,
+							States = {
+								new VisualState {
+									Name = NormalStateName,
+									Setters = { new Setter { Property = VisualElement.BackgroundProperty, Value = new SolidColorBrush(normal) } }
+								},
+								new VisualState { Name = "PointerOver" },
+							}
+						}
+					}
+				},
+			}
+		};
+
+		[Fact]
 		//https://github.com/dotnet/maui/issues/6857
 		public void VSMFromStyleAreUnApplied()
 		{
