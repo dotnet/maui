@@ -221,16 +221,11 @@ When working with public API changes:
 
 ### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
 
-MAUI apps can be published with trimming or Native AOT, and MAUI libraries must work in those apps. `IL2XXX` (trimming) and `IL3XXX` (AOT/single-file) warnings report code that can fail or behave differently at runtime when an app is trimmed or AOT-compiled. Suppressing such a warning hides the problem from the analyzers; it does not make the code safe.
+MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
 
-- **Suppressing these warnings is almost always wrong.** Do not add `[UnconditionalSuppressMessage]`, `[SuppressMessage]`, `#pragma warning disable`, `<NoWarn>`, or analyzer/property changes (for example disabling `IsTrimmable`, `EnableTrimAnalyzer`, or `EnableAotAnalyzer`) to silence them.
-- **Never suppress without explicit, informed developer guidance.** Only a developer who understands the specific warning and the code path may approve a suppression. The suppression must include a `Justification` explaining why the code is safe when trimmed or AOT-compiled (for example, which types are guaranteed to be preserved and how).
-- **Look for a trimming- and AOT-safe implementation first, and propose it even when a suppression was approved.** Prefer:
-  - Statically analyzable code: generics, direct type references, or source generators instead of reflection over strings or `Type.GetType`.
-  - Correct annotations such as `[DynamicallyAccessedMembers]` that flow requirements to callers.
-  - `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` on APIs that are genuinely unsafe, so callers see the warning.
-  - Feature switches (`[FeatureSwitchDefinition]` on `RuntimeFeature` properties) so the trimmer can remove unsafe paths.
-- If you cannot find a safe approach, stop and explain the warning, the alternatives you considered, and why they do not work. Let the developer decide; do not suppress the warning as a workaround.
+- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
+- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
+- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
 
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
