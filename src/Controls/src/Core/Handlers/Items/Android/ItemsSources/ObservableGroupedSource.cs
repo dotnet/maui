@@ -324,7 +324,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload();
+					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
+					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -344,10 +345,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload()
+		void Reload(bool itemsInserted = false)
 		{
+			// A root Add may add groups without adding any adapter rows.
+			var previousCount = itemsInserted ? Count : 0;
 			UpdateGroupTracking();
-			_notifier.NotifyDataSetChanged();
+			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)

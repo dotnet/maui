@@ -404,11 +404,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task GroupedIndexlessAddKeepsItemsInViewScrollBehavior()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedIndexlessAddKeepsItemsInViewScrollBehavior(bool ambiguous)
 		{
 			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
-			var groups = new RangeObservableCollection<ObservableCollection<string>>(first);
+			var groups = ambiguous
+				? new RangeObservableCollection<ObservableCollection<string>>(first, first)
+				: new RangeObservableCollection<ObservableCollection<string>>(first);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
@@ -426,8 +430,11 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					groups.AddWithoutIndex(new ObservableCollection<string> { "tail" });
-					Assert.Equal(new[] { "insert:100:1|count=101" }, observer.Events);
+					if (ambiguous)
+						groups.InsertWithoutIndex(0, first);
+					else
+						groups.AddWithoutIndex(new ObservableCollection<string> { "tail" });
+					Assert.Equal(new[] { ambiguous ? "reset|count=300" : "insert:100:1|count=101" }, observer.Events);
 					Layout(recyclerView);
 					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
 				}
@@ -1221,9 +1228,12 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			public void AddWithoutIndex(T item)
+				=> InsertWithoutIndex(Count, item);
+
+			public void InsertWithoutIndex(int index, T item)
 			{
 				CheckReentrancy();
-				Items.Add(item);
+				Items.Insert(index, item);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
 			}
 
