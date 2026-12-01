@@ -42,6 +42,42 @@ public class SetterAccessibilityHotReloadTests
 	}
 
 	[MetadataUpdateFact]
+	public void GetterOnlyCollection_AddsMarkupValueAlongsideAnotherProperty()
+	{
+		const string source = """
+			using Microsoft.Maui.Controls;
+			namespace TestSetterAccessibility;
+			public partial class MainPage : ContentPage
+			{
+				public MainPage() => InitializeComponent();
+			}
+			public static class Factory
+			{
+				public static Label Child => new Label { Text = "Added" };
+			}
+			""";
+		static string Xaml(string children, int opacity) => $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestSetterAccessibility"
+			             x:Class="TestSetterAccessibility.MainPage">
+			    <VerticalStackLayout Opacity="{{opacity}}" {{children}} />
+			</ContentPage>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(GetterOnlyCollection_AddsMarkupValueAlongsideAnotherProperty),
+			"TestSetterAccessibility.MainPage", source);
+		var generation = harness.Generate(Xaml("", 1), Xaml("""Children="{x:Static local:Factory.Child}" """, 0));
+		harness.RunLive(generation, live =>
+		{
+			var layout = Assert.IsType<VerticalStackLayout>(live.GetInstance<ContentPage>().Content);
+			Assert.Empty(layout.Children);
+			Assert.Same(layout, live.ApplyUpdate<ContentPage>(1).Content);
+			Assert.Equal("Added", Assert.IsType<Label>(Assert.Single(layout.Children)).Text);
+			Assert.Equal(0d, layout.Opacity);
+		});
+	}
+
+	[MetadataUpdateFact]
 	public void ChildWithInternalSetter_UpdatesAlongsideAnotherProperty()
 	{
 		const string source = """

@@ -2160,10 +2160,21 @@ static class UpdateComponentCodeWriter
 			&& compilation.IsSymbolAccessibleWithin(setter, rootType, throughType: nodeType));
 		if (propDiff.NewNode != null)
 		{
-			// Markup values (bindings, resources) can also target a bindable property directly.
+			// The markup pipeline can also write a bindable property or add to a getter-only collection.
 			if (nodeType != null && !canAssign
 				&& !TryResolveBindablePropertyFieldFqn(nodeType, propName, out _, qualifyWithOwnerType: true))
-				return false;
+			{
+				if (propDiff.NewNode is not MarkupNode)
+					return false;
+
+				var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
+				if (!SetPropertyHelpers.CanGet(nodeType, propName, context, out var collectionType, out _)
+					|| collectionType is null
+					|| !collectionType.CanAdd(context)
+					|| SetPropertyHelpers.GetCollectionAdder(collectionType, context) is not { IsStatic: false } adder
+					|| !compilation.IsSymbolAccessibleWithin(adder, rootType, throughType: adder.ReceiverType))
+					return false;
+			}
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				return true;
 			codeWriter.WriteLine($"// Complex property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");

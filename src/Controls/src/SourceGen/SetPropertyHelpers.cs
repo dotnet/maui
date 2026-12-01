@@ -648,9 +648,12 @@ static class SetPropertyHelpers
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
+		=> CanGet(parentVar.Type, localName, context, out propertyType, out propertySymbol);
+
+	internal static bool CanGet(ITypeSymbol parentType, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
 	{
 		propertyType = null;
-		if ((propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault()) == null)
+		if ((propertySymbol = parentType.GetAllProperties(localName, context).FirstOrDefault()) == null)
 			return false;
 		if (propertySymbol!.GetMethod is not IMethodSymbol propertyGetter || !propertyGetter.IsPublic() || propertyGetter.IsStatic)
 			return false;
@@ -874,7 +877,7 @@ static class SetPropertyHelpers
 		else
 			itemType = context.Compilation.ObjectType;
 
-		var adder = propertyType!.GetAllMethods("Add", context).First(m => m.Parameters.Length == 1);
+		var adder = GetCollectionAdder(propertyType!, context)!;
 		var receiverType = adder.ReceiverType;
 
 		var parentObj = $"{parentVar.ValueAccessor}.{localName}";
@@ -895,6 +898,9 @@ static class SetPropertyHelpers
 		using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)valueNode, context.ProjectItem) : PrePost.NoBlock())
 			writer.WriteLine($"{parentObj}.Add(({itemType.ToFQDisplayString()}){cast}{getNodeValue(valueNode, context.Compilation.ObjectType).ValueAccessor});");
 	}
+
+	internal static IMethodSymbol? GetCollectionAdder(ITypeSymbol collectionType, SourceGenContext context)
+		=> collectionType.GetAllMethods("Add", context).FirstOrDefault(m => m.Parameters.Length == 1);
 
 	static bool IsBindingBaseNode(INode node, SourceGenContext context)
 	{
