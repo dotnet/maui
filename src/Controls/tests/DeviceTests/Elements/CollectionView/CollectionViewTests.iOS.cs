@@ -1165,8 +1165,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(weakHandler.IsAlive, "CollectionViewHandler2 should have been garbage collected");
 		}
 
-		[Fact(DisplayName = "Native CollectionView Does Not Leak After Incremental Inserts and Navigation Pop (Issue 40857)")]
-		public async Task NativeCollectionViewDoesNotLeakAfterIncrementalInsertsAndNavigationPop()
+		[Theory(DisplayName = "Native CollectionView Does Not Leak After Incremental Inserts and Navigation Pop (Issue 40857)")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeCollectionViewDoesNotLeakAfterIncrementalInsertsAndNavigationPop(bool withHeader)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1180,18 +1182,19 @@ namespace Microsoft.Maui.DeviceTests
 			var navPage = new NavigationPage(new ContentPage());
 			await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
 			{
-				var nativeReference = await PushCollectionViewAndAddItemsThenPop(navPage);
+				var nativeReference = await PushCollectionViewAndAddItemsThenPop(navPage, withHeader);
 				await AssertionExtensions.WaitForGC(nativeReference);
 			});
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static async Task<WeakReference> PushCollectionViewAndAddItemsThenPop(NavigationPage navPage)
+		static async Task<WeakReference> PushCollectionViewAndAddItemsThenPop(NavigationPage navPage, bool withHeader)
 		{
 			const int itemCount = 20;
 			var items = new ObservableCollection<string>();
 			var collectionView = new CollectionView
 			{
+				Header = withHeader ? new Label { Text = "Header" } : null,
 				ItemsSource = items,
 				ItemTemplate = new DataTemplate(static () => new Label())
 			};
