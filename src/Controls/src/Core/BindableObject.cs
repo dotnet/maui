@@ -143,8 +143,15 @@ namespace Microsoft.Maui.Controls
 			var changed = !IsSameValue(property, original.Value, newValue);
 			if (changed)
 			{
+				var beforeCallbacks = property.CoerceValueAfterPropertyChanging ? bpcontext.Values.GetValue() : null;
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
 				NotifyPropertyChanging(property);
+				if (property.CoerceValueAfterPropertyChanging &&
+					!IsSameValue(property, beforeCallbacks, bpcontext.Values.GetValue()))
+				{
+					// A reentrant setter may already have published a transition.
+					original = bpcontext.Values.GetSpecificityAndValue();
+				}
 			}
 
 			bpcontext.Values.Remove(specificity);
@@ -155,7 +162,7 @@ namespace Microsoft.Maui.Controls
 				var fallback = bpcontext.Values.GetSpecificityAndValue();
 				newValue = coerceValue(this, fallback.Value);
 				bpcontext.Values.SetValue(fallback.Key, newValue);
-				changed = !Equals(original.Value, newValue);
+				changed = !IsSameValue(property, original.Value, newValue);
 			}
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			else if (property.CoerceValue != null)

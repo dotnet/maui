@@ -242,6 +242,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(propertyChangedCount, commands);
 		}
 
+		[Fact]
+		public void ClearingLocalIndeterminateStatePublishesOneUncheckedTransition()
+		{
+			var checkBox = new CheckBox { IsThreeState = true, IsChecked = null };
+			Assert.Null(checkBox.IsChecked);
+			var propertyChanges = 0;
+			var checkedChanges = new List<bool?>();
+			var commands = 0;
+			checkBox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+					checkBox.IsThreeState = false;
+			};
+			checkBox.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(CheckBox.IsChecked))
+					propertyChanges++;
+			};
+			checkBox.CheckedChanged += (_, e) => checkedChanges.Add(e.CheckedValue);
+			checkBox.Command = new Command(() => commands++);
+
+			checkBox.ClearValue(CheckBox.IsCheckedProperty);
+
+			Assert.False(checkBox.IsChecked);
+			Assert.False(checkBox.IsSet(CheckBox.IsCheckedProperty));
+			Assert.Equal(1, propertyChanges);
+			Assert.Equal(new bool?[] { false }, checkedChanges);
+			Assert.Equal(1, commands);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
