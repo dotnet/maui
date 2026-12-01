@@ -196,12 +196,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					invoke();
 				}));
 			eventTrigger.Actions.Add(action);
-			view.Triggers.Add(eventTrigger);
-			var text = "value";
-
 			Assert.Equal(typeof(MockViewWithCustomEvent), eventTrigger.TargetType);
 			Assert.Equal("CustomEvent", eventTrigger.Event);
+			Assert.False(eventTrigger.IsSealed);
 			Assert.Throws<InvalidOperationException>(() => eventTrigger.Event = "OtherEvent");
+
+			view.Triggers.Add(eventTrigger);
+			var text = "value";
 			Assert.True(view.FireEvent(42, ref text));
 			Assert.Equal(1, action.InvokeCount);
 
