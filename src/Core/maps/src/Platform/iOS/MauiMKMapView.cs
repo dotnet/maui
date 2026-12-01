@@ -345,7 +345,10 @@ namespace Microsoft.Maui.Maps.Platform
 		// applies the current ImageSource when they appear.
 		internal void UpdatePinImage(IMapPin pin)
 		{
-			_pinImageSourceVersions[pin] = GetPinImageSourceVersion(pin) + 1;
+			if (_pinImageSourceVersions.TryGetValue(pin, out var version))
+			{
+				_pinImageSourceVersions[pin] = version + 1;
+			}
 
 			if (pin.MarkerId is not IMKAnnotation annotation || ViewForAnnotation(annotation) is not MKAnnotationView view)
 				return;
