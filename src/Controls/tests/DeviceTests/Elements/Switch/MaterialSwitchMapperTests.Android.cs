@@ -113,6 +113,48 @@ public class MaterialSwitchMapperTests : ControlsHandlerTestBase
 				GC.KeepAlive(themedContext);
 			}
 		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DefaultMapperPreservesOnColorWhenSwitchTurnsOff(bool nativeToggle) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new Switch();
+			var themedContext = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, useMaterial3: true);
+			var handler = CreateHandler<SwitchHandler2>(view, new MauiContext(MauiContext.Services, themedContext));
+			Assert.True(handler.UsesDefaultTrackColorMapping);
+			var platformView = (MaterialSwitch)handler.PlatformView;
+			var themeTint = platformView.TrackTintList;
+			Assert.NotNull(themeTint);
+			int[] checkedState = [AAttribute.StateEnabled, AAttribute.StateChecked];
+			int[] uncheckedState = [AAttribute.StateEnabled];
+			int[] disabledCheckedState = [AAttribute.StateChecked];
+			var themeOff = themeTint.GetColorForState(uncheckedState, AColor.Transparent);
+			var themeDisabledOff = themeTint.GetColorForState([], AColor.Transparent);
+			var themeOn = themeTint.GetColorForState(checkedState, AColor.Transparent);
+			view.OnColor = themeOn == AColor.Red.ToArgb() ? Graphics.Colors.Blue : Graphics.Colors.Red;
+			var customOn = view.OnColor.ToPlatform().ToArgb();
+
+			view.IsToggled = true;
+			Assert.True(platformView.Checked);
+			Assert.Equal(customOn, platformView.TrackTintList!.GetColorForState(checkedState, AColor.Transparent));
+
+			if (nativeToggle)
+				platformView.Checked = false;
+			else
+				view.IsToggled = false;
+
+			Assert.False(view.IsToggled);
+			Assert.False(platformView.Checked);
+			var transitionTint = platformView.TrackTintList;
+			Assert.NotNull(transitionTint);
+			Assert.Equal(customOn, transitionTint.GetColorForState(checkedState, AColor.Transparent));
+			Assert.Equal(themeOff, transitionTint.GetColorForState(uncheckedState, AColor.Transparent));
+			Assert.Equal(customOn, transitionTint.GetColorForState(disabledCheckedState, AColor.Transparent));
+			Assert.Equal(themeDisabledOff, transitionTint.GetColorForState([], AColor.Transparent));
+			GC.KeepAlive(themedContext);
+		});
 }
 
 [CollectionDefinition(nameof(MaterialSwitchMapperTests), DisableParallelization = true)]
