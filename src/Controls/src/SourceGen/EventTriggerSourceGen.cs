@@ -93,7 +93,10 @@ static class EventTriggerSourceGen
 			ElementNode elementNode => elementNode,
 			_ => null,
 		};
-		if (targetOwner is null)
+		var propertyNode = node.Parent is ListNode list ? (INode)list : node;
+		if (targetOwner is null
+			|| !propertyNode.TryGetPropertyName(targetOwner, out var propertyName)
+			|| propertyName.LocalName != "Triggers")
 			return false;
 
 		if (targetOwner.IsStyle(context))

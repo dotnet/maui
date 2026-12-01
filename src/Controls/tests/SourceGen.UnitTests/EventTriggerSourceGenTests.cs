@@ -138,6 +138,29 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 		Assert.DoesNotContain("var eventTrigger = new global::Microsoft.Maui.Controls.EventTrigger();", generatedCode, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("<x:String x:Key=\"OtherResource\">value</x:String>")]
+	public void StandaloneEventTriggerResourceDoesNotInferPageAsTarget(string otherResource)
+	{
+		var xaml = $$"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<ContentPage.Resources>
+		<EventTrigger x:Key="ReusableTrigger" Event="BindingContextChanged" />
+		{{otherResource}}
+	</ContentPage.Resources>
+</ContentPage>
+""";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("Test.xaml", xaml));
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		var generatedCode = GetGeneratedCode(result);
+		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
+		Assert.DoesNotContain("EventTrigger.Create<", generatedCode, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void RuntimeStyleTargetFallsBackToMutableEventTrigger()
 	{
