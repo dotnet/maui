@@ -434,6 +434,10 @@ namespace Test
 
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
+		var stub = Assert.Single(GetStubs(result), static stub => stub.Contains("SetLevel(", StringComparison.Ordinal));
+		Assert.DoesNotContain("LevelProperty", stub, StringComparison.Ordinal);
+		Assert.DoesNotContain("GetLevel(", stub, StringComparison.Ordinal);
+		Assert.Contains("SetLevel(", stub, StringComparison.Ordinal);
 	}
 
 	const string PageAndViewModelTypes =
