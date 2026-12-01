@@ -424,6 +424,9 @@ namespace Test
 
 	static string Errors(GeneratorDriverRunResult result) => string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
+	static string[] GetStubs(GeneratorDriverRunResult result)
+		=> ((GeneratedBindablePropertyDeclarations.StubDeclarations)result.Results.Single().TrackedSteps[TrackingNames.GeneratedBindablePropertyStubsProvider].Single().Outputs.Single().Value).Stubs.ToArray();
+
 	[Fact]
 	public void AttachedProperty_NameFromNamedArgumentAndTypeFromTypeofArgument_IsResolved()
 	{
@@ -502,6 +505,9 @@ namespace Test
 
 		Assert.Equal(handWritten.Diagnostics.Select(static d => d.Id), marked.Diagnostics.Select(static d => d.Id));
 		Assert.Equal(handWrittenOutput, markedOutput);
+		var stub = Assert.Single(GetStubs(marked));
+		Assert.Contains("GetLevel(", stub, StringComparison.Ordinal);
+		Assert.DoesNotContain("SetLevel(", stub, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -521,6 +527,11 @@ namespace Test
 
 		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("MAUIX2002", Errors(result), StringComparison.Ordinal);
+		var stubs = GetStubs(result);
+		var writable = Assert.Single(stubs, static stub => stub.Contains("GetLevel(", StringComparison.Ordinal));
+		Assert.Contains("SetLevel(", writable, StringComparison.Ordinal);
+		var readOnly = Assert.Single(stubs, static stub => stub.Contains("GetFixed(", StringComparison.Ordinal));
+		Assert.DoesNotContain("SetFixed(", readOnly, StringComparison.Ordinal);
 	}
 
 	[Theory]
