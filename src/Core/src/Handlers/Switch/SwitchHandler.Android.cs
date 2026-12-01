@@ -4,7 +4,6 @@ using Android.Nfc.CardEmulators;
 using Android.Widget;
 using Microsoft.Maui.Graphics;
 using ASwitch = AndroidX.AppCompat.Widget.SwitchCompat;
-using MSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -51,11 +50,15 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsOn(ISwitchHandler handler, ISwitch view)
 		{
-			var platformView = handler.PlatformView;
-			if (platformView is MSwitch materialSwitch && handler is SwitchHandler2 materialHandler)
-				materialSwitch.PrepareTrackTintForToggle(view, materialHandler.UsesDefaultTrackColorMapping);
+			if (handler is SwitchHandler switchHandler)
+				switchHandler.PrepareTrackTintForToggle(view);
 
-			platformView?.UpdateIsOn(view);
+			handler.PlatformView?.UpdateIsOn(view);
+		}
+
+		// Keep the Material 3 implementation reachable only through its handler.
+		private protected virtual void PrepareTrackTintForToggle(ISwitch view)
+		{
 		}
 
 		public static void MapTrackColor(ISwitchHandler handler, ISwitch view)

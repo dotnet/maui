@@ -32,6 +32,9 @@ public class SwitchHandler2 : SwitchHandler
 		return new MaterialSwitch(MauiMaterialContextThemeWrapper.Create(Context));
 	}
 
+	private protected override void PrepareTrackTintForToggle(ISwitch view) =>
+		(PlatformView as MaterialSwitch)?.PrepareTrackTintForToggle(view, UsesDefaultTrackColorMapping);
+
 	public static new void MapTrackColor(ISwitchHandler handler, ISwitch view)
 	{
 		(handler.PlatformView as MaterialSwitch)?.UpdateTrackColor(view,
