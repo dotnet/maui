@@ -19,10 +19,12 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class AlertDialogTests : ControlsHandlerTestBase
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
 		[Category(TestCategory.WebView)]
-		public async Task FrameworkDialogButtonsHaveSufficientContrast(bool isDarkTheme)
+		public async Task FrameworkDialogButtonsHaveSufficientContrast(bool useMaterial3, bool isDarkTheme)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -32,8 +34,10 @@ namespace Microsoft.Maui.DeviceTests
 				configuration.UiMode = (configuration.UiMode & ~UiMode.NightMask) |
 					(isDarkTheme ? UiMode.NightYes : UiMode.NightNo);
 				using var configurationContext = activity.CreateConfigurationContext(configuration);
-				using var themedContext = new global::Android.Views.ContextThemeWrapper(
-					configurationContext, Resource.Style.Maui_MainTheme_NoActionBar);
+				var theme = useMaterial3
+					? Resource.Style.Maui_Material3_Theme_NoActionBar
+					: Resource.Style.Maui_MainTheme_NoActionBar;
+				using var themedContext = new global::Android.Views.ContextThemeWrapper(configurationContext, theme);
 				using var builder = new FrameworkAlertDialog.Builder(themedContext);
 				using var dialog = builder
 					.SetTitle("Set date and time")
@@ -59,7 +63,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(button);
 					var contrast = ColorUtils.CalculateContrast(button.CurrentTextColor, backgroundColor);
 					Assert.True(contrast >= 4.5,
-						$"{buttonType} button contrast was {contrast:F2}:1 in {(isDarkTheme ? "dark" : "light")} theme.");
+						$"{buttonType} button contrast was {contrast:F2}:1 in {(isDarkTheme ? "dark" : "light")} {(useMaterial3 ? "Material 3" : "Material 2")} theme.");
 				}
 			});
 		}
