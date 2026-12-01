@@ -295,8 +295,8 @@ static class GeneratedBindablePropertyDeclarations
 
 		var fieldName = GeneratedBindablePropertyContract.Format(contract.FieldNameFormat, name);
 		var fieldAccessibility = contract.GetAccessibility(attribute, contract.FieldAccessibilityNamedArgument, reporter);
-		if (fieldName is not null && fieldAccessibility is not null && !HasMember(host, fieldName))
-			members.Add($"{fieldAccessibility} static readonly global::Microsoft.Maui.Controls.BindableProperty {fieldName} = default!;");
+		if (fieldName is { } field && fieldAccessibility is not null && !HasMember(host, field.ValueText))
+			members.Add($"{fieldAccessibility} static readonly global::Microsoft.Maui.Controls.BindableProperty {field.Text} = default!;");
 
 		if (contract.IsAttached && contract.GetValueType(attribute) is ITypeSymbol valueType)
 		{
@@ -304,13 +304,13 @@ static class GeneratedBindablePropertyDeclarations
 
 			var getterName = GeneratedBindablePropertyContract.Format(contract.GetterNameFormat, name);
 			var getterAccessibility = contract.GetAccessibility(attribute, contract.GetterAccessibilityNamedArgument, reporter);
-			if (getterName is not null && getterAccessibility is not null && !HasMember(host, getterName))
-				members.Add($"{getterAccessibility} static {type} {getterName}(global::Microsoft.Maui.Controls.BindableObject bindable) => default!;");
+			if (getterName is { } getter && getterAccessibility is not null && !HasMember(host, getter.ValueText))
+				members.Add($"{getterAccessibility} static {type} {getter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable) => default!;");
 
 			var setterName = GeneratedBindablePropertyContract.Format(contract.SetterNameFormat, name);
 			var setterAccessibility = contract.GetAccessibility(attribute, contract.SetterAccessibilityNamedArgument, reporter);
-			if (!contract.GetIsReadOnly(attribute) && setterName is not null && setterAccessibility is not null && !HasMember(host, setterName))
-				members.Add($"{setterAccessibility} static void {setterName}(global::Microsoft.Maui.Controls.BindableObject bindable, {type} value) {{ }}");
+			if (!contract.GetIsReadOnly(attribute) && setterName is { } setter && setterAccessibility is not null && !HasMember(host, setter.ValueText))
+				members.Add($"{setterAccessibility} static void {setter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable, {type} value) {{ }}");
 		}
 
 		return members.Count == 0 ? null : WrapInHost(host, members);
@@ -499,8 +499,15 @@ sealed class GeneratedBindablePropertyContract
 		return normalized is not null || tokens.Length == 0;
 	}
 
-	public static string? Format(string? format, string name)
-		=> string.IsNullOrEmpty(format) ? null : format!.Replace(NamePlaceholder, name);
+	public static SyntaxToken? Format(string? format, string name)
+	{
+		if (string.IsNullOrEmpty(format))
+			return null;
+
+		var expanded = format!.Replace(NamePlaceholder, name);
+		var token = SyntaxFactory.ParseToken(expanded);
+		return token.IsKind(SyntaxKind.IdentifierToken) && token.Span.Length == expanded.Length && !token.ContainsDiagnostics ? token : null;
+	}
 
 	static object? GetScalarValue(TypedConstant constant) => constant.Kind == TypedConstantKind.Array ? null : constant.Value;
 
