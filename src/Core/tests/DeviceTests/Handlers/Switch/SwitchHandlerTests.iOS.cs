@@ -203,6 +203,35 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory(DisplayName = "Track subview is not painted with the checkbox style")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CheckboxStyleDoesNotPaintTheTrackSubview(bool isOn)
+		{
+			// The checkbox style only exists with the Mac idiom, which device tests don't use: the style is passed explicitly
+			var switchStub = new SwitchStub
+			{
+				IsOn = isOn,
+				TrackColor = Colors.Red,
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(switchStub);
+				var uISwitch = GetNativeSwitch(handler);
+				var trackSubview = uISwitch.GetTrackSubview();
+				trackSubview.BackgroundColor = UIColor.Red;
+
+				uISwitch.UpdateTrackColor(switchStub, isCheckbox: true);
+
+				Assert.Null(trackSubview.BackgroundColor);
+				if (isOn)
+				{
+					Assert.Equal(Colors.Red, uISwitch.OnTintColor.ToColor());
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Apple has not changed UITrack Subviews")]
 		public async Task UIViewSubviewExists()
 		{

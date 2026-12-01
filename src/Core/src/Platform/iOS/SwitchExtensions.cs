@@ -14,6 +14,11 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTrackColor(this UISwitch uiSwitch, ISwitch view)
 		{
+			uiSwitch.UpdateTrackColor(view, IsCheckbox(uiSwitch));
+		}
+
+		internal static void UpdateTrackColor(this UISwitch uiSwitch, ISwitch view, bool isCheckbox)
+		{
 			if (view is null)
 			{
 				return;
@@ -28,7 +33,17 @@ namespace Microsoft.Maui.Platform
 
 			var trackColor = view.TrackColor?.ToPlatform();
 
-			if (view.IsOn)
+			if (isCheckbox)
+			{
+				// The checkbox style of the Mac idiom has no track: painting the view behind the box shows a square around it
+				if (view.IsOn)
+				{
+					uiSwitch.UpdateOnTintColor(trackColor);
+				}
+
+				UpdateBackgroundColor(uIView, null);
+			}
+			else if (view.IsOn)
 			{
 				uiSwitch.UpdateOnTintColor(trackColor);
 
@@ -64,6 +79,9 @@ namespace Microsoft.Maui.Platform
 				view.BackgroundColor = backgroundColor;
 			}
 		}
+
+		static bool IsCheckbox(UISwitch uiSwitch) =>
+			OperatingSystem.IsMacCatalystVersionAtLeast(14) && uiSwitch.Style == UISwitchStyle.Checkbox;
 
 		static bool IsLiquidGlass => OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26);
 
