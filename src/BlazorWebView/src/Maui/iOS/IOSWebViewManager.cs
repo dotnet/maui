@@ -163,14 +163,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				WKFrameInfo frame,
 				IntPtr completionHandlerBlock)
 			{
-				Action<string?>? completionHandler;
 				// SAFETY: WebKit supplies a live Objective-C block with signature void (^)(NSString *).
 				// Create reuses a managed delegate or copies the block through TrampolineBlockBase
 				// before this callback returns, so the alert does not retain borrowed block storage.
-				unsafe
-				{
-					completionHandler = ActionStringTrampolineBlock.Create(completionHandlerBlock);
-				}
+				var completionHandler = unsafe (ActionStringTrampolineBlock.Create(completionHandlerBlock));
 				PresentAlertController(
 					webView,
 					prompt,
