@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isResizing = false;
 		bool _pagingAxisChanged;
 		bool _animateBoundsSelection;
+		bool _deferredForcedBoundsScroll;
 		UICollectionViewScrollPosition? _boundsScrollToAlignment;
 		CGSize _lastBoundsSize = CGSize.Empty;
 		int _positionBeforeBoundsChange = -1;
@@ -239,11 +240,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// Notify listeners of the captured destination without jumping there before replay.
 				var deferNativeScroll = !_pagingAxisChanged && _animateBoundsSelection;
 				SendRotationScrollRequest(carousel, position, deferNativeScroll);
-				restoreNatively = deferNativeScroll && _positionBeforeBoundsChange >= 0;
-
-				if (_positionBeforeBoundsChange >= 0 && _positionBeforeBoundsChange != position)
+				if (_positionBeforeBoundsChange >= 0 &&
+					(deferNativeScroll || _deferredForcedBoundsScroll || _positionBeforeBoundsChange != position))
 				{
-					// A request hook can change selection after the original native scroll has run.
+					// A hook can reload the loop mapping without changing the logical position.
 					position = _positionBeforeBoundsChange;
 					if (ItemsSource is null || position >= ItemsSource.ItemCount)
 					{
@@ -306,6 +306,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isResizing = false;
 			_pagingAxisChanged = false;
 			_animateBoundsSelection = false;
+			_deferredForcedBoundsScroll = false;
 			_boundsScrollToAlignment = null;
 			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
 			{
@@ -845,6 +846,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_orientationChangePending = false;
 			_pagingAxisChanged = false;
 			_animateBoundsSelection = false;
+			_deferredForcedBoundsScroll = false;
 			_boundsScrollToAlignment = null;
 			_positionBeforeBoundsChange = -1;
 		}
@@ -929,6 +931,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					_positionBeforeBoundsChange = goToPosition;
 					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
+					_deferredForcedBoundsScroll |= forceScroll;
 					_boundsScrollToAlignment = null;
 					return;
 				}

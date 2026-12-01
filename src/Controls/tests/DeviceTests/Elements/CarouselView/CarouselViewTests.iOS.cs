@@ -596,6 +596,114 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task LoopChangeFromRotationScrollRequestRecentersCurrentItem(bool initialLoop, bool heightOnly, bool cancelAnimation)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = initialLoop,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				IsScrollAnimated = cancelAnimation,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				var collectionView = controller.CollectionView;
+
+				bool IsFirstItemCentered(int nativeIndex)
+				{
+					using var indexPath = NSIndexPath.FromItemSection(nativeIndex, 0);
+					if (collectionView.CellForItem(indexPath) is not TemplatedCell2 cell ||
+						cell.Hidden || cell.Bounds.Width <= 0 ||
+						cell.PlatformHandler?.VirtualView is not View view ||
+						!ReferenceEquals(view.BindingContext, items[0]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var visibleBounds = collectionView.Bounds;
+					return Math.Abs((double)(frame.X + frame.Width / 2 -
+						(visibleBounds.X + visibleBounds.Width / 2))) <= 1;
+				}
+
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					IsFirstItemCentered(initialLoop ? 1 : 0));
+
+				if (cancelAnimation)
+				{
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+					Assert.True(controller.HasPendingAnimatedScrollTo);
+					Assert.Equal(0, carousel.Position);
+				}
+
+				int capturedPosition = cancelAnimation ? 3 : 0;
+				int requests = 0;
+				carousel.ScrollToRequested += (_, args) =>
+				{
+					if (++requests == 1)
+					{
+						Assert.Equal(capturedPosition, args.Index);
+						Assert.True(controller.IsRotatingOrResizing());
+						carousel.Loop = !initialLoop;
+					}
+				};
+
+				NSNotificationCenter.DefaultCenter.PostNotificationName(
+					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				var bounds = collectionView.Bounds;
+				if (heightOnly)
+				{
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+				}
+				else
+				{
+					carousel.WidthRequest = (double)bounds.Width - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width - 40, bounds.Height);
+				}
+				controller.ViewWillLayoutSubviews();
+				Assert.True(controller.IsRotatingOrResizing());
+				Assert.Equal(capturedPosition, controller.PositionBeforeBoundsChange);
+
+				collectionView.SetNeedsLayout();
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+				collectionView.CollectionViewLayout.InvalidateLayout();
+				collectionView.LayoutIfNeeded();
+
+				await AssertEventually(() => !controller.IsRotatingOrResizing() &&
+					carousel.Loop != initialLoop && carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					IsFirstItemCentered(initialLoop ? 0 : 1),
+					message: "The first item was not centered at its new native index after the loop change.");
+				Assert.Equal(1, requests);
+				Assert.Empty(controller.ReplayedAlignments);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(false, 3)]
 		[InlineData(true, 0)]
