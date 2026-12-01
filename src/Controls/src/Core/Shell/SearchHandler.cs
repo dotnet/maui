@@ -19,6 +19,16 @@ namespace Microsoft.Maui.Controls
 	{
 		internal DataFlowDirection DataFlowDirection { get; set; }
 
+		/// <summary>Initializes a new instance of the <see cref="SearchHandler"/> class.</summary>
+		public SearchHandler()
+		{
+#if ANDROID
+			// Only apps that create a search handler need the platform search view.
+			Platform.Compatibility.ShellToolbarTracker.SearchViewFactory ??=
+				static (context, shellContext) => new Platform.Compatibility.ShellSearchView(context, shellContext);
+#endif
+		}
+
 		// The shared character-spacing helpers require ITextStyle, which also requires a Font property.
 		Font ITextStyle.Font => this.ToFont();
 
