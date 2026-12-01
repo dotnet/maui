@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Handlers
 			// IsEnabled replaces native attributes before app Source mappings customize them.
 			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 			[nameof(IMenuElement.Text)] = MapContextText,
-			[nameof(IMenuElement.Source)] = MapContextSource,
+			[nameof(IMenuElement.Source)] = MapSource,
 #endif
 		};
 

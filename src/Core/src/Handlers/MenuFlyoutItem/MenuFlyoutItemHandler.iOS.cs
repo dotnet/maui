@@ -98,14 +98,9 @@ namespace Microsoft.Maui.Handlers
 				action.Title = view.Text;
 		}
 
-		internal static void MapContextSource(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
+		public static void MapSource(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
 		{
-			var image = view.Source.GetPlatformMenuImage(handler.MauiContext
-				?? throw new InvalidOperationException("The menu item handler must have a MauiContext."));
-			if (handler.PlatformView is UIAction action)
-				action.Image = image;
-			else if (handler.PlatformView is UICommand command)
-				command.Image = image;
+			handler.PlatformView?.UpdateImageSource(view, handler.MauiContext);
 		}
 
 		internal static void Execute(UICommand uICommand)
