@@ -141,9 +141,7 @@ namespace Microsoft.Maui.Handlers
 #if __IOS__ || MACCATALYST
 			if (property == nameof(IView.Semantics) && this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
 			{
-				bool wasAccessibleLeaf = handler.VirtualView is { } view
-					&& !Platform.SemanticExtensions.UsesContentSemantics(platformView, view)
-					&& Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
+				bool wasAccessibleLeaf = Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
 				// A non-leaf mapper can change accessible descendants without changing this view's flags.
 				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)

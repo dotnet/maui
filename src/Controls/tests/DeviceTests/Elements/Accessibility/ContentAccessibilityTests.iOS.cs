@@ -191,6 +191,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task UpdatingAccessibleBorderTextDoesNotRemapAncestorRole()
+	{
+		var item = new Border
+		{
+			Content = new Label { Text = "Action" },
+			GestureRecognizers = { new TapGestureRecognizer() },
+		};
+		SemanticProperties.SetDescription(item, "First");
+		var view = new ContentView { Content = new Grid { item } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UIView>(item.Handler?.PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(item, "Second");
+			Assert.Equal("Second", native.AccessibilityLabel);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	[Fact]
 	public async Task AncestorRoleUsesFinalMappedOpacity()
 	{
 		var button = new Button { Text = "Action" };
