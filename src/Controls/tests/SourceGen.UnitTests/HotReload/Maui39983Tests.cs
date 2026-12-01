@@ -136,8 +136,34 @@ public class Maui39983Tests
 		});
 	}
 
-	[MetadataUpdateFact]
-	public void RuntimeValuedOldStyleTarget_LeavesLiveDictionaryUnpatched()
+	[Fact]
+	public void DeletedOldStyleTarget_DoesNotBreakUpdatedInitializeComponent()
+	{
+		const string oldSource = DictionarySource + """
+
+			public class OldLabel : global::Microsoft.Maui.Controls.Label { }
+			""";
+		static string Xaml(string target) => $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:Test39983"
+			                    x:Class="Test39983.Styles">
+			    <Style TargetType="{{target}}">
+			        <Setter Property="TextColor" Value="Red" />
+			    </Style>
+			</ResourceDictionary>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(DeletedOldStyleTarget_DoesNotBreakUpdatedInitializeComponent),
+			"Test39983.Styles", oldSource);
+		var generation = harness.GenerateWithPageSources(new(Xaml("local:OldLabel"), oldSource), new(Xaml("Label"), DictionarySource));
+		harness.Compile(generation[0]);
+		harness.Compile(generation[1]);
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData("{x:Static local:StyleTypes.ButtonType}")]
+	[InlineData("{local:Type Label}")]
+	public void RuntimeValuedOldStyleTarget_LeavesLiveDictionaryUnpatched(string target)
 	{
 		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target) =>
 			new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
@@ -150,6 +176,9 @@ public class Maui39983Tests
 					    <Style TargetType="{{target}}">
 					        <Setter Property="VisualElement.BackgroundColor" Value="Red" />
 					    </Style>
+					    <Style TargetType="Label">
+					        <Setter Property="TextColor" Value="Blue" />
+					    </Style>
 					</ResourceDictionary>
 					""", LazyRD: false),
 			};
@@ -157,27 +186,39 @@ public class Maui39983Tests
 			namespace Test39983;
 			public static class StyleTypes
 			{
-				public static global::System.Type LabelType => typeof(global::Microsoft.Maui.Controls.Label);
+				public static global::System.Type ButtonType => typeof(global::Microsoft.Maui.Controls.Button);
+			}
+			[global::Microsoft.Maui.Controls.ContentProperty(nameof(TypeName))]
+			public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
+			{
+				public string TypeName { get; set; } = "";
+				public global::System.Type ProvideValue(global::System.IServiceProvider provider) => StyleTypes.ButtonType;
+				object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
+					ProvideValue(provider);
 			}
 			""";
 		using var harness = new XamlHotReloadTestHarness(nameof(RuntimeValuedOldStyleTarget_LeavesLiveDictionaryUnpatched),
 			"Test39983.Styles", DictionarySource, styleTypes);
-		var generation = harness.GenerateDocuments(Snapshot("{x:Static local:StyleTypes.LabelType}"), Snapshot("Button"));
+		var generation = harness.GenerateDocuments(Snapshot(target), Snapshot("Entry"));
 
 		harness.RunLive(generation, live =>
 		{
 			var dictionary = live.GetInstance<MauiResourceDictionary>();
 			var labelKey = typeof(Label).FullName!;
 			var buttonKey = typeof(Button).FullName!;
-			var originalStyle = Assert.IsType<Style>(dictionary[labelKey]);
+			var entryKey = typeof(Entry).FullName!;
+			var labelStyle = Assert.IsType<Style>(dictionary[labelKey]);
+			var buttonStyle = Assert.IsType<Style>(dictionary[buttonKey]);
 
 			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
-			Assert.Same(originalStyle, dictionary[labelKey]);
-			Assert.False(dictionary.ContainsKey(buttonKey));
+			Assert.Same(labelStyle, dictionary[labelKey]);
+			Assert.Same(buttonStyle, dictionary[buttonKey]);
+			Assert.False(dictionary.ContainsKey(entryKey));
 
 			var fresh = live.CreateInstance<MauiResourceDictionary>();
-			Assert.False(fresh.ContainsKey(labelKey));
-			Assert.Equal(typeof(Button), Assert.IsType<Style>(fresh[buttonKey]).TargetType);
+			Assert.True(fresh.ContainsKey(labelKey));
+			Assert.False(fresh.ContainsKey(buttonKey));
+			Assert.Equal(typeof(Entry), Assert.IsType<Style>(fresh[entryKey]).TargetType);
 		});
 	}
 }

@@ -349,7 +349,8 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static INamedTypeSymbol? GetStyleTargetType(ElementNode node, SourceGenContext context, bool reportDiagnostics = true)
 	{
-		var reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : (Action<Diagnostic>?)null;
+		// GetTypeSymbol throws on unresolved types when no diagnostic callback is supplied.
+		Action<Diagnostic> reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : static _ => { };
 		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var targetTypeNode))
 			return null;
 
@@ -363,7 +364,9 @@ static class SetPropertyHelpers
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
 		else if (targetTypeNode is ElementNode elementNode &&
-			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type"))
+			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type") &&
+			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
+			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
 			// TypeExtension can have TypeName as property or positional argument
 			if (elementNode.Properties.TryGetValue(new XmlName("", "TypeName"), out var typeNameNode) &&
