@@ -49,6 +49,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) == 0);
 			tap.NumberOfTapsRequired = 1;
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			tap.Buttons = ButtonsMask.Secondary;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.False((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			tap.Buttons = ButtonsMask.Primary;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
 			border.GestureRecognizers.Remove(tap);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 
