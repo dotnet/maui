@@ -99,32 +99,53 @@ static class EventTriggerSourceGen
 		var propertyNode = node.Parent is ListNode list ? (INode)list : node;
 		if (targetOwner is null
 			|| !propertyNode.TryGetPropertyName(targetOwner, out var propertyName)
-			|| propertyName.LocalName != "Triggers")
+			|| !TryGetTriggersQualifier(propertyName, context, out var qualifierType))
 			return false;
 
 		if (targetOwner.IsStyle(context))
-			return TryResolveStyleTargetType(targetOwner, context, out targetType);
+			return qualifierType is null && TryResolveStyleTargetType(targetOwner, context, out targetType);
 
+		INamedTypeSymbol? ownerType;
 		if (targetOwner is RootNode)
-		{
-			targetType = context.RootType as INamedTypeSymbol;
-			return targetType is not null && InheritsFromBindableObject(targetType, context);
-		}
-
-		if (!targetOwner.XmlType.TryResolveTypeSymbol(
+			ownerType = context.RootType as INamedTypeSymbol;
+		else if (!targetOwner.XmlType.TryResolveTypeSymbol(
 				null,
 				context.Compilation,
 				context.XmlnsCache,
 				context.TypeCache,
-				out var ownerType)
-			|| ownerType is null
-			|| !InheritsFromBindableObject(ownerType, context))
+				out ownerType))
+			return false;
+
+		if (ownerType is null
+			|| !InheritsFromBindableObject(ownerType, context)
+			|| (qualifierType is not null && !ownerType.InheritsFrom(qualifierType, context)))
 		{
 			return false;
 		}
 
 		targetType = ownerType;
 		return true;
+	}
+
+	// Accepts both <Button.Triggers> (stored as "Triggers") and a base-qualified <VisualElement.Triggers>,
+	// which the parser preserves as "VisualElement.Triggers" and SetPropertyHelpers applies to the owner.
+	static bool TryGetTriggersQualifier(XmlName propertyName, SourceGenContext context, out INamedTypeSymbol? qualifierType)
+	{
+		qualifierType = null;
+		var localName = propertyName.LocalName;
+		if (localName == "Triggers")
+			return true;
+
+		var dotIndex = localName.LastIndexOf('.');
+		if (dotIndex <= 0 || localName.Substring(dotIndex + 1) != "Triggers")
+			return false;
+
+		var visualElementType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.VisualElement");
+		return new XmlType(propertyName.NamespaceURI, localName.Substring(0, dotIndex), null)
+				.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out qualifierType)
+			&& qualifierType is not null
+			&& visualElementType is not null
+			&& qualifierType.InheritsFrom(visualElementType, context);
 	}
 
 	static bool TryResolveStyleTargetType(ElementNode styleNode, SourceGenContext context, out INamedTypeSymbol? targetType)

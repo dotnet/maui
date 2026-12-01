@@ -232,6 +232,36 @@ public sealed class TestAction : global::Microsoft.Maui.Controls.TriggerAction<g
 		Assert.DoesNotContain("EventTrigger.Create<global::Test.EventTarget", generatedCode, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("true", "")]
+	[InlineData("false", "<EventTrigger Event=\"Pressed\" />")]
+	public void BaseQualifiedTriggersPropertyUsesOwnerTarget(string trimmableStyles, string secondTrigger)
+	{
+		var xaml =
+$$"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<Button>
+		<VisualElement.Triggers>
+			<EventTrigger Event="Clicked" />
+			{{secondTrigger}}
+		</VisualElement.Triggers>
+	</Button>
+</ContentPage>
+""";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("Test.xaml", xaml, TrimmableStyles: trimmableStyles));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		var generatedCode = GetGeneratedCode(result);
+		Assert.Contains("EventTrigger.Create<global::Microsoft.Maui.Controls.Button, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("target.Clicked += handler", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("target.Clicked -= handler", generatedCode, StringComparison.Ordinal);
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
+	}
+
 	static string GetGeneratedCode(GeneratorDriverRunResult result)
 		=> result.GeneratedTrees
 			.Single(tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal))
