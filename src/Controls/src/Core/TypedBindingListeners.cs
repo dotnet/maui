@@ -77,6 +77,12 @@ namespace Microsoft.Maui.Controls.Internals
 
 		const string DisablePropertyChangedHandlerSharingSwitch = "Microsoft.Maui.Controls.DisableCompiledBindingPropertyChangedHandlerSharing";
 
+#if DEBUG
+		// Unit tests can compact the shared list between the two snapshot reads without timing the race.
+		[ThreadStatic]
+		internal static Action? SharedDispatchBetweenSnapshotReads;
+#endif
+
 		readonly WeakReference<TypedBindingSubscriptions> _owner;
 		readonly Action _notify;
 		readonly bool _disableHandlerSharing;
@@ -881,6 +887,9 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// The count belongs to the list that was read, so a listener that joined a compacted copy isn't notified.
 				var list = Volatile.Read(ref _list);
+#if DEBUG
+				SharedDispatchBetweenSnapshotReads?.Invoke();
+#endif
 				var count = Volatile.Read(ref list.Count);
 				var listeners = list.Items;
 				for (var i = 0; i < count; i++)

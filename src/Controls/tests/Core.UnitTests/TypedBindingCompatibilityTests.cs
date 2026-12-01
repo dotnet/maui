@@ -1049,6 +1049,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.All(new[] { first, second }, target => Assert.Equal("again", target.GetValue(TextProperty)));
 		}
 
+#if DEBUG
+		[Theory, MemberData(nameof(Shapes))]
+		public Task CompactionBetweenSnapshotReadsDoesNotNotifyNewBinding(Shape shape) => DispatcherTest.Run(() =>
+		{
+			// A fresh thread has no pooled list with a larger capacity. Fill the four shared slots and leave two holes.
+			var vm = new ThreadSafeNode { Name = "before" };
+			var survivingGets = 0;
+			var addedGets = 0;
+			var own = Bind(ThreadSafeNodeName(shape), vm);
+			var first = Bind(ThreadSafeNodeName(shape), vm);
+			var removed1 = Bind(ThreadSafeNodeName(shape), vm);
+			var removed2 = Bind(ThreadSafeNodeName(shape), vm);
+			var surviving = Bind(ThreadSafeNodeName(shape, () => survivingGets++), vm);
+			removed1.RemoveBinding(TextProperty);
+			removed2.RemoveBinding(TextProperty);
+
+			MockBindable? added = null;
+			TypedBindingSubscriptions.SharedDispatchBetweenSnapshotReads = () =>
+			{
+				TypedBindingSubscriptions.SharedDispatchBetweenSnapshotReads = null;
+				// The join compacts the list and places the new binding below the original count.
+				added = Bind(ThreadSafeNodeName(shape, () => addedGets++), vm);
+			};
+			try
+			{
+				vm.Name = "changed";
+			}
+			finally
+			{
+				TypedBindingSubscriptions.SharedDispatchBetweenSnapshotReads = null;
+			}
+
+			Assert.NotNull(added);
+			Assert.Equal(2, vm.HandlerCount);
+			Assert.Equal((1, "changed"), (addedGets, added.GetValue(TextProperty)));
+			Assert.Equal((2, "changed"), (survivingGets, surviving.GetValue(TextProperty)));
+			vm.Name = "next";
+			Assert.Equal((2, "next"), (addedGets, added.GetValue(TextProperty)));
+			Assert.Equal((3, "next"), (survivingGets, surviving.GetValue(TextProperty)));
+			foreach (var target in new[] { own, first, surviving, added })
+				target.RemoveBinding(TextProperty);
+			Assert.Equal(0, vm.HandlerCount);
+		});
+#endif
+
 		[Theory, MemberData(nameof(Shapes))]
 		public Task CompactionDoesNotNotifyNewBindingDuringBackgroundDispatch(Shape shape) => DispatcherTest.Run(() =>
 		{
