@@ -40,15 +40,7 @@ internal static class MediaPickerRecoveryManager
 	// Lets waiters detect an empty recovery outcome that happened before they could be registered.
 	static long RecoveryReconciliationGeneration;
 
-	// Explicit so the type is not beforefieldinit: the handlers must be installed, and any buffered orphaned
-	// result recorded, before the first MediaPicker or recovery API reads the persisted operation state.
-	static MediaPickerRecoveryManager()
-		=> InstallActivityResultHandler();
-
-	internal static void InstallActivityResultHandler()
-		=> MediaPickerActivityResults.Install(new ActivityResultHandler());
-
-	sealed class ActivityResultHandler : IMediaPickerActivityResultHandler
+	internal sealed class ActivityResultHandler : IMediaPickerActivityResultHandler
 	{
 		public bool RecordSinglePickCallbackResult(AndroidUri? uri)
 			=> MediaPickerRecoveryManager.RecordSinglePickCallbackResult(uri);
@@ -68,6 +60,16 @@ internal static class MediaPickerRecoveryManager
 		public void RecoverOrphanedCaptureResult(RecoveredMediaPickerResultKind kind, bool success)
 			=> MediaPickerRecoveryManager.RecoverOrphanedCaptureResult(kind, success);
 	}
+
+	/// <summary>
+	/// Makes sure AndroidX results for the operation being started reach this recovery implementation.
+	/// </summary>
+	/// <remarks>
+	/// Activity startup normally installs the handler through the type map entry of <see cref="MediaPickerRecoveryHook"/>.
+	/// Referencing the hook here is what keeps that entry when MediaPicker is used.
+	/// </remarks>
+	internal static void EnsureActivityResultHandlerInstalled()
+		=> MediaPickerActivityResults.EnsureHandlerInstalled(typeof(MediaPickerRecoveryHook));
 
 	internal static PendingMediaPickerOperation BeginOperation(
 		RecoveredMediaPickerResultKind kind,
@@ -95,6 +97,7 @@ internal static class MediaPickerRecoveryManager
 		PersistedPhotoProcessingOptions photoProcessingOptions)
 	{
 		ValidateBeginOperationArguments(kind, filePaths);
+		EnsureActivityResultHandlerInstalled();
 
 		await RecoveryPromotionSemaphore.WaitAsync().ConfigureAwait(false);
 
@@ -157,6 +160,7 @@ internal static class MediaPickerRecoveryManager
 
 	internal static async Task<IReadOnlyList<RecoveredMediaPickerResult>> GetRecoveredResultsAsync()
 	{
+		EnsureActivityResultHandlerInstalled();
 		var reconciliation = await RecoverOperationIfAvailableCoreAsync().ConfigureAwait(false);
 		return reconciliation.Results;
 	}
@@ -164,6 +168,7 @@ internal static class MediaPickerRecoveryManager
 	internal static async Task<IReadOnlyList<RecoveredMediaPickerResult>> WaitForRecoveredResultsAsync(CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
+		EnsureActivityResultHandlerInstalled();
 		if (!cancellationToken.CanBeCanceled)
 		{
 			throw new ArgumentException(
