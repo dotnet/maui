@@ -4,15 +4,14 @@
 		<TargetFrameworks>DOTNET_TFM-android</TargetFrameworks>
 		<TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('linux'))">$(TargetFrameworks);DOTNET_TFM-ios;DOTNET_TFM-maccatalyst</TargetFrameworks>
 		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);DOTNET_TFM-windows10.0.19041.0</TargetFrameworks>
-		<!-- Restore both Mac Catalyst architectures so a Debug restore also supports a Release build. -->
-		<RuntimeIdentifiers Condition="'$(MSBuildIsRestoring)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
 <!--#if (UseAvaloniaHandlers) -->
 		<!-- Avalonia desktop head (Windows, macOS, and Linux) -->
 		<TargetFrameworks>DOTNET_TFM;$(TargetFrameworks)</TargetFrameworks>
 <!--#endif -->
 
 		<!-- Note for MacCatalyst:
-		The default runtime is the host architecture in Debug; in Release it is typically maccatalyst-x64;maccatalyst-arm64.
+		The default runtime is the host architecture in Debug; in Release it is maccatalyst-x64;maccatalyst-arm64
+		when SupportedOSPlatformVersion is below 27.0, otherwise it is the host architecture.
 		When specifying both architectures, use the plural <RuntimeIdentifiers> instead of the singular <RuntimeIdentifier>.
 		The Mac App Store will NOT accept apps with ONLY maccatalyst-arm64 indicated;
 		either BOTH runtimes must be indicated or ONLY macatalyst-x64. -->
@@ -104,4 +103,9 @@
 	</ItemGroup>
 	
 <!--#endif -->
+	<!-- Keep this after project settings so explicitly configured runtime identifiers take precedence.
+	     Restore both architectures for the SDK's universal Release default, without changing Debug builds. -->
+	<PropertyGroup Condition="'$(MSBuildIsRestoring)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(SupportedOSPlatformVersion)' != ''">
+		<RuntimeIdentifiers Condition="$([MSBuild]::VersionLessThan('$(SupportedOSPlatformVersion)', '27.0'))">maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
+	</PropertyGroup>
 </Project>
