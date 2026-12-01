@@ -129,24 +129,46 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		public enum ImageGroupHorizontalOverride { Control, Title, Both }
+
 		class ImageGroupCustomizedAlignmentButtonHandler : LegacyImageGroupButtonHandler
 		{
-			public ImageGroupCustomizedAlignmentButtonHandler() : base(CreateMapper())
+			public ImageGroupCustomizedAlignmentButtonHandler() : this(ImageGroupHorizontalOverride.Both)
 			{
 			}
 
-			static PropertyMapper<Button, IButtonHandler> CreateMapper()
+			protected ImageGroupCustomizedAlignmentButtonHandler(ImageGroupHorizontalOverride horizontalOverride) : base(CreateMapper(horizontalOverride))
+			{
+			}
+
+			static PropertyMapper<Button, IButtonHandler> CreateMapper(ImageGroupHorizontalOverride horizontalOverride)
 			{
 				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
 				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
 				{
-					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center;
-					if (button.HorizontalTextAlignment == TextAlignment.Justify)
+					if (horizontalOverride is not ImageGroupHorizontalOverride.Title)
+						handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center;
+					if (horizontalOverride is not ImageGroupHorizontalOverride.Control &&
+						button.HorizontalTextAlignment == TextAlignment.Justify)
 						handler.PlatformView.TitleLabel.TextAlignment = UITextAlignment.Left;
 				});
 				mapper.AppendToMapping(nameof(Button.VerticalTextAlignment), (handler, button) =>
 					handler.PlatformView.VerticalAlignment = UIControlContentVerticalAlignment.Center);
 				return mapper;
+			}
+		}
+
+		class ImageGroupCustomizedTitleAlignmentButtonHandler : ImageGroupCustomizedAlignmentButtonHandler
+		{
+			public ImageGroupCustomizedTitleAlignmentButtonHandler() : base(ImageGroupHorizontalOverride.Title)
+			{
+			}
+		}
+
+		class ImageGroupCustomizedControlAlignmentButtonHandler : ImageGroupCustomizedAlignmentButtonHandler
+		{
+			public ImageGroupCustomizedControlAlignmentButtonHandler() : base(ImageGroupHorizontalOverride.Control)
+			{
 			}
 		}
 
@@ -655,13 +677,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, TextAlignment.Start)]
-		[InlineData(false, TextAlignment.Start)]
-		[InlineData(true, TextAlignment.Justify)]
-		public async Task ImageAndTextGroupHonorsAlignmentMapperCustomization(bool horizontal, TextAlignment horizontalAlignment)
+		[InlineData(true, TextAlignment.Start, ImageGroupHorizontalOverride.Both)]
+		[InlineData(false, TextAlignment.Start, ImageGroupHorizontalOverride.Both)]
+		[InlineData(true, TextAlignment.Justify, ImageGroupHorizontalOverride.Both)]
+		[InlineData(true, TextAlignment.Justify, ImageGroupHorizontalOverride.Control)]
+		[InlineData(true, TextAlignment.Justify, ImageGroupHorizontalOverride.Title)]
+		public async Task ImageAndTextGroupHonorsAlignmentMapperCustomization(
+			bool horizontal, TextAlignment horizontalAlignment, ImageGroupHorizontalOverride horizontalOverride)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<Button, ImageGroupCustomizedAlignmentButtonHandler>()));
+				handlers.AddHandler(typeof(Button), horizontalOverride switch
+				{
+					ImageGroupHorizontalOverride.Title => typeof(ImageGroupCustomizedTitleAlignmentButtonHandler),
+					ImageGroupHorizontalOverride.Control => typeof(ImageGroupCustomizedControlAlignmentButtonHandler),
+					_ => typeof(ImageGroupCustomizedAlignmentButtonHandler)
+				})));
 			var button = new Button
 			{
 				Text = horizontalAlignment == TextAlignment.Justify ? "A" : "A\nB",
@@ -688,7 +718,9 @@ namespace Microsoft.Maui.DeviceTests
 				((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
 				platform.SetNeedsLayout();
 				platform.LayoutIfNeeded();
-				Assert.Equal(UIControlContentHorizontalAlignment.Center, platform.HorizontalAlignment);
+				bool titleOnly = horizontalOverride is ImageGroupHorizontalOverride.Title;
+				Assert.Equal(titleOnly ? UIControlContentHorizontalAlignment.Fill : UIControlContentHorizontalAlignment.Center,
+					platform.HorizontalAlignment);
 				Assert.Equal(UIControlContentVerticalAlignment.Center, platform.VerticalAlignment);
 
 				var bitmap = await button.AsRawBitmapAsync();
@@ -696,18 +728,20 @@ namespace Microsoft.Maui.DeviceTests
 				var text = GetRenderedBlueTextBounds(bitmap);
 				if (horizontalAlignment == TextAlignment.Justify)
 				{
-					Assert.Equal(UITextAlignment.Left, platform.TitleLabel.TextAlignment);
+					Assert.Equal(horizontalOverride is ImageGroupHorizontalOverride.Control
+						? UITextAlignment.Justified : UITextAlignment.Left, platform.TitleLabel.TextAlignment);
 					var gap = image.Left - text.Right;
-					Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= 10,
+					var tolerance = horizontalOverride is ImageGroupHorizontalOverride.Both ? 10 : 4;
+					Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= tolerance,
 						$"Expected a {button.ContentLayout.Spacing}-point gap, got {gap} (image {image}, title {text}).");
 				}
 
-				if (horizontal)
+				if (horizontal && !titleOnly)
 				{
 					var center = (Math.Min(image.Left, text.Left) + Math.Max(image.Right, text.Right)) / 2;
 					Assert.InRange(center, (double)platform.Bounds.Width / 2 - 8, (double)platform.Bounds.Width / 2 + 8);
 				}
-				else
+				else if (!horizontal)
 				{
 					var center = (Math.Min(image.Top, text.Top) + Math.Max(image.Bottom, text.Bottom)) / 2;
 					Assert.InRange(center, (double)platform.Bounds.Height / 2 - 8, (double)platform.Bounds.Height / 2 + 8);
