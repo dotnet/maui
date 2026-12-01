@@ -58,6 +58,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PickerRestoresImplicitComboBoxStyleAfterClearingExplicitStyle(bool scoped) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var resources = UI.Xaml.Application.Current.Resources;
+				var hasOriginalStyle = resources.TryGetValue(typeof(ComboBox), out var originalStyle);
+				var applicationStyle = CreateStyle(12);
+				var implicitStyle = scoped ? CreateStyle(24) : applicationStyle;
+				var implicitRadius = new UI.Xaml.CornerRadius(scoped ? 24 : 12);
+				var handler = CreateHandler<PickerHandler>(new Picker());
+				var native = handler.PlatformView;
+				var explicitStyle = CreateStyle(36);
+				var host = new WGrid { Children = { native } };
+				if (scoped)
+					host.Resources[typeof(ComboBox)] = implicitStyle;
+
+				resources[typeof(ComboBox)] = applicationStyle;
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertEventually(HasImplicitStyle);
+						native.Style = explicitStyle;
+						Assert.Equal(new UI.Xaml.CornerRadius(36), native.CornerRadius);
+
+						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
+						await AssertEventually(HasImplicitStyle);
+
+						native.Style = explicitStyle;
+						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
+						var source = new ComboBox { Style = CreateStyle(48) };
+						native.SetBinding(UI.Xaml.FrameworkElement.StyleProperty, new UI.Xaml.Data.Binding
+						{
+							Source = source,
+							Path = new UI.Xaml.PropertyPath(nameof(ComboBox.Style))
+						});
+						var dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						Assert.True(native.DispatcherQueue.TryEnqueue(() => dispatched.SetResult()));
+						await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.NotNull(native.GetBindingExpression(UI.Xaml.FrameworkElement.StyleProperty));
+						Assert.Equal(new UI.Xaml.CornerRadius(48), native.CornerRadius);
+					}, MauiContext);
+				}
+				finally
+				{
+					if (hasOriginalStyle)
+						resources[typeof(ComboBox)] = originalStyle!;
+					else
+						resources.Remove(typeof(ComboBox));
+				}
+
+				bool HasImplicitStyle() =>
+					ReferenceEquals(native.Style?.BasedOn, implicitStyle) && native.CornerRadius.Equals(implicitRadius);
+
+				static UI.Xaml.Style CreateStyle(double radius)
+				{
+					var style = new UI.Xaml.Style(typeof(ComboBox));
+					style.Setters.Add(new UI.Xaml.Setter
+					{
+						Property = UI.Xaml.Controls.Control.CornerRadiusProperty,
+						Value = new UI.Xaml.CornerRadius(radius)
+					});
+					return style;
+				}
+			});
+
 		[Fact]
 		public Task PickerPrefersNearestScopedComboBoxStyle() =>
 			VerifyApplicationStylePrecedence(explicitStyle: false);

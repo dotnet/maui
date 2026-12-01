@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Platform
 		internal MauiPicker()
 		{
 			Loaded += OnLoaded;
+			RegisterPropertyChangedCallback(StyleProperty, OnStyleChanged);
 		}
 
 		internal Button? ClearButton { get; private set; }
@@ -68,6 +69,21 @@ namespace Microsoft.Maui.Platform
 			ApplyTemplate();
 			AddClearButtons();
 			UpdateClearButtonVisibility();
+		}
+
+		void OnStyleChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (!IsLoaded || ReadLocalValue(StyleProperty) != DependencyProperty.UnsetValue)
+				return;
+
+			// Let WinUI finish removing the explicit style before applying the fallback.
+			DispatcherQueue.TryEnqueue(RestoreScopedComboBoxStyle);
+		}
+
+		void RestoreScopedComboBoxStyle()
+		{
+			if (IsLoaded && ReadLocalValue(StyleProperty) == DependencyProperty.UnsetValue)
+				ApplyScopedComboBoxStyle();
 		}
 
 		void ApplyScopedComboBoxStyle()
