@@ -147,7 +147,10 @@ on:
           } else {
             requester = context.actor;
           }
-          if (pr.state !== 'open') return core.info(`#${number} is not open.`);
+          if (pr.state !== 'open') {
+            if (hasLabel) await stopLoop('');
+            return core.info(`#${number} is not open.`);
+          }
           if (!(await canWrite(requester))) {
             if (hasLabel) await stopLoop(`## MAUI Autopilot — Stopped\n\n@${requester} ❌ The maintainer who started it no longer has write access.`, 'needs-maintainer-decision');
             else await stopLoop('');
@@ -671,6 +674,12 @@ jobs:
               await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
+            // A PR closed or merged during the round ends the loop: nothing to retry or continue.
+            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (current.state !== 'open') {
+              await stop();
+              return core.info(`#${number} is ${current.merged ? 'merged' : 'closed'}; the loop is done.`);
+            }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
             // A failed threat detection skips publishing; count that like a failed agent.
