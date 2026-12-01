@@ -38,6 +38,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(calls > 0);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void UnsetTextAlignmentKeepsLateInheritedMapping(bool fromTextMapper)
+		{
+			var textMapper = new PropertyMapper<ITextButton, IButtonHandler>();
+			var viewMapper = new PropertyMapper<IView, IViewHandler>();
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(textMapper, viewMapper).WithFrameworkMappingsSealed();
+			Button.RemapTextAlignment(mapper);
+
+			var button = new Button { Text = "Title", Handler = new ButtonHandlerStub(mapper) };
+			foreach (var property in new[] { Button.HorizontalTextAlignmentProperty, Button.VerticalTextAlignmentProperty })
+			{
+				var calls = 0;
+				if (fromTextMapper)
+					textMapper.AppendToMapping(property.PropertyName, (handler, view) => calls++);
+				else
+					viewMapper.AppendToMapping(property.PropertyName, (handler, view) => calls++);
+
+				button.Handler.UpdateValue(property.PropertyName);
+				Assert.Equal(1, calls);
+				button.SetValue(property, TextAlignment.Center);
+				Assert.Equal(1, calls);
+				button.ClearValue(property);
+				Assert.Equal(2, calls);
+			}
+		}
+
+		[Fact]
+		public void TextAlignmentChildCustomizationCapturesParentAtRegistration()
+		{
+			const string key = nameof(Button.HorizontalTextAlignment);
+			var inherited = 0;
+			var late = 0;
+			var local = 0;
+			var parent = new PropertyMapper<ITextButton, IButtonHandler>();
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(parent).WithFrameworkMappingsSealed();
+			Button.RemapTextAlignment(mapper);
+
+			var button = new Button { Text = "Title", Handler = new ButtonHandlerStub(mapper) };
+			parent.AppendToMapping(key, (handler, view) => inherited++);
+			mapper.AppendToMapping(key, (handler, view) => local++);
+			parent.AppendToMapping(key, (handler, view) => late++);
+
+			button.Handler.UpdateValue(key);
+			Assert.Equal(1, inherited);
+			Assert.Equal(1, local);
+			Assert.Equal(0, late);
+		}
+
 		class ButtonHandlerStub : ButtonHandler
 		{
 			public ButtonHandlerStub(IPropertyMapper mapper) : base(mapper)

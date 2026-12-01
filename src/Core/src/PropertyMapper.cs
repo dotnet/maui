@@ -169,7 +169,8 @@ namespace Microsoft.Maui
 
 		internal void ModifyFrameworkMapping(
 			string key,
-			Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification)
+			Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification,
+			bool keepInheritedMappingLive = false)
 		{
 			if (_frameworkCells is not null && _frameworkCells.TryGetValue(key, out var cell))
 			{
@@ -187,7 +188,7 @@ namespace Microsoft.Maui
 				_mappingCustomizations[key] = mappingCustomization;
 			}
 
-			mappingCustomization.ModifyFrameworkMapping(modification);
+			mappingCustomization.ModifyFrameworkMapping(modification, keepInheritedMappingLive);
 			mappingCustomization.Register();
 		}
 
@@ -596,13 +597,14 @@ namespace Microsoft.Maui
 			readonly string _key;
 			readonly Action<IElementHandler, IElement>? _localMapping;
 			readonly bool _hasLocalMapping;
-			readonly long _chainedMappingSequence;
+			long _chainedMappingSequence;
 			readonly List<Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>>> _frameworkModifications = new();
 			readonly List<long> _sequences = new();
 			readonly List<Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>>> _customizations = new();
 			readonly List<Action<IElementHandler, IElement>?> _registeredMappings = new();
 			volatile Compositions? _compositions;
 			int _revision;
+			bool _keepInheritedMappingLive;
 
 			public MappingCustomization(PropertyMapper owner, string key, long chainedMappingSequence)
 			{
@@ -622,12 +624,19 @@ namespace Microsoft.Maui
 			/// The chained mappers an inherited mapping is resolved from. Replacing the owner's chain later does not
 			/// change the mapping the recorded customizations build on.
 			/// </summary>
-			public IPropertyMapper[]? Chained { get; }
+			public IPropertyMapper[]? Chained { get; private set; }
 
 			public void AddCustomization(
 				long sequence,
 				Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> customization)
 			{
+				if (_keepInheritedMappingLive && _customizations.Count == 0)
+				{
+					// The first app customization captures the parent as it exists now, not at the earlier remap.
+					Chained = _owner.Chained;
+					_chainedMappingSequence = sequence;
+				}
+
 				_sequences.Add(sequence);
 				_customizations.Add(customization);
 				Interlocked.Increment(ref _revision);
@@ -635,8 +644,10 @@ namespace Microsoft.Maui
 			}
 
 			public void ModifyFrameworkMapping(
-				Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification)
+				Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification,
+				bool keepInheritedMappingLive)
 			{
+				_keepInheritedMappingLive |= keepInheritedMappingLive;
 				_frameworkModifications.Add(modification);
 				Interlocked.Increment(ref _revision);
 				_compositions = null;
@@ -695,7 +706,8 @@ namespace Microsoft.Maui
 			{
 				var compositions = _compositions;
 				var revision = Volatile.Read(ref _revision);
-				var version = GetChainVersion(Chained);
+				var live = _keepInheritedMappingLive && _customizations.Count == 0;
+				var version = live ? _owner.ChainVersion : GetChainVersion(Chained);
 				if (compositions is not null && compositions.Version == version && compositions.Revision == revision)
 					return compositions;
 
@@ -704,7 +716,11 @@ namespace Microsoft.Maui
 				var modificationCount = _frameworkModifications.Count;
 				var customizationCount = _customizations.Count;
 				var mappings = new Action<IElementHandler, IElement>?[customizationCount + 1];
-				var mapping = _hasLocalMapping ? _localMapping : GetChainedPropertyAsOf(Chained, _key, _chainedMappingSequence);
+				// Conditional framework mappings can keep the inherited fallback live until the child
+				// is explicitly customized. Other remaps and app customizations keep captured semantics.
+				var mapping = _hasLocalMapping ? _localMapping
+					: live ? _owner.GetChainedPropertyDirect(_key)
+					: GetChainedPropertyAsOf(Chained, _key, _chainedMappingSequence);
 				for (var i = 0; i < modificationCount; i++)
 				{
 					mapping = _frameworkModifications[i](mapping);

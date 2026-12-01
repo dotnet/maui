@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls
 
 				if (handler is not ButtonHandler || !button.HasTextAlignment(HorizontalTextAlignmentProperty))
 					previous?.Invoke(handler, button);
-			});
+			}, keepInheritedMappingLive: true);
 			mapper.ModifyMappingForControls<Button, IButtonHandler>(nameof(VerticalTextAlignment), (handler, button, previous) =>
 			{
 				if (handler is ButtonHandler buttonHandler)
@@ -55,7 +55,7 @@ namespace Microsoft.Maui.Controls
 
 				if (handler is not ButtonHandler || !button.HasTextAlignment(VerticalTextAlignmentProperty))
 					previous?.Invoke(handler, button);
-			});
+			}, keepInheritedMappingLive: true);
 		}
 
 		bool HasTextAlignment(BindableProperty property) =>
