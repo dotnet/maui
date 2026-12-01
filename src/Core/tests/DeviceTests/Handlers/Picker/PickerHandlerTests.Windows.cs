@@ -14,6 +14,35 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class PickerHandlerTests
 	{
 		[Fact]
+		public Task CharacterSpacingPreservesCustomTitleTemplate() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub { Title = "Custom title", CharacterSpacing = 1 };
+				var template = new UI.Xaml.DataTemplate();
+				var mapper = new PropertyMapper<IPicker, PickerHandler>(PickerHandler.Mapper);
+				mapper.AppendToMapping(nameof(IPicker.Title), (handler, _) => handler.PlatformView.HeaderTemplate = template);
+
+				var handler = new PickerHandler(mapper);
+				handler.SetMauiContext(MauiContext);
+				try
+				{
+					handler.SetVirtualView(picker);
+					handler.UpdateValue(nameof(IPicker.Title));
+					Assert.Same(template, handler.PlatformView.HeaderTemplate);
+
+					picker.CharacterSpacing = 2;
+					handler.UpdateValue(nameof(IPicker.CharacterSpacing));
+
+					Assert.Equal(picker.CharacterSpacing.ToEm(), handler.PlatformView.CharacterSpacing);
+					Assert.Same(template, handler.PlatformView.HeaderTemplate);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public async Task PickerHeaderUpdatesWithoutPropertyPathBindings()
 		{
 			var picker = new PickerStub { Title = "Initial title", CharacterSpacing = 1, TitleColor = Colors.Red };
