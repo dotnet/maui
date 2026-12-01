@@ -11,6 +11,7 @@ using MaterialSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[Collection(SwitchMapperTestCollection.Name)]
 	public partial class SwitchHandlerTests
 	{
 		[Theory]
@@ -36,6 +37,48 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(newColor.ToPlatform().ToArgb(), GetTrackTint(platformView, isOn, enabled: false));
 				Assert.Equal(oppositeTint, GetTrackTint(platformView, !isOn, enabled: false));
 			});
+
+		[Fact]
+		public Task MaterialSwitchHandlerRunsLateParentIsOnCustomization() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string key = nameof(ISwitch.IsOn);
+				var child = SwitchHandler2.Mapper;
+				var parent = SwitchHandler.Mapper;
+				var original = parent.GetProperty(key);
+				Assert.NotNull(original);
+				var view = new SwitchStub();
+				try
+				{
+					// Drop a possibly cached mapping pass from an earlier test to model startup.
+					child.Chained = child.Chained;
+					parent.AppendToMapping(key, (handler, mappedView) =>
+					{
+						if (ReferenceEquals(mappedView, view))
+							handler.PlatformView.ContentDescription = mappedView.IsOn ? "On" : "Off";
+					});
+
+					var handler = CreateMaterialSwitchHandler(view);
+					Assert.Equal("Off", handler.PlatformView.ContentDescription);
+
+					view.IsOn = true;
+					Assert.Equal("On", handler.PlatformView.ContentDescription);
+				}
+				finally
+				{
+					parent.Add(key, (handler, mappedView) => original(handler, mappedView));
+					child.Chained = child.Chained;
+				}
+			});
+
+		SwitchHandler2 CreateMaterialSwitchHandler(ISwitch view)
+		{
+			var themedContext = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, useMaterial3: true);
+			var context = new MauiContext(MauiContext.Services, themedContext);
+			var handler = CreateHandler<SwitchHandler2>(view, context);
+			GC.KeepAlive(themedContext);
+			return handler;
+		}
 
 		static MaterialSwitch CreateMaterialSwitch(global::Android.Content.Context context) =>
 			new(MauiMaterialContextThemeWrapper.Create(context, useMaterial3: true));
@@ -98,5 +141,11 @@ namespace Microsoft.Maui.DeviceTests
 
 		Task ValidateThumbColor(ISwitch switchStub, Color color, Action action = null, string updatePropertyValue = null) =>
 			ValidateHasColor(switchStub, color, action, updatePropertyValue: updatePropertyValue);
+	}
+
+	[CollectionDefinition(nameof(SwitchMapperTestCollection), DisableParallelization = true)]
+	public sealed class SwitchMapperTestCollection
+	{
+		public const string Name = nameof(SwitchMapperTestCollection);
 	}
 }

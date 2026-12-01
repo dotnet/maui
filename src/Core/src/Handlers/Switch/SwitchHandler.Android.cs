@@ -50,6 +50,10 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsOn(ISwitchHandler handler, ISwitch view)
 		{
+			// Prepare the destination tint before MaterialSwitch starts animating.
+			if (handler is SwitchHandler2)
+				handler.UpdateValue(nameof(ISwitch.TrackColor));
+
 			handler.PlatformView?.UpdateIsOn(view);
 		}
 
