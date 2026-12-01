@@ -384,9 +384,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
 			var groupCount = args.OldItems.Count;
+			if (groupCount == 0)
+				return;
 
+			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 
 			// Figure out how many items are in the groups we're removing

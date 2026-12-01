@@ -749,6 +749,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ZeroLengthRootRemovalAtEndDoesNotNotify(bool hasGroup)
+		{
+			var groups = hasGroup
+				? new RangeObservableCollection<ObservableCollection<string>>(new ObservableCollection<string> { "a" })
+				: new RangeObservableCollection<ObservableCollection<string>>();
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var source = adapter.ItemsSource;
+				using var observer = new RecordingObserver(handler.PlatformView, source, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.RemoveRange(groups.Count, 0);
+					Layout(handler.PlatformView);
+					Assert.Empty(observer.Events);
+					Assert.Equal(groups.Count, source.GroupCount);
+					AssertItems(source, hasGroup ? new[] { "a" } : Array.Empty<string>());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task ForwardRangeMovePreservesItemOrderAndAffectedRangeDuringLayout()
 		{
