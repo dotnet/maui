@@ -405,7 +405,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Content = new Label { Text = "Action" },
 			GestureRecognizers = { tap },
 		};
-		var parent = new ContentView { Content = border };
+		var parent = new ContentView { Content = border, Padding = new Thickness(18, 30) };
 		SemanticProperties.SetDescription(border, "Action");
 		TappedEventArgs? tapped = null;
 		tap.Tapped += (_, args) => tapped = args;
@@ -417,6 +417,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			var point = new CoreGraphics.CGPoint(12, 24);
 			var windowPoint = native.ConvertPointToView(point, window);
 			var parentPoint = native.ConvertPointToView(point, handler.PlatformView);
+			Assert.NotEqual(point, parentPoint);
 			native.AccessibilityActivationPoint = window.ConvertPointToWindow(windowPoint, null);
 			Assert.Equal(window.ConvertPointToWindow(windowPoint, null), native.AccessibilityActivationPoint);
 
