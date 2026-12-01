@@ -38,13 +38,9 @@ internal struct CompiledBindingMarkup
 		{
 			modeDescription = mode;
 		}
-		else if (mode is null or "Default"
-			&& TryGetTargetBindableProperty(out var targetProperty, out var targetName)
-			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string defaultMode
-			&& defaultMode is "TwoWay" or "OneWayToSource")
+		else if (mode is null or "Default" && GetSourceUpdatingDefaultMode(_node) is { } defaultMode)
 		{
-			// The default mode of the target property makes this binding update the source.
-			modeDescription = $"{defaultMode} (default for {targetName})";
+			modeDescription = defaultMode;
 		}
 		else
 		{
@@ -54,12 +50,65 @@ internal struct CompiledBindingMarkup
 		_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingSourceNotWritable, GetLocation(_node), trimmedPath, sourceType.ToFQDisplayString(), modeDescription));
 	}
 
-	private bool TryGetTargetBindableProperty(out IFieldSymbol? bindableProperty, out string? displayName)
+	private string? GetSourceUpdatingDefaultMode(ElementNode node)
+	{
+		while (TryGetEnclosingMultiBinding(node, out var multiBinding))
+		{
+			// MultiBinding uses its effective mode as the default of each proxy property.
+			if (multiBinding.Properties.TryGetValue("Mode", out var modeNode))
+			{
+				switch (modeNode)
+				{
+					case ValueNode { Value: string mode and ("TwoWay" or "OneWayToSource") }:
+						return $"{mode} (inherited from MultiBinding)";
+					case ValueNode { Value: "Default" }:
+						break;
+					default:
+						return null;
+				}
+			}
+			node = multiBinding;
+		}
+
+		return TryGetTargetBindableProperty(node, out var targetProperty, out var targetName)
+			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string modeFromProperty
+			&& modeFromProperty is "TwoWay" or "OneWayToSource"
+			? $"{modeFromProperty} (default for {targetName})"
+			: null;
+	}
+
+	private bool TryGetEnclosingMultiBinding(ElementNode node, out ElementNode multiBinding)
+	{
+		multiBinding = null!;
+		var parent = node.Parent;
+		if (parent is ListNode list && list.IsCollectionItem(node))
+		{
+			if (!list.TryGetPropertyName(list.Parent, out var propertyName) || propertyName.LocalName != "Bindings")
+				return false;
+			parent = list.Parent;
+		}
+		else if (parent is not ElementNode element
+			|| (!element.IsCollectionItem(node)
+				&& (!node.TryGetPropertyName(element, out var propertyName) || propertyName.LocalName != "Bindings")))
+		{
+			return false;
+		}
+
+		if (parent is not ElementNode candidate
+			|| !_context.Variables.TryGetValue(candidate, out var variable)
+			|| variable.Type.ToFQDisplayString() != "global::Microsoft.Maui.Controls.MultiBinding")
+			return false;
+
+		multiBinding = candidate;
+		return true;
+	}
+
+	private bool TryGetTargetBindableProperty(ElementNode node, out IFieldSymbol? bindableProperty, out string? displayName)
 	{
 		bindableProperty = null;
 		displayName = null;
-		if (_node.Parent is not ElementNode parent
-			|| !_node.TryGetPropertyName(parent, out var propertyName)
+		if (node.Parent is not ElementNode parent
+			|| !node.TryGetPropertyName(parent, out var propertyName)
 			|| string.IsNullOrEmpty(propertyName.LocalName)
 			|| !_context.Variables.TryGetValue(parent, out var parentVariable))
 		{
@@ -67,7 +116,7 @@ internal struct CompiledBindingMarkup
 		}
 
 		var localName = propertyName.LocalName;
-		bindableProperty = parentVariable.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out var attached, _context, _node);
+		bindableProperty = parentVariable.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out var attached, _context, node);
 		displayName = attached ? propertyName.LocalName : $"{parentVariable.Type.Name}.{localName}";
 		return bindableProperty is not null;
 	}

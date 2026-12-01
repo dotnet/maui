@@ -669,6 +669,51 @@ public class CustomView : View
 		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("CreateTypedBindingFrom_", StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData("Label", " Mode=\"TwoWay\"", "", false, "TwoWay (inherited from MultiBinding)")]
+	[InlineData("Label", "", " Mode=\"Default\"", false, null)]
+	[InlineData("Entry", "", " Mode=\"Default\"", true, "TwoWay (default for Entry.Text)")]
+	[InlineData("Entry", " Mode=\"OneWay\"", "", false, null)]
+	[InlineData("Label", " Mode=\"TwoWay\"", " Mode=\"OneWay\"", true, null)]
+	public void BindingToSourceWithoutPublicSetter_MultiBindingUsesEffectiveMode(
+		string target, string outerMode, string childMode, bool explicitCollection, string? expectedMode)
+	{
+		var child = $"<Binding Path=\"ReadOnlyText\" x:DataType=\"test:ViewModel\"{childMode} />";
+		var children = explicitCollection ? $"<MultiBinding.Bindings>{child}{child}</MultiBinding.Bindings>" : child;
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:test="clr-namespace:Test"
+             x:Class="Test.TestPage">
+	<{{target}}>
+		<{{target}}.Text>
+			<MultiBinding Converter="{test:TextConverter}"{{outerMode}}>
+				{{children}}
+			</MultiBinding>
+		</{{target}}.Text>
+	</{{target}}>
+</ContentPage>
+""";
+		const string converterCode =
+"""
+public class TextConverter : IMultiValueConverter
+{
+	public object Convert(object[] values, System.Type targetType, object parameter, System.Globalization.CultureInfo culture) => values[0];
+	public object[] ConvertBack(object value, System.Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) => [value];
+}
+""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(NotWritableSourceCode + "\n" + converterCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var diagnostics = result.Diagnostics.Where(d => d.Id == "MAUIG2046").ToArray();
+		Assert.Equal(expectedMode is null ? 0 : explicitCollection ? 2 : 1, diagnostics.Length);
+		if (expectedMode is not null)
+			Assert.All(diagnostics, d => Assert.Contains(expectedMode, d.GetMessage(), StringComparison.Ordinal));
+	}
+
 	const string NotWritableSourceCode =
 """
 using Microsoft.Maui.Controls;
