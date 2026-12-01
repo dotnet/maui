@@ -1048,6 +1048,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task NativeSelectionCanBeEnabledWithoutItemTapped()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>()));
+
+			var collectionView = CreateNativeSelectionCollectionView();
+			return CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+				AssertNativeSelectionRequiresNoTapObserver(collectionView, handler.Controller.CollectionView));
+		}
+
+		[Fact]
+		public Task LegacyNativeSelectionCanBeEnabledWithoutItemTapped()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<CollectionView, CollectionViewHandler>()));
+
+			var collectionView = CreateNativeSelectionCollectionView();
+			return CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+				AssertNativeSelectionRequiresNoTapObserver(collectionView, handler.Controller.CollectionView));
+#pragma warning restore CS0618
+		}
+
+		static CollectionView CreateNativeSelectionCollectionView() => new()
+		{
+			ItemsSource = new[] { "A" },
+			SelectionMode = SelectionMode.None
+		};
+
+		static void AssertNativeSelectionRequiresNoTapObserver(CollectionView collectionView, UICollectionView platform)
+		{
+			Assert.False(platform.AllowsSelection);
+			platform.AllowsSelection = true;
+
+			using var index = NSIndexPath.FromItemSection(0, 0);
+			Assert.True(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+
+			collectionView.ItemTappedCommand = new Command(() => { });
+			Assert.False(((UICollectionViewDelegate)platform.Delegate).ShouldSelectItem(platform, index));
+			collectionView.ItemTappedCommand = null;
+		}
+
+		[Fact]
 		public async Task DefaultItemCellsExposeButtonTraitWhenTapsAreEnabledBeforeRealization()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

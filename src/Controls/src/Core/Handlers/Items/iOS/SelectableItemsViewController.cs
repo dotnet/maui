@@ -52,6 +52,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		internal bool ShouldSelectItemCore(NSIndexPath indexPath)
 		{
+			// Leave native selection policy to UIKit unless the app opts in to ItemTapped.
+			if (ItemsView is { IsItemTapEnabled: false })
+			{
+				return true;
+			}
+
 			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
 			{
 				return false;
