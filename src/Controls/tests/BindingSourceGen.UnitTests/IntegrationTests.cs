@@ -1373,6 +1373,60 @@ public class IntegrationTests
 			SourceGenHelpers.GetGeneratedBindingSource(result));
 	}
 
+	[Theory]
+	[InlineData("\"a\\\"b\"", "\"Item[a\\\"b]\"", "source[\"a\\\"b\"]")]
+	[InlineData("@\"a\\b\"", "\"Item[a\\\\b]\"", "source[\"a\\\\b\"]")]
+	public void GenerateBindingWithEscapedStringIndexerKeys(string keyLiteral, string handlerName, string access)
+	{
+		var source = $$"""
+            using Microsoft.Maui.Controls;
+
+            var label = new Label();
+            label.SetBinding(Label.TextProperty, static (MyNamespace.MySourceClass s) => s[{{keyLiteral}}], mode: BindingMode.TwoWay);
+
+            namespace MyNamespace
+            {
+                public class MySourceClass
+                {
+                    public string this[string key] { get => key; set { } }
+                }
+            }
+            """;
+
+		var result = SourceGenHelpers.Run(source);
+		AssertExtensions.AssertNoDiagnostics(result);
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains($"new(static source => source, {handlerName}),", generated, StringComparison.Ordinal);
+		Assert.Contains($"{access} = value;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GenerateBindingWithVerbatimKeywordMemberDoesNotDoubleEscape()
+	{
+		var source = """
+            using Microsoft.Maui.Controls;
+
+            var label = new Label();
+            label.SetBinding(Label.TextProperty, static (MyNamespace.MySourceClass s) => s.@class, mode: BindingMode.TwoWay);
+
+            namespace MyNamespace
+            {
+                public class MySourceClass
+                {
+                    public string @class { get; set; } = "";
+                }
+            }
+            """;
+
+		var result = SourceGenHelpers.Run(source);
+		AssertExtensions.AssertNoDiagnostics(result);
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("source.@class = value;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("@@class", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void GenerateBindingWithIndexers()
 	{
