@@ -70,17 +70,19 @@ namespace Microsoft.Maui.Graphics
 			DrawStrokePath(canvas, rect, path);
 		}
 
+#if WINDOWS
+		// Windows doesn't draw reusable paths, because its canvas keeps device-dependent geometry with the path it draws.
+		static PathF? GetPath(IShape shape, RectF bounds) => shape.PathForBounds(bounds);
+#else
 		PathF? GetPath(IShape shape, RectF bounds)
 		{
-#if !WINDOWS
 			// A reusable path is only drawn, as long as there's no render transform to apply to it.
-			// Not on Windows, whose canvas keeps device-dependent geometry with the path it draws.
 			if (RenderTransform is null && shape is IShapeWithReusablePath shapeWithReusablePath)
 				return shapeWithReusablePath.GetReusablePathForBounds(bounds);
-#endif
 
 			return shape.PathForBounds(bounds);
 		}
+#endif
 
 		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)
 		{
