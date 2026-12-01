@@ -427,6 +427,7 @@ internal class KnownMarkups
 			// firing on a path that was never compiled before — even when resolution fails.
 			TryGetRelativeSourceAncestorType(markupNode, context, out var ancestorTypeSymbol, out bool isAncestorTypeSource);
 			ITypeSymbol? xRefSourceType = null;
+			ITypeSymbol? xRefBindingContextType = null;
 			if (ancestorTypeSymbol is not null)
 			{
 				dataTypeSymbol = ancestorTypeSymbol;
@@ -434,7 +435,7 @@ internal class KnownMarkups
 
 			if (!isAncestorTypeSource && !HasRelativeSourceBinding(markupNode))
 			{
-				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context);
+				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context, out xRefBindingContextType);
 				dataTypeSymbol = xRefSourceType;
 				if (dataTypeSymbol is null)
 					XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
@@ -442,7 +443,10 @@ internal class KnownMarkups
 
 			if (dataTypeSymbol is not null)
 			{
-				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context);
+				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
+				{
+					ReferencedBindingContextType = xRefBindingContextType,
+				};
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
 					value = newBindingExpression;
@@ -610,8 +614,9 @@ internal class KnownMarkups
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
 		// by walking namescopes (same logic as ProvideValueForReferenceExtension).
 		// Returns null if Source is not an x:Reference or the name cannot be resolved.
-		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context)
+		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? bindingContextType)
 		{
+			bindingContextType = null;
 			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
 				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
 				return null;
@@ -643,11 +648,79 @@ internal class KnownMarkups
 					break;
 				var namescope = currentContext.Scopes[node];
 				if (namescope.namesInScope != null && namescope.namesInScope.ContainsKey(name))
+				{
+					if (FindNamedElementInEnclosingNamescopes(node, name) is ElementNode referencedNode)
+						bindingContextType = TryGetBindingContextType(referencedNode, context);
 					return namescope.namesInScope[name].Type;
+				}
 				node = GetParentElement(node);
 			}
 
 			return null;
+		}
+
+		// The x:DataType describing the referenced element's BindingContext. Only trusted when the element
+		// declares x:DataType itself, or inherits it without overriding BindingContext.
+		static ITypeSymbol? TryGetBindingContextType(ElementNode referencedNode, SourceGenContext context)
+		{
+			var hasOwnDataType = referencedNode.Properties.ContainsKey(XmlName.xDataType);
+			if (!hasOwnDataType
+				&& (referencedNode.Properties.ContainsKey(new XmlName("", "BindingContext"))
+					|| referencedNode.Properties.ContainsKey(new XmlName(null, "BindingContext"))
+					|| referencedNode.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "BindingContext"))))
+				return null;
+
+			var scope = XDataTypeResolver.GetScope(referencedNode, context);
+			return scope.Kind == XDataTypeScopeKind.Resolved && !scope.CrossedTemplateBoundary ? scope.Type : null;
+		}
+
+		static ElementNode? FindNamedElementInEnclosingNamescopes(ElementNode node, string name)
+		{
+			for (ElementNode? current = node; current is not null; current = GetParentElement(current))
+			{
+				current = GetNamescopeRoot(current);
+				if (FindNamedElement(current, name) is ElementNode found)
+					return found;
+			}
+			return null;
+		}
+
+		static ElementNode GetNamescopeRoot(ElementNode node)
+		{
+			while (node.XmlType.Name is not ("DataTemplate" or "ControlTemplate") && GetParentElement(node) is ElementNode parent)
+				node = parent;
+			return node;
+		}
+
+		// Finds the element with the given x:Name in the namescope rooted at scopeNode, without entering nested templates.
+		static ElementNode? FindNamedElement(ElementNode scopeNode, string name)
+		{
+			var stack = new Stack<ElementNode>();
+			stack.Push(scopeNode);
+			while (stack.Count > 0)
+			{
+				var current = stack.Pop();
+				if (current.Properties.TryGetValue(XmlName.xName, out var nameNode) && nameNode is ValueNode { Value: string n } && n == name)
+					return current;
+
+				foreach (var child in current.Properties.Values.Concat(current.CollectionItems))
+					PushElements(child, stack, scopeNode);
+			}
+			return null;
+
+			static void PushElements(INode child, Stack<ElementNode> stack, ElementNode scopeNode)
+			{
+				if (child is ListNode list)
+				{
+					foreach (var item in list.CollectionItems)
+						PushElements(item, stack, scopeNode);
+				}
+				else if (child is ElementNode element
+					&& element.XmlType.Name is not ("DataTemplate" or "ControlTemplate"))
+				{
+					stack.Push(element);
+				}
+			}
 		}
 
 		// Checks if the binding has a Source property that is a RelativeSource extension

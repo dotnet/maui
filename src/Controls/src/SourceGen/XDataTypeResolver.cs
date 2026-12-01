@@ -170,7 +170,7 @@ internal static class XDataTypeResolver
 		return true;
 	}
 
-	static XDataTypeScope GetScope(ElementNode node, SourceGenContext context)
+	internal static XDataTypeScope GetScope(ElementNode node, SourceGenContext context)
 	{
 		if (!context.TryGetXDataTypeScope(node, out var scope))
 		{
@@ -213,10 +213,24 @@ internal static class XDataTypeResolver
 			return default;
 		}
 
+		var isDataTemplate = node.RepresentsType(XamlParser.MauiUri, "DataTemplate");
+		if (isDataTemplate
+			&& DataTemplateDataTypeInference.TryInfer(node, parent, parentScope, context, out var inferredType))
+		{
+			return new(
+				XDataTypeScopeKind.Resolved,
+				inferredType,
+				Declaration: node,
+				DeclarationValue: null,
+				TypeName: inferredType!.ToFQDisplayString(),
+				XDataTypeResolutionError.None,
+				CrossedTemplateBoundary: false,
+				IsInferred: true);
+		}
+
 		return parentScope with
 		{
-			CrossedTemplateBoundary = parentScope.CrossedTemplateBoundary
-				|| node.RepresentsType(XamlParser.MauiUri, "DataTemplate"),
+			CrossedTemplateBoundary = parentScope.CrossedTemplateBoundary || isDataTemplate,
 		};
 	}
 
