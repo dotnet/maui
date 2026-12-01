@@ -930,6 +930,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task WrappingGetPropertyOverrideSeesRequestedRadius(bool invokeDirectly, bool customizeRadius)
+		{
+			var mapper = new WrappingRadiusMapper(customizeRadius);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				if (invokeDirectly)
+					mapper.GetProperty(nameof(IButtonStroke.CornerRadius))!(handler, imageButton);
+				else
+					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+
+				Assert.Equal(30, mapper.RadiusSeen, Precision);
+				Assert.Equal(invokeDirectly && !customizeRadius ? 30 : 10, (double)button.Layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(customizeRadius ? 10 : invokeDirectly ? 30 : 20, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		sealed class WrappingRadiusMapper(bool customizeRadius)
+			: PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+		{
+			public double RadiusSeen { get; private set; }
+
+			public override Action<IElementHandler, IElement>? GetProperty(string key)
+			{
+				var mapping = base.GetProperty(key);
+				if (key != nameof(IButtonStroke.CornerRadius) || mapping is null)
+					return mapping;
+
+				return (handler, view) =>
+				{
+					mapping(handler, view);
+					var layer = ((IImageButtonHandler)handler).PlatformView.Layer;
+					RadiusSeen = (double)layer.CornerRadius;
+					if (customizeRadius && RadiusSeen != 10)
+						layer.CornerRadius = 10;
+				};
+			}
+		}
+
 		[Fact]
 		public Task ReusedHandlerMapsIncomingGradientRadiusBeforeCustomization()
 		{

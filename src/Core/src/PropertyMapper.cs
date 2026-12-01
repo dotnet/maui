@@ -408,10 +408,25 @@ namespace Microsoft.Maui
 #if IOS || MACCATALYST
 			if (t_directResolution == 0 && mapping is not null &&
 				(key == nameof(IButtonStroke.CornerRadius) || (key == nameof(IView.Background) && MayMapImageButton)))
+			{
+				// A direct call through an override may run app code after this base mapping
+				// returns. Only handler dispatch can scope the complete override delegate.
+				if (key == nameof(IButtonStroke.CornerRadius) && OverridesGetProperty)
+					return mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)
+						? scoped.Inner : mapping;
+
 				return WrapPlatformMapping(key, mapping);
+			}
 #endif
 			return mapping;
 		}
+
+#if IOS || MACCATALYST
+		bool? _overridesGetProperty;
+
+		bool OverridesGetProperty =>
+			_overridesGetProperty ??= ((Func<string, Action<IElementHandler, IElement>?>)GetProperty).Method.DeclaringType != typeof(PropertyMapper);
+#endif
 
 		Action<IElementHandler, IElement>? GetPropertyCore(string key)
 		{
@@ -751,6 +766,8 @@ namespace Microsoft.Maui
 			}
 
 			public Action<IElementHandler, IElement> Mapping { get; }
+
+			public Action<IElementHandler, IElement> Inner => _mapping;
 
 			// Scope the effective mapping, not the stock delegate inside an app's customization.
 			void Invoke(IElementHandler handler, IElement view)

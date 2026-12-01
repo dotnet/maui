@@ -87,6 +87,8 @@ namespace Microsoft.Maui.Handlers
 		/// A standalone call sets the native radius without enabling automatic clamping.
 		/// The registered corner radius mapping, invoked through <see cref="IElementHandler.UpdateValue"/>,
 		/// manages clamping as the button resizes.
+		/// Invoking a mapping returned by a custom <see cref="PropertyMapper.GetProperty"/> override
+		/// directly preserves native assignment behavior so the override can customize the radius.
 		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
