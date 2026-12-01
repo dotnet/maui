@@ -357,19 +357,8 @@ namespace Microsoft.Maui.Hosting
 					// subscription would otherwise pin this initializer instance for the app's
 					// lifetime (and across repeated MauiApp.Build() calls in tests / hosting scenarios)
 					// even when the handler is a no-op.
-					if (_essentialsBuilder.AppActionHandlers is not null || _essentialsBuilder.AppActions is not null)
-					{
-						var appActions = AppActions.Current;
-
-						if (_essentialsBuilder.AppActionHandlers is not null)
-							Subscribe(appActions, HandleOnAppAction, preProviderCleanups);
-
-						if (_essentialsBuilder.AppActions is not null)
-						{
-							var logger = services.GetService<ILoggerFactory>()?.CreateLogger<IEssentialsBuilder>();
-							SetAppActions(appActions, logger, _essentialsBuilder.AppActions, preProviderCleanups);
-						}
-					}
+					// Set only by AddAppAction/OnAppAction, so apps without app actions do not keep them.
+					_essentialsBuilder.InitializeAppActions?.Invoke(this, services, preProviderCleanups);
 
 					_essentialsBuilder.TrackVersions?.Invoke(versionTrackingOwnedByApp, facadeCleanups);
 
@@ -2375,6 +2364,21 @@ namespace Microsoft.Maui.Hosting
 				preProviderCleanups.Add(() => appActions.AppActionActivated -= handler);
 			}
 
+			internal void InitializeAppActions(IServiceProvider services, List<Action> preProviderCleanups)
+			{
+				var essentialsBuilder = _essentialsBuilder!;
+				var appActions = AppActions.Current;
+
+				if (essentialsBuilder.AppActionHandlers is not null)
+					Subscribe(appActions, HandleOnAppAction, preProviderCleanups);
+
+				if (essentialsBuilder.AppActions is not null)
+				{
+					var logger = services.GetService<ILoggerFactory>()?.CreateLogger<IEssentialsBuilder>();
+					SetAppActions(appActions, logger, essentialsBuilder.AppActions, preProviderCleanups);
+				}
+			}
+
 			void HandleOnAppAction(object? sender, AppActionEventArgs e)
 			{
 				_essentialsBuilder?.AppActionHandlers?.Invoke(e.AppAction);
@@ -2514,11 +2518,16 @@ namespace Microsoft.Maui.Hosting
 
 		class EssentialsBuilder : IEssentialsBuilder
 		{
+			static readonly Action<EssentialsInitializer, IServiceProvider, List<Action>> s_initializeAppActions =
+				static (initializer, services, preProviderCleanups) => initializer.InitializeAppActions(services, preProviderCleanups);
+
 			List<AppAction>? _appActions;
 			internal Action<AppAction>? AppActionHandlers;
 			internal Action<bool, List<Action>>? TrackVersions;
 
 			internal List<AppAction>? AppActions => _appActions;
+
+			internal Action<EssentialsInitializer, IServiceProvider, List<Action>>? InitializeAppActions;
 
 #pragma warning disable CS0414 // Remove unread private members
 			internal bool HasMapServiceToken;
@@ -2536,12 +2545,14 @@ namespace Microsoft.Maui.Hosting
 			{
 				_appActions ??= new List<AppAction>();
 				_appActions.Add(appAction);
+				InitializeAppActions = s_initializeAppActions;
 				return this;
 			}
 
 			public IEssentialsBuilder OnAppAction(Action<AppAction> action)
 			{
 				AppActionHandlers += action;
+				InitializeAppActions = s_initializeAppActions;
 				return this;
 			}
 
