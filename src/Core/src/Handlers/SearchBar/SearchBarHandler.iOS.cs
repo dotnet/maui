@@ -164,8 +164,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCancelButtonColor(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateCancelButton(searchBar);
-			handler.PlatformView?.UpdateClearButtonVisibility(searchBar);
+			handler.PlatformView?.UpdateCancelButtonColor(searchBar);
 		}
 
 		/// <summary>

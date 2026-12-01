@@ -421,6 +421,9 @@ namespace Microsoft.Maui.DeviceTests
 					handler.QueryEditor.Text = "typed";
 					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
 					Assert.True(clearButton.Hidden);
+					searchBar.CancelButtonColor = Colors.Red;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
 				});
 			});
 		}

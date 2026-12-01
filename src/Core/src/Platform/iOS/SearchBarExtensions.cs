@@ -199,7 +199,11 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateCancelButton(this UISearchBar uiSearchBar, ISearchBar searchBar)
 		{
 			uiSearchBar.UpdateCancelButtonVisibility(searchBar);
+			uiSearchBar.UpdateCancelButtonColor(searchBar);
+		}
 
+		internal static void UpdateCancelButtonColor(this UISearchBar uiSearchBar, ISearchBar searchBar)
+		{
 			if (!uiSearchBar.ShowsCancelButton)
 			{
 				return;
