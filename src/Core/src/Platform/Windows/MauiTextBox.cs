@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Platform
 		const string DeleteButtonElementName = "DeleteButton";
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
 		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
+		static readonly ConditionalWeakTable<Button, DeleteButtonEnabledState> s_searchDeleteButtons = new();
+
+		sealed record DeleteButtonEnabledState(object LocalValue, Binding? Binding);
 
 		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
 		{
@@ -135,7 +138,19 @@ namespace Microsoft.Maui.Platform
 						RestoreColumnWidth(column, saved);
 					}
 
-					deleteButton.IsEnabled = true;
+					if (element is not AutoSuggestBox)
+						deleteButton.IsEnabled = true;
+					else if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
+					{
+						s_searchDeleteButtons.Remove(deleteButton);
+						var property = Control.IsEnabledProperty;
+						if (savedEnabled.Binding is not null)
+							deleteButton.SetBinding(property, savedEnabled.Binding);
+						else if (savedEnabled.LocalValue is bool enabled)
+							deleteButton.IsEnabled = enabled;
+						else
+							deleteButton.ClearValue(property);
+					}
 				}
 				else
 				{
@@ -151,6 +166,15 @@ namespace Microsoft.Maui.Platform
 					}
 
 					column.Width = new UI.Xaml.GridLength(0);
+					if (element is AutoSuggestBox && !s_searchDeleteButtons.TryGetValue(deleteButton, out _))
+					{
+						var property = Control.IsEnabledProperty;
+						var binding = deleteButton.GetBindingExpression(property)?.ParentBinding;
+						s_searchDeleteButtons.Add(deleteButton, new(deleteButton.ReadLocalValue(property), binding));
+						if (binding is not null)
+							deleteButton.ClearValue(property);
+					}
+
 					deleteButton.IsEnabled = false;
 				}
 			}

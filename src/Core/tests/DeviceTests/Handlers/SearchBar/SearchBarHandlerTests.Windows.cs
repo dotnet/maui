@@ -114,6 +114,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacySearchBarRetainsNativeDeleteButtonStyleOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
+				var property = Control.IsEnabledProperty;
+				button.Style = new Microsoft.UI.Xaml.Style(typeof(Button))
+				{
+					Setters = { new Setter(property, false) }
+				};
+				Assert.False(button.IsEnabled);
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(Assert.IsType<bool>(button.ReadLocalValue(property)));
+				handler.SetVirtualView(legacy);
+
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
+				Assert.False(button.IsEnabled);
+			});
+		}
+
+		[Fact]
 		public async Task ReenablingDeleteButtonRestoresCustomColumnWidth()
 		{
 			var searchBar = new SearchBarStub { Text = "search" };
