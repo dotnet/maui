@@ -1990,6 +1990,12 @@ namespace Microsoft.Maui.Controls
 				this.RefreshPropertyValue(InputTransparentProperty, _inputTransparentExplicit);
 
 			var effectiveVisibilityChanged = false;
+#if IOS || MACCATALYST
+			using var visibilityRefresh = (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
+				&& Handler?.PlatformView is UIKit.UIView
+				? Microsoft.Maui.Platform.SemanticExtensions.BeginVisibilityRefresh()
+				: null;
+#endif
 			if (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
 				effectiveVisibilityChanged = UpdateEffectiveVisibility();
 

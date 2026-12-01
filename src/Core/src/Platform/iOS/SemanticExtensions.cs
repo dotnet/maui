@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using UIKit;
@@ -16,6 +17,57 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
 		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
 		const int MaxAccessibleSubviewDepth = 32;
+		[ThreadStatic]
+		static VisibilityRefreshBatch? s_visibilityRefreshBatch;
+
+		internal static VisibilityRefreshBatch? BeginVisibilityRefresh() =>
+			s_visibilityRefreshBatch is null ? s_visibilityRefreshBatch = new() : null;
+
+		internal static void VisibilityChanged(UIView platformView)
+		{
+			if (s_visibilityRefreshBatch is { } batch)
+			{
+				if (!s_contentSemanticsDefaults.TryGetValue(platformView, out var saved) || !saved.IsRefreshingMapper)
+					batch.Collect(platformView.Superview);
+			}
+			else
+				RefreshAncestorContentRoles(platformView);
+		}
+
+		internal sealed class VisibilityRefreshBatch : IDisposable
+		{
+			HashSet<UIView>? _visited;
+			List<UIView>? _hosts;
+
+			internal void Collect(UIView? ancestor)
+			{
+				int firstHost = _hosts?.Count ?? 0;
+				for (; ancestor is not null && (_visited ??= new()).Add(ancestor); ancestor = ancestor.Superview)
+				{
+					if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved))
+					{
+						if (saved.IsRefreshingMapper)
+							break;
+						(_hosts ??= new()).Add(ancestor);
+					}
+				}
+
+				// Add new hosts outermost first; a previously visited host already has its
+				// ancestors ahead of it. Reversing the full list at flush gives inside-out order.
+				_hosts?.Reverse(firstHost, _hosts.Count - firstHost);
+			}
+
+			public void Dispose()
+			{
+				s_visibilityRefreshBatch = null;
+				if (_hosts is null)
+					return;
+
+				// Descendants finish mapping visibility before their content hosts are evaluated.
+				for (int i = _hosts.Count - 1; i >= 0; i--)
+					RefreshContentHost(_hosts[i]);
+			}
+		}
 
 		internal static void UpdateSemantics(this UIBarItem platformView, Semantics? semantics)
 		{
@@ -249,27 +301,35 @@ namespace Microsoft.Maui.Platform
 			// Run the effective mapper inside-out, including app appends, before visiting the next host.
 			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
 			{
-				if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
+				if (!RefreshContentHost(ancestor))
+					return;
+			}
+		}
+
+		static bool RefreshContentHost(UIView ancestor)
+		{
+			if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
 					&& saved.TryGetContent(out var view)
 					&& view.Handler is IViewHandler handler
 					&& ReferenceEquals(handler.PlatformView, ancestor)
 					&& ReferenceEquals(handler.VirtualView, view))
-				{
-					// The active walk will continue past this host after its mapper finishes.
-					if (saved.IsRefreshingMapper)
-						return;
+			{
+				// The active walk will continue past this host after its mapper finishes.
+				if (saved.IsRefreshingMapper)
+					return false;
 
-					saved.IsRefreshingMapper = true;
-					try
-					{
-						handler.UpdateValue(nameof(IView.Semantics));
-					}
-					finally
-					{
-						saved.IsRefreshingMapper = false;
-					}
+				saved.IsRefreshingMapper = true;
+				try
+				{
+					handler.UpdateValue(nameof(IView.Semantics));
+				}
+				finally
+				{
+					saved.IsRefreshingMapper = false;
 				}
 			}
+
+			return true;
 		}
 
 		internal static bool UsesContentSemantics(UIView platformView, IView view) =>

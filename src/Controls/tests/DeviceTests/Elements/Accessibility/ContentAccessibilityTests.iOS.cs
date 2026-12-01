@@ -124,6 +124,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task RevealingPopulatedLayoutRefreshesContentHostOnce()
+	{
+		var layout = new Grid();
+		for (int i = 0; i < 16; i++)
+			layout.Add(new BoxView());
+		var inner = new ContentView { Content = new Button { Text = "Action" } };
+		SemanticProperties.SetDescription(inner, "Inner actions");
+		var parent = new Grid { layout, inner };
+		var view = new ContentView { Content = parent };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			parent.IsVisible = false;
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			parent.IsVisible = true;
+			Assert.Equal(count + 2, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(Assert.IsAssignableFrom<UIView>(inner.Handler?.PlatformView).ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
 	public async Task ReincludingSubtreeRestoresItsContentRole()
 	{
 		var button = new Button { Text = "Action" };
@@ -142,6 +169,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
+	}
+
+	sealed class CountingContentViewHandler : ContentViewHandler
+	{
+		public int SemanticsUpdates { get; private set; }
+
+		public CountingContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => ((CountingContentViewHandler)handler).SemanticsUpdates++);
+			return mapper;
+		}
 	}
 
 	[Fact]
