@@ -61,7 +61,7 @@ static class EventTriggerSourceGen
 		}
 
 		var targetTypeName = targetType.ToFQDisplayString();
-		var eventHandlerTypeName = delegateType!.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		var eventHandlerTypeName = delegateType!.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayStringWithNullability();
 		var eventMemberName = GeneratorHelpers.EscapeIdentifier(eventSymbol.Name);
 		var declaringTypeName = eventSymbol.ContainingType.ToFQDisplayString();
 		var eventReceiver = eventSymbol.IsStatic

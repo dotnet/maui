@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -178,6 +179,45 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 		var generatedCode = GetGeneratedCode(result);
 		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
 		Assert.DoesNotContain("EventTrigger.Create<", generatedCode, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GeneratesEventTriggerForNullableGenericDelegateArguments()
+	{
+		var targetCode =
+"""
+#nullable enable
+namespace Test;
+
+public class EventTarget : global::Microsoft.Maui.Controls.View
+{
+	public event global::System.Action<global::System.Collections.Generic.List<string?>?>? Changed;
+}
+""";
+		var xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
+	x:Class="Test.TestPage">
+	<local:EventTarget>
+		<local:EventTarget.Triggers>
+			<EventTrigger Event="Changed" />
+		</local:EventTarget.Triggers>
+	</local:EventTarget>
+</ContentPage>
+""";
+		var compilation = (CSharpCompilation)CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(targetCode, cancellationToken: TestContext.Current.CancellationToken));
+		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
+			ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("CS8622", ReportDiagnostic.Error)));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.Contains(
+			"EventTrigger.Create<global::Test.EventTarget, global::System.Action<global::System.Collections.Generic.List<string?>?>>",
+			GetGeneratedCode(result), StringComparison.Ordinal);
 	}
 
 	[Fact]
