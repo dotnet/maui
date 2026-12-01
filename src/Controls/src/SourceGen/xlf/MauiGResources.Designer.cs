@@ -284,5 +284,7 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string StyleTargetTypeMismatchMessage => ResourceManager.GetString("StyleTargetTypeMismatchMessage", resourceCulture);
 		internal static string ObsoleteFontSizeTitle => ResourceManager.GetString("ObsoleteFontSizeTitle", resourceCulture);
 		internal static string ObsoleteFontSizeMessage => ResourceManager.GetString("ObsoleteFontSizeMessage", resourceCulture);
+		internal static string UnsupportedLayoutOptionsExpansionTitle => ResourceManager.GetString("UnsupportedLayoutOptionsExpansionTitle", resourceCulture);
+		internal static string UnsupportedLayoutOptionsExpansionMessage => ResourceManager.GetString("UnsupportedLayoutOptionsExpansionMessage", resourceCulture);
 	}
 }

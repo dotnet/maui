@@ -10,7 +10,7 @@ using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDri
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
-public class ObsoleteFontSizeWarningTests : SourceGenXamlInitializeComponentTestBase
+public class RemovedXamlValuesTests : SourceGenXamlInitializeComponentTestBase
 {
 	const string DefaultCodeBehind =
 """
@@ -41,7 +41,7 @@ public partial class TestPage : ContentPage
 	[InlineData("Title")]
 	[InlineData("Subtitle")]
 	[InlineData("Caption")]
-	public void NamedFontSize_EmitsObsoleteXamlWarning(string namedSize)
+	public void NamedFontSize_EmitsError(string namedSize)
 	{
 		var xaml =
 $$"""
@@ -56,16 +56,17 @@ $$"""
 
 		var (result, _) = RunGenerator(xaml, DefaultCodeBehind);
 
-		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
-		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
-		Assert.Contains($"NamedSize.{namedSize}", warning.GetMessage(), StringComparison.Ordinal);
-		Assert.Contains("numeric FontSize", warning.GetMessage(), StringComparison.Ordinal);
-		Assert.EndsWith("Test.xaml", warning.Location.GetLineSpan().Path, StringComparison.Ordinal);
-		Assert.Equal(5, warning.Location.GetLineSpan().StartLinePosition.Line);
+		var error = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+		Assert.Contains($"\"{namedSize}\"", error.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("numeric FontSize", error.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("issues/30927", error.GetMessage(), StringComparison.Ordinal);
+		Assert.EndsWith("Test.xaml", error.Location.GetLineSpan().Path, StringComparison.Ordinal);
+		Assert.Equal(5, error.Location.GetLineSpan().StartLinePosition.Line);
 	}
 
 	[Fact]
-	public void NamedFontSize_CaseInsensitiveAndStyleSetter_EmitsObsoleteXamlWarning()
+	public void NamedFontSize_CaseInsensitiveAndStyleSetter_EmitsError()
 	{
 		var xaml =
 """
@@ -85,17 +86,17 @@ $$"""
 
 		var (result, _) = RunGenerator(xaml, DefaultCodeBehind);
 
-		var warnings = result.Diagnostics.Where(d => d.Id == "MAUIX2025").ToArray();
-		Assert.Equal(2, warnings.Length);
-		Assert.Contains(warnings, w => w.GetMessage().Contains("NamedSize.Large", StringComparison.Ordinal));
-		Assert.Contains(warnings, w => w.GetMessage().Contains("NamedSize.Medium", StringComparison.Ordinal));
+		var errors = result.Diagnostics.Where(d => d.Id == "MAUIX2025").ToArray();
+		Assert.Equal(2, errors.Length);
+		Assert.Contains(errors, e => e.GetMessage().Contains("\"Large\"", StringComparison.Ordinal));
+		Assert.Contains(errors, e => e.GetMessage().Contains("\"Medium\"", StringComparison.Ordinal));
 	}
 
 	[Theory]
 	[InlineData("12")]
 	[InlineData("18.5")]
 	[InlineData("0")]
-	public void NumericFontSize_DoesNotEmitObsoleteWarning(string fontSize)
+	public void NumericFontSize_DoesNotEmitError(string fontSize)
 	{
 		var xaml =
 $$"""
@@ -118,7 +119,7 @@ $$"""
 	[InlineData("2025")]
 	[InlineData("XC0618")]
 	[InlineData("0618")]
-	public void NamedFontSize_WithNoWarn_SuppressesWarning(string noWarn)
+	public void NamedFontSize_WithNoWarn_StillEmitsError(string noWarn)
 	{
 		var xaml =
 """
@@ -133,11 +134,11 @@ $$"""
 
 		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, noWarn: noWarn);
 
-		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2025");
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025" && d.Severity == DiagnosticSeverity.Error);
 	}
 
 	[Fact]
-	public void NamedFontSize_DoesNotEmitCS0612FromGeneratedCode()
+	public void NamedFontSize_DoesNotEmitObsoleteDiagnosticsFromGeneratedCode()
 	{
 		var xaml =
 """
@@ -170,6 +171,33 @@ $$"""
 		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updatedCompilation, out var generatorDiagnostics, cancellationToken: TestContext.Current.CancellationToken);
 
 		Assert.Equal(2, generatorDiagnostics.Count(d => d.Id == "MAUIX2025"));
-		Assert.DoesNotContain(updatedCompilation.GetDiagnostics(cancellationToken: TestContext.Current.CancellationToken), d => d.Id == "CS0612");
+		Assert.DoesNotContain(updatedCompilation.GetDiagnostics(cancellationToken: TestContext.Current.CancellationToken), d => d.Id is "CS0612" or "CS0618" or "CS0619");
+	}
+
+	[Theory]
+	[InlineData("StartAndExpand")]
+	[InlineData("CenterAndExpand")]
+	[InlineData("EndAndExpand")]
+	[InlineData("FillAndExpand")]
+	public void LayoutOptionsAndExpand_EmitsError(string option)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<Label HorizontalOptions="{{option}}" />
+</ContentPage>
+""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, noWarn: "MAUIX2026");
+
+		var error = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+		Assert.Contains($"\"{option}\"", error.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("issues/41007", error.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(5, error.Location.GetLineSpan().StartLinePosition.Line);
 	}
 }

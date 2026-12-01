@@ -33,18 +33,19 @@ class LayoutOptionsConverter : ISGTypeConverter
 				{ "Start", $"{layoutOptionsType.ToFQDisplayString()}.Start" },
 				{ "Center", $"{layoutOptionsType.ToFQDisplayString()}.Center" },
 				{ "End", $"{layoutOptionsType.ToFQDisplayString()}.End" },
-				{ "Fill", $"{layoutOptionsType.ToFQDisplayString()}.Fill" },
-
-				// The following options are obsoleted, but here for now for compatibility
-				{ "StartAndExpand", $"{layoutOptionsType.ToFQDisplayString()}.StartAndExpand" },
-				{ "CenterAndExpand", $"{layoutOptionsType.ToFQDisplayString()}.CenterAndExpand" },
-				{ "EndAndExpand", $"{layoutOptionsType.ToFQDisplayString()}.EndAndExpand" },
-				{ "FillAndExpand", $"{layoutOptionsType.ToFQDisplayString()}.FillAndExpand" }
+				{ "Fill", $"{layoutOptionsType.ToFQDisplayString()}.Fill" }
 			};
 
 			if (layoutOptionsMap.TryGetValue(value, out var layoutOption))
 			{
 				return layoutOption;
+			}
+
+			if (value.EndsWith("AndExpand", StringComparison.OrdinalIgnoreCase)
+				&& layoutOptionsMap.ContainsKey(value.Substring(0, value.Length - "AndExpand".Length)))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.UnsupportedLayoutOptionsExpansion, LocationHelpers.LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, xmlLineInfo, value), value));
+				return "default";
 			}
 		}
 

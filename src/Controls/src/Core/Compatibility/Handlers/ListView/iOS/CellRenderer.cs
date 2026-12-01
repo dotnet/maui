@@ -84,13 +84,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				tableViewCell.AccessibilityElementsHidden = false;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			if (cell.IsSet(AutomationProperties.NameProperty))
-				tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.NameProperty).ToString();
+			if (cell.IsSet(AutomationProperties.LegacyNameProperty))
+				tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.LegacyNameProperty).ToString();
 			else
 				tableViewCell.AccessibilityLabel = null;
 
-			if (cell.IsSet(AutomationProperties.HelpTextProperty))
-				tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.HelpTextProperty).ToString();
+			if (cell.IsSet(AutomationProperties.LegacyHelpTextProperty))
+				tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.LegacyHelpTextProperty).ToString();
 			else
 				tableViewCell.AccessibilityHint = null;
 #pragma warning restore CS0618 // Type or member is obsolete
