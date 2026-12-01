@@ -462,6 +462,7 @@ internal static class LayoutFactory2
 				}
 
 				var pageIndex = (int)page;
+				var nativePageIndex = pageIndex;
 				var carouselPosition = pageIndex;
 				var loopSource = itemsView.Loop
 					? cv2Controller.ItemsSource as ILoopItemsViewSource
@@ -508,16 +509,16 @@ internal static class LayoutFactory2
 					}
 				}
 
-				if (loopSource is not null)
+				if (loopSource is not null && itemsView.Position != carouselPosition)
 				{
-					if (itemsView.Position != carouselPosition)
+					if (cv2Controller.IsUpdating())
 					{
-						//If we are updating the ItemsSource, we don't want to scroll the CollectionView
-						if (cv2Controller.IsUpdating())
-						{
-							return;
-						}
+						return;
+					}
 
+					// Repositioning an already-correct native page would interrupt an animated ScrollTo.
+					if (pageIndex != nativePageIndex || !cv2Controller.HasPendingAnimatedScrollTo)
+					{
 						var goToIndexPath = cv2Controller.GetScrollToIndexPath(carouselPosition);
 
 						if (!IsIndexPathValid(goToIndexPath, cv2Controller.CollectionView))

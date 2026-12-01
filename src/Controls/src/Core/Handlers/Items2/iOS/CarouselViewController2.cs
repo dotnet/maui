@@ -31,8 +31,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
 		bool _gotoPositionIsAnimated;
-		// Bounds of an in-flight animated ScrollTo. UIKit reports every page the animation passes
-		// over, so positions strictly between these bounds are transient and must not become Position.
+		// Bounds of an in-flight animated ScrollTo. Non-looping carousels suppress transient
+		// page notifications between these bounds.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
 		UICollectionViewScrollPosition _scrollToAlignment;
@@ -767,6 +767,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal int PositionBeforeBoundsChange => _positionBeforeBoundsChange;
 
+		internal bool HasPendingAnimatedScrollTo => _scrollToTarget >= 0;
+
 		internal bool ShouldIgnorePositionUpdateAfterBoundsChange(int position, bool isRestoredItemVisible)
 		{
 			if (_positionBeforeBoundsChange < 0)
@@ -1003,12 +1005,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (_scrollToTarget != -1 && position != _scrollToOrigin)
 			{
-				if (position != _scrollToTarget && IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling())
+				bool isIntermediate = IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling();
+				if (!isIntermediate)
+				{
+					ClearScrollToRange();
+				}
+				else if (!carousel.Loop)
 				{
 					return;
 				}
-
-				ClearScrollToRange();
 			}
 
 			_lastSyncedPosition = position;
@@ -1032,10 +1037,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
-			var origin = carousel.Position;
-
 			if ((args.Mode == ScrollToMode.Position && args.GroupIndex is not (-1 or 0)) ||
-				target < 0 || target >= ItemsSource.ItemCount || origin < 0 || target == origin)
+				target < 0 || target >= ItemsSource.ItemCount)
+			{
+				return;
+			}
+
+			TrackAnimatedScrollTo(target, carousel.Position,
+				Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection()));
+		}
+
+		internal void PrepareLoopScrollTo(int target, bool animate, UICollectionViewScrollPosition alignment)
+		{
+			ClearScrollToRange();
+
+			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
+			if (animate && InitialPositionSet && ItemsView is CarouselView carousel &&
+				ItemsSource is { } source && target >= 0 && target < source.ItemCount)
+			{
+				TrackAnimatedScrollTo(target, carousel.Position, alignment);
+			}
+		}
+
+		void TrackAnimatedScrollTo(int target, int origin, UICollectionViewScrollPosition alignment)
+		{
+			if (origin < 0 || target == origin)
 			{
 				return;
 			}
@@ -1044,7 +1070,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelPositionDebounce();
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
-			_scrollToAlignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
+			_scrollToAlignment = alignment;
 		}
 
 		void ClearScrollToRange()

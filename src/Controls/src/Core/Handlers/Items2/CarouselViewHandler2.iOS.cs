@@ -77,6 +77,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				UICollectionViewScrollDirection scrollDirection = IsHorizontal ? UICollectionViewScrollDirection.Horizontal : UICollectionViewScrollDirection.Vertical;
 				var loopScrollPosition = args.ScrollToPosition.ToCollectionViewScrollPosition(scrollDirection);
 
+				carouselViewController2.PrepareLoopScrollTo(args.Index, args.IsAnimated, loopScrollPosition);
+
 				// This looping path bypasses the base ScrollToRequested, so it must clear/arm
 				// the MacCatalyst pending restore itself; otherwise this scroll is not protected from
 				// the silent contentOffset clamp.

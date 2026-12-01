@@ -62,15 +62,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, ScrollToPosition.Center)]
-		[InlineData(true, ScrollToPosition.Start)]
-		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(bool scrollToItem, ScrollToPosition alignment)
+		[InlineData(false, ScrollToPosition.Center, false, 3)]
+		[InlineData(true, ScrollToPosition.Start, false, 3)]
+		[InlineData(false, ScrollToPosition.Center, true, 1)]
+		[InlineData(false, ScrollToPosition.Start, true, 3)]
+		public async Task HeightOnlyResizePreservesPublicScrollToAnimation(bool scrollToItem, ScrollToPosition alignment, bool loop, int target)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				WidthRequest = 300,
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Center,
@@ -91,23 +93,31 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (scrollToItem)
 				{
-					carousel.ScrollTo(items[3], position: alignment, animate: true);
+					carousel.ScrollTo(items[target], position: alignment, animate: true);
 				}
 				else
 				{
-					carousel.ScrollTo(3, position: alignment, animate: true);
+					carousel.ScrollTo(target, position: alignment, animate: true);
 				}
 
 				Assert.Equal(0, carousel.Position);
 				carousel.HeightRequest = (double)bounds.Height - 40;
 				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
 				controller.ViewWillLayoutSubviews();
-				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				Assert.Equal(target, controller.PositionBeforeBoundsChange);
+				if (loop && alignment == ScrollToPosition.Start)
+				{
+					// Full-width pages land at the same offset for Start and Center.
+					var capturedAlignment = typeof(CarouselViewController2).GetField("_boundsScrollToAlignment", BindingFlags.Instance | BindingFlags.NonPublic);
+					Assert.NotNull(capturedAlignment);
+					Assert.Equal(UICollectionViewScrollPosition.Left,
+						Assert.IsType<UICollectionViewScrollPosition>(capturedAlignment.GetValue(controller)));
+				}
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 
 				Assert.Equal(0, carousel.Position);
-				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+				await AssertEventually(() => carousel.Position == target && ReferenceEquals(carousel.CurrentItem, items[target]));
 				Assert.Equal(1, requests);
 			});
 		}
