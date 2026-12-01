@@ -371,20 +371,7 @@ namespace Microsoft.Maui.Hosting
 						}
 					}
 
-					if (_essentialsBuilder.TrackVersions)
-					{
-						var versionTrackingBeforeTrack = VersionTracking.GetDefault();
-						VersionTracking.Track();
-						if (!versionTrackingOwnedByApp && VersionTracking.GetDefault() is { } initializedVersionTracking)
-						{
-							TrackInitializedOrOwned(
-								initializedVersionTracking,
-								versionTrackingBeforeTrack,
-								VersionTracking.GetDefault,
-								VersionTracking.SetDefault,
-								facadeCleanups);
-						}
-					}
+					_essentialsBuilder.TrackVersions?.Invoke(versionTrackingOwnedByApp, facadeCleanups);
 
 					cleanup.SetCleanups(preProviderCleanups, facadeCleanups);
 				}
@@ -417,6 +404,23 @@ namespace Microsoft.Maui.Hosting
 					}
 
 					throw;
+				}
+			}
+
+			// Only reachable through EssentialsBuilder.UseVersionTracking, so apps that never call it
+			// do not keep VersionTracking.
+			internal static void TrackVersions(bool versionTrackingOwnedByApp, List<Action> facadeCleanups)
+			{
+				var versionTrackingBeforeTrack = VersionTracking.GetDefault();
+				VersionTracking.Track();
+				if (!versionTrackingOwnedByApp && VersionTracking.GetDefault() is { } initializedVersionTracking)
+				{
+					TrackInitializedOrOwned(
+						initializedVersionTracking,
+						versionTrackingBeforeTrack,
+						VersionTracking.GetDefault,
+						VersionTracking.SetDefault,
+						facadeCleanups);
 				}
 			}
 
@@ -2512,7 +2516,7 @@ namespace Microsoft.Maui.Hosting
 		{
 			List<AppAction>? _appActions;
 			internal Action<AppAction>? AppActionHandlers;
-			internal bool TrackVersions;
+			internal Action<bool, List<Action>>? TrackVersions;
 
 			internal List<AppAction>? AppActions => _appActions;
 
@@ -2543,7 +2547,8 @@ namespace Microsoft.Maui.Hosting
 
 			public IEssentialsBuilder UseVersionTracking()
 			{
-				TrackVersions = true;
+				TrackVersions = static (versionTrackingOwnedByApp, facadeCleanups) =>
+					EssentialsInitializer.TrackVersions(versionTrackingOwnedByApp, facadeCleanups);
 				return this;
 			}
 		}
