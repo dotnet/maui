@@ -1038,6 +1038,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.All(new[] { first, second }, target => Assert.Equal("again", target.GetValue(TextProperty)));
 		}
 
+		[Theory, MemberData(nameof(Shapes))]
+		public void RemovedSharedHandlerIgnoresSnapshotAfterRegistrationIsReused(Shape shape)
+		{
+			foreach (var reuseSameSource in new[] { false, true })
+			{
+				var source = new Node { Name = "before" };
+				var next = reuseSameSource ? source : new Node { Name = "next" };
+				MockBindable[] original = [];
+				MockBindable[] replacements = [];
+				var replacementGets = 0;
+				void Replace(object? sender, PropertyChangedEventArgs args)
+				{
+					source.PropertyChanged -= Replace;
+					foreach (var target in original)
+						target.RemoveBinding(TextProperty);
+					replacements = new[] { Bind(NodeName(shape), next), Bind(NodeName(shape, () => replacementGets++), next) };
+				}
+
+				source.PropertyChanged += Replace;
+				original = new[] { Bind(NodeName(shape), source), Bind(NodeName(shape), source) };
+				Assert.Equal(3, source.ListenerCount);
+
+				source.Name = "changed";
+				Assert.Equal(2, next.ListenerCount);
+				Assert.Equal(1, replacementGets);
+				next.Name = "again";
+				Assert.Equal(2, replacementGets);
+				Assert.All(replacements, target => Assert.Equal("again", target.GetValue(TextProperty)));
+
+				foreach (var target in replacements)
+					target.RemoveBinding(TextProperty);
+			}
+		}
+
 		// User code moves a row to another item while the shared handler of the first item notifies its bindings, and the
 		// handler is reused for the other item. The notification of the first item doesn't reach the bindings that it hasn't
 		// notified yet, which now observe the other item.

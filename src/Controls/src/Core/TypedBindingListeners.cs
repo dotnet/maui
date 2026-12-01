@@ -667,7 +667,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			readonly Lock _lock = new();
 			readonly WeakReference<INotifyPropertyChanged> _source = new(null!);
-			readonly PropertyChangedEventHandler _handler;
+			Registration? _registration;
 
 			// A listener that leaves empties its slot. A full list is copied without the empty slots, so that a notification
 			// that is running keeps reading the list that it started with. The listeners are in the slots below _count.
@@ -675,15 +675,21 @@ namespace Microsoft.Maui.Controls.Internals
 			int _count;
 			int _live;
 
-			// Changes when the subscription is freed, so that a notification that is running stops when every listener left
-			// and the subscription was registered on an object again.
-			int _epoch;
-
 			// The thread that registered the handler, which adds the listeners.
 			int _thread;
 			byte _state;
 
-			SharedSubscription() => _handler = OnPropertyChanged;
+			// An event may still hold a snapshot of a removed delegate. A distinct target identifies each registration
+			// even if the subscription is reused by the same source, or the publisher raises the event with a custom sender.
+			sealed class Registration(SharedSubscription subscription)
+			{
+				PropertyChangedEventHandler? _handler;
+
+				public PropertyChangedEventHandler Handler => _handler ??= OnPropertyChanged;
+
+				void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+					subscription.OnPropertyChanged(this, sender, e);
+			}
 
 			// More than one listener observed the object.
 			public bool WasShared { get; private set; }
@@ -761,7 +767,7 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					try
 					{
-						source.PropertyChanged -= _handler;
+						source.PropertyChanged -= _registration!.Handler;
 					}
 					catch
 					{
@@ -771,8 +777,8 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 
 				// Nothing else uses the subscription until it is registered again. Its weak reference doesn't keep the object.
+				Volatile.Write(ref _registration, null);
 				_count = 0;
-				_epoch++;
 				Volatile.Write(ref _state, Free);
 				if (t_subscriptions is { } thread && thread.Id == _thread)
 					thread.Return(this);
@@ -789,10 +795,12 @@ namespace Microsoft.Maui.Controls.Internals
 				_listeners[0] = listener;
 				_count = 1;
 				_live = 1;
+				var registration = new Registration(this);
+				Volatile.Write(ref _registration, registration);
 				Volatile.Write(ref _state, Adding);
 				try
 				{
-					source.PropertyChanged += _handler;
+					source.PropertyChanged += registration.Handler;
 				}
 				catch
 				{
@@ -852,9 +860,11 @@ namespace Microsoft.Maui.Controls.Internals
 				_live++;
 			}
 
-			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			void OnPropertyChanged(Registration registration, object? sender, PropertyChangedEventArgs e)
 			{
-				var epoch = _epoch;
+				if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
+					return;
+
 				var count = Volatile.Read(ref _count);
 				var listeners = Volatile.Read(ref _listeners);
 				if (count > listeners.Length)
@@ -864,7 +874,7 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					if (listeners[i] is { } listener)
 					{
-						if (_epoch != epoch)
+						if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
 							return;
 
 						listener.OnPropertyChanged(sender, e);
