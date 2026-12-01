@@ -97,6 +97,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ContentRoleUsesFinalMappedContent()
+	{
+		var view = new ContentView { Content = new Button { Text = "Initial action" } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<DecorativeContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			view.Content = new BoxView();
+			view.Content = new Button { Text = "Replaced action" };
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	sealed class DecorativeContentViewHandler : ContentViewHandler
+	{
+		public DecorativeContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, _) =>
+			{
+				foreach (var subview in handler.PlatformView.Subviews)
+					subview.RemoveFromSuperview();
+				handler.PlatformView.AddSubview(new UIView());
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task NestedVisibilityAndChildMutationsRemapAccessibilityRole()
 	{
 		var button = new Button { Text = "Child action" };
