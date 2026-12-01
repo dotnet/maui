@@ -332,6 +332,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Theory]
+		[InlineData(true, false, NotifyCollectionChangedAction.Add, 0)]
+		[InlineData(false, false, NotifyCollectionChangedAction.Reset, -1)]
+		[InlineData(true, true, NotifyCollectionChangedAction.Reset, -1)]
+		public Task IndexlessAddUsesSnapshotAfterPendingIndexedAdd(bool preserve, bool ambiguous, NotifyCollectionChangedAction action, int index) => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 2 };
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: preserve);
+			var events = new List<(NotifyCollectionChangedAction Action, int Index)>();
+			collection.CollectionChanged += (_, args) => events.Add((args.Action, args.NewStartingIndex));
+			var added = ambiguous ? new[] { 3 } : new[] { 3, 7 };
+
+			await Task.Run(() =>
+			{
+				source.Insert(0, 3);
+				source.InsertRange(0, added, indexless: true);
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 0), (action, index) }, events);
+				Assert.Equal(added.Concat(new[] { 3, 0, 1, 2 }), collection.Cast<int>());
+			});
+		});
+
+		[Theory]
 		[InlineData(2, 1)]
 		[InlineData(1, 3)]
 		public Task UnequalRangeReplaceUpdatesSnapshotBeforeNotifying(int oldCount, int newCount) => DispatcherTest.Run(async () =>
@@ -391,12 +417,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		class RangeCollection : ObservableCollection<int>
 		{
-			public void InsertRange(int index, int[] added)
+			public void InsertRange(int index, int[] added, bool indexless = false)
 			{
 				for (int i = 0; i < added.Length; i++)
 					Items.Insert(index + i, added[i]);
 
-				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index));
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, indexless ? -1 : index));
 			}
 
 			public void DeleteRange(int index, int count)

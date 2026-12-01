@@ -204,6 +204,10 @@ namespace Microsoft.Maui.DeviceTests
 					items.Replace(2, replacement);
 			});
 
+		[Fact]
+		public Task IndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(1, "B", 2, "B", items => items.InsertFirst("X"));
+
 		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change)
 		{
 			SetupBuilder();
@@ -261,6 +265,12 @@ namespace Microsoft.Maui.DeviceTests
 				_items.RemoveRange(index, items.Length);
 				_items.InsertRange(index, items);
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems));
+			}
+
+			public void InsertFirst(string item)
+			{
+				_items.Insert(0, item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
 			}
 
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();

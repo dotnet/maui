@@ -89,9 +89,9 @@ namespace Microsoft.Maui.Controls
 						items.Add(item);
 				}
 
-				// CarouselView uses Replace to preserve its position.
+				// CarouselView uses Replace to preserve its position and Add to preserve its current item.
 				var originalChange = _preserveIndexlessCarouselChanges &&
-					args.Action == NotifyCollectionChangedAction.Replace ? args : null;
+					args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace ? args : null;
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
 			}
 
@@ -201,7 +201,12 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var change = resetArgs.OriginalChange;
-			var indexedChange = change != null ? RecoverReplace(resetArgs.Items, change) : null;
+			var indexedChange = change?.Action switch
+			{
+				NotifyCollectionChangedAction.Add => RecoverAdd(resetArgs.Items, change.NewItems),
+				NotifyCollectionChangedAction.Replace => RecoverReplace(resetArgs.Items, change),
+				_ => null,
+			};
 
 			Clear();
 			foreach (var item in resetArgs.Items)
@@ -236,6 +241,32 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
+		}
+
+		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added)
+		{
+			var count = added.Count;
+			if (count == 0 || items.Count - Count != count)
+				return null;
+
+			var lastStart = MatchingPrefix(items);
+			var firstStart = Count;
+			while (firstStart > 0 && SameItem(this[firstStart - 1], items[firstStart - 1 + count]))
+				firstStart--;
+
+			// The prefix and shifted suffix bound all possible insertion points.
+			int index = -1;
+			for (int start = firstStart; start <= lastStart; start++)
+			{
+				if (MatchesAt(items, start, added))
+				{
+					if (index >= 0)
+						return null;
+					index = start;
+				}
+			}
+
+			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
 		}
 
 		int MatchingPrefix(IList items)
