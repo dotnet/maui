@@ -17,6 +17,7 @@ internal class InvocationParser
 		internal const string SetBinding = nameof(SetBinding);
 		internal const string Create = nameof(Create);
 		internal const string SetBindingUnsafe = nameof(SetBindingUnsafe);
+		internal const string CreateUnsafe = nameof(CreateUnsafe);
 	}
 
 	internal Result<InterceptedMethodType> ParseInvocation(InvocationExpressionSyntax invocationSyntax, CancellationToken t)
@@ -27,19 +28,20 @@ internal class InvocationParser
 		{
 			InterceptedMethodsNames.SetBinding => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBinding, t),
 			InterceptedMethodsNames.SetBindingUnsafe => VerifyCorrectOverloadSetBinding(invocationSyntax, InterceptedMethodType.SetBindingUnsafe, t),
-			InterceptedMethodsNames.Create => VerifyCorrectOverloadBindingCreate(invocationSyntax, t),
+			InterceptedMethodsNames.Create => VerifyCorrectOverloadBindingCreate(invocationSyntax, InterceptedMethodType.Create, t),
+			InterceptedMethodsNames.CreateUnsafe => VerifyCorrectOverloadBindingCreate(invocationSyntax, InterceptedMethodType.CreateUnsafe, t),
 			_ => throw new NotSupportedException()
 		};
 	}
 
-	private Result<InterceptedMethodType> VerifyCorrectOverloadBindingCreate(InvocationExpressionSyntax invocation, CancellationToken t)
+	private Result<InterceptedMethodType> VerifyCorrectOverloadBindingCreate(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
 	{
 		var symbol = _context.SemanticModel.GetSymbolInfo(invocation.Expression).Symbol;
 		if (symbol is not null)
 		{
 			// If the symbol is available, ensure it is the expected method.
 			if (symbol is not IMethodSymbol methodSymbol
-				|| methodSymbol.Name != "Create"
+				|| methodSymbol.Name != methodType.ToString()
 				|| (methodSymbol.ContainingType?.Name != "Binding" && methodSymbol.ContainingType?.Name != "BindingBase")
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -61,7 +63,7 @@ internal class InvocationParser
 			}
 		}
 
-		return Result<InterceptedMethodType>.Success(InterceptedMethodType.Create);
+		return Result<InterceptedMethodType>.Success(methodType);
 	}
 
 	private Result<InterceptedMethodType> VerifyCorrectOverloadSetBinding(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)

@@ -32,7 +32,7 @@ public enum UnsafeAccessorDeclarationMode
 	Safe,
 
 	/// <summary>
-	/// <c>unsafe extern</c> methods, for bindings created by <c>SetBindingUnsafe</c> in compilations that use the updated
+	/// <c>unsafe extern</c> methods, for bindings created by <c>SetBindingUnsafe</c> or <c>CreateUnsafe</c> in compilations that use the updated
 	/// memory safety rules. The generated binding method body is an <c>unsafe</c> block.
 	/// </summary>
 	Unsafe,
@@ -88,6 +88,7 @@ public enum InterceptedMethodType
 	SetBinding,
 	Create,
 	SetBindingUnsafe,
+	CreateUnsafe,
 }
 
 [Flags]

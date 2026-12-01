@@ -309,7 +309,7 @@ public static class BindingCodeWriter
 			if (unsafeBody)
 			{
 				AppendLines("""
-					// SAFETY: SetBindingUnsafe was called inside an unsafe block (BSG0013 enforces this), so the caller
+					// SAFETY: The unsafe binding API was called inside an unsafe block (BSG0013 enforces this), so the caller
 					// accepted the obligations of the members that require an unsafe context and that this binding reads
 					// or writes whenever it is applied, the source changes or the target pushes a value back.
 					unsafe
@@ -370,7 +370,7 @@ public static class BindingCodeWriter
 			{
 				AppendLine("bindableObject.SetBinding(bindableProperty, binding);");
 			}
-			else if (binding.MethodType == InterceptedMethodType.Create)
+			else if (binding.MethodType is InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe)
 			{
 				AppendLine("return binding;");
 			}
@@ -422,7 +422,7 @@ public static class BindingCodeWriter
 			interceptedMethodType switch
 			{
 				InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => "ShouldUseSetter(mode, bindableProperty)",
-				InterceptedMethodType.Create => "ShouldUseSetter(mode)",
+				InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe => "ShouldUseSetter(mode)",
 				_ => throw new ArgumentOutOfRangeException(nameof(interceptedMethodType))
 			};
 
@@ -433,7 +433,7 @@ public static class BindingCodeWriter
 			var returnType = binding.MethodType switch
 			{
 				InterceptedMethodType.SetBinding or InterceptedMethodType.SetBindingUnsafe => "void",
-				InterceptedMethodType.Create => "global::Microsoft.Maui.Controls.BindingBase",
+				InterceptedMethodType.Create or InterceptedMethodType.CreateUnsafe => "global::Microsoft.Maui.Controls.BindingBase",
 				_ => throw new ArgumentOutOfRangeException(nameof(binding.MethodType))
 			};
 
@@ -650,7 +650,7 @@ public static class BindingCodeWriter
 			{
 				AppendLines("""
 					// The accessor is marked unsafe because it may reach a member that requires an unsafe context. It is
-					// only called from this unsafe block, whose obligations the caller of SetBindingUnsafe accepted.
+					// only called from this unsafe block, whose obligations the caller of the unsafe binding API accepted.
 					""");
 			}
 		}

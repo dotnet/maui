@@ -13,7 +13,7 @@ internal class PathParser
 
 	/// <param name="allowMembersRequiringUnsafeContext">
 	/// Whether the caller accepted the obligations of members that require an unsafe context by calling
-	/// <c>SetBindingUnsafe</c> inside an <c>unsafe</c> block.
+	/// <c>SetBindingUnsafe</c> or <c>CreateUnsafe</c> inside an <c>unsafe</c> block.
 	/// </param>
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable, bool allowMembersRequiringUnsafeContext = false)
 	{

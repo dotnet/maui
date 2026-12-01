@@ -169,7 +169,8 @@ namespace Microsoft.Maui.Controls
 		///   <para>
 		///   The getter is not invoked only where this method is called. The binding source generator creates code that reads every
 		///   member in the path when the binding is applied and whenever a part of the path raises a property change, and that writes
-		///   the last member (a property setter or indexer setter) when the binding mode updates the source. These accesses can happen
+		///   the last member (a property setter or indexer setter), including copy-back through intermediate value-type members,
+		///   when the binding mode updates the source. These accesses can happen
 		///   after this method returns and on any thread that changes the source or the target.
 		///   </para>
 		///   <para>
