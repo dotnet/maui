@@ -1160,6 +1160,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClassStyleWithBaseResourceRunsBaseTriggerActionsOnce()
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label))
+						{
+							Triggers =
+							{
+								new Trigger(typeof(Label))
+								{
+									Property = VisualElement.IsEnabledProperty,
+									Value = true,
+									EnterActions = { enterAction },
+									ExitActions = { exitAction }
+								}
+							}
+						}
+					},
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" }
+				},
+				Content = label
+			};
+
+			label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+			label.IsEnabled = true;
+			Assert.Equal(2, enterAction.InvokeCount);
+
+			label.StyleClass = null;
+			Assert.Equal(2, exitAction.InvokeCount);
+			label.IsEnabled = false;
+			label.IsEnabled = true;
+			Assert.Equal(2, enterAction.InvokeCount);
+			Assert.Equal(2, exitAction.InvokeCount);
+		}
+
+		[Fact]
 		public void SettingStyleToNullUnappliesActiveTriggerOnce()
 		{
 			var enterAction = new CountingTriggerAction();
