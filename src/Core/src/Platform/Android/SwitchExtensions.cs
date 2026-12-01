@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
 using AndroidX.Core.Content;
-using AAttribute = Android.Resource.Attribute;
 using AColor = Android.Graphics.Color;
 using ASwitch = AndroidX.AppCompat.Widget.SwitchCompat;
 using MSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
@@ -17,11 +16,6 @@ namespace Microsoft.Maui.Platform
 		// Thread safety (no shared mutable state)
 		static readonly ConditionalWeakTable<MSwitch, TrackTintState> _trackTintStateCache = new();
 		static readonly ConditionalWeakTable<MSwitch, ColorStateList> _defaultThumbTintCache = new();
-		static readonly int[] s_enabledChecked = [AAttribute.StateEnabled, AAttribute.StateChecked];
-		static readonly int[] s_enabledUnchecked = [AAttribute.StateEnabled];
-		static readonly int[] s_disabledChecked = [AAttribute.StateChecked];
-		static readonly int[] s_disabledUnchecked = [];
-
 		sealed class TrackTintState(ColorStateList? themeTint, bool isOn)
 		{
 			public ColorStateList? ThemeTint { get; } = themeTint;
@@ -29,6 +23,7 @@ namespace Microsoft.Maui.Platform
 			public bool LastMappedIsOn { get; set; } = isOn;
 			public bool UsesStatefulTint { get; set; }
 			public AColor? LastMappedColor { get; set; }
+			public bool HasUncheckedThemeTint { get; set; }
 		}
 
 		// Tracks SwitchCompat instances that have had a custom ThumbColor applied, so the
@@ -113,6 +108,9 @@ namespace Microsoft.Maui.Platform
 			var defaultTrackTintList = tintState.ThemeTint;
 			var isOn = view.IsOn;
 			var wasOn = tintState.LastMappedIsOn;
+			var currentTint = materialSwitch.TrackTintList ?? defaultTrackTintList;
+			var hasUncheckedThemeTint = ReferenceEquals(currentTint, defaultTrackTintList) ||
+				(ReferenceEquals(currentTint, tintState.LastAppliedTint) && tintState.HasUncheckedThemeTint);
 			tintState.LastMappedIsOn = isOn;
 			tintState.UsesStatefulTint = true;
 			tintState.LastMappedColor = view.TrackColor?.ToPlatform();
@@ -123,10 +121,6 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var currentTint = materialSwitch.TrackTintList ?? defaultTrackTintList;
-			var fallback = new AColor(defaultTrackTintList.DefaultColor);
-			var defaultOff = defaultTrackTintList.GetColorForState(s_enabledUnchecked, fallback);
-			var currentOff = currentTint.GetColorForState(s_enabledUnchecked, new AColor(defaultOff));
 			if (customTint is not { } color)
 			{
 				if (isOn)
@@ -135,32 +129,27 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
-				var defaultDisabledOff = defaultTrackTintList.GetColorForState(s_disabledUnchecked, fallback);
-				var currentDisabledOff = currentTint.GetColorForState(s_disabledUnchecked, new AColor(defaultDisabledOff));
-				if (currentOff == defaultOff && currentDisabledOff == defaultDisabledOff)
+				if (hasUncheckedThemeTint)
 					return;
 
 				// Native toggles have already changed Checked; use the last mapped state to detect the transition.
 				SetTrackTint(materialSwitch, tintState, wasOn
-					? ColorStateListExtensions.CreateSwitchTrack(
-						currentTint.GetColorForState(s_enabledChecked, fallback),
-						defaultOff,
-						currentTint.GetColorForState(s_disabledChecked, fallback),
-						defaultDisabledOff)
+					? PlatformInterop.SelectSwitchTrackTint(currentTint!, defaultTrackTintList)
 					: defaultTrackTintList);
+				tintState.HasUncheckedThemeTint = true;
 				return;
 			}
 
-			var currentOn = currentTint.GetColorForState(s_enabledChecked, fallback);
-			SetTrackTint(materialSwitch, tintState, ColorStateListExtensions.CreateSwitchTrack(
-				isOn ? color : currentOn,
-				isOn ? currentOff : color,
-				isOn ? color : currentTint.GetColorForState(s_disabledChecked, fallback),
-				isOn ? currentTint.GetColorForState(s_disabledUnchecked, fallback) : color));
+			var customColor = ColorStateListExtensions.CreateDefault(color);
+			SetTrackTint(materialSwitch, tintState, isOn
+				? PlatformInterop.SelectSwitchTrackTint(customColor, currentTint!)
+				: PlatformInterop.SelectSwitchTrackTint(currentTint!, customColor));
+			tintState.HasUncheckedThemeTint = isOn && hasUncheckedThemeTint;
 		}
 
 		static void SetTrackTint(MSwitch materialSwitch, TrackTintState tintState, ColorStateList? tint)
 		{
+			tintState.HasUncheckedThemeTint = false;
 			tintState.LastAppliedTint = tint;
 			materialSwitch.TrackTintList = tint;
 		}

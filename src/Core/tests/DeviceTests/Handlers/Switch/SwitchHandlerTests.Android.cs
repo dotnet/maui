@@ -345,6 +345,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task MaterialSwitchKeepsUncheckedThemeSelectorAfterToggleOff() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var platformView = CreateMaterialSwitch(MauiContext.Context!);
+				const int enabled = global::Android.Resource.Attribute.StateEnabled;
+				const int focused = global::Android.Resource.Attribute.StateFocused;
+				const int pressed = global::Android.Resource.Attribute.StatePressed;
+				const int checkedState = global::Android.Resource.Attribute.StateChecked;
+				const int focusedPressedTint = unchecked((int)0x800000FF);
+				using var themeTint = new global::Android.Content.Res.ColorStateList(
+					[[enabled, focused, pressed, -checkedState], [enabled, focused, -checkedState], [enabled, -checkedState], []],
+					[focusedPressedTint, AColor.Blue.ToArgb(), AColor.Gray.ToArgb(), AColor.Green.ToArgb()]);
+				platformView.TrackTintList = themeTint;
+				var view = new SwitchStub { IsOn = true, TrackColor = Graphics.Colors.Red };
+				platformView.UpdateIsOn(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
+
+				view.IsOn = false;
+				view.TrackColor = null;
+				platformView.UpdateIsOn(view);
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
+
+				var tint = platformView.TrackTintList;
+				Assert.NotNull(tint);
+				Assert.Equal(AColor.Blue.ToArgb(), tint.GetColorForState([enabled, focused], AColor.Transparent));
+				Assert.Equal(focusedPressedTint, tint.GetColorForState([enabled, focused, pressed], AColor.Transparent));
+				Assert.Equal(AColor.Gray.ToArgb(), tint.GetColorForState([enabled], AColor.Transparent));
+				Assert.Equal(AColor.Red.ToArgb(), tint.GetColorForState([enabled, focused, checkedState], AColor.Transparent));
+
+				platformView.UpdateTrackColor(view, useStatefulTint: true);
+				Assert.Equal(focusedPressedTint, platformView.TrackTintList!.GetColorForState([enabled, focused, pressed], AColor.Transparent));
+
+				using var alphaTint = tint.WithAlpha(64);
+				Assert.Equal(0x400000FF, alphaTint.GetColorForState([enabled, focused, pressed], AColor.Transparent));
+			});
+
+		[Fact]
 		public Task MaterialSwitchKeepsCustomOnTintWhenTurningOffWithoutOffColor() =>
 			InvokeOnMainThreadAsync(() =>
 			{

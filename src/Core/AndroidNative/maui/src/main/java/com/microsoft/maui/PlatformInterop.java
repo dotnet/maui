@@ -492,6 +492,59 @@ public class PlatformInterop {
     }
 
     @NonNull
+    public static ColorStateList selectSwitchTrackTint(@NonNull ColorStateList checkedTint, @NonNull ColorStateList uncheckedTint)
+    {
+        // Flatten successive updates so each endpoint delegates straight to its selector.
+        if (checkedTint instanceof SwitchTrackTint)
+            checkedTint = ((SwitchTrackTint) checkedTint).checkedTint;
+        if (uncheckedTint instanceof SwitchTrackTint)
+            uncheckedTint = ((SwitchTrackTint) uncheckedTint).uncheckedTint;
+        return checkedTint == uncheckedTint ? checkedTint : new SwitchTrackTint(checkedTint, uncheckedTint);
+    }
+
+    private static final class SwitchTrackTint extends ColorStateList {
+        private static final int[] ENABLED_CHECKED = { android.R.attr.state_enabled, android.R.attr.state_checked };
+        private static final int[] ENABLED_UNCHECKED = { android.R.attr.state_enabled };
+        private static final int[] DISABLED_CHECKED = { android.R.attr.state_checked };
+        private final ColorStateList checkedTint;
+        private final ColorStateList uncheckedTint;
+
+        SwitchTrackTint(ColorStateList checkedTint, ColorStateList uncheckedTint) {
+            super(ColorStates.getSwitchTrackState(), new int[] {
+                checkedTint.getColorForState(DISABLED_CHECKED, checkedTint.getDefaultColor()),
+                uncheckedTint.getColorForState(ColorStates.EMPTY, uncheckedTint.getDefaultColor()),
+                checkedTint.getColorForState(ENABLED_CHECKED, checkedTint.getDefaultColor()),
+                uncheckedTint.getColorForState(ENABLED_UNCHECKED, uncheckedTint.getDefaultColor())
+            });
+            this.checkedTint = checkedTint;
+            this.uncheckedTint = uncheckedTint;
+        }
+
+        @Override
+        public int getColorForState(int[] stateSet, int defaultColor) {
+            if (stateSet != null) {
+                for (int state : stateSet) {
+                    if (state == 0)
+                        break;
+                    if (state == android.R.attr.state_checked)
+                        return checkedTint.getColorForState(stateSet, defaultColor);
+                }
+            }
+            return uncheckedTint.getColorForState(stateSet, defaultColor);
+        }
+
+        @Override
+        public ColorStateList withAlpha(int alpha) {
+            return new SwitchTrackTint(checkedTint.withAlpha(alpha), uncheckedTint.withAlpha(alpha));
+        }
+
+        @Override
+        public boolean isOpaque() {
+            return checkedTint.isOpaque() && uncheckedTint.isOpaque();
+        }
+    }
+
+    @NonNull
     public static ColorStateList getButtonColorStateList(int enabled, int disabled, int off, int pressed)
     {
         return new ColorStateList(ColorStates.getButtonState(), new int[] { enabled, disabled, off, pressed });
