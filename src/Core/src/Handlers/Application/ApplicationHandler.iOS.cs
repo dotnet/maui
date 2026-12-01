@@ -88,19 +88,11 @@ namespace Microsoft.Maui.Handlers
 				_handle = handle;
 			}
 
-			public static NSApplication SharedApplication
-			{
-				get
-				{
-					// SAFETY: ClassHandle is the registered NSApplication class object and
-					// +sharedApplication takes no arguments and returns an object pointer,
-					// which matches the declared objc_msgSend signature.
-					unsafe
-					{
-						return new(NativeHandle_objc_msgSend(ClassHandle, SharedApplicationSelector));
-					}
-				}
-			}
+			// SAFETY: ClassHandle is the registered NSApplication class object and
+			// +sharedApplication takes no arguments and returns an object pointer,
+			// which matches the declared objc_msgSend signature.
+			public static NSApplication SharedApplication =>
+				new(unsafe(NativeHandle_objc_msgSend(ClassHandle, SharedApplicationSelector)));
 
 			public void Terminate()
 			{

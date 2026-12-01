@@ -149,13 +149,9 @@ namespace Microsoft.Maui
 
 				if (changedMinSize || changedMaxSize)
 				{
-					PlatformMethods.MinMaxInfo rect;
-					unsafe
-					{
-						// SAFETY: For WM_GETMINMAXINFO, Windows passes in LParam a pointer to a writable
-						// MINMAXINFO that stays valid while the message is being handled.
-						rect = Marshal.PtrToStructure<PlatformMethods.MinMaxInfo>(e.LParam);
-					}
+					// SAFETY: For WM_GETMINMAXINFO, Windows passes in LParam a pointer to a writable
+					// MINMAXINFO that stays valid while the message is being handled.
+					var rect = unsafe (Marshal.PtrToStructure<PlatformMethods.MinMaxInfo>(e.LParam));
 
 					if (changedMinSize)
 					{
@@ -189,13 +185,9 @@ namespace Microsoft.Maui
 			{
 				if (e.WParam == (int)PlatformMethods.WindowLongFlags.GWL_STYLE)
 				{
-					PlatformMethods.STYLESTRUCT styleChange;
-					unsafe
-					{
-						// SAFETY: For WM_STYLECHANGING, Windows passes in LParam a pointer to a STYLESTRUCT
-						// that stays valid while the message is being handled.
-						styleChange = Marshal.PtrToStructure<PlatformMethods.STYLESTRUCT>(e.LParam);
-					}
+					// SAFETY: For WM_STYLECHANGING, Windows passes in LParam a pointer to a STYLESTRUCT
+					// that stays valid while the message is being handled.
+					var styleChange = unsafe (Marshal.PtrToStructure<PlatformMethods.STYLESTRUCT>(e.LParam));
 					bool hasTitleBar = PlatformMethods.HasStyle(styleChange.StyleNew, PlatformMethods.WindowStyles.WS_CAPTIONANDSYSTEMMENU);
 
 					var rootManager = Window?.Handler?.MauiContext?.GetNavigationRootManager();
@@ -229,10 +221,7 @@ namespace Microsoft.Maui
 				// SAFETY: iconPath is a zero-initialized, null-terminated buffer of exactly MAX_PATH
 				// characters, as ExtractAssociatedIconW requires for its in/out path parameter, and it
 				// is pinned for the duration of the call. index is a WORD, matching the native WORD*.
-				unsafe
-				{
-					_windowIcon = ExtractAssociatedIcon(IntPtr.Zero, iconPath, ref index);
-				}
+				_windowIcon = unsafe (ExtractAssociatedIcon(IntPtr.Zero, iconPath, ref index));
 				if (_windowIcon != IntPtr.Zero)
 				{
 					var appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(WindowHandle));

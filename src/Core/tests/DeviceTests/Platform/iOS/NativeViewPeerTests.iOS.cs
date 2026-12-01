@@ -43,15 +43,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			// Native initialization bypasses managed constructors, giving us a retained
 			// UIView with no managed peer without depending on GC or toggle-reference timing.
-			IntPtr parentHandle;
 			// SAFETY: Class.GetHandle returns the registered class object for the UIView subclass.
 			// +alloc returns an uninitialized instance owned by us, and -initWithFrame: consumes it and
 			// returns the initialized (retained) view or nil. Both signatures match the declared externs.
-			unsafe
-			{
-				var allocated = Send(Class.GetHandle(type), Selector.GetHandle("alloc"));
-				parentHandle = InitWithFrame(allocated, Selector.GetHandle("initWithFrame:"), CGRect.Empty);
-			}
+			var allocated = unsafe (Send(Class.GetHandle(type), Selector.GetHandle("alloc")));
+			var parentHandle = unsafe (InitWithFrame(allocated, Selector.GetHandle("initWithFrame:"), CGRect.Empty));
 			Assert.NotEqual(IntPtr.Zero, parentHandle);
 			try
 			{
@@ -74,10 +70,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				// SAFETY: This balances the +1 reference returned by -initWithFrame: exactly once;
 				// nativeOwner's subview array keeps its own reference while the managed peer is in use.
-				unsafe
-				{
-					Send(parentHandle, Selector.GetHandle("release"));
-				}
+				_ = unsafe (Send(parentHandle, Selector.GetHandle("release")));
 			}
 		}
 
