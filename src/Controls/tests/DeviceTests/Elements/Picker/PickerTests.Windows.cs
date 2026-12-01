@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Media;
 using Xunit;
 using AutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using ContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -392,6 +393,82 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(native.PopupClearButton);
 				Assert.Null(native.ClearSelectionRequested);
 				Assert.Same(originalParent, VisualTreeHelper.GetParent(presenter));
+			});
+		}
+
+		[Fact]
+		public async Task WindowsClearButtonsPreserveTemplateGridBindings()
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
+				await AssertEventually(() => native.IsLoaded);
+				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load("""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					                 TargetType="ComboBox">
+					    <Grid>
+					        <Grid.RowDefinitions>
+					            <RowDefinition />
+					            <RowDefinition />
+					            <RowDefinition />
+					            <RowDefinition />
+					        </Grid.RowDefinitions>
+					        <Grid.ColumnDefinitions>
+					            <ColumnDefinition />
+					            <ColumnDefinition />
+					            <ColumnDefinition />
+					            <ColumnDefinition />
+					        </Grid.ColumnDefinitions>
+					        <ContentPresenter x:Name="ContentPresenter"
+					                          Grid.Row="{Binding SelectedIndex}" Grid.Column="{Binding SelectedIndex}"
+					                          Grid.RowSpan="{Binding SelectedIndex}" Grid.ColumnSpan="{Binding SelectedIndex}" />
+					        <Popup x:Name="Popup">
+					            <Border x:Name="PopupBorder">
+					                <ScrollViewer x:Name="ScrollViewer">
+					                    <ItemsPresenter />
+					                </ScrollViewer>
+					            </Border>
+					        </Popup>
+					    </Grid>
+					</ControlTemplate>
+					""");
+				var source = new ComboBox { ItemsSource = new[] { "Zero", "One", "Two" }, SelectedIndex = 2 };
+				native.DataContext = source;
+				native.ApplyTemplate();
+				var presenter = native.GetDescendantByName<ContentPresenter>("ContentPresenter");
+				var originalParent = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(presenter));
+				var popup = Assert.IsType<UI.Xaml.Controls.Primitives.Popup>(originalParent.Children[1]);
+				var popupBorder = Assert.IsType<UI.Xaml.Controls.Border>(popup.Child);
+				var popupContent = Assert.IsType<ScrollViewer>(popupBorder.Child);
+				popupContent.SetBinding(WGrid.RowProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(ComboBox.SelectedIndex))
+				});
+				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
+
+				picker.IsClearButtonVisible = true;
+				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
+				Assert.Same(originalParent, VisualTreeHelper.GetParent(host));
+				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
+				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
+				Assert.Equal((2, 2, 2, 2), GetPlacement(host));
+				source.SelectedIndex = 1;
+				await AssertEventually(() => GetPlacement(host) == (1, 1, 1, 1) && WGrid.GetRow(popupContent) == 1);
+
+				picker.IsClearButtonVisible = false;
+				Assert.Same(originalParent, VisualTreeHelper.GetParent(presenter));
+				Assert.Same(popupContent, popupBorder.Child);
+				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
+				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
+				source.SelectedIndex = 2;
+				await AssertEventually(() => GetPlacement(presenter) == (2, 2, 2, 2) && WGrid.GetRow(popupContent) == 2);
+				Assert.Equal((1, 1, 1, 1), GetPlacement(host));
+
+				static (int Row, int Column, int RowSpan, int ColumnSpan) GetPlacement(UI.Xaml.FrameworkElement element) =>
+					(WGrid.GetRow(element), WGrid.GetColumn(element), WGrid.GetRowSpan(element), WGrid.GetColumnSpan(element));
 			});
 		}
 

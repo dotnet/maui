@@ -14,12 +14,17 @@ namespace Microsoft.Maui.Platform
 {
 	internal sealed partial class MauiPicker : ComboBox
 	{
+		static readonly DependencyProperty[] s_selectionPlacementProperties =
+			[Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty];
+
 		Panel? _selectionParent;
 		Grid? _selectionHost;
+		Border? _selectionSlot;
 		ContentPresenter? _selectionPresenter;
+		long[]? _selectionPlacementTokens;
 		Border? _popupBorder;
+		Border? _popupSlot;
 		FrameworkElement? _popupContent;
-		int _popupContentRow;
 		bool _clearButtonsEnabled;
 		bool _showClearButtons;
 		Style? _appliedImplicitComboBoxStyle;
@@ -185,41 +190,50 @@ namespace Microsoft.Maui.Platform
 			var selectionHost = new Grid();
 			selectionHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new WGridLength(1, WGridUnitType.Star) });
 			selectionHost.ColumnDefinitions.Add(new ColumnDefinition { Width = WGridLength.Auto });
-			Grid.SetRow(selectionHost, Grid.GetRow(presenter));
-			Grid.SetColumn(selectionHost, Grid.GetColumn(presenter));
-			Grid.SetRowSpan(selectionHost, Grid.GetRowSpan(presenter));
-			Grid.SetColumnSpan(selectionHost, Grid.GetColumnSpan(presenter));
 
 			var children = GetChildren(parent);
 			var index = children.IndexOf(presenter);
 			children.RemoveAt(index);
-			Grid.SetRow(presenter, 0);
-			Grid.SetColumn(presenter, 0);
-			Grid.SetRowSpan(presenter, 1);
-			Grid.SetColumnSpan(presenter, 1);
+			// Place our wrapper in the new grid without writing to the template part's attached properties.
+			var selectionSlot = new Border { Child = presenter };
 			var selectionChildren = GetChildren(selectionHost);
-			selectionChildren.Add(presenter);
+			selectionChildren.Add(selectionSlot);
 			Grid.SetColumn(clearButton, 1);
 			selectionChildren.Add(clearButton);
+			if (parent is Grid)
+			{
+				void UpdatePlacement(DependencyObject sender, DependencyProperty property) =>
+					selectionHost.SetValue(property, sender.GetValue(property));
+
+				_selectionPlacementTokens = new long[s_selectionPlacementProperties.Length];
+				for (int i = 0; i < s_selectionPlacementProperties.Length; i++)
+				{
+					var property = s_selectionPlacementProperties[i];
+					_selectionPlacementTokens[i] = presenter.RegisterPropertyChangedCallback(property, UpdatePlacement);
+					UpdatePlacement(presenter, property);
+				}
+			}
 			children.Insert(index, selectionHost);
 
 			var popupHost = new Grid();
 			popupHost.RowDefinitions.Add(new RowDefinition { Height = WGridLength.Auto });
 			popupHost.RowDefinitions.Add(new RowDefinition { Height = new WGridLength(1, WGridUnitType.Star) });
 			popupBorder.Child = null;
-			_popupContentRow = Grid.GetRow(popupContent);
-			Grid.SetRow(popupContent, 1);
+			var popupSlot = new Border { Child = popupContent };
+			Grid.SetRow(popupSlot, 1);
 			popupClearButton.HorizontalAlignment = HorizontalAlignment.Stretch;
 			popupClearButton.Content = AutomationProperties.GetName(popupClearButton);
 			var popupChildren = GetChildren(popupHost);
 			popupChildren.Add(popupClearButton);
-			popupChildren.Add(popupContent);
+			popupChildren.Add(popupSlot);
 			popupBorder.Child = popupHost;
 
 			_selectionParent = parent;
 			_selectionHost = selectionHost;
+			_selectionSlot = selectionSlot;
 			_selectionPresenter = presenter;
 			_popupBorder = popupBorder;
+			_popupSlot = popupSlot;
 			_popupContent = popupContent;
 			ClearButton = clearButton;
 			PopupClearButton = popupClearButton;
@@ -265,24 +279,24 @@ namespace Microsoft.Maui.Platform
 			ReleaseButton(ClearButton);
 			ReleaseButton(PopupClearButton);
 
-			if (_selectionParent is not null && _selectionHost is not null && _selectionPresenter is not null)
+			if (_selectionParent is not null && _selectionHost is not null && _selectionSlot is not null && _selectionPresenter is not null)
 			{
+				if (_selectionPlacementTokens is not null)
+				{
+					for (int i = 0; i < s_selectionPlacementProperties.Length; i++)
+						_selectionPresenter.UnregisterPropertyChangedCallback(s_selectionPlacementProperties[i], _selectionPlacementTokens[i]);
+				}
+
 				var children = GetChildren(_selectionParent);
 				var index = children.IndexOf(_selectionHost);
-				GetChildren(_selectionHost).Clear();
-				Grid.SetRow(_selectionPresenter, Grid.GetRow(_selectionHost));
-				Grid.SetColumn(_selectionPresenter, Grid.GetColumn(_selectionHost));
-				Grid.SetRowSpan(_selectionPresenter, Grid.GetRowSpan(_selectionHost));
-				Grid.SetColumnSpan(_selectionPresenter, Grid.GetColumnSpan(_selectionHost));
+				_selectionSlot.Child = null;
 				children.RemoveAt(index);
 				children.Insert(index, _selectionPresenter);
 			}
 
-			if (_popupBorder is not null && _popupContent is not null)
+			if (_popupBorder is not null && _popupSlot is not null && _popupContent is not null)
 			{
-				if (_popupBorder.Child is Grid popupHost)
-					GetChildren(popupHost).Clear();
-				Grid.SetRow(_popupContent, _popupContentRow);
+				_popupSlot.Child = null;
 				_popupBorder.Child = _popupContent;
 			}
 
@@ -290,8 +304,11 @@ namespace Microsoft.Maui.Platform
 			PopupClearButton = null;
 			_selectionParent = null;
 			_selectionHost = null;
+			_selectionSlot = null;
 			_selectionPresenter = null;
+			_selectionPlacementTokens = null;
 			_popupBorder = null;
+			_popupSlot = null;
 			_popupContent = null;
 		}
 
