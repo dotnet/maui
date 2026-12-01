@@ -489,7 +489,7 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = await InvokeOnMainThreadAsync(() =>
 			{
 				var createdHandler = CreateHandler<CollectionViewHandler2>(collectionView);
-				Assert.Null(createdHandler.PlatformView.ItemsRepeaterControl);
+				Assert.Null(((MauiItemsView)createdHandler.PlatformView).ItemsRepeaterControl);
 				collectionView.ItemTemplate = null;
 				collectionView.ItemsSource = new[] { nativeItem };
 				return createdHandler;
