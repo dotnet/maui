@@ -45,8 +45,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		readonly DataChangeObserver _scrollAnchorObserver;
-		readonly bool _keepItemViewsParented;
-		bool IItemViewRecycling.KeepItemViewsParented => _keepItemViewsParented;
+		readonly ItemViewRecyclePool _ownedPool;
+		bool _usingOwnedPool;
+		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -83,7 +84,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_scrollAnchorObserver = new DataChangeObserver(_ => ScrollAnchorItemsChanged());
-			_keepItemViewsParented = !AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy;
+			if (!AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy)
+			{
+				_ownedPool = new ItemViewRecyclePool();
+				base.SetRecycledViewPool(_ownedPool);
+				_usingOwnedPool = true;
+			}
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}
@@ -98,6 +104,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
 			_accessibilityMetadata?.InvalidateCache();
+		}
+
+		public override void SetRecycledViewPool(RecycledViewPool pool)
+		{
+			var previouslyUsingOwnedPool = _usingOwnedPool;
+			_usingOwnedPool = _ownedPool is not null && pool == _ownedPool;
+			base.SetRecycledViewPool(pool);
+			if (previouslyUsingOwnedPool && !_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
 		}
 
 		protected override void OnAttachedToWindow()

@@ -1127,6 +1127,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ShrinkingPopulatedPoolReleasesItemViews() =>
+			WithPopulatedRecyclingPool((collectionView, _, recyclerView, pool, pooledViews) =>
+			{
+				pool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
+				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+				return Task.CompletedTask;
+			});
+
+		[Fact]
+		public Task ReplacingRecycledViewPoolRestoresLegacyItemLifecycle() =>
+			WithPopulatedRecyclingPool((collectionView, _, recyclerView, _, pooledViews) =>
+			{
+				var replacementPool = new RecyclerView.RecycledViewPool();
+				recyclerView.SetRecycledViewPool(replacementPool);
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+
+				var removed = 0;
+				collectionView.ChildRemoved += (_, _) => removed++;
+				ScrollByHalfItems(recyclerView, 5);
+				Assert.True(removed > 0);
+				replacementPool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+				return Task.CompletedTask;
+			});
+
+		async Task WithPopulatedRecyclingPool(
+			System.Func<CollectionView, ObservableCollection<string>, RecyclerView, RecyclerView.RecycledViewPool, Element[], Task> verify)
+		{
+			SetupBuilder();
+
+			var data = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(n => $"Item {n}"));
+			var collectionView = CreateRecyclingCollectionView(new List<Label>());
+			collectionView.ItemsSource = data;
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				var pool = recyclerView.GetRecycledViewPool();
+				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
+				recyclerView.SetItemViewCacheSize(0);
+				layout.HeightRequest = 100;
+				await AssertEventually(() => recyclerView.ChildCount <= 3 && pool.GetRecycledViewCount(ItemViewType.TemplatedItem) > 0);
+				var pooledViews = collectionView.LogicalChildrenInternal.Except(GetAttachedItemViews(recyclerView)).ToArray();
+				Assert.NotEmpty(pooledViews);
+				Assert.True(recyclerView.IsAttachedToWindow);
+
+				await verify(collectionView, data, recyclerView, pool, pooledViews);
+			});
+		}
+
 		[Fact(DisplayName = "Detaching RecyclerView from the window keeps displayed and cached item views parented")]
 		public async Task DetachingFromWindowKeepsDisplayedAndCachedItemViewsParented()
 		{
