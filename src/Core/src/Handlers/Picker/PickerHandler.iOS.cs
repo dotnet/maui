@@ -208,7 +208,7 @@ namespace Microsoft.Maui.Handlers
 #if MACCATALYST
 			DismissAlertAsync(handler).FireAndForget(handler);
 #else
-			CommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Unfocus), args);
+			DefaultCommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Unfocus), args);
 #endif
 		}
 

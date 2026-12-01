@@ -74,7 +74,7 @@ public partial class PickerHandler
 			return;
 		}
 
-		CommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Focus), args);
+		DefaultCommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Focus), args);
 	}
 
 	bool TryOpenMenu()

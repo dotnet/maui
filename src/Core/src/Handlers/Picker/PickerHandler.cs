@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
 
-		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = new(ViewCommandMapper)
+		static readonly CommandMapper<IPicker, IPickerHandler> DefaultCommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IPicker.Focus)] = MapFocus,
@@ -50,6 +50,8 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IPicker.Unfocus)] = MapUnfocus
 #endif
 		};
+
+		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = DefaultCommandMapper;
 
 		public PickerHandler() : base(Mapper, CommandMapper)
 		{
