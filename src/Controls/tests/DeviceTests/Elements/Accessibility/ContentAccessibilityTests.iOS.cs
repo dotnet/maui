@@ -1127,6 +1127,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 		}
 	}
 
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+	[Fact]
+	public async Task ReplacingCompatibilityContentRestoresParentFocus()
+	{
+		var frame = new Frame { Content = new Button { Text = "Action" } };
+		var renderer = await CreateHandlerAsync<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			SemanticProperties.SetDescription(frame, "Actions");
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			frame.Content = new BoxView();
+
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", native.AccessibilityLabel);
+		});
+	}
+#pragma warning restore CS0618
+
 	sealed class ExcludedContentViewHandler : ContentViewHandler
 	{
 		public ExcludedContentViewHandler() : base(CreateMapper())

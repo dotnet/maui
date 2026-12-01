@@ -339,7 +339,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				var previousView = isSemantics || isOpacity ? ((IElementHandler)this).PlatformView as PlatformView : null;
 				bool wasAccessibleLeaf = isSemantics && previousView is not null && ContentSemantics.IsAccessibleLeaf(this, previousView);
 				bool wasNonTransparent = isOpacity && previousView is not null && ContentSemantics.IsNonTransparent(this, previousView);
-				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
+				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+					|| (property == nameof(IContentView.Content) && element is IContentView);
 				bool affectsRole = contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole;
 				using var refresh = affectsRole ? ContentSemantics.BeginContentRoleRefresh() : null;
 #endif
