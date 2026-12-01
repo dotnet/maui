@@ -483,6 +483,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task ReleasingLegacyImageAndTitleAlignmentRestoresOwnedInsets(bool customizeTitleInsets, bool rebind)
+		{
+			var button = new Button
+			{
+				Text = "Title",
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 10)
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = handler.PlatformView;
+				Assert.Null(platform.Configuration);
+				using var image = UIImage.FromBundle("red.png");
+				Assert.NotNull(image);
+				handler.ImageSourceLoader.Setter.SetImageSource(image);
+
+				var bounds = new Rect(0, 0, 300, 180);
+				var layout = (ICrossPlatformLayout)button;
+				layout.CrossPlatformArrange(bounds);
+#pragma warning disable CA1416, CA1422
+				var imageInsets = platform.ImageEdgeInsets;
+				var titleInsets = platform.TitleEdgeInsets;
+				button.VerticalTextAlignment = TextAlignment.Start;
+				layout.CrossPlatformArrange(bounds);
+				Assert.NotEqual(imageInsets, platform.ImageEdgeInsets);
+				Assert.NotEqual(titleInsets, platform.TitleEdgeInsets);
+				if (customizeTitleInsets)
+				{
+					titleInsets = new UIEdgeInsets(4, 8, 12, 16);
+					platform.TitleEdgeInsets = titleInsets;
+				}
+
+				if (rebind)
+				{
+					handler.SetVirtualView(new NonControlsButton());
+					Assert.Same(platform, handler.PlatformView);
+				}
+				else
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				Assert.Equal(imageInsets, platform.ImageEdgeInsets);
+				Assert.Equal(titleInsets, platform.TitleEdgeInsets);
+#pragma warning restore CA1416, CA1422
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ConfiguredImagePreservesNativeDefaultsWithoutExplicitTextAlignment(bool explicitContentLayout)

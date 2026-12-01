@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Handlers
 		(NSDirectionalRectEdge Placement, nfloat Spacing)? _defaultConfiguredImageLayout;
 		(nfloat Leading, nfloat Trailing)? _defaultConfiguredHorizontalInsets;
 		(nfloat Top, nfloat Bottom)? _defaultConfiguredVerticalInsets;
+		(UIEdgeInsets Image, UIEdgeInsets Title, UIEdgeInsets AppliedImage, UIEdgeInsets AppliedTitle)? _legacyAlignmentInsets;
 
 		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
 		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
@@ -56,12 +57,33 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(UIButton platformView)
 		{
 			_proxy.Disconnect(platformView);
+			RestoreLegacyAlignmentInsets(platformView);
 			UpdateHorizontalTextAlignment(platformView, null);
 			UpdateVerticalTextAlignment(platformView, null);
 			UpdateConfiguredImageLayout(platformView, null);
 			UpdateConfiguredContentInsets(platformView, null);
 
 			base.DisconnectHandler(platformView);
+		}
+
+		internal void RecordLegacyAlignmentInsets(UIEdgeInsets image, UIEdgeInsets title,
+			UIEdgeInsets appliedImage, UIEdgeInsets appliedTitle) =>
+			_legacyAlignmentInsets = (image, title, appliedImage, appliedTitle);
+
+		internal void ForgetLegacyAlignmentInsets() => _legacyAlignmentInsets = null;
+
+		internal void RestoreLegacyAlignmentInsets(UIButton platformView)
+		{
+			if (_legacyAlignmentInsets is not { } insets)
+				return;
+
+			_legacyAlignmentInsets = null;
+#pragma warning disable CA1416, CA1422
+			if (platformView.ImageEdgeInsets == insets.AppliedImage)
+				platformView.ImageEdgeInsets = insets.Image;
+			if (platformView.TitleEdgeInsets == insets.AppliedTitle)
+				platformView.TitleEdgeInsets = insets.Title;
+#pragma warning restore CA1416, CA1422
 		}
 
 		internal void UpdateConfiguredImageLayout(UIButton platformView,

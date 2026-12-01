@@ -79,6 +79,10 @@ namespace Microsoft.Maui.Controls
 			if (handler is not ButtonHandler buttonHandler)
 				return;
 
+#if IOS || MACCATALYST
+			if (horizontal && ((IElementHandler)buttonHandler).PlatformView is UIKit.UIButton platformView)
+				buttonHandler.RestoreLegacyAlignmentInsets(platformView);
+#endif
 			if (horizontal && buttonHandler.OwnsHorizontalTextAlignment)
 				buttonHandler.UpdateHorizontalTextAlignment(null);
 			else if (!horizontal && buttonHandler.OwnsVerticalTextAlignment)

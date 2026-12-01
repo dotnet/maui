@@ -226,6 +226,7 @@ namespace Microsoft.Maui.Controls
 
 			if (platformButton.Configuration is not null)
 			{
+				(button.Handler as ButtonHandler)?.RestoreLegacyAlignmentInsets(platformButton);
 				if (button.Handler is ButtonHandler handler && !_mappingPaddingDuringArrange)
 				{
 					var requested = GetConfiguredContentInsets(platformButton);
@@ -343,6 +344,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 #pragma warning disable CA1416, CA1422
+			var alignmentHandler = button.Handler as ButtonHandler;
 			if (platformButton.ImageEdgeInsets != imageInsets ||
 				platformButton.TitleEdgeInsets != titleInsets)
 			{
@@ -361,9 +363,16 @@ namespace Microsoft.Maui.Controls
 			if (image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle) &&
 				(button.IsSetExplicitly(HorizontalTextAlignmentProperty) || button.IsSetExplicitly(VerticalTextAlignmentProperty)))
 			{
+				var unalignedImageInsets = imageInsets;
+				var unalignedTitleInsets = titleInsets;
 				AlignImageAndTitle(platformButton, button, size, ref imageInsets, ref titleInsets);
+				alignmentHandler?.RecordLegacyAlignmentInsets(unalignedImageInsets, unalignedTitleInsets, imageInsets, titleInsets);
 				platformButton.ImageEdgeInsets = imageInsets;
 				platformButton.TitleEdgeInsets = titleInsets;
+			}
+			else
+			{
+				alignmentHandler?.ForgetLegacyAlignmentInsets();
 			}
 #pragma warning restore CA1416, CA1422
 		}
