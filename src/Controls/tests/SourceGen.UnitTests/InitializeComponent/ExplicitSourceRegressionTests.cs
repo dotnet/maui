@@ -257,6 +257,22 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Fact]
+	public void PropertyElementReferenceDoesNotCopyBackReadOnlyStruct()
+	{
+		var generated = Generate("""
+<Label>
+	<Label.Text>
+		<Binding Path="Position.X">
+			<Binding.Source><x:Reference Name="page" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""");
+		Assert.Contains("TypedBinding<global::Test.TestPage, double>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(".Position =", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
 		var generated = Generate("""
@@ -511,6 +527,7 @@ public sealed partial class TestPage : ContentPage, IHasCaption
 {
 	public TestPage() => InitializeComponent();
 	public string Text => "Page";
+	public Coordinates Position { get; }
 	public SealedSettings? Child => null;
 	public Settings PolymorphicChild => HiddenSettings.Instance;
 	public SealedItems Items { get; } = new();
@@ -568,6 +585,11 @@ public class ObjectKeys : ObjectKeysBase
 
 public sealed class SealedObjectKeys : ObjectKeysBase
 {
+}
+
+public struct Coordinates
+{
+	public double X { get; set; }
 }
 
 public class BasePanel : ContentView

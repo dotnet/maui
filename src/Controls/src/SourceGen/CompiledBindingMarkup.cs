@@ -287,6 +287,7 @@ internal struct CompiledBindingMarkup
 		var path = _path.Trim('.', ' ');
 		var parts = path.Split(['.'], StringSplitOptions.RemoveEmptyEntries);
 		var bindingPathParts = new List<IPathPart>();
+		bool hasReadOnlyStructIntermediate = false;
 
 		var previousPartType = sourceType;
 		var previousPartIsNullable = sourceType.IsTypeNullable(enabledNullable: true);
@@ -326,6 +327,7 @@ internal struct CompiledBindingMarkup
 
 			if (p.Length > 0)
 			{
+				hasReadOnlyStructIntermediate |= previousPartType.IsValueType && setterOptions is { IsWritable: false };
 				if (!CanUseInferredReceiver(previousPartType, bindingPathParts))
 					return false;
 
@@ -386,6 +388,7 @@ internal struct CompiledBindingMarkup
 
 			if (indexArg != null)
 			{
+				hasReadOnlyStructIntermediate |= previousPartType.IsValueType && setterOptions is { IsWritable: false };
 				if (!CanUseInferredReceiver(previousPartType, bindingPathParts))
 					return false;
 
@@ -578,7 +581,7 @@ internal struct CompiledBindingMarkup
 						previousPartIsNullable = previousPartType.CanBeNullAtRuntime();
 
 						setterOptions = new SetterOptions(
-							IsWritable: indexer.SetMethod != null && indexer.SetMethod.IsPublic() && !indexer.SetMethod.IsStatic,
+							IsWritable: indexer.SetMethod != null && indexer.SetMethod.IsPublic() && !indexer.SetMethod.IsInitOnly && !indexer.SetMethod.IsStatic,
 							AcceptsNullValue: previousPartType.IsTypeNullable(enabledNullable: true));
 					}
 					else
@@ -590,6 +593,10 @@ internal struct CompiledBindingMarkup
 				}
 			}
 		}
+
+		// A setter would have to copy the modified struct back through a read-only accessor.
+		if (hasReadOnlyStructIntermediate && setterOptions is { } options)
+			setterOptions = options with { IsWritable = false };
 
 		if (bindingPathParts.Count == 0)
 		{
