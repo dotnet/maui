@@ -1187,6 +1187,61 @@ namespace Microsoft.Maui.DeviceTests
 			return cellContent.ToPlatform().GetParentOfType<ItemContentControl>().GetBoundingBox();
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2CancelsQueuedFocusWithoutCrashing(bool disconnectHandler)
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item", HeightRequest = 40 }),
+				ItemsSource = new[] { "First", "Second" }
+			};
+			var button = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { button, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var collectionViewHandler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+				var mauiItemsView = Assert.IsType<MauiItemsView>(collectionViewHandler.PlatformView);
+				await AssertEventually(() =>
+					mauiItemsView.IsLoaded && mauiItemsView.IsTabStop &&
+					mauiItemsView.ItemsRepeaterControl is UI.Xaml.Controls.ItemsRepeater realizedRepeater &&
+					realizedRepeater.TryGetElement(0) is UI.Xaml.Controls.ItemContainer { IsLoaded: true });
+
+				var repeater = Assert.IsType<UI.Xaml.Controls.ItemsRepeater>(mauiItemsView.ItemsRepeaterControl);
+				var container = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
+				var platformButton = button.ToPlatform();
+				Assert.True(platformButton.Focus(FocusState.Keyboard));
+				mauiItemsView.Focus(FocusState.Keyboard);
+				await AssertEventually(() =>
+					ReferenceEquals(container, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot)));
+
+				Assert.True(platformButton.Focus(FocusState.Keyboard));
+				// Invalidate the queued focus request before yielding to the dispatcher.
+				mauiItemsView.Focus(FocusState.Keyboard);
+				if (disconnectHandler)
+				{
+					((IElementHandler)collectionViewHandler).DisconnectHandler();
+				}
+				else
+				{
+					collectionView.ItemsSource = new[] { "Replacement" };
+				}
+
+				var drained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				Assert.True(mauiItemsView.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+					() => drained.TrySetResult(true)));
+				await drained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+				Assert.Same(platformButton, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot));
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView2 restores focus to CollectionView")]
 		public async Task CollectionView2RestoresFocusToCollectionView()
 		{
