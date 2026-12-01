@@ -68,8 +68,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
 				Assert.False(sidebar.Menu.FindItem(6).IsChecked);
 				pages[5].Title = "Renamed";
+				var unaffectedItem = sidebar.Menu.FindItem(5);
 				pages[1].IsEnabled = true;
 				pages[2].IsVisible = true;
+				Assert.Same(unaffectedItem, sidebar.Menu.FindItem(5));
 				Assert.Equal("Renamed", sidebar.Menu.FindItem(5).TitleFormatted.ToString());
 				Assert.True(sidebar.Menu.FindItem(1).IsEnabled);
 				Assert.True(sidebar.Menu.FindItem(2).IsVisible);

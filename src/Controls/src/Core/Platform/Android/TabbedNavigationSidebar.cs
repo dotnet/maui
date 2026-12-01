@@ -196,6 +196,11 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		_view?.Menu.FindItem(index)?.SetEnabled(enabled);
 	}
 
+	internal void UpdateVisible(int index, bool visible)
+	{
+		_view?.Menu.FindItem(index)?.SetVisible(visible);
+	}
+
 	internal void UpdateIcon(int index)
 	{
 		var source = _getSource();

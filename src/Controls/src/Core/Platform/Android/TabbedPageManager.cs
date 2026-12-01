@@ -317,10 +317,13 @@ public class TabbedPageManager
 		{
 			_tabbedViewManager.UpdateTabIcon(index);
 		}
-		else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName ||
-			e.PropertyName == VisualElement.IsVisibleProperty.PropertyName)
+		else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
 		{
-			_tabbedViewManager.RefreshSidebar();
+			_tabbedViewManager.UpdateSidebarTabEnabled(index, page.IsEnabled);
+		}
+		else if (e.PropertyName == VisualElement.IsVisibleProperty.PropertyName)
+		{
+			_tabbedViewManager.UpdateSidebarTabVisible(index, page.IsVisible);
 		}
 		else if (e.PropertyName == TabbedPage.BadgeTextProperty.PropertyName ||
 			e.PropertyName == TabbedPage.BadgeColorProperty.PropertyName ||

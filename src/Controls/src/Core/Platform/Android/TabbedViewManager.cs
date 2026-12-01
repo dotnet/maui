@@ -83,7 +83,8 @@ internal class TabbedViewManager
     bool _tabsVisible;
 
     internal bool IsSidebarVisible => _sidebar?.IsAttached == true;
-    internal void RefreshSidebar() => _sidebar?.Refresh();
+    internal void UpdateSidebarTabEnabled(int index, bool enabled) => _sidebar?.UpdateEnabled(index, enabled);
+    internal void UpdateSidebarTabVisible(int index, bool visible) => _sidebar?.UpdateVisible(index, visible);
 
     TabBarDisplayMode DisplayMode => Element?.Owner switch
     {
