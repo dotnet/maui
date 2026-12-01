@@ -556,6 +556,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CancelButtonOverlayFollowsIconSizeChangeDuringEditing()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var original = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
+					candidate => candidate.FindParent(view => view is UITextField) is null));
+				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
+				var transform = icon.Transform;
+				try
+				{
+					icon.Transform = CGAffineTransform.MakeScale(1.5f, 1.5f);
+					Assert.True(platform.HasStaleCancelButtonOverlay());
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					await DrainSearchBarMainQueue();
+					var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+					Assert.NotEqual(original.Handle, resized.Handle);
+					var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
+					var width = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Width);
+					var height = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Height);
+					Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
+					Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
+				}
+				finally
+				{
+					icon.Transform = transform;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task VisibleCancelButtonOverlayRendersUpdatedColor()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
