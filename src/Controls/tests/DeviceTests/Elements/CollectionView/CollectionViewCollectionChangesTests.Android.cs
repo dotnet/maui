@@ -753,6 +753,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupedChildRangeMoveUsesAbsoluteStartAndUnchangedCount()
+		{
+			var items = new RangeObservableCollection<string>("a", "b", "c", "d", "e", "f");
+			var view = CreateCollectionView(new[] { new ObservableCollection<string> { "prefix" }, items });
+			view.IsGrouped = true;
+			view.Header = new Label { Text = "Header" };
+
+			await WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				using var observer = new RecordingObserver(recyclerView, source, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						items.MoveRange(1, 3, 2);
+						Assert.Empty(observer.Events);
+						AssertItems(source, "prefix", "a", "b", "c", "d", "e", "f");
+					});
+					recyclerView.SetLayoutManager(manager);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal("change:3:4|prefix,a,d,e,b,c,f", Assert.Single(observer.Events));
+					Assert.Equal(8, adapter.ItemCount);
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recyclerView);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		static async Task DispatchBarrier(CollectionView view)
 		{
 			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
