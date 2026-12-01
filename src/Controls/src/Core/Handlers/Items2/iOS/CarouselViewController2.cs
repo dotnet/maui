@@ -384,6 +384,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 ||
 					(carousel.Position != previousPosition && carousel.CurrentItem is { } currentItem &&
+						resetSource.ItemCount > 0 &&
 						GetIndexForItem(currentItem).Row == carousel.Position))
 				{
 					_isUpdating = false;
@@ -400,7 +401,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// PositionChanged runs before the mapper and can redirect the replacement.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 ||
-					(carousel.CurrentItem is { } selectedItem && GetIndexForItem(selectedItem).Row > 0))
+					(resetSource.ItemCount > 0 && carousel.CurrentItem is { } selectedItem &&
+						GetIndexForItem(selectedItem).Row > 0))
 				{
 					_isUpdating = false;
 					return;

@@ -183,6 +183,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ClearingItemsSourceAllowsReentrantCurrentItemChange()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				bool restored = false;
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (!restored && e.CurrentItem is null)
+					{
+						restored = true;
+						carousel.CurrentItem = e.PreviousItem;
+					}
+				};
+
+				carousel.ItemsSource = null;
+				Assert.True(restored);
+				Assert.Equal(0, carousel.Position);
+				Assert.Equal(0, controller.ItemsSource.ItemCount);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, true, false, false)]
 		[InlineData(true, false, true, false, false)]
