@@ -789,7 +789,10 @@ internal class KnownMarkups
 			if (sourceNode is not ElementNode refNode)
 				return null;
 
-			if (refNode.XmlType.Name is not "ReferenceExtension" and not "Reference")
+			if (refNode.XmlType.Name is not "ReferenceExtension" and not "Reference"
+				|| !refNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var refType)
+				|| refType is null
+				|| !SymbolEqualityComparer.Default.Equals(refType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension")))
 				return null;
 
 			// Extract the Name from the x:Reference markup
