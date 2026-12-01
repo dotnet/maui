@@ -9,6 +9,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiXamlInflator | N/A | Controls how XAML files are processed. See [XAML Inflator](#mauixamlinflator) section below. |
 | MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` when no `MauiCss` items are present in the project, and `true` otherwise. |
 | MauiEnableIVisualAssemblyScanning | Microsoft.Maui.RuntimeFeature.IsIVisualAssemblyScanningEnabled | When enabled, MAUI will scan assemblies for types implementing `IVisual` and for `[assembly: Visual(...)]` attributes and register these types. |
+| MauiDependencyServiceAssemblyScanningEnabled | Microsoft.Maui.RuntimeFeature.IsDependencyServiceAssemblyScanningEnabled | When disabled, `DependencyService` does not lazily scan loaded assemblies for `[assembly: Dependency(...)]` attributes. Defaults to `false` for NativeAOT and `TrimMode=full`, and `true` otherwise. See [MauiDependencyServiceAssemblyScanningEnabled](#mauidependencyserviceassemblyscanningenabled). |
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
 | _MauiBindingInterceptorsSupport | Microsoft.Maui.RuntimeFeature.AreBindingInterceptorsSupported | When disabled, MAUI won't intercept any calls to `SetBinding` methods and try to compile them. Enabled by default. |
@@ -129,6 +130,20 @@ When this feature is disabled, CSS stylesheets cannot be parsed or applied to UI
 ## MauiEnableIVisualAssemblyScanning
 
 When this feature is not enabled, custom and third party `IVisual` types will not be automatically discovered and registered.
+
+## MauiDependencyServiceAssemblyScanningEnabled
+
+Outside an app built with `MauiAppBuilder`, the first `DependencyService.Get<T>()` or `DependencyService.Resolve<T>()` call can discover implementations from `[assembly: Dependency(typeof(MyService))]` attributes by scanning all loaded assemblies. Apps built with `UseMauiApp` mark `DependencyService` as initialized during startup and skip this scan, but the trimmer cannot prove that, so the reflection-based scan stays in the app.
+
+For NativeAOT (`PublishAot=true`) and full trimming (`TrimMode=full`), an unset `MauiDependencyServiceAssemblyScanningEnabled` resolves to `false` and the lazy scan is removed. If `DependencyService` is used before the app is built, `[assembly: Dependency]` attributes are then ignored. Register implementations explicitly instead, for example with `DependencyService.Register<IMyService, MyService>()`, `DependencyService.RegisterSingleton<IMyService>(instance)` or `DependencyService.Register(Assembly[])`, or use the app's `IServiceCollection`.
+
+To keep the scan in a trimmed or NativeAOT app, set the property in the app project:
+
+```xml
+<PropertyGroup>
+  <MauiDependencyServiceAssemblyScanningEnabled>true</MauiDependencyServiceAssemblyScanningEnabled>
+</PropertyGroup>
+```
 
 ## MauiShellSearchResultsRendererDisplayMemberNameSupported
 
