@@ -1012,7 +1012,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if MACCATALYST
 		sealed class LegacyContextTitleHandler : MenuFlyoutItemHandler
 		{
 			protected override UIMenuElement CreatePlatformElement()
@@ -1031,6 +1030,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+#if MACCATALYST
 		[Fact]
 		public async Task NativeContextMenuKeepsTitlesFromCustomHandlerInitialization()
 		{
@@ -1052,7 +1052,64 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new[] { "Created title", "Connected title" }, root.Children.Cast<UIAction>().Select(action => action.Title));
 			});
 		}
+#endif
 
+		[Theory]
+		[InlineData(false, "Default", "Default", "Updated title")]
+		[InlineData(true, "Create", "Created title", "Created title")]
+		[InlineData(true, "Connect", "Connected title", "Connected title")]
+		public async Task FirstProgrammaticOpeningRefreshesOnlyDefaultActionTitle(
+			bool customHandler, string text, string originalTitle, string expectedTitle)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder(handlers =>
+			{
+				if (customHandler)
+					handlers.AddHandler<MenuFlyoutItem, LegacyContextTitleHandler>();
+			});
+			var item = new MenuFlyoutItem { Text = text };
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { item });
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var target = handler.PlatformView;
+				var presenting = GetContextFlyoutPresentingController(target);
+				var itemHandler = item.ToHandler(handler.MauiContext);
+				var action = Assert.IsType<UIAction>(itemHandler.PlatformView);
+				Assert.Equal(originalTitle, action.Title);
+				item.Text = "Updated title";
+				Assert.Equal(originalTitle, action.Title);
+
+				try
+				{
+					FlyoutBase.ShowContextFlyout(label);
+					Assert.Same(action, item.Handler.PlatformView);
+					if (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+					{
+						var button = Assert.Single(target.Subviews.OfType<UIButton>());
+						var section = Assert.IsType<UIMenu>(Assert.Single(button.Menu.Children));
+						Assert.Equal(expectedTitle, Assert.IsType<UIAction>(Assert.Single(section.Children)).Title);
+					}
+					else
+					{
+						await AssertEventually(() => presenting.PresentedViewController is UINavigationController);
+						var navigation = Assert.IsAssignableFrom<UINavigationController>(presenting.PresentedViewController);
+						var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+						using var path = NSIndexPath.FromRowSection(0, 0);
+						using var cell = page.GetCell(page.TableView, path);
+						Assert.Equal(expectedTitle, Assert.IsType<UIListContentConfiguration>(cell.ContentConfiguration).Text);
+					}
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(target);
+				}
+			});
+		}
+
+#if MACCATALYST
 		[Fact]
 		public async Task ProgrammaticAppleMenuKeepsCreatedTitleWhenConvertingMenuBarItem()
 		{
