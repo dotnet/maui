@@ -70,15 +70,10 @@ namespace Microsoft.Maui
 				: AreBindingInterceptorsSupportedByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}")]
-		public static bool AreNamescopesSupported
-		{
-			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
+		public static bool AreNamescopesSupported =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
 				? isSupported
 				: SupportNamescopesByDefault;
-			//for testing purposes only
-			internal set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", value);
-
-		}
 
 		// https://github.com/dotnet/runtime/blob/8c7de742a77ed3919a3f3fe8c4475fce689f5e83/src/libraries/System.Private.CoreLib/src/System/Diagnostics/Tracing/EventSource.cs#L291-L295
 		[FeatureSwitchDefinition($"System.Diagnostics.Metrics.Meter.IsSupported")]
@@ -153,6 +148,7 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Whether large images shown by an <see cref="IImage"/> are decoded at the size they are displayed at (iOS and Mac Catalyst).
 		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}")]
 		internal static bool IsImageDownsamplingEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
 				? isEnabled

@@ -87,6 +87,18 @@ runtime configuration and `AppContext.SetSwitch` support (set the switch before
 handlers are created). The build property is accepted on all target frameworks,
 but Material 3 handler selection only affects Android.
 
+## Build-time values in NativeAOT and full-trim builds
+
+For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), MAUI passes
+feature switches to the trimmer with `Trim="true"` so it can remove disabled
+code paths. This includes `MauiCssEnabled`, `MauiNamescopesSupported`,
+`_MauiBindingInterceptorsSupport`, `EnableDiagnostics`, `EnableMauiDiagnostics`,
+`UseWindowsCollectionView2Handler`, `UseiOSShellHandler`,
+`MauiAndroidSystemBarsUseMauiChrome`, and `MauiImageDownsamplingEnabled`.
+CSS defaults to disabled when no `MauiCss` items are present, and enabled otherwise.
+Set the MSBuild property before publishing; changing the AppContext switch cannot
+restore trimmed code.
+
 ## Runtime settings
 
 The following runtime settings accept values other than `true` or `false`.
