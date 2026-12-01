@@ -184,6 +184,13 @@ namespace Microsoft.Maui.Platform
 					"Picker.IsClearButtonVisible requires the ComboBox template's ContentPresenter to be a child of a Panel.");
 			}
 
+			// RelativePanel constraints can reference the presenter itself from sibling elements.
+			if (parent is RelativePanel)
+			{
+				throw new NotSupportedException(
+					"Picker.IsClearButtonVisible does not support a ComboBox template with the ContentPresenter directly inside a RelativePanel.");
+			}
+
 			if (GetTemplateChild("PopupBorder") is not Border popupBorder)
 			{
 				throw new NotSupportedException(

@@ -657,6 +657,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task WindowsClearButtonsRejectRelativePanelWithoutChangingTemplate()
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
+				await AssertEventually(() => native.IsLoaded);
+				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load("""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					                 TargetType="ComboBox">
+					    <RelativePanel>
+					        <ContentPresenter x:Name="ContentPresenter" Width="48"
+					                          RelativePanel.AlignRightWithPanel="True" />
+					        <Border RelativePanel.AlignLeftWith="ContentPresenter" />
+					        <Popup x:Name="Popup">
+					            <Border x:Name="PopupBorder">
+					                <ScrollViewer x:Name="ScrollViewer">
+					                    <ItemsPresenter />
+					                </ScrollViewer>
+					            </Border>
+					        </Popup>
+					    </RelativePanel>
+					</ControlTemplate>
+					""");
+				native.ApplyTemplate();
+				var presenter = native.GetDescendantByName<ContentPresenter>("ContentPresenter");
+				var panel = Assert.IsType<RelativePanel>(VisualTreeHelper.GetParent(presenter));
+				var sibling = panel.Children[1];
+				var popup = Assert.IsType<UI.Xaml.Controls.Primitives.Popup>(panel.Children[2]);
+				var border = Assert.IsType<UI.Xaml.Controls.Border>(popup.Child);
+				var popupContent = border.Child;
+
+				var error = Assert.Throws<NotSupportedException>(() => { picker.IsClearButtonVisible = true; });
+				Assert.Contains(nameof(RelativePanel), error.Message);
+				Assert.Same(presenter, panel.Children[0]);
+				Assert.Same(sibling, panel.Children[1]);
+				Assert.True(RelativePanel.GetAlignRightWithPanel(presenter));
+				Assert.Same(popupContent, border.Child);
+				Assert.Null(native.ClearButton);
+				Assert.Null(native.PopupClearButton);
+			});
+		}
+
+		[Fact]
 		public async Task WindowsClearButtonsAreRecreatedWhenTemplateChanges()
 		{
 			var picker = new Picker
