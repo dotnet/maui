@@ -363,6 +363,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task IndexlessAddKeepsItemsInViewScrollBehavior()
+		{
+			var initialItems = Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray();
+			var items = new IndexlessAddEnumerable(initialItems);
+			var view = CreateCollectionView(items);
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			view.AnchorMode = ScrollAnchorMode.None;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recyclerView = handler.PlatformView;
+				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				view.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				Layout(recyclerView);
+				Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+
+				var source = adapter.ItemsSource;
+				using var observer = new RecordingObserver(recyclerView, source, 1, recordItems: false);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Assert.False(recyclerView.IsComputingLayout);
+					items.Add("tail");
+					Assert.Equal(new[] { "insert:100:1|count=101" }, observer.Events);
+					Assert.Equal("tail", source.GetItem(100));
+					Layout(recyclerView);
+					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData("add")]
 		[InlineData("remove")]
@@ -1013,6 +1050,22 @@ namespace Microsoft.Maui.DeviceTests
 			public void Move(int from, int to) => _items.Move(from, to);
 			public void Add(string item) => _items.Add(item);
 			public void Clear() => _items.Clear();
+			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+		}
+
+		sealed class IndexlessAddEnumerable(IEnumerable<string> items) : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly List<string> _items = new(items);
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Add(string item)
+			{
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}

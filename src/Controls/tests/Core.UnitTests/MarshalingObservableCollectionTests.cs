@@ -301,7 +301,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
 			var source = new RangeCollection { 0, 1, 2 };
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var collection = new MarshalingObservableCollection(source, dispatcher, recoverIndexlessReplace: true);
 			var changed = Enumerable.Range(7, count).ToArray();
 			if (unchangedLeadingItem)
 				changed[0] = 1;
@@ -340,7 +340,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
 			var source = new RangeCollection { 0, 1, 2 };
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: preserve);
+			var collection = new MarshalingObservableCollection(source, dispatcher, recoverIndexlessAdd: preserve);
 			var events = new List<(NotifyCollectionChangedAction Action, int Index)>();
 			collection.CollectionChanged += (_, args) => events.Add((args.Action, args.NewStartingIndex));
 			var added = ambiguous ? new[] { 3 } : new[] { 3, 7 };
@@ -363,7 +363,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
 			var source = new RangeCollection { 0, 1, 1, 2 };
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var collection = new MarshalingObservableCollection(source, dispatcher, recoverIndexlessReplace: true);
 			var events = new List<(NotifyCollectionChangedEventArgs Args, int[] Snapshot)>();
 			collection.CollectionChanged += (_, args) => events.Add((args, collection.Cast<int>().ToArray()));
 
@@ -391,7 +391,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			source.InsertRange(0, Enumerable.Repeat(1, size * 2).Append(2).ToArray());
 			var added = Enumerable.Repeat(1, size).Append(2).ToArray();
 			var payload = new CountingPayload(added);
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var collection = new MarshalingObservableCollection(source, dispatcher, recoverIndexlessAdd: true, recoverIndexlessReplace: true);
 			var events = new List<NotifyCollectionChangedEventArgs>();
 			collection.CollectionChanged += (_, args) => events.Add(args);
 
@@ -419,7 +419,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			replacement[size] = 3;
 			var oldPayload = new CountingPayload(previous);
 			var newPayload = new CountingPayload(replacement);
-			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var collection = new MarshalingObservableCollection(source, dispatcher, recoverIndexlessAdd: true, recoverIndexlessReplace: true);
 			var events = new List<NotifyCollectionChangedEventArgs>();
 			collection.CollectionChanged += (_, args) => events.Add(args);
 

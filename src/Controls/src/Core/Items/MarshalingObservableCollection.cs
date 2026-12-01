@@ -23,7 +23,8 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly IEnumerable _internalCollection;
 		readonly IDispatcher _dispatcher;
-		readonly bool _preserveIndexlessCarouselChanges;
+		readonly bool _recoverIndexlessAdd;
+		readonly bool _recoverIndexlessReplace;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
 		bool _disposed;
@@ -34,14 +35,15 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher, bool preserveIndexlessCarouselChanges = false)
+		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
 		{
 			if (!(list is INotifyCollectionChanged incc))
 				throw new ArgumentException($"{nameof(list)} must implement {nameof(INotifyCollectionChanged)}");
 
 			_internalCollection = list;
 			_dispatcher = dispatcher;
-			_preserveIndexlessCarouselChanges = preserveIndexlessCarouselChanges;
+			_recoverIndexlessAdd = recoverIndexlessAdd;
+			_recoverIndexlessReplace = recoverIndexlessReplace;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
 
@@ -89,9 +91,14 @@ namespace Microsoft.Maui.Controls
 						items.Add(item);
 				}
 
-				// CarouselView uses Replace to preserve its position and Add to preserve its current item.
-				var originalChange = _preserveIndexlessCarouselChanges &&
-					args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace ? args : null;
+				// Android's scroll handling distinguishes insertions from resets, and CarouselView
+				// also distinguishes replacements.
+				var originalChange = args.Action switch
+				{
+					NotifyCollectionChangedAction.Add when _recoverIndexlessAdd => args,
+					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace => args,
+					_ => null,
+				};
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
 			}
 
