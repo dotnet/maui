@@ -55,6 +55,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SelectedTabInitialNavigationFinishesThroughResumeOverride()
+		{
+			SetupBuilder();
+
+			var navigation = new NavigationPage(new ContentPage());
+			var tabs = new TabbedPage { Children = { navigation, new ContentPage() } };
+			var navigationPendingOnResume = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			navigation.HandlerChanging += (_, args) =>
+			{
+				if (args.NewHandler is NavigationViewHandler handler)
+					handler.StackNavigationManager = new ResumeTrackingNavigationManager(handler.MauiContext, navigation, navigationPendingOnResume);
+			};
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async _ =>
+			{
+				Assert.Same(navigation, tabs.CurrentPage);
+				var pending = await navigationPendingOnResume.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.True(pending is not null, "Initial navigation already completed before the selected tab's resume override.");
+				await pending.WaitAsync(TimeSpan.FromSeconds(10));
+			});
+		}
+
+		sealed class ResumeTrackingNavigationManager(
+			IMauiContext context, NavigationPage navigation, TaskCompletionSource<Task> navigationPendingOnResume)
+			: StackNavigationManager(context)
+		{
+			protected override void OnNavigationViewFragmentResumed(
+				AndroidX.Fragment.App.FragmentManager fm, NavigationViewFragment fragment)
+			{
+				var pending = navigation.CurrentNavigationTask is { IsCompleted: false } task ? task : null;
+				base.OnNavigationViewFragmentResumed(fm, fragment);
+				navigationPendingOnResume.TrySetResult(pending);
+			}
+		}
+
 		// We only want to fire BackButtonVisible Toolbar events if the user
 		// is changing the default behavior of the BackButtonVisibility
 		// this way the platform animations are allowed to just happen naturally

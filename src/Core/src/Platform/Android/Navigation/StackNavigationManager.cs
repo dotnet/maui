@@ -791,10 +791,11 @@ namespace Microsoft.Maui.Platform
 			{
 				base.OnFragmentStarted(fm, f);
 
-				// ViewPager2 keeps attached inactive tabs STARTED, not RESUMED.
+				// Inactive tabs can stay STARTED. Let the selected tab finish through the resume override.
 				if (f is NavigationViewFragment &&
 					_stackNavigationManager is { IsInitialNavigation: true, OnResumeRequestedArgs: null } manager &&
-					manager.VirtualView?.Parent is ITabbedView &&
+					manager.VirtualView is { Parent: ITabbedNavigationHost { SelectedTab: { } selectedTab } } tab &&
+					!ReferenceEquals(tab, selectedTab) &&
 					ReferenceEquals(f, fm.PrimaryNavigationFragment))
 				{
 					manager.NavigationFinished(manager.NavigationView);
