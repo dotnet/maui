@@ -25,6 +25,20 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 			Assert.Equal(expected, field.Text);
 		});
 
+	[Fact]
+	public Task PromptClampsToDisplayedTextInsteadOfMaximumLength() =>
+		WithPrompt(new PromptTextSelection(6, int.MaxValue), field =>
+		{
+			Assert.Equal("Report.pdf", field.Text);
+			var range = field.SelectedTextRange;
+			Assert.NotNull(range);
+			Assert.Equal(6, (int)field.GetOffsetFromPosition(field.BeginningOfDocument, range.Start));
+			Assert.Equal(field.Text.Length, (int)field.GetOffsetFromPosition(field.BeginningOfDocument, range.End));
+
+			field.InsertText("X");
+			Assert.Equal("ReportX", field.Text);
+		}, maxLength: 7);
+
 #if IOS
 	[Fact]
 	public Task PromptDoesNotReselectEditedTextOnRefocus() =>
@@ -43,14 +57,14 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 		});
 #endif
 
-	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit)
+	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit, int maxLength = -1)
 	{
 		var page = new ContentPage();
 		return CreateHandlerAndAddToWindow(page, async () =>
 		{
 			using var observer = new PromptActionObserver(page);
 			var window = ((IPlatformViewHandler)page.Handler).PlatformView.Window;
-			var result = page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, -1, null, "Report.pdf", selection);
+			var result = page.DisplayPromptAsync("Rename", "File name:", "Save", "Cancel", null, maxLength, null, "Report.pdf", selection);
 
 			UIAlertController alert = null;
 			try
