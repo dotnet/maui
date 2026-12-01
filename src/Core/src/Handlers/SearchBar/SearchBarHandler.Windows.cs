@@ -1,6 +1,8 @@
 #nullable enable
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -12,10 +14,7 @@ namespace Microsoft.Maui.Handlers
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
-		sealed class DeleteButtonState(bool enabled)
-		{
-			public bool Enabled { get; } = enabled;
-		}
+		sealed record DeleteButtonState(object LocalValue, Binding? Binding);
 
 		protected override AutoSuggestBox CreatePlatformView() => new AutoSuggestBox
 		{
@@ -161,11 +160,20 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-			if (!s_deleteButtonStates.TryGetValue(platformView, out _))
-				s_deleteButtonStates.Add(platformView, new(wasEnabled));
 			var showCancelButton = searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.Text);
 			if (showCancelButton != wasEnabled)
+			{
+				if (!s_deleteButtonStates.TryGetValue(platformView, out _))
+				{
+					var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+					var binding = platformView.GetBindingExpression(property)?.ParentBinding;
+					s_deleteButtonStates.Add(platformView, new(platformView.ReadLocalValue(property), binding));
+					if (binding is not null)
+						platformView.ClearValue(property);
+				}
+
 				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+			}
 			else if (!showCancelButton)
 				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 		}
@@ -176,8 +184,13 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			s_deleteButtonStates.Remove(platformView);
-			if (MauiTextBox.GetIsDeleteButtonEnabled(platformView) != state.Enabled)
-				MauiTextBox.SetIsDeleteButtonEnabled(platformView, state.Enabled);
+			var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+			if (state.Binding is not null)
+				platformView.SetBinding(property, state.Binding);
+			else if (state.LocalValue is bool enabled)
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
+			else
+				platformView.ClearValue(property);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)
