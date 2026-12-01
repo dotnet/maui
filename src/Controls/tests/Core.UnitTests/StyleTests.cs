@@ -1296,6 +1296,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingClassBaseWithTriggerKeepsLaterClassTriggerWinning(bool lazyReplacement)
+		{
+			var accent = new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" };
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Triggers = { CreateColorTrigger(Colors.Red) }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary { { "base", new Style(typeof(Label)) }, accent, warning }
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			var replacement = new Style(typeof(Label));
+			if (lazyReplacement)
+			{
+				replacement.LazyInitialization = static (style, target) =>
+				{
+					if (target is not Label)
+						return false;
+					if (style is not null)
+						AddReplacementTrigger(style);
+					return true;
+				};
+			}
+			else
+			{
+				AddReplacementTrigger(replacement);
+			}
+
+			parent.Resources["base"] = replacement;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			static void AddReplacementTrigger(Style style)
+			{
+				var trigger = CreateColorTrigger(Colors.Blue);
+				trigger.Setters.Add(new Setter { Property = Label.FontSizeProperty, Value = 30d });
+				style.Triggers.Add(trigger);
+			}
+
+			static Trigger CreateColorTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
 		[Fact]
 		public void ReplacingClassBaseWithSelectedClassPreservesItsSetterPrecedence()
 		{
