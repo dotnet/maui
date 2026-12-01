@@ -116,4 +116,70 @@ public class Maui39985Tests
 		});
 	}
 
+	[Fact]
+	public void RemovingXNameFromKeyedBrush_PatchesEagerAndLazyRegistrations()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(RemovingXNameFromKeyedBrush_PatchesEagerAndLazyRegistrations),
+			"Test39985.Styles", DictionarySource);
+		var generation = harness.GenerateDocuments(Array.ConvertAll(new[] { "Red", "Blue", "Green" }, color =>
+			(IReadOnlyDictionary<string, XamlHotReloadDocument>)new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39985.Styles">
+					    <SolidColorBrush x:Key="Accent" Color="{{color}}"{{(color == "Red" ? " x:Name=\"NamedBrush\"" : "")}} />
+					</ResourceDictionary>
+					""", LazyRD: true),
+			}));
+
+		var initialize = Assert.IsType<string>(generation[0].InitializeComponentSource);
+		var registration = System.Text.RegularExpressions.Regex.Match(initialize,
+			@"XamlComponentRegistry\.Register\(this, ""([^""]+)"", solidColorBrush\)");
+		Assert.True(registration.Success);
+		var id = registration.Groups[1].Value;
+		Assert.Contains($"XamlComponentRegistry.TryGet(this, \"{id}\", out var __nameTarget_unregister_", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		for (var i = 1; i < 3; i++)
+		{
+			var update = Assert.IsType<string>(generation[i].UpdateComponentSource);
+			Assert.Contains($"XamlComponentRegistry.TryGet(this, \"{id}\", out var __uc_", update, StringComparison.Ordinal);
+			Assert.Contains($"XamlComponentRegistry.GetTemplateComponents(this, \"{id}\")", update, StringComparison.Ordinal);
+		}
+	}
+
+	[MetadataUpdateFact]
+	public void StyleLazinessChanges_UpdateInstancesCreatedInBothModes()
+	{
+		static string Xaml(bool canCascade, bool hasClass) => $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    x:Class="Test39985.Styles">
+			    <Style x:Key="Chosen" TargetType="Label" CanCascade="{{canCascade}}"{{(hasClass ? " Class=\"Warning\"" : "")}} />
+			</ResourceDictionary>
+			""";
+
+		using var harness = new XamlHotReloadTestHarness(nameof(StyleLazinessChanges_UpdateInstancesCreatedInBothModes),
+			"Test39985.Styles", DictionarySource);
+		var generation = harness.GenerateDocuments(Array.ConvertAll(
+			new[] { Xaml(false, false), Xaml(true, true), Xaml(false, true) },
+			xaml => (IReadOnlyDictionary<string, XamlHotReloadDocument>)new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new(xaml, LazyRD: true),
+			}));
+
+		harness.RunLive(generation, live =>
+		{
+			var lazy = Assert.IsType<Style>(live.GetInstance<MauiResourceDictionary>()["Chosen"]);
+			Assert.False(lazy.CanCascade);
+
+			live.ApplyUpdate<MauiResourceDictionary>(1);
+			Assert.True(lazy.CanCascade);
+			var eager = Assert.IsType<Style>(live.CreateInstance<MauiResourceDictionary>()["Chosen"]);
+			Assert.True(eager.CanCascade);
+
+			live.ApplyUpdate<MauiResourceDictionary>(2);
+			Assert.False(lazy.CanCascade);
+			Assert.False(eager.CanCascade);
+		});
+	}
 }
