@@ -221,9 +221,9 @@ static class GeneratedBindablePropertyDeclarations
 
 		return target switch
 		{
-			INamedTypeSymbol host when contract.IsAttached => CreateStub(host, attribute, contract, reporter),
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor when contract.IsAttached => CreateStub(constructor.ContainingType, attribute, contract, reporter),
-			IPropertySymbol property when !contract.IsAttached => CreateStub(property.ContainingType, attribute, contract, reporter, property),
+			INamedTypeSymbol host when contract.IsAttached => CreateStub(host, attribute, contract, reporter, semanticModel.Compilation),
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor when contract.IsAttached => CreateStub(constructor.ContainingType, attribute, contract, reporter, semanticModel.Compilation),
+			IPropertySymbol property when !contract.IsAttached => CreateStub(property.ContainingType, attribute, contract, reporter, semanticModel.Compilation, property),
 			_ => null,
 		};
 	}
@@ -285,7 +285,7 @@ static class GeneratedBindablePropertyDeclarations
 		return false;
 	}
 
-	static string? CreateStub(INamedTypeSymbol host, AttributeData attribute, GeneratedBindablePropertyContract contract, ContractProblemReporter reporter, IPropertySymbol? decoratedProperty = null)
+	static string? CreateStub(INamedTypeSymbol host, AttributeData attribute, GeneratedBindablePropertyContract contract, ContractProblemReporter reporter, Compilation compilation, IPropertySymbol? decoratedProperty = null)
 	{
 		var name = contract.GetName(attribute, decoratedProperty);
 		if (name is null)
@@ -295,29 +295,47 @@ static class GeneratedBindablePropertyDeclarations
 
 		var fieldName = GeneratedBindablePropertyContract.Format(contract.FieldNameFormat, name);
 		var fieldAccessibility = contract.GetAccessibility(attribute, contract.FieldAccessibilityNamedArgument, reporter);
-		if (fieldName is { } field && fieldAccessibility is not null && !HasMember(host, field.ValueText))
+		if (fieldName is { } field && fieldAccessibility is not null && host.GetMembers(field.ValueText).Length == 0)
 			members.Add($"{fieldAccessibility} static readonly global::Microsoft.Maui.Controls.BindableProperty {field.Text} = default!;");
 
 		if (contract.IsAttached && contract.GetValueType(attribute) is ITypeSymbol valueType)
 		{
 			var type = valueType.ToFQDisplayString();
+			var bindableType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
 
 			var getterName = GeneratedBindablePropertyContract.Format(contract.GetterNameFormat, name);
 			var getterAccessibility = contract.GetAccessibility(attribute, contract.GetterAccessibilityNamedArgument, reporter);
-			if (getterName is { } getter && getterAccessibility is not null && !HasMember(host, getter.ValueText))
+			if (getterName is { } getter && getterAccessibility is not null && !HasAccessorConflict(host, getter.ValueText, bindableType))
 				members.Add($"{getterAccessibility} static {type} {getter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable) => default!;");
 
 			var setterName = GeneratedBindablePropertyContract.Format(contract.SetterNameFormat, name);
 			var setterAccessibility = contract.GetAccessibility(attribute, contract.SetterAccessibilityNamedArgument, reporter);
-			if (!contract.GetIsReadOnly(attribute) && setterName is { } setter && setterAccessibility is not null && !HasMember(host, setter.ValueText))
+			if (!contract.GetIsReadOnly(attribute) && setterName is { } setter && setterAccessibility is not null && !HasAccessorConflict(host, setter.ValueText, bindableType, valueType))
 				members.Add($"{setterAccessibility} static void {setter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable, {type} value) {{ }}");
 		}
 
 		return members.Count == 0 ? null : WrapInHost(host, members);
 	}
 
-	// A member declared in source, even the library's own hand-written partial, must not be declared twice.
-	static bool HasMember(INamedTypeSymbol host, string name) => host.GetMembers(name).Length > 0;
+	static bool HasAccessorConflict(INamedTypeSymbol host, string name, ITypeSymbol? bindableType, ITypeSymbol? valueType = null)
+	{
+		foreach (var member in host.GetMembers(name))
+		{
+			// Non-method members cannot share the name; methods may overload the generated signature.
+			if (member is not IMethodSymbol method)
+				return true;
+
+			if (method.Arity == 0 && method.Parameters.Length == (valueType is null ? 1 : 2)
+				&& HasParameterType(method.Parameters[0], bindableType)
+				&& (valueType is null || HasParameterType(method.Parameters[1], valueType)))
+				return true;
+		}
+
+		return false;
+	}
+
+	static bool HasParameterType(IParameterSymbol parameter, ITypeSymbol? type)
+		=> parameter.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(parameter.Type, type);
 
 	static string GetNamespaceName(INamespaceSymbol namespaceSymbol)
 	{
