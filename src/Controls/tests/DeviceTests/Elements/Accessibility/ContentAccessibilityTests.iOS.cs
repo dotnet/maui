@@ -23,7 +23,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
-	public async Task OnlyAccessibleTapChangesContentAccessibilityRole()
+	public async Task AccessibleGesturesChangeContentAccessibilityRole()
 	{
 		var border = new Border { Content = new Button { Text = "Child action" } };
 		SemanticProperties.SetDescription(border, "Actions");
@@ -47,6 +47,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			tap.NumberOfTapsRequired = 1;
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			border.GestureRecognizers.Remove(tap);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			var longPress = new LongPressGestureRecognizer();
+			border.GestureRecognizers.Add(longPress);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			border.GestureRecognizers.Remove(longPress);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 		});
 	}

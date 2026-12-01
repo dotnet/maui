@@ -7,7 +7,7 @@ namespace Microsoft.Maui.Platform
 {
 	internal interface IContentViewAccessibility
 	{
-		bool HasAccessibleTap { get; }
+		bool HasAccessibleGesture { get; }
 		bool? IsInAccessibleTree { get; }
 	}
 
@@ -220,7 +220,7 @@ namespace Microsoft.Maui.Platform
 
 			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
 			bool groupChildren = explicitRole != true && !semantics.IsHeading
-				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleTap != true
+				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
 				&& view.PresentedContent is not null && HasAccessibleSubview(platformView, 0);
 
 			platformView.AccessibilityLabel = semantics.Description;

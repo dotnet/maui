@@ -5,7 +5,8 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class VisualElement : IContentViewAccessibility
 	{
-		bool IContentViewAccessibility.HasAccessibleTap => this is View view && view.HasAccessibleTapGesture();
+		bool IContentViewAccessibility.HasAccessibleGesture =>
+			this is View view && (view.HasAccessibleTapGesture() || view.HasAccessibleLongPressGesture());
 		bool? IContentViewAccessibility.IsInAccessibleTree => AutomationProperties.GetIsInAccessibleTree(this);
 	}
 }
