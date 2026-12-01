@@ -43,6 +43,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(UIButton platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			_proxy.Disconnect(platformView);
 
 			base.DisconnectHandler(platformView);
@@ -198,7 +201,8 @@ namespace Microsoft.Maui.Handlers
 			void OnButtonTouchUpInside(object? sender, EventArgs e)
 			{
 				VirtualView?.Released();
-				VirtualView?.Clicked();
+				if (VirtualView is { Menu: null } button)
+					button.Clicked();
 			}
 
 			void OnButtonTouchUpOutside(object? sender, EventArgs e)

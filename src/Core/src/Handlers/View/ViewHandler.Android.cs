@@ -175,7 +175,8 @@ namespace Microsoft.Maui.Handlers
 			// the use of our MauiAccessibilityDelegateCompat
 			if (!string.IsNullOrWhiteSpace(hint) ||
 				!string.IsNullOrWhiteSpace(desc) ||
-				!string.IsNullOrWhiteSpace(view.AutomationId))
+				!string.IsNullOrWhiteSpace(view.AutomationId) ||
+				view is IButton { Menu: not null })
 			{
 				if (accessibilityDelegate == null)
 				{
