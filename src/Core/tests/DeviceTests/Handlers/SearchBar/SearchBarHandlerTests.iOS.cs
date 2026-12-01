@@ -364,6 +364,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReusedUnfocusedHandlerKeepsTheCancelButtonHidden()
+		{
+			var original = new SearchBarVisibilityStub { Text = "original", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+
+			await AttachAndRun(original, handler =>
+			{
+				var platformView = handler.PlatformView;
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.False(editor.IsFirstResponder);
+				Assert.False(original.IsFocused);
+				Assert.False(platformView.ShowsCancelButton);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(platformView, handler.PlatformView);
+				Assert.Same(editor, handler.QueryEditor);
+				Assert.Equal("replacement", editor.Text);
+				Assert.False(editor.IsFirstResponder);
+				Assert.False(original.IsFocused);
+				Assert.False(replacement.IsFocused);
+				Assert.False(platformView.ShowsCancelButton);
+#if MACCATALYST
+				Assert.False(platformView.GetClearButton() is { Hidden: false });
+#endif
+			});
+		}
+
 		[Theory]
 		[InlineData("original")]
 		[InlineData("replacement")]
