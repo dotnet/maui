@@ -271,7 +271,10 @@ namespace Microsoft.Maui.Controls
 				var titleRect = ComputeTitleRect(platformButton, button, image, size.Width, size.Height, borderWidth, padding, false);
 
 				var titleWidth = titleRect.Width;
-				if (button.HorizontalTextAlignment == TextAlignment.Justify)
+				// A mapper can override either of the native settings for managed Justify.
+				if (button.HorizontalTextAlignment == TextAlignment.Justify &&
+					platformButton.HorizontalAlignment == UIControlContentHorizontalAlignment.Fill &&
+					platformButton.TitleLabel?.TextAlignment == UITextAlignment.Justified)
 				{
 					var imageSpace = layout.Position is ButtonContentLayout.ImagePosition.Left or ButtonContentLayout.ImagePosition.Right
 						? (double)image.Size.Width + layout.Spacing : 0;

@@ -139,7 +139,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var mapper = new PropertyMapper<Button, IButtonHandler>(ButtonHandler.Mapper);
 				mapper.AppendToMapping(nameof(Button.HorizontalTextAlignment), (handler, button) =>
-					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center);
+				{
+					handler.PlatformView.HorizontalAlignment = UIControlContentHorizontalAlignment.Center;
+					if (button.HorizontalTextAlignment == TextAlignment.Justify)
+						handler.PlatformView.TitleLabel.TextAlignment = UITextAlignment.Left;
+				});
 				mapper.AppendToMapping(nameof(Button.VerticalTextAlignment), (handler, button) =>
 					handler.PlatformView.VerticalAlignment = UIControlContentVerticalAlignment.Center);
 				return mapper;
@@ -604,15 +608,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task ImageAndTextGroupHonorsAlignmentMapperCustomization(bool horizontal)
+		[InlineData(true, TextAlignment.Start)]
+		[InlineData(false, TextAlignment.Start)]
+		[InlineData(true, TextAlignment.Justify)]
+		public async Task ImageAndTextGroupHonorsAlignmentMapperCustomization(bool horizontal, TextAlignment horizontalAlignment)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<Button, ImageGroupCustomizedAlignmentButtonHandler>()));
 			var button = new Button
 			{
-				Text = "A\nB",
+				Text = horizontalAlignment == TextAlignment.Justify ? "A" : "A\nB",
 				ImageSource = "red.png",
 				FontSize = 20,
 				BackgroundColor = Colors.White,
@@ -621,9 +626,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 260,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
+				FlowDirection = FlowDirection.LeftToRight,
 				Padding = new Thickness(20),
-				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 12),
-				HorizontalTextAlignment = TextAlignment.Start,
+				ContentLayout = new Button.ButtonContentLayout(horizontalAlignment == TextAlignment.Justify
+					? Button.ButtonContentLayout.ImagePosition.Right : Button.ButtonContentLayout.ImagePosition.Left, 12),
+				HorizontalTextAlignment = horizontalAlignment,
 				VerticalTextAlignment = TextAlignment.Start
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
@@ -640,6 +647,14 @@ namespace Microsoft.Maui.DeviceTests
 				var bitmap = await button.AsRawBitmapAsync();
 				var image = GetRenderedRedImageBounds(bitmap);
 				var text = GetRenderedBlueTextBounds(bitmap);
+				if (horizontalAlignment == TextAlignment.Justify)
+				{
+					Assert.Equal(UITextAlignment.Left, platform.TitleLabel.TextAlignment);
+					var gap = image.Left - text.Right;
+					Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= 10,
+						$"Expected a {button.ContentLayout.Spacing}-point gap, got {gap} (image {image}, title {text}).");
+				}
+
 				if (horizontal)
 				{
 					var center = (Math.Min(image.Left, text.Left) + Math.Max(image.Right, text.Right)) / 2;
