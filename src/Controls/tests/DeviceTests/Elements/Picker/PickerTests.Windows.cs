@@ -184,9 +184,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task PickerUsesExplicitOrNewScopedStyleOnReattach(bool setExplicitStyle) =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task PickerUsesExplicitOrNewScopedStyleOnReattach(bool setExplicitStyle, bool restoreEffectiveStyle) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateHandler<PickerHandler>(new Picker { Items = { "One" } });
@@ -201,19 +202,32 @@ namespace Microsoft.Maui.DeviceTests
 				await root.AttachAndRun(async () =>
 				{
 					await AssertEventually(() => native.IsLoaded);
+					Assert.Same(styleA, native.Style?.BasedOn);
 					Assert.Equal(new UI.Xaml.CornerRadius(12), native.CornerRadius);
+					var saved = restoreEffectiveStyle ? native.Style : styleA;
 					if (setExplicitStyle)
-						native.Style = styleA;
+					{
+						if (restoreEffectiveStyle)
+							native.Style = CreateRadiusStyle(36);
+						native.Style = saved;
+					}
 
 					firstHost.Children.Remove(native);
 					await AssertEventually(() => !native.IsLoaded);
 					secondHost.Children.Add(native);
 					await AssertEventually(() => native.IsLoaded);
 					if (setExplicitStyle)
-						Assert.Same(styleA, native.Style);
+						Assert.Same(saved, native.Style);
 					else
 						Assert.Same(styleB, native.Style.BasedOn);
 					Assert.Equal(new UI.Xaml.CornerRadius(setExplicitStyle ? 12 : 24), native.CornerRadius);
+
+					if (restoreEffectiveStyle)
+					{
+						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
+						await AssertEventually(() => ReferenceEquals(native.Style?.BasedOn, styleB) &&
+							native.CornerRadius.Equals(new UI.Xaml.CornerRadius(24)));
+					}
 				}, MauiContext);
 
 				static UI.Xaml.Style CreateRadiusStyle(double radius)

@@ -76,7 +76,12 @@ namespace Microsoft.Maui.Platform
 
 		void OnStyleChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (!IsLoaded || ReadLocalValue(StyleProperty) != DependencyProperty.UnsetValue)
+			var localStyle = ReadLocalValue(StyleProperty);
+			// Once displaced, a saved wrapper can be assigned back as an explicit style.
+			if (!ReferenceEquals(localStyle, _appliedImplicitComboBoxStyle))
+				_appliedImplicitComboBoxStyle = null;
+
+			if (!IsLoaded || localStyle != DependencyProperty.UnsetValue)
 				return;
 
 			// Let WinUI finish removing the explicit style before applying the fallback.
