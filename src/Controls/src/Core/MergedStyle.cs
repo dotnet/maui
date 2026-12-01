@@ -30,8 +30,6 @@ namespace Microsoft.Maui.Controls
 
 		IList<string> _styleClass;
 
-		bool _isSettingStyleClass;
-
 		public MergedStyle(Type targetType, BindableObject target)
 		{
 			Target = target;
@@ -66,42 +64,33 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				_isSettingStyleClass = true;
-				try
+				if (_styleClass != null && _classStyleProperties != null)
 				{
-					if (_styleClass != null && _classStyleProperties != null)
+					foreach (var classStyleProperty in _classStyleProperties)
 					{
-						foreach (var classStyleProperty in _classStyleProperties)
-						{
-							Target.RemoveDynamicResource(classStyleProperty);
-						}
-					}
-
-					_styleClass = value;
-					_classStyleProperties = new List<BindableProperty>();
-					var previousClassStyles = ClassStyles;
-
-					if (_styleClass != null)
-					{
-						foreach (var styleClass in _styleClass)
-						{
-							var classStyleProperty = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
-								propertyChanged: (bindable, oldvalue, newvalue) =>
-									OnClassStyleChanged(!_isSettingStyleClass && oldvalue != null && !ReferenceEquals(oldvalue, newvalue)));
-							_classStyleProperties.Add(classStyleProperty);
-							Target.OnSetDynamicResource(classStyleProperty, Maui.Controls.Style.StyleClassPrefix + styleClass, SetterSpecificity.DefaultValue);
-						}
-					}
-
-					// Only recalculate if resource registration did not already notify.
-					if (ClassStyles == previousClassStyles)
-					{
-						OnClassStyleChanged();
+						Target.RemoveDynamicResource(classStyleProperty);
 					}
 				}
-				finally
+
+				_styleClass = value;
+				_classStyleProperties = new List<BindableProperty>();
+				var previousClassStyles = ClassStyles;
+
+				if (_styleClass != null)
 				{
-					_isSettingStyleClass = false;
+					foreach (var styleClass in _styleClass)
+					{
+						var classStyleProperty = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
+							propertyChanged: (bindable, oldvalue, newvalue) => OnClassStyleChanged());
+						_classStyleProperties.Add(classStyleProperty);
+						Target.OnSetDynamicResource(classStyleProperty, Maui.Controls.Style.StyleClassPrefix + styleClass, SetterSpecificity.DefaultValue);
+					}
+				}
+
+				// Only recalculate if resource registration did not already notify.
+				if (ClassStyles == previousClassStyles)
+				{
+					OnClassStyleChanged();
 				}
 
 				//reapply the css stylesheets
@@ -166,13 +155,13 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
-		void OnClassStyleChanged(bool forceReapply = false)
+		void OnClassStyleChanged()
 		{
 			var classStyles = _classStyleProperties
 				.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(TargetType)))
 				.Where(style => style != null)
 				.ToList();
-			if (forceReapply || !classStyles.SequenceEqual(ClassStyles ?? Array.Empty<Style>()))
+			if (!classStyles.SequenceEqual(ClassStyles ?? Array.Empty<Style>()))
 			{
 				ClassStyles = classStyles;
 			}

@@ -987,8 +987,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
-		[Fact]
-		public void ReplacingBaseResourceRefreshesReusedClassStyle()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AddingUnrelatedClassStyleDoesNotReapplyLabelTriggers(bool nestedScope)
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Triggers =
+						{
+							new Trigger(typeof(Label))
+							{
+								Property = VisualElement.IsEnabledProperty,
+								Value = true,
+								EnterActions = { enterAction },
+								ExitActions = { exitAction }
+							}
+						}
+					}
+				}
+			};
+			if (nestedScope)
+			{
+				label.Resources.Add(new Style(typeof(Span)) { Class = "accent" });
+			}
+
+			label.StyleClass = new[] { "accent" };
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			parent.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingBaseResourceRefreshesReusedClassStyle(bool replaceDictionary)
 		{
 			var classStyle = new Style(typeof(Label))
 			{
@@ -1012,15 +1060,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(Colors.Blue, label.TextColor);
 
-			parent.Resources = new ResourceDictionary
+			var newBase = new Style(typeof(Label))
 			{
-				{ "base", new Style(typeof(Label))
-					{
-						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
-					}
-				},
-				classStyle
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
 			};
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", newBase }, classStyle };
+			else
+				parent.Resources["base"] = newBase;
 
 			Assert.Equal(Colors.Red, label.TextColor);
 		}

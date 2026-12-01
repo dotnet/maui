@@ -19,8 +19,7 @@ namespace Microsoft.Maui.Controls
 	{
 		internal const string StyleClassPrefix = "Microsoft.Maui.Controls.StyleClass.";
 
-		readonly BindableProperty _basedOnResourceProperty = BindableProperty.CreateAttached("BasedOnResource", typeof(Style), typeof(Style), default(Style),
-			propertyChanged: OnBasedOnResourceChanged);
+		readonly BindableProperty _basedOnResourceProperty;
 
 		readonly ConditionalWeakTable<BindableObject, object> _targets = new();
 
@@ -46,6 +45,16 @@ namespace Microsoft.Maui.Controls
 		{
 			TargetType = targetType ?? throw new ArgumentNullException(nameof(targetType));
 			Setters = new List<Setter>();
+			// Bound to this instance so implicit and class styles, not only an element's explicit
+			// Style, refresh when the resource behind BaseResourceKey changes. The property
+			// context can outlive the style, so don't retain the owner from the callback.
+			var owner = new WeakReference<Style>(this);
+			_basedOnResourceProperty = BindableProperty.CreateAttached("BasedOnResource", typeof(Style), typeof(Style), default(Style),
+				propertyChanged: (bindable, oldValue, newValue) =>
+				{
+					if (owner.TryGetTarget(out var style))
+						style.OnBasedOnResourceChanged(bindable, (Style)oldValue, (Style)newValue);
+				});
 		}
 
 		/// <summary>
@@ -180,13 +189,16 @@ namespace Microsoft.Maui.Controls
 			if (!CanApplyTo(bindable, specificity))
 				return;
 
+			// Resolve the base resource before registering the target so the initial lookup does
+			// not run OnBasedOnResourceChanged in addition to the ApplyCore below.
+			if (BaseResourceKey != null)
+				bindable.SetDynamicResource(_basedOnResourceProperty, BaseResourceKey);
+
 			lock (_targets)
 			{
 				_targets.AddOrUpdate(bindable, specificity);
 			}
 
-			if (BaseResourceKey != null)
-				bindable.SetDynamicResource(_basedOnResourceProperty, BaseResourceKey);
 			ApplyCore(bindable, BasedOn ?? GetBasedOnResource(bindable), specificity);
 		}
 
@@ -353,16 +365,17 @@ namespace Microsoft.Maui.Controls
 
 		Style GetBasedOnResource(BindableObject bindable) => (Style)bindable.GetValue(_basedOnResourceProperty);
 
-		static void OnBasedOnResourceChanged(BindableObject bindable, object oldValue, object newValue)
+		void OnBasedOnResourceChanged(BindableObject bindable, Style oldValue, Style newValue)
 		{
-			Style style = (bindable as IStyleElement).Style;
-			if (style == null)
-				return;
-			if (!style._targets.TryGetValue(bindable, out var objectspecificity))
-				return;
+			object objectspecificity;
+			lock (_targets)
+			{
+				if (!_targets.TryGetValue(bindable, out objectspecificity))
+					return;
+			}
 
-			style.UnApplyCore(bindable, (Style)oldValue);
-			style.ApplyCore(bindable, (Style)newValue, (SetterSpecificity)objectspecificity);
+			UnApplyCore(bindable, oldValue);
+			ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
 		}
 
 		ConditionalWeakTable<BindableObject, object> specificities = new();
