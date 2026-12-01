@@ -78,7 +78,8 @@ namespace Microsoft.Maui.Controls
 				{
 					if (sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
 					{
-						BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
 						sourceObject = null;
 					}
 				}
@@ -157,7 +158,8 @@ namespace Microsoft.Maui.Controls
 					&& ((needsGetter && part.LastGetter == null)
 						|| (needsSetter && part.NextPart == null && part.LastSetter == null)))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
 					break;
 				}
 
@@ -183,7 +185,8 @@ namespace Microsoft.Maui.Controls
 
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
 
@@ -199,7 +202,8 @@ namespace Microsoft.Maui.Controls
 
 				if (!BindingExpressionHelper.TryConvert(ref value, property, part.SetterType, false))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
 					return;
 				}
 
@@ -377,7 +381,8 @@ namespace Microsoft.Maui.Controls
 				{
 					if (!int.TryParse(part.Content, out var index))
 					{
-						BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
 					}
 					else
 						part.Arguments = new object[] { index };
