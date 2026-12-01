@@ -26,6 +26,10 @@ internal struct CompiledBindingMarkup
 		_bindingExtension = bindingExtension;
 	}
 
+	// XAML enum conversion emits default for an empty literal and trims named enum members.
+	private static string NormalizeLiteralMode(string mode)
+		=> mode.Length == 0 ? "Default" : mode.Trim();
+
 	private void ReportIfSourceNotWritable(BindingInvocationDescription binding, ITypeSymbol sourceType, string? mode)
 	{
 		// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
@@ -57,7 +61,7 @@ internal struct CompiledBindingMarkup
 			// MultiBinding uses its effective mode as the default of each proxy property.
 			if (multiBinding.Properties.TryGetValue("Mode", out var modeNode))
 			{
-				switch (modeNode is ValueNode { Value: string literalMode } ? literalMode.Trim() : null)
+				switch (modeNode is ValueNode { Value: string literalMode } ? NormalizeLiteralMode(literalMode) : null)
 				{
 					case string mode and ("TwoWay" or "OneWayToSource"):
 						return $"{mode} (inherited from MultiBinding)";
@@ -235,7 +239,7 @@ internal struct CompiledBindingMarkup
 		{
 			if (modeNode is ValueNode { Value: string literalMode })
 			{
-				var mode = literalMode.Trim();
+				var mode = NormalizeLiteralMode(literalMode);
 				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{

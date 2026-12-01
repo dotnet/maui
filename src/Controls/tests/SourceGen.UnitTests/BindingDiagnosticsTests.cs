@@ -606,6 +606,7 @@ $"""
 
 	[Theory]
 	[InlineData("", "TwoWay (default for Slider.Value)")]
+	[InlineData(" Mode=\"\"", "TwoWay (default for Slider.Value)")]
 	[InlineData(" Mode=\" TwoWay \"", "TwoWay")]
 	[InlineData(" Mode=\" OneWayToSource \"", "OneWayToSource")]
 	[InlineData(" Mode=\" Default \"", "TwoWay (default for Slider.Value)")]
@@ -679,6 +680,9 @@ public class CustomView : View
 
 	[Theory]
 	[InlineData("Label", " Mode=\"TwoWay\"", "", false, "TwoWay (inherited from MultiBinding)")]
+	[InlineData("Label", " Mode=\"TwoWay\"", " Mode=\"\"", false, "TwoWay (inherited from MultiBinding)")]
+	[InlineData("Entry", " Mode=\"\"", "", false, "TwoWay (default for Entry.Text)")]
+	[InlineData("Label", " Mode=\"\"", " Mode=\"\"", false, null)]
 	[InlineData("Label", "", " Mode=\"Default\"", false, null)]
 	[InlineData("Entry", "", " Mode=\"Default\"", true, "TwoWay (default for Entry.Text)")]
 	[InlineData("Entry", " Mode=\"OneWay\"", "", false, null)]
