@@ -241,6 +241,22 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Fact]
+	public void PropertyElementObjectStaticKeepsInheritedCompiledType()
+	{
+		var generated = Generate("""
+<Label>
+	<Label.Text>
+		<Binding Path="Name">
+			<Binding.Source><x:Static Member="local:Settings.ObjectCurrent" /></Binding.Source>
+		</Binding>
+	</Label.Text>
+</Label>
+""", "local:Settings");
+		Assert.Contains("TypedBinding<global::Test.Settings, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source.Name, true)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void PropertyElementReferenceEscapesKeywordEnumKey()
 	{
 		var generated = Generate("""
@@ -524,6 +540,7 @@ public sealed class SealedMap : System.Collections.Generic.Dictionary<string, Se
 public class Settings
 {
 	public static Settings Current { get; } = new Settings();
+	public static object ObjectCurrent { get; } = new HiddenSettings();
 	public static Settings Polymorphic { get; } = new HiddenSettings();
 	public string Name => "Settings";
 }

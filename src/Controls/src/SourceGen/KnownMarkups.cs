@@ -109,12 +109,14 @@ internal class KnownMarkups
 		if (field != null)
 		{
 			returnType = field.Type;
+			context.Types[markupNode] = returnType;
 			value = field.ToFQDisplayString();
 			return true;
 		}
 		if (property != null)
 		{
 			returnType = property.Type;
+			context.Types[markupNode] = returnType;
 			value = property.ToFQDisplayString();
 			return true;
 		}
@@ -853,7 +855,10 @@ internal class KnownMarkups
 
 			if (elementType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticExtension"), SymbolEqualityComparer.Default))
 			{
-				// Unresolved x:Static members use object as a placeholder until C# compilation.
+				// Keep the inherited contract for a declared object, not for an unresolved expression.
+				isUntypedProvider = isSourcePropertyElement
+					&& sourceValue.Type.SpecialType == SpecialType.System_Object
+					&& context.Types.ContainsKey(sourceElement);
 				return sourceValue.Type.SpecialType == SpecialType.System_Object ? null : sourceValue.Type;
 			}
 
