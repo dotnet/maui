@@ -219,6 +219,19 @@ When working with public API changes:
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
 
+### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
+
+MAUI apps ship trimmed and with Native AOT. `IL2XXX` (trimming) and `IL3XXX` (AOT/single-file) warnings report code that can fail or behave differently at runtime in those apps. Suppressing such a warning hides the problem from the analyzers; it does not make the code safe.
+
+- **Suppressing these warnings is almost always wrong.** Do not add `[UnconditionalSuppressMessage]`, `[SuppressMessage]`, `#pragma warning disable`, `<NoWarn>`, or analyzer/property changes (for example disabling `IsTrimmable`, `EnableTrimAnalyzer`, or `EnableAotAnalyzer`) to silence them.
+- **Never suppress without explicit, informed developer guidance.** Only a developer who understands the specific warning and the code path may approve a suppression. The suppression must include a `Justification` explaining why the code is safe when trimmed or AOT-compiled (for example, which types are guaranteed to be preserved and how).
+- **Look for a trimming- and AOT-safe implementation first, and propose it even when a suppression was approved.** Prefer:
+  - Statically analyzable code: generics, direct type references, or source generators instead of reflection over strings or `Type.GetType`.
+  - Correct annotations such as `[DynamicallyAccessedMembers]` that flow requirements to callers.
+  - `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` on APIs that are genuinely unsafe, so callers see the warning.
+  - Feature switches (`[FeatureSwitchDefinition]` on `RuntimeFeature` properties) so the trimmer can remove unsafe paths.
+- If you cannot find a safe approach, stop and explain the warning, the alternatives you considered, and why they do not work. Let the developer decide; do not suppress the warning as a workaround.
+
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
 - Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
