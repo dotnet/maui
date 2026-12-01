@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Graphics;
 using Xunit;
 using MauiResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
@@ -90,6 +92,49 @@ public class Maui39983Tests
 			Assert.False(dictionary.ContainsKey(typeof(Button).FullName!));
 			Assert.Equal(Colors.Red, label.TextColor);
 			Assert.NotEqual(Colors.Red, button.TextColor);
+		});
+	}
+
+	[MetadataUpdateFact]
+	public void NamedImplicitStyle_RetargetsFieldAndRegistryForLaterEdits()
+	{
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target, bool applyToDerivedTypes = false) =>
+			new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
+			{
+				// Exercise the source-generated path only: the runtime fallback assumes an Element root for FindByName.
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Name="Accent" TargetType="{{target}}" ApplyToDerivedTypes="{{applyToDerivedTypes}}" />
+					</ResourceDictionary>
+					""", EnableDiagnostics: false),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(NamedImplicitStyle_RetargetsFieldAndRegistryForLaterEdits),
+			"Test39983.Styles", DictionarySource);
+		var generation = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button"), Snapshot("Button", true));
+
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var field = dictionary.GetType().GetField("Accent", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(field);
+			var original = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
+			Assert.Same(original, field.GetValue(dictionary));
+			// The first child of the dictionary has node ID 0.
+			Assert.Same(original, XamlComponentRegistry.GetComponent(dictionary, "0"));
+
+			live.ApplyUpdate<MauiResourceDictionary>(1);
+			Assert.False(dictionary.ContainsKey(typeof(Label).FullName!));
+			var replacement = Assert.IsType<Style>(dictionary[typeof(Button).FullName!]);
+			Assert.Same(replacement, field.GetValue(dictionary));
+			Assert.Same(replacement, XamlComponentRegistry.GetComponent(dictionary, "0"));
+			Assert.False(replacement.ApplyToDerivedTypes);
+
+			live.ApplyUpdate<MauiResourceDictionary>(2);
+			Assert.Same(replacement, dictionary[typeof(Button).FullName!]);
+			Assert.True(replacement.ApplyToDerivedTypes);
+			Assert.False(original.ApplyToDerivedTypes);
 		});
 	}
 

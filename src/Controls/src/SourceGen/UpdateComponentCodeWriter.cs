@@ -157,7 +157,7 @@ static class UpdateComponentCodeWriter
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
 			if (TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, newIds,
-				compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				continue;
 
 			if (isRoot)
@@ -1498,7 +1498,8 @@ static class UpdateComponentCodeWriter
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
 		List<string> oldImplicitStyleKeys,
-		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
 		Compilation compilation,
 		AssemblyAttributes xmlnsCache,
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
@@ -1589,9 +1590,12 @@ static class UpdateComponentCodeWriter
 			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
 				typeCache, rootType, projectItem, codeWriter);
 			context.Variables[dictionary] = new DirectValue(rootType, "this");
+			Dictionary<ElementNode, string>? replacementIds = null;
 			ElementNode CreateReplacement(bool includeBase)
 			{
 				var clone = (ElementNode)style.Clone();
+				if (isImplicitStyle && nodeIds is not null)
+					replacementIds = NodeIdHelper.TransferIds(clone, nodeIds, style);
 				if (!includeBase)
 				{
 					// Existing styles retain their base without resolving its resources again.
@@ -1635,13 +1639,20 @@ static class UpdateComponentCodeWriter
 			{
 				if (!isImplicitStyle)
 					replacement = CreateReplacement(includeBase: false);
+				if (isImplicitStyle)
+					context.NodeIds = replacementIds;
 				replacement.Accept(new CreateValuesVisitor(context), null);
 				replacement.Accept(new SetNamescopesAndRegisterNamesVisitor(context), null);
 				replacement.Accept(new SetResourcesVisitor(context), null);
 				replacement.Accept(new SetPropertiesVisitor(context, stopOnResourceDictionary: true), null);
 				var styleVariable = context.Variables[replacement].ValueAccessor;
 				if (isImplicitStyle)
+				{
+					// The dictionary entry and the references used by later patches must agree.
+					EmitEagerResourceRegistrations(codeWriter, dictionary, context, replacementIds,
+						rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 					codeWriter.WriteLine($"this[{styleVariable}.TargetType.FullName!] = {styleVariable};");
+				}
 				else if (key is null)
 				{
 					codeWriter.WriteLine($"if (!global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateClassStyle(this, \"{EscapeString(classStyleId!)}\", {styleVariable}))");
@@ -1809,23 +1820,8 @@ static class UpdateComponentCodeWriter
 			{
 				node.Accept(new CreateValuesVisitor(context), null);
 				node.Accept(new SetNamescopesAndRegisterNamesVisitor(context), dictionary);
-				foreach (var entry in context.Variables)
-				{
-					if (entry.Key is not ElementNode element || element == dictionary)
-						continue;
-					if (clonedIds.TryGetValue(element, out var id) && id.Length != 0)
-					{
-						codeWriter.WriteLine($"if ((object?){entry.Value.ValueAccessor} is not null)");
-						codeWriter.Indent++;
-						codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{EscapeString(id)}\", {entry.Value.ValueAccessor});");
-						codeWriter.Indent--;
-					}
-					if (element.Properties.ContainsKey(XmlName.xName)
-						&& GetEnclosingResourceNameScope(element) == GetEnclosingResourceNameScope(dictionary)
-						&& entry.Value.Type is INamedTypeSymbol namedType)
-						EmitNewElementNameScope(codeWriter, element, entry.Value.ValueAccessor, namedType,
-							rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
-				}
+				EmitEagerResourceRegistrations(codeWriter, dictionary, context, clonedIds,
+					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 				// Resolve reference-dependent properties only after all eager additions have live names.
 				codeWriter.WriteLine("void __InitializeResource()");
 				using (PrePost.NewBlock(codeWriter))
@@ -1841,6 +1837,36 @@ static class UpdateComponentCodeWriter
 			}
 			foreach (var localMethod in context.LocalMethods)
 				codeWriter.WriteLine(localMethod);
+		}
+	}
+
+	static void EmitEagerResourceRegistrations(
+		IndentedTextWriter codeWriter,
+		ElementNode dictionary,
+		SourceGenContext context,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		INamedTypeSymbol rootType,
+		Dictionary<string, XmlType>? existingNamedFields,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache)
+	{
+		foreach (var entry in context.Variables)
+		{
+			if (entry.Key is not ElementNode element || element == dictionary)
+				continue;
+			if (nodeIds?.TryGetValue(element, out var id) == true && id.Length != 0)
+			{
+				codeWriter.WriteLine($"if ((object?){entry.Value.ValueAccessor} is not null)");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{EscapeString(id)}\", {entry.Value.ValueAccessor});");
+				codeWriter.Indent--;
+			}
+			if (element.Properties.ContainsKey(XmlName.xName)
+				&& GetEnclosingResourceNameScope(element) == GetEnclosingResourceNameScope(dictionary)
+				&& entry.Value.Type is INamedTypeSymbol namedType)
+				EmitNewElementNameScope(codeWriter, element, entry.Value.ValueAccessor, namedType,
+					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 		}
 	}
 
