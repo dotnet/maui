@@ -22,10 +22,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the <see cref="SearchHandler"/> class.</summary>
 		public SearchHandler()
 		{
+			// Only apps that create a search handler need the platform search UI.
 #if ANDROID
-			// Only apps that create a search handler need the platform search view.
 			Platform.Compatibility.ShellToolbarTracker.SearchViewFactory ??=
 				static (context, shellContext) => new Platform.Compatibility.ShellSearchView(context, shellContext);
+#elif IOS || MACCATALYST
+			Platform.Compatibility.ShellPageRendererTracker.SearchHandlerAppearanceTrackerFactory ??=
+				static (searchBar, searchHandler, fontManager) => new Platform.Compatibility.SearchHandlerAppearanceTracker(searchBar, searchHandler, fontManager);
 #endif
 		}
 
