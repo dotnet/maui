@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -172,6 +173,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 				foreach (var subview in handler.PlatformView.Subviews)
 					subview.RemoveFromSuperview();
 				handler.PlatformView.AddSubview(new UIView());
+			});
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task LayoutAddRefreshesAncestorAfterEffectiveCommand(bool replaceMapping)
+	{
+		var layout = new Grid { AutomationId = replaceMapping ? "ReplaceAdd" : "AppendAdd" };
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var layoutHandler = await CreateHandlerAsync<ExcludingLayoutHandler>(layout);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(layoutHandler, layout.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			layout.Add(new Button { Text = "Action" });
+			Assert.Equal(!replaceMapping, Assert.Single(layoutHandler.PlatformView.Subviews).AccessibilityElementsHidden);
+			Assert.Equal(!replaceMapping, handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class ExcludingLayoutHandler : LayoutHandler
+	{
+		public ExcludingLayoutHandler() : base(commandMapper: CreateCommandMapper())
+		{
+		}
+
+		static CommandMapper<ILayout, ILayoutHandler> CreateCommandMapper()
+		{
+			var mapper = new CommandMapper<ILayout, ILayoutHandler>(CommandMapper);
+			mapper.ModifyMapping(nameof(ILayoutHandler.Add), (handler, layout, args, next) =>
+			{
+				if (layout.AutomationId == "ReplaceAdd" && args is LayoutHandlerUpdate replacement)
+				{
+					handler.PlatformView.AddSubview(replacement.View.ToPlatform(handler.MauiContext!));
+					return;
+				}
+
+				next?.Invoke(handler, layout, args);
+				if (args is LayoutHandlerUpdate update && update.View.Handler?.PlatformView is UIView child)
+					child.AccessibilityElementsHidden = true;
 			});
 			return mapper;
 		}

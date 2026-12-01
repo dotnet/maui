@@ -201,6 +201,16 @@ namespace Microsoft.Maui.Handlers
 			if (VirtualView == null)
 				return;
 
+#if __IOS__ || MACCATALYST
+			if (this is LayoutHandler && command is nameof(ILayoutHandler.Add) or nameof(ILayoutHandler.Remove)
+				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
+			{
+				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				_commandMapper?.Invoke(this, VirtualView, command, args);
+				RefreshAncestorContentRoles();
+				return;
+			}
+#endif
 			_commandMapper?.Invoke(this, VirtualView, command, args);
 		}
 
