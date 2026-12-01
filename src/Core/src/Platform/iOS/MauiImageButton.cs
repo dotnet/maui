@@ -67,7 +67,9 @@ internal sealed class MauiImageButton : UIButton
 		if (radius >= 0 && Handle != IntPtr.Zero)
 		{
 			_clampAfterMapping = true;
-			WriteButtonCornerRadius(Layer, radius);
+			// A managed mapping historically assigned the radius even when unchanged,
+			// so native observers have an opportunity to apply their own radius.
+			WriteButtonCornerRadius(Layer, radius, fromMapping: true);
 		}
 		else
 		{
@@ -216,9 +218,9 @@ internal sealed class MauiImageButton : UIButton
 		WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer, _requestedRadius) : (NFloat)_requestedRadius);
 	}
 
-	void WriteButtonCornerRadius(CALayer layer, NFloat radius)
+	void WriteButtonCornerRadius(CALayer layer, NFloat radius, bool fromMapping = false)
 	{
-		if (layer.CornerRadius == radius)
+		if (layer.CornerRadius == radius && (!fromMapping || _writingButtonRadius))
 			return;
 
 		var wasWriting = _writingButtonRadius;

@@ -1242,6 +1242,40 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task EqualManagedCornerRadiusWriteStillNotifiesNativeObserver(bool mapAgain)
+		{
+			var imageButton = new ImageButtonStub { CornerRadius = 10 };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var layer = button.Layer;
+				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+				var equalNotifications = 0;
+				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
+				{
+					if (layer.CornerRadius != 10)
+						return;
+
+					equalNotifications++;
+					if (mapAgain && equalNotifications == 1)
+						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+					else if (!mapAgain)
+						layer.CornerRadius = 3;
+				});
+
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(1, equalNotifications);
+				Assert.Equal(mapAgain ? 10 : 3, (double)layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 12, 12);
+				Assert.Equal(mapAgain ? 6 : 3, (double)layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ReentrantCornerRadiusWriteSurvivesNativeResize(bool customizeGradient)
 		{
 			var imageButton = new ImageButtonStub
