@@ -176,13 +176,7 @@ namespace Microsoft.Maui.Hosting.Internal
 				return assignedHandler;
 			}
 
-			// 4. Content interface defaults
-			if (resolution.ContentInterface == typeof(IContentButton))
-			{
-				return CreatePendingReplacementHandler(type, typeof(ContentButtonHandler), implementationFactoryServiceProvider)
-					?? new ContentButtonHandler();
-			}
-
+			// 4. Content view default
 			if (resolution.ContentInterface == typeof(IContentView))
 			{
 				return CreatePendingReplacementHandler(type, typeof(ContentViewHandler), implementationFactoryServiceProvider)
@@ -228,12 +222,7 @@ namespace Microsoft.Maui.Hosting.Internal
 				return TryGetRegisteredHandlerType(serviceType, out Type? type) ? type : null;
 			}
 
-			if (resolution.ContentInterface == typeof(IContentButton))
-			{
-				return GetDefaultHandlerType(iview, typeof(ContentButtonHandler));
-			}
-
-			// ContentViewHandler is the default/fallback handler for any IContentView
+			// ContentViewHandler is the default/fallback handler for IContentView.
 			if (resolution.ContentInterface == typeof(IContentView))
 			{
 				return GetDefaultHandlerType(iview, typeof(ContentViewHandler));
@@ -295,18 +284,18 @@ namespace Microsoft.Maui.Hosting.Internal
 
 		AssignableResolution ResolveRegistrations(Type viewType, HandlerCache cache, Type? concreteServiceType)
 		{
-			var contentInterface = typeof(IContentButton).IsAssignableFrom(viewType) ? typeof(IContentButton)
-				: typeof(IContentView).IsAssignableFrom(viewType) ? typeof(IContentView)
-				: null;
+			// A content button needs a button-capable handler, not the content view fallback.
+			var contentInterface = !typeof(IContentButton).IsAssignableFrom(viewType)
+				&& typeof(IContentView).IsAssignableFrom(viewType) ? typeof(IContentView) : null;
 
 			if (concreteServiceType is not null)
 			{
 				return new(concreteServiceType, null, contentInterface);
 			}
 
-			// Controls used to register IContentButton and IContentView handlers as interface defaults.
+			// Controls used to register IContentView handlers as an interface default.
 			// Let the applicable default compete with the registered interfaces as if it were still
-			// registered, so it outranks more general registrations such as IView and IButton.
+			// registered, so it outranks more general registrations such as IView.
 			var defaultContentInterface = contentInterface is not null
 				&& InternalCollection is IElementHandlerDefaultsCollection { ElementHandlerDefaultsEnabled: true }
 				&& !cache.RegisteredServiceTypes.Contains(contentInterface)

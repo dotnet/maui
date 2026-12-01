@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData(typeof(ContentButton))]
-		[InlineData(typeof(IContentButton))]
+		[InlineData(typeof(FancyContentButton))]
 		public void ContentButtonHandlerTypeMatchesActivation(Type viewType)
 		{
 			using var mauiApp = MauiApp.CreateBuilder()
@@ -154,7 +154,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{ typeof(BoxView), typeof(BoxViewHandler) },
 			{ typeof(Button), typeof(ButtonHandler) },
 			{ typeof(ContentButton), typeof(ContentButtonHandler) },
-			{ typeof(IContentButton), typeof(ContentButtonHandler) },
 			{ typeof(CheckBox), typeof(CheckBoxHandler) },
 			{ typeof(ContentPage), typeof(PageHandler) },
 			{ typeof(ContentView), typeof(ContentViewHandler) },
@@ -327,8 +326,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(typeof(ContentViewHandler), handlers.GetHandlerType(typeof(MyTestCustomTemplatedView)));
 		}
 
-		[Fact]
-		public void ContentButtonDefaultOutranksBroaderInterfaceRegistrations()
+		[Theory]
+		[InlineData(typeof(ContentButton))]
+		[InlineData(typeof(FancyContentButton))]
+		public void ContentButtonAttributeOutranksBroaderInterfaceRegistrations(Type viewType)
 		{
 			using var mauiApp = MauiApp.CreateBuilder()
 				.UseMauiApp<ApplicationStub>()
@@ -341,15 +342,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
 
-			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(typeof(IContentButton)));
-			Assert.Same(typeof(ContentButtonHandler), handlers.GetHandlerType(typeof(IContentButton)));
+			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(viewType));
+			Assert.Same(typeof(ContentButtonHandler), handlers.GetHandlerType(viewType));
 		}
 
-		[Fact]
-		public void ContentButtonDefaultOutranksBroaderInterfaceRegistrationsForConcreteImplementation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UnattributedContentButtonWithUnrelatedInterfaceRegistrationsIsAmbiguous(bool useConcreteType)
 		{
-			// A concrete, unattributed IContentButton implementation is resolved through the interface scan.
-			var contentButtonType = NSubstitute.Substitute.For<IContentButton>().GetType();
+			var viewType = useConcreteType ? NSubstitute.Substitute.For<IContentButton>().GetType() : typeof(IContentButton);
 			using var mauiApp = MauiApp.CreateBuilder()
 				.UseMauiApp<ApplicationStub>()
 				.ConfigureMauiHandlers(handlers =>
@@ -361,8 +363,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
 
-			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(contentButtonType));
-			Assert.Same(typeof(ContentButtonHandler), handlers.GetHandlerType(contentButtonType));
+			Assert.Throws<InvalidOperationException>(() => handlers.GetHandler(viewType));
+			Assert.Throws<InvalidOperationException>(() => handlers.GetHandlerType(viewType));
 		}
 
 		[Fact]
@@ -409,11 +411,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.IsType(expectedContentViewHandler, handlers.GetHandler(typeof(MyTestCustomTemplatedView)));
 			Assert.Same(expectedContentViewHandler, handlers.GetHandlerType(typeof(MyTestCustomTemplatedView)));
 
-			var expectedContentButtonHandler = useControlsDefaults ? typeof(ContentButtonHandler) : typeof(ButtonHandlerStub);
-			Assert.IsType(expectedContentButtonHandler, handlers.GetHandler(typeof(IContentButton)));
+			Assert.IsType<ButtonHandlerStub>(handlers.GetHandler(typeof(IContentButton)));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TryAddHandlerCanRegisterContentButtonWithControlsDefaultsEnabled(bool useGenericOverload)
+		{
+			using var mauiApp = MauiApp.CreateBuilder()
+				.UseMauiApp<ApplicationStub>()
+				.ConfigureMauiHandlers(handlers =>
+				{
+					if (useGenericOverload)
+					{
+						handlers.TryAddHandler<IContentButton, ButtonHandlerStub>();
+					}
+					else
+					{
+#pragma warning disable RS0030 // GetHandlerType can only report type-based registrations.
+						handlers.TryAddHandler(typeof(IContentButton), typeof(ButtonHandlerStub));
+#pragma warning restore RS0030
+					}
+				})
+				.Build();
+
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+			Assert.Same(typeof(ButtonHandlerStub), handlers.GetHandlerType(typeof(IContentButton)));
+			Assert.IsType<ButtonHandlerStub>(handlers.GetHandler(typeof(IContentButton)));
 		}
 
 		class MyTestCustomTemplatedView : TemplatedView
+		{
+		}
+
+		class FancyContentButton : ContentButton
 		{
 		}
 

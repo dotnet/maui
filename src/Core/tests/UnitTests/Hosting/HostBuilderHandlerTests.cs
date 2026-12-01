@@ -987,6 +987,24 @@ namespace Microsoft.Maui.UnitTests.Hosting
 
 		class AlternateContentViewHandler : ContentViewHandler { }
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContentButtonRequiresAnExplicitHandler(bool useConcreteType)
+		{
+			var viewType = useConcreteType ? Substitute.For<IContentButton>().GetType() : typeof(IContentButton);
+			using var app = MauiApp.CreateBuilder().Build();
+			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.Null(factory.GetHandlerType(viewType));
+			Assert.Throws<HandlerNotFoundException>(() => factory.GetHandler(viewType));
+
+			factory.GetCollection().AddHandler<IContentButton, AlternateViewHandlerStub>();
+
+			Assert.Same(typeof(AlternateViewHandlerStub), factory.GetHandlerType(viewType));
+			Assert.IsType<AlternateViewHandlerStub>(factory.GetHandler(viewType));
+		}
+
 		[Fact]
 		public void MoreSpecificInterfaceRegistrationResolvesEarlierAmbiguity()
 		{

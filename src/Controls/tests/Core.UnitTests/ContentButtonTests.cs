@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using NSubstitute;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
@@ -255,14 +256,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				((IFlowDirectionController)child).EffectiveFlowDirection.IsRightToLeft());
 		}
 
-		[Fact]
-		public void BuiltInRegistrationDoesNotFallBackToContentView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BuiltInContentButtonDoesNotInstallAnInterfaceDefault(bool useConcreteType)
 		{
 			var builder = MauiApp.CreateBuilder().UseMauiApp<ApplicationStub>();
 			using var app = builder.Build();
 			var handlers = app.Services.GetRequiredService<IMauiHandlersFactory>();
-			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(typeof(IContentButton)));
+			var viewType = useConcreteType ? Substitute.For<IContentButton>().GetType() : typeof(IContentButton);
+
+			_ = new ContentButton();
+
 			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(typeof(ContentButton)));
+			Assert.Null(handlers.GetHandlerType(viewType));
+			Assert.Throws<HandlerNotFoundException>(() => handlers.GetHandler(viewType));
 		}
 
 		sealed class TrackingCommand : ICommand
