@@ -155,6 +155,42 @@ public class MaterialSwitchMapperTests : ControlsHandlerTestBase
 			Assert.Equal(themeDisabledOff, transitionTint.GetColorForState([], AColor.Transparent));
 			GC.KeepAlive(themedContext);
 		});
+
+	[Fact]
+	public Task DefaultMapperRestoresCheckedThemeTintWhenOnColorIsCleared() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new Switch { IsToggled = true };
+			var themedContext = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, useMaterial3: true);
+			var handler = CreateHandler<SwitchHandler2>(view, new MauiContext(MauiContext.Services, themedContext));
+			Assert.True(handler.UsesDefaultTrackColorMapping);
+			var platformView = (MaterialSwitch)handler.PlatformView;
+			var themeTint = platformView.TrackTintList;
+			Assert.NotNull(themeTint);
+			int[] enabledChecked = [AAttribute.StateEnabled, AAttribute.StateChecked];
+			int[] disabledChecked = [AAttribute.StateChecked];
+			var themeOn = themeTint.GetColorForState(enabledChecked, AColor.Transparent);
+			var themeDisabledOn = themeTint.GetColorForState(disabledChecked, AColor.Transparent);
+			var customColor = Array.Find(new[] { Graphics.Colors.Red, Graphics.Colors.Blue, Graphics.Colors.Green }, color =>
+			{
+				var argb = color.ToPlatform().ToArgb();
+				return argb != themeOn && argb != themeDisabledOn;
+			});
+			Assert.NotNull(customColor);
+			view.OnColor = customColor;
+			var customTint = platformView.TrackTintList;
+			Assert.NotNull(customTint);
+			var customArgb = customColor.ToPlatform().ToArgb();
+			Assert.Equal(customArgb, customTint.GetColorForState(enabledChecked, AColor.Transparent));
+			Assert.Equal(customArgb, customTint.GetColorForState(disabledChecked, AColor.Transparent));
+
+			view.OnColor = null;
+
+			Assert.True(platformView.Checked);
+			Assert.Equal(themeOn, platformView.TrackTintList!.GetColorForState(enabledChecked, AColor.Transparent));
+			Assert.Equal(themeDisabledOn, platformView.TrackTintList!.GetColorForState(disabledChecked, AColor.Transparent));
+			GC.KeepAlive(themedContext);
+		});
 }
 
 [CollectionDefinition(nameof(MaterialSwitchMapperTests), DisableParallelization = true)]
