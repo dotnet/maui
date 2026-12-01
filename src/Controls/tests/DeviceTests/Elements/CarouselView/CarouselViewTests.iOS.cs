@@ -305,8 +305,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ScrollToItemWithLoopSupersedesPendingPosition()
+		[Theory]
+		[InlineData(0, 7)]
+		[InlineData(15, 9)]
+		public async Task ScrollToItemWithLoopSupersedesPendingPosition(int targetIndex, int intermediateIndex)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
@@ -335,16 +337,23 @@ namespace Microsoft.Maui.DeviceTests
 				var itemChanges = new List<object>();
 				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args.CurrentItem);
 				carousel.Position = 16;
-				carousel.ScrollTo(items[0], position: ScrollToPosition.Center, animate: true);
+				carousel.ScrollTo(items[targetIndex], position: ScrollToPosition.Center, animate: true);
+				foreach (var position in new[] { 8, intermediateIndex })
+				{
+					Assert.True(controller.ShouldSuppressLoopScrollToPosition(position));
+					controller.SetPosition(position);
+				}
+				Assert.Equal(16, carousel.Position);
+				Assert.Empty(itemChanges);
 
-				using var targetPath = Foundation.NSIndexPath.FromItemSection(1, 0);
-				await AssertEventually(() => carousel.Position == 0 &&
-					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(targetIndex + 1, 0);
+				await AssertEventually(() => carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, items[targetIndex]) &&
 					controller.CollectionView.CellForItem(targetPath) is TemplatedCell2 cell &&
 					Array.IndexOf(controller.CollectionView.VisibleCells, cell) >= 0);
 				await Task.Delay(500);
-				Assert.Equal(0, carousel.Position);
-				Assert.Same(items[0], Assert.Single(itemChanges));
+				Assert.Equal(targetIndex, carousel.Position);
+				Assert.Same(items[targetIndex], Assert.Single(itemChanges));
 			});
 		}
 

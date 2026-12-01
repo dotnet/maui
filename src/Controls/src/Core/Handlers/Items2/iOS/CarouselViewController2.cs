@@ -646,7 +646,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
-			SetScrollToRange(carousel, target);
+			SetScrollToRange(carousel.Position, target);
 		}
 
 		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target)
@@ -666,21 +666,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				!InitialPositionSet || ItemsView is not CarouselView carousel)
 				return;
 
-			// A valid replacement supersedes pending Position/CurrentItem work.
+			// A pending Position assignment has not yet moved the native view.
+			var origin = _scrollDebounce is not null && _lastSyncedPosition >= 0
+				? _lastSyncedPosition
+				: carousel.Position;
 			CancelPositionDebounce();
 			_gotoPosition = -1;
 			if (args.IsAnimated)
 			{
+				// The displayed page is also transient if Position already holds an unapplied value.
+				if (origin != carousel.Position && target != origin)
+					previousRange ??= (origin, origin);
+
 				if (previousRange is { } range)
 				{
 					// Include the old path: UIKit can advance without reporting any exact intermediate page.
-					_scrollToOrigin = carousel.Position;
+					_scrollToOrigin = origin;
 					_scrollToTarget = target;
-					_replacedLoopScrollRange = (Math.Min(range.Start, target), Math.Max(range.End, target));
+					_replacedLoopScrollRange = (Math.Min(Math.Min(range.Start, origin), target), Math.Max(Math.Max(range.End, origin), target));
 				}
 				else
 				{
-					SetScrollToRange(carousel, target);
+					SetScrollToRange(origin, target);
 				}
 
 				_isLoopItemScroll = _scrollToTarget != -1;
@@ -695,10 +702,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				? position != _scrollToTarget && position >= range.Start && position <= range.End
 				: IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget)) && !IsUserScrolling();
 
-		void SetScrollToRange(CarouselView carousel, int target)
+		void SetScrollToRange(int origin, int target)
 		{
-			var origin = carousel.Position;
-
 			if (target < 0 || target >= ItemsSource.ItemCount || origin < 0 || Math.Abs(target - origin) < 2)
 			{
 				return;
@@ -843,6 +848,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 							{
 								return;
 							}
+
+							_scrollDebounce?.Dispose();
+							_scrollDebounce = null;
 
 							if (ItemsView is not CarouselView currentCarousel)
 							{
