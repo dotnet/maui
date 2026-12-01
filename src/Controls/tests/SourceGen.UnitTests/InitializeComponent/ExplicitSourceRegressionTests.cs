@@ -175,6 +175,7 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	[InlineData("<Binding.Source><local:DerivedSettings /></Binding.Source>")]
 	[InlineData("<Binding.Source><x:Static Member=\"local:Settings.Current\" /></Binding.Source>")]
 	[InlineData("<Binding.Source><local:SettingsProvider /></Binding.Source>")]
+	[InlineData("<Binding.Source><local:UntypedSettingsProvider /></Binding.Source>")]
 	public void MatchingPropertyElementSourceRetainsCompiledBinding(string source)
 	{
 		var generated = Generate($"<Label><Label.Text><Binding Path=\"Name\">{source}</Binding></Label.Text></Label>", "local:Settings");
@@ -184,8 +185,8 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 
 	[Theory]
 	[InlineData("SettingsProvider", "local:Reference")]
-	[InlineData("UntypedSettingsProvider", "local:Settings")]
-	public void PropertyElementProviderWithoutCompatibleKnownTypeUsesRuntimeBinding(string provider, string inheritedType)
+	[InlineData("UntypedSettingsProvider", null)]
+	public void PropertyElementProviderWithoutCompatibleKnownTypeUsesRuntimeBinding(string provider, string? inheritedType)
 	{
 		var generated = Generate($"""
 <Label>
@@ -426,7 +427,7 @@ public class SettingsProvider : IMarkupExtension<Settings>
 [AcceptEmptyServiceProvider]
 public class UntypedSettingsProvider : IMarkupExtension
 {
-	public object ProvideValue(System.IServiceProvider serviceProvider) => Settings.Current;
+	public object ProvideValue(System.IServiceProvider serviceProvider) => HiddenSettings.Instance;
 }
 
 public class RelativeSource

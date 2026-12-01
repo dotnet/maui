@@ -455,10 +455,15 @@ internal class KnownMarkups
 				}
 				else if (dataTypeSymbol is null
 					// Nested or indexed attribute x:Static paths can fail on null intermediates.
-					&& (isSourcePropertyElement || bindingPath.Trim('.', ' ').IndexOfAny(['.', '[']) < 0)
-					&& TryGetKnownExplicitSourceType(sourceNode, isSourcePropertyElement, context) is ITypeSymbol explicitSourceType)
+					&& (isSourcePropertyElement || bindingPath.Trim('.', ' ').IndexOfAny(['.', '[']) < 0))
 				{
-					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, isSourcePropertyElement, context);
+					var explicitSourceType = TryGetKnownExplicitSourceType(sourceNode, isSourcePropertyElement, context, out var isUntypedMarkupExtension);
+					if (explicitSourceType is not null)
+						dataTypeSymbol = TryGetCompatibleXDataType(markupNode, explicitSourceType, isSourcePropertyElement, context);
+					else if (isUntypedMarkupExtension)
+						// The provider's return type is unknown. Keep the existing property-element
+						// contract: x:DataType supplies the type and TypedBinding checks it at runtime.
+						TryGetXDataType(markupNode, context, out dataTypeSymbol);
 				}
 			}
 
@@ -824,8 +829,9 @@ internal class KnownMarkups
 			return null;
 		}
 
-		static ITypeSymbol? TryGetKnownExplicitSourceType(INode? sourceNode, bool isSourcePropertyElement, SourceGenContext context)
+		static ITypeSymbol? TryGetKnownExplicitSourceType(INode? sourceNode, bool isSourcePropertyElement, SourceGenContext context, out bool isUntypedMarkupExtension)
 		{
+			isUntypedMarkupExtension = false;
 			if (sourceNode is not ElementNode sourceElement
 				|| !context.Variables.TryGetValue(sourceElement, out var sourceValue)
 				|| sourceValue.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource"), SymbolEqualityComparer.Default)
@@ -847,6 +853,9 @@ internal class KnownMarkups
 
 			if (elementType.IsValueProvider(context, out var returnType, out var providerInterface, out _, out _))
 			{
+				isUntypedMarkupExtension = sourceValue.Type.SpecialType == SpecialType.System_Object
+					&& SymbolEqualityComparer.Default.Equals(providerInterface, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension"))
+					&& !elementType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension"), SymbolEqualityComparer.Default);
 				return providerInterface is INamedTypeSymbol { IsGenericType: true }
 					&& returnType.SpecialType != SpecialType.System_Object
 					&& SymbolEqualityComparer.Default.Equals(returnType, sourceValue.Type)
