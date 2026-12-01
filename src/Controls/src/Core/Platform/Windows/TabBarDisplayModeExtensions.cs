@@ -6,14 +6,16 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal static class TabBarDisplayModeExtensions
 	{
+		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
+			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
+			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
+				? NavigationViewPaneDisplayMode.Left
+				: NavigationViewPaneDisplayMode.Top;
+
 		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
 			TabBarDisplayMode mode, bool visible = true, bool pinDefault = true)
 		{
-			var displayMode = !visible ? NavigationViewPaneDisplayMode.LeftMinimal :
-				mode == TabBarDisplayMode.Sidebar ||
-				(mode == TabBarDisplayMode.Automatic && navigationView.ActualWidth >= 840)
-					? NavigationViewPaneDisplayMode.Left
-					: NavigationViewPaneDisplayMode.Top;
+			var displayMode = GetTabPaneDisplayMode(mode, navigationView.ActualWidth, visible);
 
 			if (navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
 				displayMode != NavigationViewPaneDisplayMode.Left)

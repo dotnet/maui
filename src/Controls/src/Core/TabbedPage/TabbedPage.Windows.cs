@@ -252,7 +252,9 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_navigationView != null && OwnsNavigationViewItems())
 			{
-				if (!_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Automatic)
+				if (!_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Automatic &&
+					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.PreviousSize.Width) !=
+					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.NewSize.Width))
 					Handler?.UpdateValue(nameof(TabBarDisplayMode));
 				this.InvalidateMeasure();
 				this.Arrange(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height));

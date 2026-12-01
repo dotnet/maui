@@ -118,6 +118,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ResizingWithinAutomaticSidebarRangeKeepsAppearanceResources()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+			tabs.SelectedTabColor = Colors.Orange;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.ActualWidth == 900 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				var brush = Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[key]);
+
+				nav.Width = nav.MinWidth = nav.MaxWidth = 920;
+				await AssertEventually(() => nav.ActualWidth == 920);
+				Assert.Same(brush, nav.PaneContentGrid.Resources[key]);
+
+				tabs.SelectedTabColor = Colors.Purple;
+				Assert.Equal(Colors.Purple.ToWindowsColor(),
+					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[key]).Color);
+			});
+		}
+
+		[Fact]
 		public async Task ChangingTabBarDisplayModeKeepsCurrentPage()
 		{
 			SetupBuilder();
