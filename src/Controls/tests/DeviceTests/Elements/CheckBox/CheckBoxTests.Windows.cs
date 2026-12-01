@@ -142,6 +142,34 @@ namespace Microsoft.Maui.DeviceTests
 			return new WeakReference(resources);
 		}
 
+		[Fact]
+		public Task TintResetPreservesNativeIndeterminateFillReplacedWhileTinted()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new Microsoft.Maui.Controls.CheckBox();
+				var handler = CreateHandler<NativeResourceCheckBoxHandler>(checkBox);
+				try
+				{
+					var resources = handler.PlatformView.Resources;
+					checkBox.Color = Colors.Green;
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[IndeterminateFill]).Color);
+					var replacement = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+					resources[IndeterminateFill] = replacement;
+
+					checkBox.Color = null;
+
+					Assert.Same(replacement, resources[IndeterminateFill]);
+					Assert.Same(handler.DefaultFill, resources[IndeterminateDisabledFill]);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
 		bool? GetNativeCheckedState(CheckBoxHandler handler) =>
 			handler.PlatformView.IsChecked;
 
