@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -521,7 +522,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static async Task DrainSearchBarMainQueue()
 		[Fact]
 		public async Task CancelButtonOverlayDetectsSameSizeIconReplacement()
 		{
@@ -555,6 +555,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VisibleCancelButtonOverlayRendersUpdatedColor()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platformView = handler.PlatformView;
+				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var red = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				AssertOverlayColor(red, 0);
+
+				searchBar.CancelButtonColor = Colors.Blue;
+				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+				await AssertEventually(() =>
+					platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView current &&
+					current.Handle != red.Handle);
+				Assert.True(platformView.ShowsCancelButton);
+				var blue = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				AssertOverlayColor(blue, 2);
+			});
+		}
+
+		static void AssertOverlayColor(UIImageView overlay, int channel)
+		{
+			var image = overlay.Image?.CGImage;
+			Assert.NotNull(image);
+			var width = (int)image.Width;
+			var height = (int)image.Height;
+			var pixels = new byte[width * height * 4];
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using (var context = new CGBitmapContext(pixels, width, height, 8, width * 4, colorSpace, CGImageAlphaInfo.PremultipliedLast))
+				context.DrawImage(new CGRect(0, 0, width, height), image);
+
+			for (var i = 0; i < pixels.Length; i += 4)
+			{
+				if (pixels[i + 3] < 128)
+					continue;
+
+				Assert.InRange((int)pixels[i + channel], 128, 255);
+				Assert.InRange((int)pixels[i + (2 - channel)], 0, 8);
+				return;
+			}
+
+			Assert.Fail("The cancel button overlay did not contain a visible glyph.");
+		}
+
+		static async Task DrainSearchBarMainQueue()
 		{
 			var dispatched = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => dispatched.SetResult(true));
