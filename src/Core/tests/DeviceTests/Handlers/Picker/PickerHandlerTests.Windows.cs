@@ -59,16 +59,19 @@ namespace Microsoft.Maui.DeviceTests
 
 				picker.Title = "Updated title";
 				handler.UpdateValue(nameof(IPicker.Title));
-				picker.CharacterSpacing = 2;
-				handler.UpdateValue(nameof(IPicker.CharacterSpacing));
-				picker.TitleColor = Colors.Blue;
-				handler.UpdateValue(nameof(IPicker.TitleColor));
-
-				await AssertEventually(() => FindTitle("Updated title") is not null);
+				await AssertEventually(() => header.Text == "Updated title");
 				Assert.Same(header, FindTitle("Updated title"));
 				Assert.Same(picker, comboBox.Header);
+
 				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
-				Assert.Equal(picker.TitleColor.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+				picker.CharacterSpacing = 2;
+				handler.UpdateValue(nameof(IPicker.CharacterSpacing));
+				await AssertEventually(() => header.CharacterSpacing == picker.CharacterSpacing.ToEm());
+
+				picker.TitleColor = Colors.Blue;
+				handler.UpdateValue(nameof(IPicker.TitleColor));
+				await AssertEventually(() => header.Foreground is SolidColorBrush brush && brush.Color == picker.TitleColor.ToWindowsColor());
+				Assert.Same(header, FindTitle("Updated title"));
 
 				picker.Title = null;
 				handler.UpdateValue(nameof(IPicker.Title));
