@@ -125,6 +125,9 @@ namespace Microsoft.Maui.Controls
 
 		internal Task SendTabReselectedAsync(ShellSection shellSection)
 		{
+			if (!Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled)
+				return Task.CompletedTask;
+
 			if (!ProposeTabReselection(shellSection))
 				return Task.CompletedTask;
 
