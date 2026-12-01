@@ -269,7 +269,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				button.HorizontalTextAlignment = TextAlignment.Start;
 				layout.CrossPlatformArrange(bounds);
-				Assert.Equal(new NSDirectionalEdgeInsets(40, 40, 40, 40), platform.Configuration.ContentInsets);
+				Assert.Equal(new NSDirectionalEdgeInsets(nativeInsets.Top, 40, nativeInsets.Bottom, 40),
+					platform.Configuration.ContentInsets);
 				Assert.Equal(explicitContentLayout ? NSDirectionalRectEdge.Leading : NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
 				Assert.Equal(explicitContentLayout ? 10d : 24d, (double)platform.Configuration.ImagePadding);
 
@@ -391,7 +392,7 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = (ICrossPlatformLayout)button;
 				layout.CrossPlatformArrange(bounds);
 				var nativeInsets = platform.Configuration.ContentInsets;
-				var alignedInsets = new NSDirectionalEdgeInsets(42, 42, 42, 42);
+				var alignedInsets = new NSDirectionalEdgeInsets(42, nativeInsets.Leading, 42, nativeInsets.Trailing);
 				Assert.NotEqual(alignedInsets, nativeInsets);
 
 				button.VerticalTextAlignment = TextAlignment.Start;
@@ -416,6 +417,50 @@ namespace Microsoft.Maui.DeviceTests
 				button.ClearValue(Button.VerticalTextAlignmentProperty);
 				layout.CrossPlatformArrange(bounds);
 				Assert.Equal(nativeInsets, platform.Configuration.ContentInsets);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredInsetsPreserveTheUnsetAxis(bool horizontal)
+		{
+			var button = new Button { Text = "Title", Padding = new Thickness(40), BorderWidth = 0 };
+			var handler = await CreateHandlerAsync<ConfiguredAlignmentButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layout = (ICrossPlatformLayout)button;
+				var bounds = new Rect(0, 0, 300, 180);
+				var platform = handler.PlatformView;
+				var configuration = platform.Configuration;
+				var nativeInsets = new NSDirectionalEdgeInsets(6, 8, 10, 12);
+				configuration.ContentInsets = nativeInsets;
+				platform.Configuration = configuration;
+
+				var property = horizontal ? Button.HorizontalTextAlignmentProperty : Button.VerticalTextAlignmentProperty;
+				button.SetValue(property, TextAlignment.Start);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(horizontal ? new NSDirectionalEdgeInsets(6, 40, 10, 40) : new NSDirectionalEdgeInsets(40, 8, 40, 12),
+					platform.Configuration.ContentInsets);
+
+				configuration = platform.Configuration;
+				configuration.ContentInsets = horizontal
+					? new NSDirectionalEdgeInsets(16, 40, 20, 40)
+					: new NSDirectionalEdgeInsets(40, 18, 40, 22);
+				platform.Configuration = configuration;
+				var other = horizontal ? Button.VerticalTextAlignmentProperty : Button.HorizontalTextAlignmentProperty;
+				button.SetValue(other, TextAlignment.Start);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(new NSDirectionalEdgeInsets(40, 40, 40, 40), platform.Configuration.ContentInsets);
+
+				button.ClearValue(property);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(horizontal ? new NSDirectionalEdgeInsets(40, 8, 40, 12) : new NSDirectionalEdgeInsets(6, 40, 10, 40),
+					platform.Configuration.ContentInsets);
+				button.ClearValue(other);
+				layout.CrossPlatformArrange(bounds);
+				Assert.Equal(horizontal ? new NSDirectionalEdgeInsets(16, 8, 20, 12) : new NSDirectionalEdgeInsets(6, 18, 10, 22),
+					platform.Configuration.ContentInsets);
 			});
 		}
 

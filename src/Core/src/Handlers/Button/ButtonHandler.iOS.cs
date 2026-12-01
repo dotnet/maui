@@ -30,7 +30,8 @@ namespace Microsoft.Maui.Handlers
 		bool _horizontalTextAlignmentSet;
 		bool _verticalTextAlignmentSet;
 		(NSDirectionalRectEdge Placement, nfloat Spacing)? _defaultConfiguredImageLayout;
-		NSDirectionalEdgeInsets? _defaultConfiguredContentInsets;
+		(nfloat Leading, nfloat Trailing)? _defaultConfiguredHorizontalInsets;
+		(nfloat Top, nfloat Bottom)? _defaultConfiguredVerticalInsets;
 
 		protected override void SetupContainer()
 		{
@@ -86,26 +87,50 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		internal bool HasConfiguredContentInsetsOverride => _defaultConfiguredContentInsets.HasValue;
+		internal bool HasConfiguredContentInsetsOverride =>
+			_defaultConfiguredHorizontalInsets.HasValue || _defaultConfiguredVerticalInsets.HasValue;
 
-		internal void UpdateConfiguredContentInsets(UIButton platformView, NSDirectionalEdgeInsets? insets)
+		internal void UpdateConfiguredContentInsets(UIButton platformView,
+			(NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? requested)
 		{
 			if (platformView.Configuration is not { } config)
 			{
-				_defaultConfiguredContentInsets = null;
+				_defaultConfiguredHorizontalInsets = null;
+				_defaultConfiguredVerticalInsets = null;
 				return;
 			}
 
-			if (insets.HasValue)
-				_defaultConfiguredContentInsets ??= config.ContentInsets;
+			var current = config.ContentInsets;
+			var horizontal = (current.Leading, current.Trailing);
+			var vertical = (current.Top, current.Bottom);
+			if (requested is { Horizontal: true } h)
+			{
+				_defaultConfiguredHorizontalInsets ??= horizontal;
+				horizontal = (h.Insets.Leading, h.Insets.Trailing);
+			}
+			else if (_defaultConfiguredHorizontalInsets is { } originalHorizontal)
+			{
+				horizontal = originalHorizontal;
+				_defaultConfiguredHorizontalInsets = null;
+			}
 
-			if ((insets ?? _defaultConfiguredContentInsets) is { } contentInsets && !config.ContentInsets.Equals(contentInsets))
+			if (requested is { Vertical: true } v)
+			{
+				_defaultConfiguredVerticalInsets ??= vertical;
+				vertical = (v.Insets.Top, v.Insets.Bottom);
+			}
+			else if (_defaultConfiguredVerticalInsets is { } originalVertical)
+			{
+				vertical = originalVertical;
+				_defaultConfiguredVerticalInsets = null;
+			}
+
+			var contentInsets = new NSDirectionalEdgeInsets(vertical.Top, horizontal.Leading, vertical.Bottom, horizontal.Trailing);
+			if (!current.Equals(contentInsets))
 			{
 				config.ContentInsets = contentInsets;
 				platformView.Configuration = config;
 			}
-			if (!insets.HasValue)
-				_defaultConfiguredContentInsets = null;
 		}
 
 		internal void UpdateHorizontalTextAlignment(TextAlignment? horizontal)

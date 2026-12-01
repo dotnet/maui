@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls
 
 		bool _configuredImageLayoutRequested;
 		bool _mappingPaddingDuringArrange;
-		(NSDirectionalEdgeInsets? Requested, NSDirectionalEdgeInsets Applied)? _arrangedConfiguredPadding;
+		((NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? Requested, NSDirectionalEdgeInsets Applied)? _arrangedConfiguredPadding;
 
 		bool ShouldMapConfiguredImageLayout(UIButton platformButton) =>
 			platformButton.Configuration is not null &&
@@ -603,7 +603,7 @@ namespace Microsoft.Maui.Controls
 				platformView.UpdateContentLayout(button);
 		}
 
-		NSDirectionalEdgeInsets? GetConfiguredContentInsets(UIButton platformView)
+		(NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? GetConfiguredContentInsets(UIButton platformView)
 		{
 			if (string.IsNullOrEmpty(platformView.CurrentTitle) || !HasExplicitTextAlignment)
 				return null;
@@ -611,9 +611,10 @@ namespace Microsoft.Maui.Controls
 			var padding = Padding.IsNaN ? ButtonHandler.DefaultPadding : Padding;
 			var borderWidth = Math.Max(0, BorderWidth);
 			var rtl = platformView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
-			return new NSDirectionalEdgeInsets(
+			var insets = new NSDirectionalEdgeInsets(
 				(nfloat)(padding.Top + borderWidth), (nfloat)((rtl ? padding.Right : padding.Left) + borderWidth),
 				(nfloat)(padding.Bottom + borderWidth), (nfloat)((rtl ? padding.Left : padding.Right) + borderWidth));
+			return (insets, IsSetExplicitly(HorizontalTextAlignmentProperty), IsSetExplicitly(VerticalTextAlignmentProperty));
 		}
 
 		static void MapConfiguredImageLayout(IButtonHandler handler, UIButton platformButton, Button button)
