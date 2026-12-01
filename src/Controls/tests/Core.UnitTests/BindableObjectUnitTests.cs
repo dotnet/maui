@@ -614,6 +614,68 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, changes);
 		}
 
+		[Theory]
+		[InlineData(false, 9, 1)]
+		[InlineData(true, 0, 2)]
+		public void AnimationStorageCoercionRequiresOptIn(bool optIn, int expected, int expectedCoercions)
+		{
+			var maximum = 10;
+			var coercions = 0;
+			var property = BindableProperty.Create(nameof(MockBindable.TargetInt), typeof(int), typeof(MockBindable), 0,
+				coerceValue: (_, value) =>
+				{
+					coercions++;
+					return Math.Min((int)value, maximum);
+				});
+			property.CoerceValueAfterPropertyChanging = optIn;
+			var mock = new MockBindable();
+			mock.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName)
+					maximum = 0;
+			};
+			var owner = new Animations.AnimationTestBase.TestOwner();
+
+			Assert.Equal(Microsoft.Maui.Controls.Animations.AnimationWriteResult.Written, mock.SetAnimationValue(property, 9, owner));
+
+			Assert.True(mock.HasAnimationValue(property));
+			Assert.Equal(expected, mock.GetValue(property));
+			Assert.Equal(expectedCoercions, coercions);
+		}
+
+		[Theory]
+		[InlineData(false, 5, 1)]
+		[InlineData(true, 0, 2)]
+		public void AnimationReleaseCoercionRequiresOptIn(bool optIn, int expected, int expectedCoercions)
+		{
+			var maximum = 10;
+			var coercions = 0;
+			var property = BindableProperty.Create(nameof(MockBindable.TargetInt), typeof(int), typeof(MockBindable), 0,
+				coerceValue: (_, value) =>
+				{
+					coercions++;
+					return Math.Min((int)value, maximum);
+				});
+			property.CoerceValueAfterPropertyChanging = optIn;
+			var mock = new MockBindable();
+			var owner = new Animations.AnimationTestBase.TestOwner();
+			mock.SetValue(property, 5);
+			mock.SetAnimationValue(property, 9, owner);
+			Assert.Equal(9, mock.GetValue(property));
+			coercions = 0;
+			mock.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName)
+					maximum = 0;
+			};
+
+			mock.ClearAnimationValue(property, owner);
+
+			Assert.False(mock.HasAnimationValue(property));
+			Assert.Equal(expected, mock.GetValue(property));
+			Assert.Equal(expectedCoercions, coercions);
+		}
+
 		[Fact]
 		public void InvalidValueNotApplied()
 		{
