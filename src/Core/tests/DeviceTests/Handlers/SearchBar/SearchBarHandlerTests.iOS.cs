@@ -432,7 +432,6 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
 
-			const nint overlayTag = unchecked((nint)0x53424343);
 			var searchBar = new SearchBarVisibilityStub { Text = "search" };
 			await AttachAndRun(searchBar, async handler =>
 			{
@@ -453,13 +452,18 @@ namespace Microsoft.Maui.DeviceTests
 					button.AddSubview(icon);
 					platformView.AddSubview(button);
 					await DrainSearchBarMainQueue();
-					Assert.Null(platformView.ViewWithTag(overlayTag));
+					Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 					button.RemoveFromSuperview();
 				}
 
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
 				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-				await AssertEventually(() => platformView.ViewWithTag(overlayTag) is UIImageView);
+				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var overlay = platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag);
+				handler.QueryEditor.Text = "typed";
+				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				await DrainSearchBarMainQueue();
+				Assert.Equal(overlay?.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
 			});
 		}
 

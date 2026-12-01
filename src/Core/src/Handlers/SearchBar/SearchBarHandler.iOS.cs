@@ -177,8 +177,15 @@ namespace Microsoft.Maui.Handlers
 		{
 			handler.PlatformView?.UpdateClearButtonMode(
 				(searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility);
-			handler.PlatformView?.UpdateCancelButtonVisibility(searchBar);
-			handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+			if (handler.PlatformView is { } platformView)
+			{
+				var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
+				if (platformView.ShowsCancelButton &&
+					(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
+				{
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+				}
+			}
 			handler.PlatformView?.UpdateClearButtonVisibility(searchBar);
 		}
 
@@ -251,6 +258,9 @@ namespace Microsoft.Maui.Handlers
 				// so we fire this off again so it can set the color
 				if (Handler is SearchBarHandler handler)
 				{
+					if (sender is MauiSearchBar { ShowsCancelButton: true })
+						handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+
 					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				}
 			}
