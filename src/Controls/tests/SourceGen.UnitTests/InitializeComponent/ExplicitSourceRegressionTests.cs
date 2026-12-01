@@ -349,6 +349,25 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 	}
 
 	[Theory]
+	[InlineData(StandardNamespace, "BaseControl")]
+	[InlineData(GlobalNamespace, "BaseControl")]
+	[InlineData(StandardNamespace, "HiddenControl")]
+	public void PropertyElementSelfKeepsCompatibleInheritedMemberSelection(string mauiNamespace, string inheritedType)
+	{
+		var generated = Generate("""
+<local:HiddenControl>
+	<local:HiddenControl.Text>
+		<Binding Path="Name">
+			<Binding.Source><RelativeSource Mode="Self" /></Binding.Source>
+		</Binding>
+	</local:HiddenControl.Text>
+</local:HiddenControl>
+""", $"local:{inheritedType}", mauiNamespace);
+		Assert.Contains($"TypedBinding<global::Test.{inheritedType}, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source.Name, true)", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(StandardNamespace, "AncestorType=\"{x:Type local:TestPage}\"", true)]
 	[InlineData(GlobalNamespace, "AncestorType=\"{x:Type local:TestPage}\"", true)]
 	[InlineData(StandardNamespace, "Mode=\"Self\"", false)]

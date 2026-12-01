@@ -171,18 +171,7 @@ internal class KnownMarkups
 	{
 		returnType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource")!;
 
-		// Get the Mode property value
-		string? modeStr = null;
-		if (markupNode.Properties.TryGetValue(new XmlName("", "Mode"), out INode? modeNode)
-			|| markupNode.Properties.TryGetValue(new XmlName(null, "Mode"), out modeNode))
-		{
-			modeStr = (modeNode as ValueNode)?.Value as string;
-		}
-		else if (markupNode.CollectionItems.Count == 1)
-		{
-			// ContentProperty is Mode
-			modeStr = (markupNode.CollectionItems[0] as ValueNode)?.Value as string;
-		}
+		var modeStr = GetRelativeSourceMode(markupNode);
 
 		// Get the AncestorType property (which is an x:Type extension)
 		ITypeSymbol? ancestorTypeSymbol = null;
@@ -412,8 +401,8 @@ internal class KnownMarkups
 			//    type. The symbol is already registered in context.Types by
 			//    ProvideValueForRelativeSourceExtension, enabling trim-safe TypedBinding generation.
 			//
-			// 2. RelativeSource without AncestorType: do not infer the source type from inherited
-			//    x:DataType because the source is resolved at runtime.
+			// 2. RelativeSource without AncestorType: keep a compatible inherited type for
+			//    property-element Self on a known target, but do not infer a new type.
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
@@ -439,6 +428,15 @@ internal class KnownMarkups
 			{
 				TryGetRelativeSourceAncestorType(relativeSourceNode, context, out ancestorTypeSymbol, out isAncestorTypeSource);
 				dataTypeSymbol = ancestorTypeSymbol;
+				if (isSourcePropertyElement && !isAncestorTypeSource && GetRelativeSourceMode(relativeSourceNode) == "Self"
+					&& markupNode.Parent is ElementNode targetNode
+					&& markupNode.TryGetPropertyName(targetNode, out _)
+					&& context.Variables.TryGetValue(targetNode, out var target)
+					&& target.Type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject")!, context))
+				{
+					var path = new CompiledBindingMarkup(markupNode, bindingPath, extVariable, context);
+					dataTypeSymbol = TryGetCompatibleXDataType(markupNode, target.Type, true, context, path);
+				}
 			}
 			else
 			{
@@ -962,6 +960,15 @@ internal class KnownMarkups
 		while (parent is ListNode listNode)
 			parent = listNode.Parent;
 		return parent as ElementNode;
+	}
+
+	static string? GetRelativeSourceMode(ElementNode node)
+	{
+		if (node.Properties.TryGetValue(new XmlName("", "Mode"), out var modeNode)
+			|| node.Properties.TryGetValue(new XmlName(null, "Mode"), out modeNode))
+			return (modeNode as ValueNode)?.Value as string;
+
+		return node.CollectionItems.Count == 1 ? (node.CollectionItems[0] as ValueNode)?.Value as string : null;
 	}
 
 	internal static bool ProvideValueForDataTemplateExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
