@@ -49,6 +49,19 @@ public class ExplicitSourceRegressionTests : SourceGenXamlInitializeComponentTes
 		Assert.Contains("""new(static source => source, "class")""", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void NumericPathKeepsBoxedIntegerKeyForObjectIndexer()
+	{
+		var generated = Generate("""
+<Entry x:DataType="local:ObjectKeys" Text="{Binding Path=[123], Mode=TwoWay}">
+	<Entry.BindingContext><local:ObjectKeys /></Entry.BindingContext>
+</Entry>
+""");
+		Assert.Contains("TypedBinding<global::Test.ObjectKeys, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("(source[123], true)", generated, StringComparison.Ordinal);
+		Assert.Contains("source[123] = value;", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("<Binding.Source><local:Settings /></Binding.Source>")]
 	[InlineData("<Binding.Source><local:DerivedSettings /></Binding.Source>")]
@@ -194,6 +207,12 @@ public class Settings
 
 public class DerivedSettings : Settings
 {
+}
+
+public class ObjectKeys
+{
+	readonly System.Collections.Generic.Dictionary<object, string> _values = new() { [123] = "Integer", ["123"] = "String" };
+	public string this[object key] { get => _values[key]; set => _values[key] = value; }
 }
 
 [AcceptEmptyServiceProvider]

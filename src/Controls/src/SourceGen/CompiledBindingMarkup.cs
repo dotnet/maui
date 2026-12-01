@@ -408,7 +408,8 @@ internal struct CompiledBindingMarkup
 					// For indexer lookup, we also need to search properties that are indexers (have parameters)
 					// The indexer may be declared directly on the type or inherited from interfaces
 					IPropertySymbol? indexer = null;
-					if (int.TryParse(indexArg, out int indexArgInt))
+					var isNumericIndex = int.TryParse(indexArg, out int indexArgInt);
+					if (isNumericIndex)
 					{
 						indexer = previousPartType
 							.GetAllProperties(indexerName, _context)
@@ -430,8 +431,6 @@ internal struct CompiledBindingMarkup
 								&& property.Parameters[0].Type.SpecialType == SpecialType.System_Int32)
 							.OrderByDescending(p => p.Type.SpecialType != SpecialType.System_Object) // Prefer non-object return types
 							.FirstOrDefault();
-						if (indexer is not null)
-							index = indexArgInt;
 					}
 
 					indexer ??= previousPartType
@@ -501,9 +500,15 @@ internal struct CompiledBindingMarkup
 						// Name property is "this[]" but MetadataName is "CustomName" which is what
 						// PropertyChanged events use (e.g., "CustomName[3]" not "this[][3]")
 						// If the indexer parameter is an enum, use the fully qualified enum member wrapped in EnumIndex
-						if (indexer.Parameters[0].Type.TypeKind == TypeKind.Enum)
+						var parameterType = indexer.Parameters[0].Type;
+						// Object indexers historically receive boxed integers for numeric paths.
+						if (isNumericIndex && parameterType.SpecialType is SpecialType.System_Int32 or SpecialType.System_Object)
 						{
-							var enumType = indexer.Parameters[0].Type;
+							index = indexArgInt;
+						}
+						else if (parameterType.TypeKind == TypeKind.Enum)
+						{
+							var enumType = parameterType;
 							var enumMember = enumType.GetMembers()
 								.OfType<IFieldSymbol>()
 								.FirstOrDefault(f => f.IsStatic && f.Name == indexArg);
