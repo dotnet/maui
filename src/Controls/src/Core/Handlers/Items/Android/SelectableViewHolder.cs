@@ -16,39 +16,69 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _isSelectionApplied;
 		Drawable _selectedDrawable;
 		Drawable _selectableItemDrawable;
+		Drawable _originalForeground;
 		bool _isSelectionEnabled;
+		bool _clickListenerInitialized;
+		bool _tapFeedbackEnabled;
+		bool _ownsForeground;
 
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
 			UpdateClickListener(isSelectionEnabled);
 		}
 
-		internal void UpdateClickListener(bool enableSelection)
+		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false)
 		{
-			_isSelectionEnabled = enableSelection;
-
-			if (enableSelection)
+			if (!_clickListenerInitialized || _isSelectionEnabled != enableSelection)
 			{
-				// Only attach if not already registered; HasOnClickListeners is true once
-				// SetOnClickListener has been called, so this guard prevents duplicate listeners.
-				if (!ItemView.HasOnClickListeners)
-					ItemView.SetOnClickListener(this);
+				_clickListenerInitialized = true;
+				_isSelectionEnabled = enableSelection;
+				if (enableSelection)
+				{
+					if (!ItemView.HasOnClickListeners)
+						ItemView.SetOnClickListener(this);
+				}
+				else
+				{
+					ItemView.SetOnClickListener(null);
+				}
+
+				ItemView.Clickable = enableSelection;
+			}
+
+			if (_tapFeedbackEnabled != (enableSelection && enableTapFeedback))
+			{
+				_tapFeedbackEnabled = enableSelection && enableTapFeedback;
+				UpdatePressFeedback(_isSelected);
+			}
+		}
+
+		void UpdatePressFeedback(bool isSelected)
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(23))
+				return;
+
+			// Without ItemTapped, retain the legacy selection-dependent ripple.
+			var showRipple = _tapFeedbackEnabled || (isSelected && UseDefaultSelectionColor);
+			if (showRipple == _ownsForeground)
+				return;
+
+			if (showRipple)
+			{
+				var ripple = _selectableItemDrawable ??= GetSelectableItemDrawable();
+				if (ripple is null)
+					return;
+
+				_originalForeground = ItemView.Foreground;
+				ItemView.Foreground = ripple;
+				_ownsForeground = true;
 			}
 			else
 			{
-				ItemView.SetOnClickListener(null);
-			}
-
-			ItemView.Clickable = enableSelection;
-			UpdatePressFeedback();
-		}
-
-		// Show the platform touch feedback (ripple) whenever the item responds to taps, independent of selection
-		void UpdatePressFeedback()
-		{
-			if (OperatingSystem.IsAndroidVersionAtLeast(23))
-			{
-				ItemView.Foreground = _isSelectionEnabled ? (_selectableItemDrawable ??= GetSelectableItemDrawable()) : null;
+				if (ItemView.Foreground == _selectableItemDrawable)
+					ItemView.Foreground = _originalForeground;
+				_originalForeground = null;
+				_ownsForeground = false;
 			}
 		}
 
@@ -113,6 +143,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void SetSelectionStates(bool isSelected)
 		{
+			UpdatePressFeedback(isSelected);
 			if (!UseDefaultSelectionColor)
 			{
 				return;
