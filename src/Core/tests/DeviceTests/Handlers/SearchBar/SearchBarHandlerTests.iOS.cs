@@ -522,6 +522,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		static async Task DrainSearchBarMainQueue()
+		[Fact]
+		public async Task CancelButtonOverlayDetectsSameSizeIconReplacement()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				Assert.False(platform.HasStaleCancelButtonOverlay());
+
+				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
+					candidate => candidate.FindParent(view => view is UITextField) is null));
+				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
+				var parent = Assert.IsAssignableFrom<UIView>(icon.Superview);
+				using var replacement = new UIImageView(icon.Frame);
+				icon.RemoveFromSuperview();
+				parent.AddSubview(replacement);
+				try
+				{
+					Assert.True(platform.HasStaleCancelButtonOverlay());
+				}
+				finally
+				{
+					replacement.RemoveFromSuperview();
+					parent.AddSubview(icon);
+				}
+			});
+		}
+
 		{
 			var dispatched = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => dispatched.SetResult(true));

@@ -160,15 +160,31 @@ namespace Microsoft.Maui.Platform
 
 		static readonly ConditionalWeakTable<UISearchBar, CancelButtonOverlayState> s_overlayStates = new();
 
-		sealed record CancelButtonOverlayState(ObjCRuntime.NativeHandle Overlay, ObjCRuntime.NativeHandle Button, CGSize Size, UIColor Color);
+		sealed record CancelButtonOverlayState(UIView Overlay, UIButton Button, UIImageView Icon, CGSize Size, UIColor Color);
 
 		static UIButton? FindCancelButton(UISearchBar searchBar) =>
 			searchBar.FindDescendantView<UIButton>(button => button.FindParent(view => view is UITextField) == null);
 
 		internal static bool HasStaleCancelButtonOverlay(this UISearchBar searchBar)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(26) ||
-				FindCancelButton(searchBar) is not UIButton button ||
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return false;
+
+			// Keep the native wrappers with the overlay so collecting a wrapper does not
+			// turn an otherwise unchanged edit into another descendant search.
+			if (s_overlayStates.TryGetValue(searchBar, out var state) &&
+				state.Button.Handle != IntPtr.Zero && state.Icon.Handle != IntPtr.Zero &&
+				state.Overlay.Handle != IntPtr.Zero &&
+				state.Button.Superview is UIView cachedParent &&
+				state.Overlay.Superview == cachedParent &&
+				state.Button.IsDescendantOfView(searchBar) &&
+				state.Icon.IsDescendantOfView(state.Button))
+			{
+				var cachedSize = cachedParent.ConvertRectFromView(state.Icon.Frame, state.Icon.Superview).Size;
+				return cachedSize.Width > 0 && cachedSize.Height > 0 && state.Size != cachedSize;
+			}
+
+			if (FindCancelButton(searchBar) is not UIButton button ||
 				button.Superview is not UIView parent ||
 				button.FindDescendantView<UIImageView>() is not UIImageView icon)
 			{
@@ -176,11 +192,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var size = parent.ConvertRectFromView(icon.Frame, icon.Superview).Size;
-			return size.Width > 0 && size.Height > 0 &&
-				(!s_overlayStates.TryGetValue(searchBar, out var state) ||
-					searchBar.ViewWithTag(CancelButtonColorOverlayTag) is not UIView overlay ||
-					state.Overlay != overlay.Handle || state.Button != button.Handle ||
-					overlay.Superview != parent || state.Size != size);
+			// None of the cached parts matched; only remap once UIKit has a usable icon.
+			return size.Width > 0 && size.Height > 0;
 		}
 
 		internal static bool UpdateCancelButtonVisibility(this UISearchBar uiSearchBar, ISearchBar searchBar)
@@ -338,7 +351,8 @@ namespace Microsoft.Maui.Platform
 			{
 				if (existingOverlay.Superview == parentView &&
 					s_overlayStates.TryGetValue(uiSearchBar, out var state) &&
-					state.Overlay == existingOverlay.Handle && state.Button == cancelButton.Handle &&
+					state.Overlay.Handle == existingOverlay.Handle && state.Button.Handle == cancelButton.Handle &&
+					state.Icon.Handle == iv.Handle &&
 					state.Size == imageSize && state.Color.Equals(color))
 				{
 					return;
@@ -385,7 +399,7 @@ namespace Microsoft.Maui.Platform
 
 			parentView.AddSubview(overlay);
 			s_overlayStates.Remove(uiSearchBar);
-			s_overlayStates.Add(uiSearchBar, new(overlay.Handle, cancelButton.Handle, imageSize, color));
+			s_overlayStates.Add(uiSearchBar, new(overlay, cancelButton, iv, imageSize, color));
 
 			NSLayoutConstraint.ActivateConstraints(new NSLayoutConstraint[]
 			{
@@ -398,6 +412,7 @@ namespace Microsoft.Maui.Platform
 
 		static void RemoveCancelButtonOverlay(UISearchBar uiSearchBar)
 		{
+			s_overlayStates.Remove(uiSearchBar);
 			// UIView.ViewWithTag searches the entire subtree recursively, so it finds the overlay
 			// regardless of where it was placed in the search bar's view hierarchy.
 			uiSearchBar.ViewWithTag(CancelButtonColorOverlayTag)?.RemoveFromSuperview();
