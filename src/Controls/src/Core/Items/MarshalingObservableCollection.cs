@@ -254,19 +254,54 @@ namespace Microsoft.Maui.Controls
 			while (firstStart > 0 && SameItem(this[firstStart - 1], items[firstStart - 1 + count]))
 				firstStart--;
 
-			// The prefix and shifted suffix bound all possible insertion points.
-			int index = -1;
-			for (int start = firstStart; start <= lastStart; start++)
+			var index = FindUniqueMatch(items, added, firstStart, lastStart);
+			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+		}
+
+		static int FindUniqueMatch(IList items, IList expected, int firstStart, int lastStart)
+		{
+			if (firstStart > lastStart)
+				return -1;
+			if (firstStart == lastStart)
+				return MatchesAt(items, firstStart, expected) ? firstStart : -1;
+
+			// Track which prefix remains matched after a mismatch so overlapping candidates
+			// do not rescan the same items (Knuth-Morris-Pratt).
+			var prefixes = new int[expected.Count];
+			int matched = 0;
+			for (int i = 1; i < expected.Count; i++)
 			{
-				if (MatchesAt(items, start, added))
+				matched = MatchNext(expected, prefixes, matched, expected[i]);
+				prefixes[i] = matched;
+			}
+
+			int index = -1;
+			matched = 0;
+			for (int i = firstStart; i < lastStart + expected.Count; i++)
+			{
+				matched = MatchNext(expected, prefixes, matched, items[i]);
+				if (matched == expected.Count)
 				{
 					if (index >= 0)
-						return null;
-					index = start;
+						return -1;
+					index = i - matched + 1;
+					matched = prefixes[matched - 1];
 				}
 			}
 
-			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+			return index;
+		}
+
+		static int MatchNext(IList expected, int[] prefixes, int matched, object item)
+		{
+			while (!SameItem(expected[matched], item))
+			{
+				if (matched == 0)
+					return 0;
+				matched = prefixes[matched - 1];
+			}
+
+			return matched + 1;
 		}
 
 		int MatchingPrefix(IList items)

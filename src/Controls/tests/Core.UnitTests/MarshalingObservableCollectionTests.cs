@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -357,6 +358,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task BulkIndexlessAddChecksOverlappingCandidatesInLinearTime() => DispatcherTest.Run(async () =>
+		{
+			const int size = 1_000;
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection();
+			source.InsertRange(0, Enumerable.Repeat(1, size * 2).Append(2).ToArray());
+			var added = Enumerable.Repeat(1, size).Append(2).ToArray();
+			var payload = new CountingPayload(added);
+			var collection = new MarshalingObservableCollection(source, dispatcher, preserveIndexlessCarouselChanges: true);
+			var events = new List<NotifyCollectionChangedEventArgs>();
+			collection.CollectionChanged += (_, args) => events.Add(args);
+
+			await Task.Run(() => source.InsertRange(0, added, indexless: true, payload: payload));
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				var change = Assert.Single(events);
+				Assert.Equal(NotifyCollectionChangedAction.Add, change.Action);
+				Assert.Equal(0, change.NewStartingIndex);
+				Assert.InRange(payload.Reads, 1, 10 * added.Length);
+				Assert.Equal(added.Concat(Enumerable.Repeat(1, size * 2)).Append(2), collection.Cast<int>());
+			});
+		});
+
+		sealed class CountingPayload(int[] items) : ArrayList(items)
+		{
+			public int Reads { get; private set; }
+
+			public override object this[int index]
+			{
+				get
+				{
+					Reads++;
+					return base[index];
+				}
+				set => base[index] = value;
+			}
+		}
+
 		[Theory]
 		[InlineData(2, 1)]
 		[InlineData(1, 3)]
@@ -417,12 +458,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		class RangeCollection : ObservableCollection<int>
 		{
-			public void InsertRange(int index, int[] added, bool indexless = false)
+			public void InsertRange(int index, int[] added, bool indexless = false, IList payload = null)
 			{
 				for (int i = 0; i < added.Length; i++)
 					Items.Insert(index + i, added[i]);
 
-				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, indexless ? -1 : index));
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, payload ?? added, indexless ? -1 : index));
 			}
 
 			public void DeleteRange(int index, int count)
