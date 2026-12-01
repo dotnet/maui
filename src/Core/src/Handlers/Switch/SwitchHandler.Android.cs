@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapIsOn(ISwitchHandler handler, ISwitch view)
 		{
 			var platformView = handler.PlatformView;
-			if (handler is SwitchHandler2 && platformView is MSwitch materialSwitch)
+			if (platformView is MSwitch materialSwitch && handler is SwitchHandler2 { UsesDefaultTrackColorMapping: true })
 				materialSwitch.PrepareTrackTintForToggle(view);
 
 			platformView?.UpdateIsOn(view);

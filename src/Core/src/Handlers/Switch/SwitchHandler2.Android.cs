@@ -1,3 +1,4 @@
+using System;
 using Google.Android.Material.MaterialSwitch;
 
 namespace Microsoft.Maui.Handlers;
@@ -11,12 +12,20 @@ public class SwitchHandler2 : SwitchHandler
 	  	[nameof(ISwitch.ThumbColor)] = MapThumbColor,
 	};
 
+	static readonly Action<IElementHandler, IElement>? s_defaultTrackColorMapping =
+		Mapper.GetProperty(nameof(ISwitch.TrackColor));
+
 	public static new CommandMapper<ISwitch, SwitchHandler2> CommandMapper =
 	new(SwitchHandler.CommandMapper);
 
 	public SwitchHandler2() : base(Mapper, CommandMapper)
 	{
 	}
+
+	// A wrapper may decline to call the framework mapping, even if it did so for the previous state.
+	internal bool UsesDefaultTrackColorMapping =>
+		s_defaultTrackColorMapping is not null &&
+		ReferenceEquals(_mapper.GetProperty(nameof(ISwitch.TrackColor)), s_defaultTrackColorMapping);
 
 	protected override MaterialSwitch CreatePlatformView()
 	{

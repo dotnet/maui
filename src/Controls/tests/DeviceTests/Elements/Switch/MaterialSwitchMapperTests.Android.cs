@@ -4,6 +4,9 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using AAttribute = Android.Resource.Attribute;
+using AColor = Android.Graphics.Color;
+using MaterialSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
 using Switch = Microsoft.Maui.Controls.Switch;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -17,43 +20,98 @@ public class MaterialSwitchMapperTests : ControlsHandlerTestBase
 		{
 			const string isOnKey = nameof(ISwitch.IsOn);
 			const string trackColorKey = nameof(ISwitch.TrackColor);
-			var parent = SwitchHandler.Mapper;
-			var child = SwitchHandler2.Mapper;
-			var originalIsOn = parent.GetProperty(isOnKey);
-			var originalTrackColor = child.GetProperty(trackColorKey);
-			Assert.NotNull(originalIsOn);
-			Assert.NotNull(originalTrackColor);
 			var view = new Switch();
 			var callbacks = new List<(string Property, bool IsChecked)>();
+			var mapper = view.GetRendererOverrides<Switch>();
+			foreach (var key in new[] { isOnKey, trackColorKey })
+			{
+				var original = SwitchHandler2.Mapper.GetProperty(key);
+				Assert.NotNull(original);
+				mapper.Add(key, (handler, mappedView) =>
+				{
+					original(handler, mappedView);
+					callbacks.Add((key, ((SwitchHandler2)handler).PlatformView.Checked));
+				});
+			}
 			var themedContext = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, useMaterial3: true);
+			CreateHandler<SwitchHandler2>(view, new MauiContext(MauiContext.Services, themedContext));
+			callbacks.Clear();
+
+			view.IsToggled = true;
+			view.IsToggled = false;
+
+			Assert.Equal(new[]
+			{
+				(isOnKey, true), (trackColorKey, true),
+				(isOnKey, false), (trackColorKey, false),
+			}, callbacks);
+			GC.KeepAlive(themedContext);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ProgrammaticToggleRespectsConditionalTrackColorMapping(bool perViewOverride) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const string key = nameof(ISwitch.TrackColor);
+			var originalMapper = SwitchHandler2.Mapper;
+			var view = new Switch { IsToggled = true, OnColor = Graphics.Colors.Red, OffColor = Graphics.Colors.Blue };
+			var themedContext = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, useMaterial3: true);
+			var uncheckedCallbacks = new List<bool>();
+			bool ShouldMapTrackColor(IElementHandler handler, ISwitch mappedView)
+			{
+				if (mappedView.IsOn)
+					return true;
+
+				uncheckedCallbacks.Add(((SwitchHandler2)handler).PlatformView.Checked);
+				return false;
+			}
+
 			try
 			{
-				parent.AppendToMapping(isOnKey, (handler, mappedView) =>
+				if (perViewOverride)
 				{
-					if (ReferenceEquals(mappedView, view))
-						callbacks.Add((isOnKey, handler.PlatformView.Checked));
-				});
-				child.AppendToMapping(trackColorKey, (handler, mappedView) =>
+					var original = originalMapper.GetProperty(key);
+					Assert.NotNull(original);
+					view.GetRendererOverrides<Switch>().Add(key, (handler, mappedView) =>
+					{
+						if (ShouldMapTrackColor(handler, mappedView))
+							original(handler, mappedView);
+					});
+				}
+				else
 				{
-					if (ReferenceEquals(mappedView, view))
-						callbacks.Add((trackColorKey, handler.PlatformView.Checked));
-				});
-				CreateHandler<SwitchHandler2>(view, new MauiContext(MauiContext.Services, themedContext));
-				callbacks.Clear();
+					var mapper = new PropertyMapper<ISwitch, SwitchHandler2>(originalMapper);
+					mapper.ModifyMapping(key, (handler, mappedView, previous) =>
+					{
+						if (ShouldMapTrackColor(handler, mappedView))
+							previous?.Invoke(handler, mappedView);
+					});
+					SwitchHandler2.Mapper = mapper;
+				}
 
-				view.IsToggled = true;
+				var handler = CreateHandler<SwitchHandler2>(view, new MauiContext(MauiContext.Services, themedContext));
+				var platformView = (MaterialSwitch)handler.PlatformView;
+				Assert.True(platformView.Checked);
+				var originalTint = platformView.TrackTintList;
+				Assert.NotNull(originalTint);
+				Assert.Equal(AColor.Red.ToArgb(), originalTint.GetColorForState(
+					[AAttribute.StateEnabled, AAttribute.StateChecked], AColor.Transparent));
+				var originalOffTint = originalTint.GetColorForState([AAttribute.StateEnabled], AColor.Transparent);
+
 				view.IsToggled = false;
 
-				Assert.Equal(new[]
-				{
-					(isOnKey, true), (trackColorKey, true),
-					(isOnKey, false), (trackColorKey, false),
-				}, callbacks);
+				Assert.False(platformView.Checked);
+				Assert.False(Assert.Single(uncheckedCallbacks));
+				var actualTint = platformView.TrackTintList;
+				Assert.NotNull(actualTint);
+				Assert.Same(originalTint, actualTint);
+				Assert.Equal(originalOffTint, actualTint.GetColorForState([AAttribute.StateEnabled], AColor.Transparent));
 			}
 			finally
 			{
-				parent.Add(isOnKey, originalIsOn);
-				child.Add(trackColorKey, originalTrackColor);
+				SwitchHandler2.Mapper = originalMapper;
 				GC.KeepAlive(themedContext);
 			}
 		});
