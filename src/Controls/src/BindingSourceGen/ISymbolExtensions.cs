@@ -9,18 +9,18 @@ internal static class ISymbolExtensions
 	static readonly PropertyInfo? RequiresUnsafeContextProperty = typeof(ISymbol).GetProperty("RequiresUnsafeContext");
 
 	/// <summary>
-	/// Determines whether reading or writing a field or property requires an unsafe context under the
-	/// updated memory safety rules, because the member or one of its accessors is marked <c>unsafe</c>.
+	/// Determines whether reading a field or property requires an unsafe context under the updated memory safety rules.
 	/// </summary>
-	internal static bool RequiresUnsafeContextToAccess(this ISymbol symbol)
-	{
-		return RequiresUnsafeContext(symbol)
-			|| symbol is IPropertySymbol property
-				&& (RequiresUnsafeContext(property.GetMethod) || RequiresUnsafeContext(property.SetMethod));
+	internal static bool RequiresUnsafeContextToRead(this ISymbol symbol)
+		=> RequiresUnsafeContext(symbol)
+			|| symbol is IPropertySymbol property && RequiresUnsafeContext(property.GetMethod);
 
-		static bool RequiresUnsafeContext(ISymbol? symbol)
-			=> symbol is not null && RequiresUnsafeContextProperty?.GetValue(symbol) is true;
-	}
+	internal static bool RequiresUnsafeContextToWrite(this ISymbol symbol)
+		=> RequiresUnsafeContext(symbol)
+			|| symbol is IPropertySymbol property && RequiresUnsafeContext(property.SetMethod);
+
+	static bool RequiresUnsafeContext(ISymbol? symbol)
+		=> symbol is not null && RequiresUnsafeContextProperty?.GetValue(symbol) is true;
 
 	internal static bool IsAccessible(this ISymbol symbol) =>
 		symbol.DeclaredAccessibility == Accessibility.Public

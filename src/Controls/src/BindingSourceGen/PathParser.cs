@@ -9,6 +9,7 @@ internal class PathParser
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
 	private readonly bool _updatedMemorySafetyRules;
+	private readonly List<(IPathPart Part, Location Location)> _unsafeSetters = new();
 
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
 	{
@@ -20,7 +21,49 @@ internal class PathParser
 	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	private bool RequiresUnsafeContext(ISymbol? symbol)
-		=> _updatedMemorySafetyRules && symbol is not null && symbol.RequiresUnsafeContextToAccess();
+		=> _updatedMemorySafetyRules && symbol is not null && symbol.RequiresUnsafeContextToRead();
+
+	private void TrackUnsafeSetter(ISymbol? symbol, IPathPart part, Location location)
+	{
+		if (_updatedMemorySafetyRules && symbol is IPropertySymbol && symbol.RequiresUnsafeContextToWrite())
+		{
+			_unsafeSetters.Add((part, location));
+		}
+	}
+
+	internal DiagnosticInfo? ValidateUnsafeSetters(BindingInvocationDescription binding)
+	{
+		if (!binding.SetterOptions.IsWritable || _unsafeSetters.Count == 0)
+		{
+			return null;
+		}
+
+		if (!binding.NullableContextEnabled)
+		{
+			binding = new ReferenceTypesConditionalAccessTransformer().Transform(binding);
+		}
+
+		var parts = binding.Path.ToArray();
+		for (int i = 0; i < parts.Length; i++)
+		{
+			if (i != parts.Length - 1 && !Setter.RequiresCopyBack(parts, i))
+			{
+				continue;
+			}
+
+			var part = parts[i] is ConditionalAccess conditional ? conditional.Part : parts[i];
+			foreach (var candidate in _unsafeSetters)
+			{
+				// Conditional-access transformation wraps the original part; record equality is not identity.
+				if (ReferenceEquals(part, candidate.Part))
+				{
+					return DiagnosticsFactory.MemberRequiresUnsafeContext(candidate.Location);
+				}
+			}
+		}
+
+		return null;
+	}
 
 	internal Result<List<IPathPart>> ParsePath(CSharpSyntaxNode? expressionSyntax)
 	{
@@ -90,6 +133,7 @@ internal class PathParser
 			IsGetterAccessible: isGetterAccessible,
 			IsSetterAccessible: isSetterAccessible);
 
+		TrackUnsafeSetter(symbol, part, memberAccess.Name.GetLocation());
 		result.Value.Add(part);
 		return Result<List<IPathPart>>.Success(result.Value);
 	}
@@ -182,7 +226,8 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)
 	{
-		if (RequiresUnsafeContext(_context.SemanticModel.GetSymbolInfo(memberBinding).Symbol))
+		var symbol = _context.SemanticModel.GetSymbolInfo(memberBinding).Symbol;
+		if (RequiresUnsafeContext(symbol))
 		{
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(memberBinding.Name.GetLocation()));
 		}
@@ -191,6 +236,7 @@ internal class PathParser
 		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
 		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable));
+		TrackUnsafeSetter(symbol, part, memberBinding.Name.GetLocation());
 		part = new ConditionalAccess(part);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
@@ -289,6 +335,7 @@ internal class PathParser
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable));
+		TrackUnsafeSetter(elementAccessSymbol, part, location);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
 	}
