@@ -146,11 +146,7 @@ namespace Microsoft.Maui.Controls
 
 		void Remove(NotifyCollectionChangedEventArgs args)
 		{
-			var startIndex = args.OldStartingIndex + args.OldItems.Count - 1;
-			for (int n = startIndex; n >= args.OldStartingIndex; n--)
-			{
-				RemoveAt(n);
-			}
+			RemoveRange(args.OldStartingIndex, args.OldItems.Count);
 
 			OnCollectionChanged(args);
 		}
@@ -181,11 +177,18 @@ namespace Microsoft.Maui.Controls
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
-			var startIndex = args.NewStartingIndex;
-			foreach (var item in args.NewItems)
+			var items = args.NewItems;
+			if (items.Count == 1)
 			{
-				Insert(startIndex, item);
-				startIndex += 1;
+				Insert(args.NewStartingIndex, items[0]);
+			}
+			else
+			{
+				var added = new object[items.Count];
+				for (int i = 0; i < added.Length; i++)
+					added[i] = items[i];
+
+				InsertRange(args.NewStartingIndex, added);
 			}
 
 			OnCollectionChanged(args);

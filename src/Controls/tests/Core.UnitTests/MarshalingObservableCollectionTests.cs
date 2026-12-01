@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
@@ -353,8 +354,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task IndexedBulkAddAndRemovePreserveSnapshotOrder() => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 2 };
+			var collection = new MarshalingObservableCollection(source);
+			var changes = new List<(NotifyCollectionChangedEventArgs Args, int[] Snapshot)>();
+			var added = Enumerable.Range(3, 10_000).ToArray();
+			collection.CollectionChanged += (_, args) => changes.Add((args, collection.Cast<int>().ToArray()));
+
+			await Task.Run(() =>
+			{
+				source.InsertRange(1, added);
+				source.DeleteRange(1, added.Length);
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal(new[] { NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Remove }, changes.Select(change => change.Args.Action));
+				Assert.Equal(1, changes[0].Args.NewStartingIndex);
+				Assert.Equal(added.Length, changes[0].Args.NewItems.Count);
+				Assert.Equal(new[] { 0 }.Concat(added).Concat(new[] { 1, 2 }), changes[0].Snapshot);
+				Assert.Equal(1, changes[1].Args.OldStartingIndex);
+				Assert.Equal(added.Length, changes[1].Args.OldItems.Count);
+				Assert.Equal(new[] { 0, 1, 2 }, changes[1].Snapshot);
+			});
+		});
+
 		class RangeCollection : ObservableCollection<int>
 		{
+			public void InsertRange(int index, int[] added)
+			{
+				for (int i = 0; i < added.Length; i++)
+					Items.Insert(index + i, added[i]);
+
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index));
+			}
+
+			public void DeleteRange(int index, int count)
+			{
+				var removed = new int[count];
+				for (int i = 0; i < count; i++)
+					removed[i] = Items[index + i];
+				for (int i = count - 1; i >= 0; i--)
+					Items.RemoveAt(index + i);
+
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, index));
+			}
+
 			public void ChangeWithoutIndex(NotifyCollectionChangedAction action)
 			{
 				object oldItem = Items[0];
