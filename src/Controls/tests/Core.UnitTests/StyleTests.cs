@@ -1073,6 +1073,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingClassBaseResourceDoesNotReplayUnchangedTrigger(bool replaceDictionary)
+		{
+			var enter = new CountingTriggerAction();
+			var exit = new CountingTriggerAction();
+			var trigger = new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				EnterActions = { enter },
+				ExitActions = { exit }
+			};
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				BaseResourceKey = "base",
+				Triggers = { trigger }
+			};
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", baseStyle }, accent },
+				Content = label
+			};
+			var defaultColor = label.TextColor;
+			label.StyleClass = new[] { "accent" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", null }, accent };
+			else
+				parent.Resources["base"] = null;
+
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+			Assert.Equal(0, exit.InvokeCount);
+
+			parent.Resources["base"] = baseStyle;
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

@@ -158,7 +158,8 @@ namespace Microsoft.Maui.Controls
 		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
 		{
 			var classStyles = ClassStyles;
-			if (classStyles is null || classStyles.Count < 2 || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
+			if (classStyles is null || (newBase is not null && classStyles.Count < 2) ||
+				!classStyles.Any(style => style.ContainsStyle(owner, Target)))
 				return false;
 
 			if (newBase?.MayAttachTriggers() != true)

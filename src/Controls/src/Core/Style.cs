@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls
 					if (owner.TryGetTarget(out var style))
 						style.OnBasedOnResourceChanged(bindable, (Style)oldValue, (Style)newValue);
 				});
+			_basedOnResourceProperty.AcceptsNullResourceUpdates = true;
 		}
 
 		/// <summary>

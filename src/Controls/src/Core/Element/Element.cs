@@ -1086,6 +1086,22 @@ namespace Microsoft.Maui.Controls
 				: resolver(key);
 			if (value == null)
 			{
+				// Only style bases opt in: existing dynamic resources continue to keep their
+				// value when a key stops resolving.
+				if ((firstProperty.AcceptsNullResourceUpdates ||
+					otherChangedResources?.Exists(static resource => resource.Item1.AcceptsNullResourceUpdates) == true) &&
+					this.TryGetResource(key, out var resolved) && resolved is null)
+				{
+					if (firstProperty.AcceptsNullResourceUpdates)
+						OnResourceChanged(firstProperty, null, firstSpecificity);
+					if (otherChangedResources is not null)
+					{
+						foreach (var (property, specificity) in otherChangedResources)
+							if (property.AcceptsNullResourceUpdates)
+								OnResourceChanged(property, null, specificity);
+					}
+				}
+
 				if ((firstProperty.ImplicitStyleRemovalOrder > 0 ||
 					otherChangedResources?.Exists(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0) == true) &&
 					OnImplicitStyleResourcesRemoved(new[] { key }))
