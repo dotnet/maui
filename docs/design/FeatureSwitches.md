@@ -7,7 +7,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MSBuild Property Name | AppContext Setting | Description |
 |-|-|-|
 | MauiXamlInflator | N/A | Controls how XAML files are processed. See [XAML Inflator](#mauixamlinflator) section below. |
-| MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` when no `MauiCss` items are present in the project, and `true` otherwise. |
+| MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` in NativeAOT and full-trim builds; set it to `true` to use CSS. |
 | MauiEnableIVisualAssemblyScanning | Microsoft.Maui.RuntimeFeature.IsIVisualAssemblyScanningEnabled | When enabled, MAUI will scan assemblies for types implementing `IVisual` and for `[assembly: Visual(...)]` attributes and register these types. |
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
 | MauiImplicitCastOperatorsUsageViaReflectionSupport | Microsoft.Maui.RuntimeFeature.IsImplicitCastOperatorsUsageViaReflectionSupported | When disabled, MAUI won't look for implicit cast operators when converting values from one type to another. This feature is not trim-compatible. |
@@ -58,8 +58,9 @@ but Material 3 handler selection only affects Android.
 
 For NativeAOT (`PublishAot=true`) or full trimming (`TrimMode=full`), every MAUI
 `RuntimeFeature` switch is passed to the trimmer with `Trim="true"`. Unset MSBuild
-properties resolve to the runtime default at build time, so the guarded code can
-be removed. This applies to `MauiCssEnabled`, `MauiNamescopesSupported`,
+properties resolve to their optimized-build defaults at build time, so the guarded code can
+be removed. CSS defaults to disabled; other newly resolved defaults match their runtime values.
+This applies to `MauiCssEnabled`, `MauiNamescopesSupported`,
 `_MauiBindingInterceptorsSupport`, `MauiEnableXamlCBindingWithSourceCompilation`, `EnableDiagnostics`, `EnableMauiDiagnostics`,
 `UseWindowsCollectionView2Handler`, `UseiOSShellHandler`,
 `MauiAndroidSystemBarsUseMauiChrome` and `MauiImageDownsamplingEnabled`.
@@ -131,9 +132,9 @@ The XAML source generator emits line directives by default in all configurations
 
 When this feature is disabled, CSS stylesheets cannot be parsed or applied to UI elements. Any attempt to use CSS will throw a `NotSupportedException`.
 
-**Default behavior**: In optimized builds (`PublishAot=true` or `TrimMode=full`), this feature is automatically disabled when your project has no `MauiCss` items (CSS files), and automatically enabled when CSS files are present. In development builds, CSS is always enabled regardless of whether `MauiCss` items are present.
+**Default behavior**: In optimized builds (`PublishAot=true` or `TrimMode=full`), this feature defaults to disabled, even when your project includes `MauiCss` items (CSS files). In other builds, CSS remains enabled by default.
 
-**When to enable manually**: If your app loads CSS stylesheets dynamically at runtime (e.g., from a network source or embedded resources) rather than including them as `MauiCss` build items, you need to explicitly enable this feature in your optimized builds:
+**When to enable manually**: If your app uses CSS stylesheets, whether included as `MauiCss` items or loaded dynamically at runtime (e.g., from a network source or embedded resources), explicitly enable this feature in your optimized builds:
 
 ```xml
 <PropertyGroup>
