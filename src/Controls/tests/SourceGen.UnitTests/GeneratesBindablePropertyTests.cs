@@ -668,6 +668,7 @@ namespace Test
 	[InlineData("Public", "ProtectedInternal", "Public")]
 	[InlineData("Public", "None", "Public")]
 	[InlineData("Public", "Public", "Private")]
+	[InlineData("Public", "Public", "None")]
 	[InlineData("None", "Public", "Public")]
 	public void MemberAccessibility_BehavesLikeAHandWrittenHostWithTheSameAccessibility(string field, string getter, string setter)
 	{
@@ -694,6 +695,12 @@ namespace Test
 
 		Assert.Equal(handWritten.Diagnostics.Select(static d => d.Id), marked.Diagnostics.Select(static d => d.Id));
 		Assert.Equal(handWrittenOutput, markedOutput);
+
+		var stub = Assert.Single(GetStubs(marked));
+		if (setter == "None")
+			Assert.DoesNotContain("SetLevel(", stub, StringComparison.Ordinal);
+		else
+			Assert.Contains(Declaration(setter, "static void SetLevel("), stub, StringComparison.Ordinal);
 
 		static string Declaration(string access, string member) => access switch
 		{
