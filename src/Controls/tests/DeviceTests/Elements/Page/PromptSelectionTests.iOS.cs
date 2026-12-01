@@ -25,6 +25,24 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 			Assert.Equal(expected, field.Text);
 		});
 
+#if IOS
+	[Fact]
+	public Task PromptDoesNotReselectEditedTextOnRefocus() =>
+		WithPrompt(PromptTextSelection.FromPreset(PromptTextSelection.All), field =>
+		{
+			field.InsertText("First");
+			Assert.Equal("First", field.Text);
+			Assert.True(field.ResignFirstResponder());
+			Assert.False(field.IsFirstResponder);
+			Assert.True(field.BecomeFirstResponder());
+			Assert.True(field.IsFirstResponder);
+
+			field.InsertText("X");
+			Assert.Equal("First", field.Text.Replace("X", string.Empty));
+			Assert.Equal(6, field.Text.Length);
+		});
+#endif
+
 	Task WithPrompt(PromptTextSelection selection, Action<UITextField> edit)
 	{
 		var page = new ContentPage();
