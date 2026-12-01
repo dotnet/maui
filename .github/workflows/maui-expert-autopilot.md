@@ -4,8 +4,8 @@ description: |
   One `/review autopilot` command from a maintainer drives a pull request toward a mergeable
   state: MAUI expert review -> fix -> expert review ... until the expert reviewer has no findings,
   then `/review run-tests` -> fix -> expert review -> run-tests ... until the relevant tests pass.
-  Every fix round has GPT-6.2 Sol, MAI Code 2 and Claude Opus 5.5 (in maui-expert-autopilot-opus) each propose a
-  fix; GPT-6.2 Sol and MAI Code 2 critique the others and revise their own, then the best one per item is kept.
+  Every fix round has GPT-6.2 Sol and MAI Code 2 each propose a fix, critique the other and revise their own,
+  then the best one per item is kept. A loop runs at most 3 fix rounds before a maintainer decides how to continue.
   The loop runs while the PR carries `s/autopilot-running`; removing the label ends it. Maintainers still decide whether anything is merged. See .github/docs/maui-expert-autopilot.md.
 
 imports:
@@ -74,7 +74,7 @@ on:
           // Phase labels: exactly one of these sits next to s/autopilot-running while the loop runs.
           const PHASES = {
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
-            fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol, MAI Code 2, Claude Opus 5.5)'],
+            fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol, MAI Code 2)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
             'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: expert review clean and tests passed; waiting for maintainer review'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
@@ -136,6 +136,20 @@ on:
             const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, since: context.payload.comment.created_at, per_page: 100 });
             if (comments.some(c => c.id > context.payload.comment.id && c.user?.type === 'User' && COMMAND.test(c.body || ''))) {
               return core.info('A newer /review autopilot command supersedes this one.');
+            }
+            // Unchanged since the last result: running again would repeat it. Removing the result label forces a run.
+            const result = ['waiting-for-maintainer-review', 'needs-maintainer-decision'].map(p => `s/autopilot-${p}`).find(l => current.has(l));
+            if (result && !hasLabel && pr.state === 'open' && pr.mergeable !== false) {
+              const all = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+              const last = all.filter(c => c.user?.type === 'Bot' && /^## MAUI Autopilot — (Ready|Stopped)/.test(c.body || '')).pop();
+              const at = last?.created_at || '';
+              const { data: head } = last ? await github.rest.repos.getCommit({ ...repo, ref: pr.head.sha }) : { data: null };
+              const reviews = last ? await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 }) : [];
+              if (last && (head.commit.committer?.date || '9') < at && !all.some(c => c.user?.type === 'User' && c.created_at > at && !COMMAND.test(c.body || '')) &&
+                  !reviews.some(r => r.user?.type === 'User' && (r.submitted_at || '') > at)) {
+                await github.rest.issues.createComment({ ...repo, issue_number: number, body: `@${requester} Nothing changed since the [last MAUI Autopilot result](${last.html_url}), so it didn't run again. Remove \`${result}\` and comment \`/review autopilot\` to run it anyway.` });
+                return core.info(`#${number}: unchanged since the last result.`);
+              }
             }
           } else if (kicked) {
             if (!hasLabel) { await stopLoop(''); return core.info(`#${number}: the loop is not running.`); }
@@ -290,9 +304,13 @@ on:
             if (source === 'tests' || source === 'threads') round++;
           }
           core.setOutput('round', String(Math.max(round, 1)));
-          // Claude Opus 5.5 proposes first, in its own workflow; it then continues this fix round.
+          // Fix rounds are expensive: after 3, a maintainer decides how to continue.
+          if (stage === 'fix' && source !== 'conflicts' && round > 3) {
+            stage = 'stop';
+            note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ 3 fix rounds ran without a clean result. Decide how to continue, or comment \`/review autopilot\` for 3 more.`;
+          }
+          // opus_run is still accepted from earlier runs; no Opus candidate is requested.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
-          if (stage === 'fix' && !opusRun && source !== 'conflicts') stage = 'opus';
           // On a comment, gh-aw checks out the PR head after setup, which would undo the round's own checkout (the
           // conflict merge). Run the fix round as a dispatch instead.
           if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
@@ -308,7 +326,7 @@ on:
               '<details><summary>Models</summary>',
               '',
               '- Review: GPT-6.1 Sol (MAUI expert reviewer)',
-              '- Fix: GPT-6.2 Sol, MAI Code 2 and Claude Opus 5.5 fix independently, then cross-examine each other; the best fix is kept',
+              '- Fix: GPT-6.2 Sol and MAI Code 2 fix independently, then cross-examine each other; the best fix is kept (at most 3 rounds)',
               '- Test selection: GPT-6.2 Sol and MAI Code 2',
               '',
               '</details>',
@@ -327,7 +345,7 @@ on:
             ].join('\n'));
           }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
-          else await setPhase({ review: 'reviewing', fix: 'fixing', opus: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
+          else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
 
           // Fixes and conflict merges go to the PR itself. gh-aw pushes plain commits to this repository's PR
           // branches. publish_direct pushes, with the maintainer push token, the commits for a fork PR (when its
@@ -412,23 +430,6 @@ jobs:
             await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
               ref: context.payload.repository.default_branch, inputs: { pr_number: process.env.PR_NUMBER } });
             core.info(`#${process.env.PR_NUMBER}: dispatched the fix round.`);
-      - name: Request the Claude Opus 5.5 candidate
-        if: needs.pre_activation.outputs.autopilot_stage == 'opus'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
-          HEAD_SHA: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
-          SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
-          ROUND: ${{ needs.pre_activation.outputs.autopilot_round }}
-          REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
-          LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
-        with:
-          script: |
-            await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot-opus.lock.yml',
-              ref: context.payload.repository.default_branch,
-              inputs: { pr_number: process.env.PR_NUMBER, head_sha: process.env.HEAD_SHA, source: process.env.SOURCE,
-                round: process.env.ROUND, requested_by: process.env.REQUESTED_BY, loop_start: process.env.LOOP_START } });
-            core.info(`#${process.env.PR_NUMBER}: requested the Claude Opus 5.5 candidate.`);
   agent:
     needs: [pre_activation, activation, pat_pool]
   publication_context:
@@ -1040,26 +1041,6 @@ steps:
       fi
       cat "${OUT}"
 
-  - name: Download the Claude Opus 5.5 candidate
-    if: needs.pre_activation.outputs.autopilot_opus_run != ''
-    env:
-      OPUS_RUN: ${{ needs.pre_activation.outputs.autopilot_opus_run }}
-      HEAD_SHA: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
-      GH_TOKEN: ${{ github.token }}
-    run: |
-      set -uo pipefail
-      DIR=/tmp/gh-aw/autopilot/opus-candidate
-      # Only a run of this repository's Opus workflow, for this exact head, counts.
-      WORKFLOW="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${OPUS_RUN}" --jq '.path' 2>/dev/null || true)"
-      if [ "${WORKFLOW}" = ".github/workflows/maui-expert-autopilot-opus.lock.yml" ] &&
-         gh run download "${OPUS_RUN}" -R "${GITHUB_REPOSITORY}" -n autopilot-opus-candidate -D "${DIR}" &&
-         [ "$(jq -r '.head_sha' "${DIR}/manifest.json" 2>/dev/null)" = "${HEAD_SHA}" ]; then
-        echo "Opus candidate: $(grep -c '^diff --git' "${DIR}/candidate.diff" || true) file(s)."
-      else
-        rm -rf "${DIR}"
-        echo "No usable Claude Opus 5.5 candidate from run ${OPUS_RUN}."
-      fi
-
 post-steps:
   - name: Bundle the commits for publish_direct
     # publish_direct pushes them after threat detection, which reviews the change the agent authored
@@ -1227,14 +1208,12 @@ The PR head is checked out on `work_branch`.
 1. **Collect the items.**
    - `expert`: every `critical`/`major` finding; `moderate`/`minor` only when the fix is small and safe.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
-     failed job, task, and its error lines. **Triage them with three models before fixing anything:**
+     failed job, task, and its error lines. **Triage them with two models before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
      - Judge each failure yourself first, in `/tmp/gh-aw/autopilot/sol-triage.md`: `related` (this PR causes it), `unrelated` (infrastructure, a known flaky test, or already broken on the base
      branch, for example a build error or test in code the PR doesn't touch), or `unsure`, each with the evidence.
-     - Then delegate the `autopilot-mai-fixer` agent in `triage` mode (it writes `/tmp/gh-aw/autopilot/mai-triage.md`),
-       and read Claude Opus 5.5's verdicts under `## Failure triage` in
-       `/tmp/gh-aw/autopilot/opus-candidate/CANDIDATE.md`.
-     - The verdict is the majority of the models that answered. A split, or an `unsure` with a credible argument
+     - Then delegate the `autopilot-mai-fixer` agent in `triage` mode (it writes `/tmp/gh-aw/autopilot/mai-triage.md`).
+     - The verdict is `unrelated` only when both models say so. A split, or an `unsure` with a credible argument
        that the PR causes it, counts as `related`. Only `related` failures become items; never "fix" the others.
      - Keep each model's verdict per failure for your comment.
      - **Screenshot failures** (`Baseline snapshot not yet created`, `Snapshot different than baseline`): the
@@ -1259,27 +1238,22 @@ The PR head is checked out on `work_branch`.
      The same suggestion often appears in several threads from different reviews; handle each thread.
    Skip items that would change the approach the author chose. If a finding is wrong, don't fix it;
    explain why in your comment. Read the full PR diff with `git diff <merge_base>..HEAD`.
-2. **Three models, three independent candidates.** Write the item list to `/tmp/gh-aw/autopilot/items.md`.
+2. **Two models, two independent candidates.** Write the item list to `/tmp/gh-aw/autopilot/items.md`.
    Create one worktree per model: `git worktree add --detach /tmp/gh-aw/autopilot/<name> HEAD` for
-   `sol`, `mai` and `opus`.
-   - **Claude Opus 5.5** already proposed its candidate in its own workflow (Claude needs a different API).
-     Apply it: `git -C /tmp/gh-aw/autopilot/opus apply /tmp/gh-aw/autopilot/opus-candidate/candidate.diff`, and copy
-     `/tmp/gh-aw/autopilot/opus-candidate/CANDIDATE.md` into that worktree. If the directory is missing or the
-     patch doesn't apply, Opus is unavailable this round; continue with two candidates and say so in the replies.
+   `sol` and `mai`.
    - Delegate to the `autopilot-mai-fixer` agent (worktree `mai`) in `propose` mode.
    - Fix the items yourself in `sol`, independently. Don't read the other candidates before yours is finished.
    Each candidate ends with `CANDIDATE.md` in its worktree.
 3. **Cross-examine: adversarial review, then revise.** Save each candidate as a patch:
    `git -C /tmp/gh-aw/autopilot/<name> diff > /tmp/gh-aw/autopilot/patches/<name>.diff` (include new files
    with `git add -N` first). Then delegate `autopilot-mai-fixer` again in `critique` mode, and do the same yourself:
-   - attack the **other two** candidates: bugs, missed cases, regressions, a missing or weak regression test,
+   - attack the **other** candidate: bugs, missed cases, regressions, a missing or weak regression test,
      changes beyond the item. Write each finding with the file and line to `CRITIQUE.md` in your worktree,
    - revise your **own** candidate: fix what the critiques of it found (read the others' `CRITIQUE.md`) and adopt
      a better idea from another candidate when it is better. Note each revision and where the idea came from in
      `CANDIDATE.md` under `## Revision`.
-   Opus's candidate can't be revised this round: when a critique of it holds, keep a revised candidate instead,
-   or adopt Opus's good ideas into your own revision. Run one critique round only.
-   Choose each item's fix from these three revised candidates:
+   Run one critique round only.
+   Choose each item's fix from these two revised candidates:
    - correctness for the item, and every critique of it answered by a fix or a clear refutation,
    - whether it adds the needed regression test,
    - the smallest change that keeps the contributor's approach,
@@ -1294,7 +1268,7 @@ The PR head is checked out on `work_branch`.
    Device and UI tests can't run here; the loop runs them through `/review run-tests` later.
 5. **Commit** the chosen changes on `work_branch`, one commit per item, with a message naming the
    finding or failing test. Use `git add <paths>`, never `git add -A`. Do not rewrite or squash the
-   contributor's commits. Remove the three worktrees.
+   contributor's commits. Remove the two worktrees.
 6. **Publish.** `publish` in the context file says how:
    - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
    - `workflow` (a fork PR whose author allows edits by maintainers, or a conflicts merge): commit on `work_branch`
@@ -1314,7 +1288,7 @@ The PR head is checked out on `work_branch`.
    this round, from a trusted reviewer (including Copilot code review), call `reply_to_pull_request_review_comment` with the thread's
    **first** `comment_id`. Use exactly this shape. The only emojis allowed anywhere are ✅ and ❌.
    - Fixed:
-     `**MAUI Autopilot** · <GPT-6.2 Sol|MAI Code 2|Claude Opus 5.5> · round <round>`, then a blank line, then
+     `**MAUI Autopilot** · <GPT-6.2 Sol|MAI Code 2> · round <round>`, then a blank line, then
      `✅ Fixed in <short sha> *<commit title>*. <what changed, one or two sentences>. <the test that proves it: fails before, passes after>.`,
      then a blank line and one muted line:
      `<sub><Model>'s fix was kept over <the other models' approaches, briefly> because <reason>. <Idea adopted from another model, if any.></sub>`
@@ -1334,7 +1308,7 @@ The PR head is checked out on `work_branch`.
 8. **Top-level comment: only when the threads can't carry it.** Do not post a round summary. Call
    `add_comment` once only when:
    - `source` is `tests`: a table with one row per failure: the failure with its result link, the verdict of
-     GPT-6.2 Sol, MAI Code 2 and Claude Opus 5.5 (`related`, `unrelated`, `unsure`, or `n/a`), the final verdict,
+     GPT-6.2 Sol and MAI Code 2 (`related`, `unrelated`, `unsure`, or `n/a`), the final verdict,
      and either the commit that fixes it (with the kept model) or one line on why it isn't caused by this PR,
    - or you published nothing: say why in one or two sentences. That ends the loop.
    Keep it short, use the same `**MAUI Autopilot** · round <round>` first line, and no emojis other than ✅ and ❌.
@@ -1347,7 +1321,7 @@ description: Second-model candidate fixer for one maui-expert-autopilot round.
 model: mai-code-2
 ---
 
-You are one of three models (GPT-6.2 Sol, MAI Code 2, Claude Opus 5.5) fixing the same items for one
+You are one of two models (GPT-6.2 Sol, MAI Code 2) fixing the same items for one
 maui-expert-autopilot round. You are called in one of three modes.
 
 - Read the items in `/tmp/gh-aw/autopilot/items.md` and the context in `/tmp/gh-aw/autopilot/context.json`.
@@ -1369,7 +1343,7 @@ branch, for example a build error or test in code the PR doesn't touch), or `uns
 triage files. Change no code. Then stop.
 
 **`critique` mode.** The other candidates are in `/tmp/gh-aw/autopilot/patches/*.diff`.
-- Attack the other two candidates as an adversarial reviewer: bugs, missed cases, regressions, a missing or
+- Attack the other candidate as an adversarial reviewer: bugs, missed cases, regressions, a missing or
   weak regression test, changes beyond the item. Write each finding with the file and line to
   `/tmp/gh-aw/autopilot/mai/CRITIQUE.md`. Don't flatter; say when a candidate is better than yours.
 - Then revise your own candidate: fix what the other `CRITIQUE.md` files found in it, and adopt a better idea
