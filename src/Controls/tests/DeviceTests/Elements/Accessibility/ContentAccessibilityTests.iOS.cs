@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -204,6 +205,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.AccessibilityActivate());
 			Assert.Equal(1, taps);
+		});
+	}
+
+	[Fact]
+	public async Task AccessibilityActivateInvokesAllPrimarySingleTapsOnBorder()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var first = new TapGestureRecognizer();
+		var second = new TapGestureRecognizer { Buttons = ButtonsMask.Primary | ButtonsMask.Secondary };
+		var secondary = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary };
+		var doubleTap = new TapGestureRecognizer { NumberOfTapsRequired = 2 };
+		int firstTaps = 0, secondTaps = 0, otherTaps = 0;
+		first.Tapped += (_, _) =>
+		{
+			firstTaps++;
+			border.GestureRecognizers.Remove(first);
+		};
+		second.Tapped += (_, _) => secondTaps++;
+		secondary.Tapped += (_, _) => otherTaps++;
+		doubleTap.Tapped += (_, _) => otherTaps++;
+		border.GestureRecognizers.Add(first);
+		border.GestureRecognizers.Add(secondary);
+		border.GestureRecognizers.Add(second);
+		border.GestureRecognizers.Add(doubleTap);
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(1, firstTaps);
+			Assert.Equal(1, secondTaps);
+			Assert.Equal(0, otherTaps);
 		});
 	}
 

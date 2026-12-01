@@ -989,7 +989,32 @@ namespace Microsoft.Maui.Controls.Platform
 					return false;
 				}
 
+				if (view is global::Microsoft.Maui.ILayout)
+				{
+					tap.SendTapped(view);
+					return true;
+				}
+
+				// Snapshot before sending: an action or event can change the recognizer collection.
+				var gestures = view.GestureRecognizers;
+				List<TapGestureRecognizer>? additionalTaps = null;
+				bool foundFirst = false;
+				for (int i = 0; i < gestures.Count; i++)
+				{
+					if (gestures[i] is not TapGestureRecognizer candidate || !candidate.IsAccessibleTapGesture())
+						continue;
+
+					if (foundFirst)
+						(additionalTaps ??= new()).Add(candidate);
+					foundFirst = true;
+				}
+
 				tap.SendTapped(view);
+				if (additionalTaps is not null)
+				{
+					foreach (var additionalTap in additionalTaps)
+						additionalTap.SendTapped(view);
+				}
 				return true;
 			};
 			_setAccessibilityActivateCallback = true;
