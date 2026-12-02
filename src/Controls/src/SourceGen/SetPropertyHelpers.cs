@@ -1256,6 +1256,7 @@ static class SetPropertyHelpers
 		return syntax is InvocationExpressionSyntax
 			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
 			or BinaryExpressionSyntax
+			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
 			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
 	}
 

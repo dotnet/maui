@@ -20,6 +20,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	string _name = "John";
 	public string Name => _name;
 	public int Count => _name.Length;
+	public bool IsActive => true;
 	public string GetName() => _name;
 	public int GetOverloadedName(int unused = 0) => 0;
 	public string GetOverloadedName() => _name;
@@ -28,6 +29,8 @@ public class PersonViewModel : INotifyPropertyChanged
 	public void SetName(int value, int other) { }
 	public void SetCount(string value) => throw new System.InvalidOperationException();
 	public void SetCount(int value) { }
+	public void SetActive(string value) => throw new System.InvalidOperationException();
+	public void SetActive(bool value) { }
 	public void SetAlternateName(string? value) => _name = value ?? "";
 	public void SetObject(object value) { }
 	public static void SetStatic(string value) { }
@@ -77,6 +80,15 @@ $"""
 
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
 		Assert.Contains("(__source, __value) => __source.SetName(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Expression_WithBindBack_InfersLogicalNegationGetter()
+	{
+		var (_, output) = RunGenerator(Page("<Switch IsToggled=\"{= !IsActive, BindBack=SetActive}\" />"), CodeBehind);
+
+		Assert.Contains("__CreateBinding(", output!, StringComparison.Ordinal);
+		Assert.Contains("(__source, __value) => __source.SetActive(__value)", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]

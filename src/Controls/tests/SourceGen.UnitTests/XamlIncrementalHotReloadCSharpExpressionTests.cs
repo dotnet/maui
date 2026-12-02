@@ -47,6 +47,8 @@ public class TestViewModel : INotifyPropertyChanged
 	public string GetDisplayName() => $"{FirstName} {LastName}";
 	public void SetText(int value) { }
 	public void SetText(string value) { }
+	public void SetActive(string value) { }
+	public void SetActive(bool value) { }
 	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -182,6 +184,7 @@ public partial class TestPage : ContentPage
 	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
+	[InlineData("{= !IsActive, BindBack=SetActive}", "SetActive", true)]
 	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? GetText() : 0, BindBack=SetObject}", "SetObject", false)]
