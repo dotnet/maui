@@ -1,21 +1,23 @@
 using System;
+using CoreFoundation;
 
 namespace Microsoft.Maui.Devices
 {
 	partial class BatteryImplementation : IBattery
 	{
-		IOKit.PowerSourceNotification powerSourceNotification;
+		CFRunLoopSource powerSourceNotification;
 
 		void StartBatteryListeners()
 		{
 			powerSourceNotification = IOKit.CreatePowerSourceNotification(PowerSourceNotification);
+			CFRunLoop.Current.AddSource(powerSourceNotification, CFRunLoop.ModeDefault);
 		}
 
 		void StopBatteryListeners()
 		{
 			if (powerSourceNotification != null)
 			{
-				powerSourceNotification.Dispose();
+				CFRunLoop.Current.RemoveSource(powerSourceNotification, CFRunLoop.ModeDefault);
 				powerSourceNotification = null;
 			}
 		}

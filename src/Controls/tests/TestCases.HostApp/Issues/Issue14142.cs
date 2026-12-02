@@ -18,7 +18,7 @@ public class Issue14142 : ContentPage
 
 #if WINDOWS
 	[DllImport("user32.dll")]
-	private static safe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+	private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
 	private const int SW_MINIMIZE = 6;
 	private const int SW_RESTORE = 9;
@@ -121,7 +121,7 @@ public class Issue14142 : ContentPage
 	protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
 	{
 		base.OnNavigatedFrom(args);
-
+		
 		if (_window != null)
 		{
 			_window.Activated -= OnWindowActivated;
@@ -229,7 +229,7 @@ public class Issue14142 : ContentPage
 	{
 		// Expected: activated=2, deactivated=2 after 2 minimize/restore cycles
 		bool passed = _activated >= 2 && _deactivated >= 2;
-
+		
 		if (passed)
 		{
 			_resultLabel.Text = "PASSED";

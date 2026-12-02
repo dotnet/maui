@@ -4,7 +4,7 @@ parameters:
   apiVersion: latest
   device: ''
   deviceTestConfiguration: Release
-  targetFrameworkVersion: net12.0
+  targetFrameworkVersion: net11.0
   useCoreClr: true
   testFilter: ''
   applicationId: ''
@@ -274,8 +274,6 @@ steps:
           Write-Host "##vso[task.logissue type=error]Test suite had $($failed.Count) failing categories: $($failed -join ', ')"
           exit 1
       }
-      # The task appends 'exit $LASTEXITCODE'; the last shard leaves 8 when it has no Windows tests.
-      exit 0
     displayName: Run Windows ${{ parameters.device }} tests directly (one host per category)
     timeoutInMinutes: 110
 

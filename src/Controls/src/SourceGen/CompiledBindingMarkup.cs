@@ -26,133 +26,6 @@ internal struct CompiledBindingMarkup
 		_bindingExtension = bindingExtension;
 	}
 
-	// XAML enum conversion emits default for an empty literal and trims named enum members.
-	private static string NormalizeLiteralMode(string mode)
-		=> mode.Length == 0 ? "Default" : mode.Trim();
-
-	private void ReportIfSourceNotWritable(BindingInvocationDescription binding, ITypeSymbol sourceType, string? mode)
-	{
-		// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
-		var trimmedPath = _path.Trim('.', ' ');
-		if (binding.SetterOptions.IsWritable || trimmedPath.Length == 0)
-			return;
-
-		string modeDescription;
-		if (mode is "TwoWay" or "OneWayToSource")
-		{
-			modeDescription = mode;
-		}
-		else if (mode is null or "Default" && GetSourceUpdatingDefaultMode(_node) is { } defaultMode)
-		{
-			modeDescription = defaultMode;
-		}
-		else
-		{
-			return;
-		}
-
-		_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindingSourceNotWritable, GetLocation(_node), trimmedPath, sourceType.ToFQDisplayString(), modeDescription));
-	}
-
-	private string? GetSourceUpdatingDefaultMode(ElementNode node)
-	{
-		while (TryGetEnclosingMultiBinding(node, out var multiBinding))
-		{
-			// MultiBinding uses its effective mode as the default of each proxy property.
-			if (multiBinding.Properties.TryGetValue("Mode", out var modeNode))
-			{
-				switch (modeNode is ValueNode { Value: string literalMode } ? NormalizeLiteralMode(literalMode) : null)
-				{
-					case string mode and ("TwoWay" or "OneWayToSource"):
-						return $"{mode} (inherited from MultiBinding)";
-					case "Default":
-						break;
-					default:
-						return null;
-				}
-			}
-			node = multiBinding;
-		}
-
-		return TryGetTargetBindableProperty(node, out var targetProperty, out var targetName)
-			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string modeFromProperty
-			&& modeFromProperty is "TwoWay" or "OneWayToSource"
-			? $"{modeFromProperty} (default for {targetName})"
-			: null;
-	}
-
-	private bool TryGetEnclosingMultiBinding(ElementNode node, out ElementNode multiBinding)
-	{
-		multiBinding = null!;
-		var parent = node.Parent;
-		if (parent is ListNode list && list.IsCollectionItem(node))
-		{
-			if (!list.TryGetPropertyName(list.Parent, out var propertyName) || propertyName.LocalName != "Bindings")
-				return false;
-			parent = list.Parent;
-		}
-		else if (parent is not ElementNode element
-			|| (!element.IsCollectionItem(node)
-				&& (!node.TryGetPropertyName(element, out var propertyName) || propertyName.LocalName != "Bindings")))
-		{
-			return false;
-		}
-
-		if (parent is not ElementNode candidate
-			|| !_context.Variables.TryGetValue(candidate, out var variable)
-			|| variable.Type.ToFQDisplayString() != "global::Microsoft.Maui.Controls.MultiBinding")
-			return false;
-
-		multiBinding = candidate;
-		return true;
-	}
-
-	private bool TryGetTargetBindableProperty(ElementNode node, out IFieldSymbol? bindableProperty, out string? displayName)
-	{
-		bindableProperty = null;
-		displayName = null;
-		if (node.Parent is not ElementNode parent
-			|| !_context.Variables.TryGetValue(parent, out var parentVariable))
-		{
-			return false;
-		}
-
-		if (!node.TryGetPropertyName(parent, out var propertyName))
-		{
-			// Implicit content is stored with collection items, but dictionary entries aren't property assignments.
-			if (!parent.IsCollectionItem(node)
-				|| parent.IsResourceDictionary(_context)
-				|| parentVariable.Type.GetContentPropertyName(_context) is not { } contentProperty)
-			{
-				return false;
-			}
-
-			propertyName = new XmlName(node.NamespaceURI, contentProperty);
-		}
-
-		var localName = propertyName.LocalName;
-		if (string.IsNullOrEmpty(localName))
-			return false;
-
-		if (localName == "Value"
-			&& parentVariable.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter")
-		{
-			if (parent.Properties.TryGetValue("Property", out var setterProperty)
-				&& setterProperty is ValueNode { Value: string property } valueNode)
-			{
-				bindableProperty = valueNode.GetBindableProperty(_context);
-				displayName = property.Contains('.') || bindableProperty is null
-					? property
-					: $"{bindableProperty.ContainingType.Name}.{property}";
-			}
-			return bindableProperty is not null;
-		}
-
-		bindableProperty = parentVariable.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out var attached, _context, node);
-		displayName = attached ? propertyName.LocalName : $"{parentVariable.Type.Name}.{localName}";
-		return bindableProperty is not null;
-	}
-
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
 
@@ -234,13 +107,10 @@ internal struct CompiledBindingMarkup
 		// If we cannot, we need to generate a ShouldUseSetter helper method.
 		bool generateSetter = false;
 		bool generateShouldUseSetter = false;
-		bool isOneTime = false;
 		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
 		{
-			if (modeNode is ValueNode { Value: string literalMode })
+			if (modeNode is ValueNode { Value: string mode })
 			{
-				var mode = NormalizeLiteralMode(literalMode);
-				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{
 					"OneWayToSource" => true,
@@ -250,8 +120,6 @@ internal struct CompiledBindingMarkup
 					"OneTime" => false,
 					_ => true, // unknown mode, be safe and generate the setter
 				};
-
-				ReportIfSourceNotWritable(binding, sourceType, mode);
 			}
 			else
 			{
@@ -271,8 +139,6 @@ internal struct CompiledBindingMarkup
 			// does not make any sense.
 			generateSetter = binding.SetterOptions.IsWritable;
 			generateShouldUseSetter = false;
-
-			ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
@@ -320,16 +186,8 @@ internal struct CompiledBindingMarkup
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
 		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
-		if (isOneTime)
-		{
-			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
-			code.WriteLine("listenerCount: 0,");
-			code.Write("subscriber: null");
-		}
-		else
-		{
-			BindingCodeWriter.AppendSubscriber(code, binding);
-		}
+		code.Write("handlers: ");
+		AppendHandlersArray(code, binding);
 		code.Write(")");
 		code.Indent--;
 
@@ -475,7 +333,7 @@ internal struct CompiledBindingMarkup
 				var memberIsNullable = currentPropertyType.IsTypeNullable(enabledNullable);
 				isNullable |= memberIsNullable;
 
-				IPathPart memberAccess = new MemberAccess(p, currentPropertyType.IsValueType, MemberType: currentPropertyType.CreateTypeDescription(enabledNullable));
+				IPathPart memberAccess = new MemberAccess(p, currentPropertyType.IsValueType);
 				if (previousPartIsNullable)
 				{
 					memberAccess = new ConditionalAccess(memberAccess);
@@ -503,7 +361,7 @@ internal struct CompiledBindingMarkup
 				previousPartType = currentPropertyType;
 				// A reference type (or nullable value type) can be null at runtime regardless of its
 				// nullable annotation, so treat it as nullable for null-conditional access of the next
-				// part. This keeps generated bindings null-tolerant like runtime bindings.
+				// part. This keeps generated bindings null-tolerant like runtime/XamlC bindings.
 				previousPartIsNullable = currentPropertyType.CanBeNullAtRuntime();
 			}
 
@@ -521,7 +379,7 @@ internal struct CompiledBindingMarkup
 					}
 					index = indexArgInt;
 
-					IPathPart indexAccess = new IndexAccess("", index, arrayType.ElementType.IsValueType, IsArrayElement: true, ResultType: arrayType.ElementType.CreateTypeDescription(enabledNullable: true));
+					IPathPart indexAccess = new IndexAccess("", index, arrayType.ElementType.IsValueType, IsArrayElement: true);
 					if (previousPartIsNullable)
 					{
 						indexAccess = new ConditionalAccess(indexAccess);
@@ -658,7 +516,7 @@ internal struct CompiledBindingMarkup
 						}
 
 						var actualIndexerName = indexer.MetadataName;
-						IPathPart indexAccess = new IndexAccess(actualIndexerName, index, indexer.Type.IsValueType, ResultType: indexer.Type.CreateTypeDescription(enabledNullable: true));
+						IPathPart indexAccess = new IndexAccess(actualIndexerName, index, indexer.Type.IsValueType);
 						if (previousPartIsNullable)
 						{
 							indexAccess = new ConditionalAccess(indexAccess);
@@ -768,7 +626,7 @@ internal struct CompiledBindingMarkup
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
 		// In the latter case the final member is declared non-nullable, but NRT annotations are not
-		// enforced at runtime: runtime bindings write null through to the source, so
+		// enforced at runtime: runtime and XamlC bindings both write null through to the source, so
 		// dropping the assignment here would silently break two-way bindings (e.g. clearing a
 		// selection). Only non-nullable *value* types genuinely cannot be assigned null.
 		if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)
@@ -825,6 +683,56 @@ internal struct CompiledBindingMarkup
 
 		code.Indent--;
 		code.WriteLine("};");
+	}
+
+	void AppendHandlersArray(IndentedTextWriter code, BindingInvocationDescription binding)
+	{
+		code.WriteLine($"new global::System.Tuple<global::System.Func<{binding.SourceType}, object?>, string>[]");
+		code.WriteLine("{");
+		code.Indent++;
+
+		string nextExpression = "source";
+		bool forceConditionalAccessToNextPart = false;
+		foreach (var part in binding.Path)
+		{
+			var previousExpression = nextExpression;
+			nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart));
+			forceConditionalAccessToNextPart = part is Cast;
+
+			// Make binding react for PropertyChanged events on indexer itself
+			if (part is IndexAccess indexAccess)
+			{
+				code.WriteLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
+			}
+			else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
+			{
+				code.WriteLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
+			}
+
+			// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
+			if (part.PropertyName is string propertyName)
+			{
+				code.WriteLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
+			}
+		}
+
+		code.Indent--;
+		code.Write("}");
+
+		static IPathPart MaybeWrapInConditionalAccess(IPathPart part, bool forceConditionalAccess)
+		{
+			if (!forceConditionalAccess)
+			{
+				return part;
+			}
+
+			return part switch
+			{
+				MemberAccess memberAccess => new ConditionalAccess(memberAccess),
+				IndexAccess indexAccess => new ConditionalAccess(indexAccess),
+				_ => part,
+			};
+		}
 	}
 }
 

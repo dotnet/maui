@@ -1,12 +1,10 @@
-﻿#nullable disable
+#nullable disable
 #define DO_NOT_CHECK_FOR_BINDING_REUSE
 
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
 
@@ -80,548 +78,12 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		// The state and the code of a binding that don't depend on the types of its source and value are here, rather than in
-		// TypedBinding<TSource, TProperty>. The runtime compiles the methods of a generic class again for every value type that
-		// the class is instantiated with, when they are first called, so this code is compiled once for every binding.
-		readonly WeakReference<object> _weakSource = new WeakReference<object>(null);
-		readonly WeakReference<BindableObject> _weakTarget = new WeakReference<BindableObject>(null);
-		readonly int _listenerCount;
-
-		// The subscriber reports one listener: a notification from the source that it observes doesn't run it again.
-		readonly bool _singleListenerSubscriber;
-
-		SetterSpecificity _specificity;
-		BindableProperty _targetProperty;
-		RelativeSourceAncestryChain _ancestryChain;
-		BindingMode _cachedMode;
-		Type _lastReportedSourceType;
-		private protected object _cachedDefaultValue; // cached default value
-		private protected bool _hasDefaultValue;
-		bool _skipConvert; // true when TProperty matches property.ReturnType
-		private protected TypedBindingSubscriptions _subscriptions;
-
-		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
-		// apply it to another source or unapply it, which supersedes the running apply.
-		private protected int _version;
-
-		// Changes whenever an apply reads the source to update the target. A later read supersedes the value that an earlier
-		// one read, but doesn't cancel the update of the source that a TwoWay edit makes.
-		private protected int _refresh;
-
-		// The target and property that the binding is being removed from, which user code that runs until then doesn't apply
-		// it to again.
-		private protected BindableObject _removingTarget;
-		private protected BindableProperty _removingProperty;
-
-		internal TypedBindingBase(int listenerCount, bool singleListenerSubscriber)
-		{
-			_listenerCount = listenerCount;
-			_singleListenerSubscriber = singleListenerSubscriber;
-		}
-
-		// A clone observes its path as the binding does.
-		private protected TypedBindingBase(TypedBindingBase other)
-			: this(other._listenerCount, other._singleListenerSubscriber)
+		internal TypedBindingBase()
 		{
 		}
 
-		// The x:DataType of the binding, which a diagnostic reports.
-		private protected abstract Type SourceType { get; }
-
-		// Applies the binding to a previously set source and target.
-		internal override void Apply(bool fromTarget = false)
-		{
-			base.Apply(fromTarget);
-
-			BindableObject target;
-#if DO_NOT_CHECK_FOR_BINDING_REUSE
-			if (!_weakTarget.TryGetTarget(out target))
-				return;
-#else
-			if (!_weakTarget.TryGetTarget(out target) || target == null) {
-				Unapply();
-				return;
-			}
-#endif
-			object source;
-			if (_weakSource.TryGetTarget(out source) && source != null)
-				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
-		}
-
-		// Applies the binding to a new source or target.
-		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
-		{
-			if (_removingTarget is not null && ReferenceEquals(bindObj, _removingTarget) && ReferenceEquals(targetProperty, _removingProperty))
-				return;
-
-			_targetProperty = targetProperty;
-			this._specificity = specificity;
-			var source = Source ?? Context ?? context;
-			var isApplied = IsApplied;
-
-			if (Source != null && isApplied && fromBindingContextChanged)
-				return;
-
-			// The mode and the default value depend on the target and its property, which user code can change without
-			// unapplying the binding, while it is removed from another target.
-			_cachedMode = BindingMode.Default;
-			_hasDefaultValue = false;
-			_cachedDefaultValue = null;
-			_skipConvert = false;
-
-			base.Apply(source, bindObj, targetProperty, fromBindingContextChanged, specificity);
-
-			if (Source is RelativeBindingSource relativeSource)
-			{
-				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
-				if (relativeSourceTarget is not Element)
-				{
-					var message = bindObj is not null
-						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
-						: "Cannot apply relative binding when the target object is null.";
-
-					throw new InvalidOperationException(message);
-				}
-
-				ApplyRelativeSourceBinding(relativeSource, relativeSourceTarget, bindObj, targetProperty, specificity);
-			}
-			else
-			{
-				ApplyToResolvedSource(source, bindObj, targetProperty, false, specificity);
-			}
-		}
-
-		void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
-		{
-			Task pending;
-			try
-			{
-				if (ancestryAlreadyUpdated)
-				{
-					_hasDefaultValue = false;
-					_cachedDefaultValue = null;
-					_skipConvert = false;
-					ApplyToResolvedSource(null, targetObject, targetProperty, false, specificity);
-					return;
-				}
-
-				pending = relativeSource.Apply(this, relativeSourceTarget, targetObject, targetProperty, specificity);
-			}
-			catch (Exception ex)
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
-				return;
-			}
-
-			if (pending is not null)
-				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
-		}
-
-#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
-#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
-		{
-			try
-			{
-				await pending;
-			}
-			catch (Exception ex)
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
-			}
-		}
-
-		internal void ApplyToResolvedSource(object source, BindableObject target, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
-		{
-#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
-			BindableObject prevTarget;
-			if (_weakTarget.TryGetTarget(out prevTarget) && !ReferenceEquals(prevTarget, target))
-				throw new InvalidOperationException("Binding instances cannot be reused");
-
-			object previousSource;
-			if (_weakSource.TryGetTarget(out previousSource) && !ReferenceEquals(previousSource, source))
-				throw new InvalidOperationException("Binding instances cannot be reused");
-#endif
-			_weakTarget.SetTarget(target);
-			_weakSource.SetTarget(source);
-			_version++;
-
-			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
-		}
-
-		internal override object GetSourceValue(object value, Type targetPropertyType)
-		{
-			if (Converter != null)
-				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
-
-			return base.GetSourceValue(value, targetPropertyType);
-		}
-
-		internal override object GetTargetValue(object value, Type sourcePropertyType)
-		{
-			if (Converter != null)
-				value = Converter.ConvertBack(value, sourcePropertyType, ConverterParameter, ConverterCulture);
-
-			//return base.GetTargetValue(value, sourcePropertyType);
-			return value;
-		}
-
-		internal override void Unapply(bool fromBindingContextChanged = false)
-		{
-			if (Source != null && fromBindingContextChanged && IsApplied)
-				return;
-
-#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
-			base.Unapply(fromBindingContextChanged:fromBindingContextChanged);
-#endif
-			// The binding is being removed from its target: the outer call completes the removal and reports it once.
-			if (_removingTarget is not null && ReferenceEquals(_targetProperty, _removingProperty) && _weakTarget.TryGetTarget(out var current) && ReferenceEquals(current, _removingTarget))
-				return;
-
-			_version++;
-
-			// The binding is removed or replaced: user code that runs until then, in event accessors or diagnostic handlers,
-			// doesn't apply it to its target again. It can apply it to another target or property, which the removal then
-			// completes.
-			var removingTarget = _removingTarget;
-			var removingProperty = _removingProperty;
-			if (!fromBindingContextChanged)
-			{
-				_removingTarget = _weakTarget.TryGetTarget(out var target) ? target : null;
-				_removingProperty = _targetProperty;
-			}
-
-			try
-			{
-				// As BindingExpression.Unapply does: a relative-source binding's ParentSet/BindingContextChanged handlers on
-				// the ancestor chain would otherwise outlive the binding. They are removed before user code in event accessors
-				// runs, which can apply the binding to another target.
-				ClearAncestryChangeSubscriptions();
-
-				var exception = _subscriptions?.Clear();
-
-				_cachedMode = BindingMode.Default;
-				_hasDefaultValue = false;
-				_cachedDefaultValue = null;
-				_skipConvert = false;
-				_lastReportedSourceType = null;
-
-#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
-				_weakSource.SetTarget(null);
-				_weakTarget.SetTarget(null);
-#endif
-
-				// User code in an event accessor applied the binding again while it was unapplied.
-				if (_subscriptions is { } subscriptions && Settle(subscriptions) is { } settleException)
-					exception ??= settleException;
-
-				// The binding is unapplied even when an event accessor threw. The next unapply or walk retries the removal.
-				if (exception != null)
-				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
-				}
-				else if (!fromBindingContextChanged)
-					_subscriptions?.Release();
-			}
-			finally
-			{
-				_removingTarget = removingTarget;
-				_removingProperty = removingProperty;
-			}
-		}
-
-		// Reads the source and updates the target, or reads the target and updates the source. Only the parts that read and
-		// write the source are in TypedBinding<TSource, TProperty>, which calls the methods below for the rest.
-		internal abstract void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, bool skipWalk = false);
-
-		// The part of an apply before the path is read. Returns the mode of the binding, or BindingMode.Default when the apply
-		// stops. pathException is the exception that an event accessor threw while the path of a previous source was released.
-		private protected BindingMode BeginApply(object sourceObject, bool isTSource, BindableProperty property, bool fromTarget, int version, out Exception pathException)
-		{
-			pathException = null;
-			if (isTSource || sourceObject is null)
-			{
-				_lastReportedSourceType = null;
-			}
-			else
-			{
-				ReportSourceTypeMismatch(sourceObject);
-				if (version != _version)
-					return BindingMode.Default;
-			}
-
-			// Use cached mode if available, otherwise compute and cache it
-			var mode = _cachedMode;
-			if (mode == BindingMode.Default)
-			{
-				mode = this.GetRealizedMode(property);
-				_cachedMode = mode;
-			}
-
-			// The subscriptions of a previous source must not keep applying a null or mismatched source.
-			if (!isTSource && _subscriptions is { } previous)
-			{
-				pathException = ClearSubscriptions(previous);
-				if (version != _version)
-					return BindingMode.Default;
-			}
-
-			if ((mode == BindingMode.OneWay || mode == BindingMode.OneTime) && fromTarget)
-				return BindingMode.Default;
-
-			return mode;
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected TypedBindingSubscriptions CreateSubscriptions() =>
-			_subscriptions = new TypedBindingSubscriptions(_listenerCount, OnSourceChanged);
-
-		// Completes a walk of the path that TryBeginWalk started, when it returned true, and the applies and unapplies that
-		// user code requested while an event accessor ran. Returns the first exception of the walk.
-		private protected Exception CompleteWalk(TypedBindingSubscriptions subscriptions, bool walked, in TypedBindingListeners listeners, Exception pathException)
-		{
-			if (walked)
-			{
-				// Releases the rest of the path, also when the walk threw.
-				subscriptions.EndWalk(listeners.Walk, listeners.Position);
-
-				// An event accessor that threw doesn't stop the walk, and its position is retried by the next walk.
-				if (subscriptions.TakeFailure() is { } failure)
-					pathException ??= failure;
-			}
-
-			// User code in an event accessor applied or unapplied the binding while the path was walked.
-			if (Settle(subscriptions) is { } settleException)
-				pathException ??= settleException;
-
-			return pathException;
-		}
-
-		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
-		// fallback or default value.
-		private protected void UpdateTarget(object value, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
-		{
-			if (pathException != null)
-				ReportPathException(pathException, sourceObject, target, property);
-
-			// The converter returned Binding.DoNothing: don't update the target
-			if (ReferenceEquals(value, MultiBinding.DoNothing))
-				return;
-
-			// Skip TryConvert when types match and no converter
-			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
-				return;
-			}
-
-			// User code in the getter, the converter or a diagnostic handler applied the binding again.
-			if (version != _version || refresh != _refresh)
-				return;
-
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
-		}
-
-		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
-		// source property. Returns false when the source isn't updated.
-		private protected bool TryGetValueForSource(object sourceObject, BindableObject target, BindableProperty property, Type sourcePropertyType, int version, out object value)
-		{
-			value = GetTargetValue(target.GetValue(property), sourcePropertyType);
-
-			// The converter returned Binding.DoNothing: don't update the source
-			if (ReferenceEquals(value, MultiBinding.DoNothing))
-				return false;
-
-			if (!BindingExpressionHelper.TryConvert(ref value, property, sourcePropertyType, false))
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, sourcePropertyType);
-				return false;
-			}
-
-			// User code in a converter or a diagnostic handler applied the binding to another source or unapplied it.
-			return version == _version;
-		}
-
-		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
-		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
-		// there has been an ancestry change requiring re-applying the binding, and to minimize
-		// re-applications especially during visual tree building.
-		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
-		{
-			_ancestryChain ??= new RelativeSourceAncestryChain(OnElementParentSet, OnElementBindingContextChanged);
-			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
-		}
-
-		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-			=> _ancestryChain?.Clear(beginningWith);
-
-		// Returns -1 if the member is not in the chain or the
-		// chain is no longer valid.
-		int FindAncestryIndex(Element elem)
-			=> _ancestryChain?.IndexOf(elem) ?? -1;
-
-		void OnElementBindingContextChanged(object sender, EventArgs e)
-		{
-			if (!(sender is Element elem))
-				return;
-
-			BindableObject target = null;
-			if (_weakTarget?.TryGetTarget(out target) != true)
-				return;
-
-			object currentSource = null;
-			if (_weakSource?.TryGetTarget(out currentSource) == true)
-			{
-				// make sure that this isn't just a repeat notice
-				// from someone else in the chain about our already-resolved 
-				// binding source
-				if (object.ReferenceEquals(currentSource, elem.BindingContext))
-					return;
-			}
-
-			Unapply();
-			Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
-		}
-
-		void OnElementParentSet(object sender, EventArgs e)
-		{
-			if (!(sender is Element elem))
-				return;
-
-			BindableObject target = null;
-			if (_weakTarget?.TryGetTarget(out target) != true)
-				return;
-
-			if (elem.RealParent == null)
-			{
-				// Remove anything further up in the chain
-				// than the element with the null parent
-				int index = FindAncestryIndex(elem);
-				if (index == -1)
-				{
-					Unapply();
-					return;
-				}
-				if (index + 1 < _ancestryChain.Count)
-					ClearAncestryChangeSubscriptions(index + 1);
-
-				// Force the binding expression to resolve to null
-				// for now, until someone in the chain gets a new
-				// non-null parent.
-				_weakSource.SetTarget(null);
-				_version++;
-				ApplyCore(null, target, _targetProperty, false, _specificity);
-			}
-			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
-			{
-				ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
-			}
-			else
-			{
-				Unapply();
-				Apply(null, target, _targetProperty, false, _specificity);
-			}
-		}
-
-		// Returns the exception that an event accessor threw.
-		Exception ClearSubscriptions(TypedBindingSubscriptions subscriptions)
-		{
-			var exception = subscriptions.Clear();
-
-			// User code in an event accessor applied the binding again.
-			var settleException = Settle(subscriptions);
-			return exception ?? settleException;
-		}
-
-		// Completes the applies and unapplies that user code requested while an event accessor ran. Returns the first exception
-		// that they threw.
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		Exception Settle(TypedBindingSubscriptions subscriptions) =>
-			subscriptions.Settle() is { } exception ? OnSettleFailed(subscriptions, exception) : null;
-
-		// A path that didn't settle is reported right away, also when a later apply that user code started supersedes the
-		// apply or unapply that settled. A handler of the diagnostic can apply the binding to a source that settles. When it
-		// starts the same cycle instead, the binding stops again without reporting it twice.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		Exception OnSettleFailed(TypedBindingSubscriptions subscriptions, Exception exception)
-		{
-			if (exception is not TypedBindingSubscriptions.NotSettledException notSettled)
-				return exception;
-
-			if (!subscriptions.ReportingNotSettled)
-			{
-				subscriptions.ReportingNotSettled = true;
-				try
-				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, "Binding", notSettled.Message);
-				}
-				finally
-				{
-					subscriptions.ReportingNotSettled = false;
-				}
-			}
-
-			return notSettled.InnerException;
-		}
-
-		// A null or missing object of the path applies the fallback value without a diagnostic.
-		private protected static bool IsPathException(Exception ex) =>
-			ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
-		{
-			if (RuntimeFeature.EnableMauiDiagnostics && !IsPathException(ex))
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
-		{
-			if (RuntimeFeature.EnableMauiDiagnostics)
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		void ReportSourceTypeMismatch(object sourceObject)
-		{
-			var sourceType = sourceObject.GetType();
-			if (_lastReportedSourceType != sourceType)
-			{
-				_lastReportedSourceType = sourceType;
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({SourceType}) and the current binding context ({sourceType}).");
-			}
-		}
-
-		// valueType is the type that the getter returns.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected object CacheDefaultValue(BindableObject target, BindableProperty property, Type valueType)
-		{
-			var value = property.GetDefaultValue(target);
-			_cachedDefaultValue = value;
-			_skipConvert = valueType == property.ReturnType && Converter == null;
-			_hasDefaultValue = true;
-			return value;
-		}
-
-		// Called, through the dispatcher of the sender, when an observed property changes.
-		void OnSourceChanged()
-		{
-			var subscriptions = _subscriptions;
-			if (!subscriptions.IsActive || !_weakTarget.TryGetTarget(out var target) || !_weakSource.TryGetTarget(out var source) || source == null)
-				return;
-
-			// A path without intermediate objects would subscribe to the same source again.
-			var skipWalk = _singleListenerSubscriber && subscriptions.IsListeningOnlyTo(source);
-			ApplyCore(source, target, _targetProperty, false, _specificity, skipWalk);
-		}
+		internal abstract void ApplyToResolvedSource(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity);
+		internal abstract void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource);
 	}
 
 	internal class TypedBinding
@@ -656,8 +118,10 @@ namespace Microsoft.Maui.Controls.Internals
 			return new TypedBinding<TSource, TProperty>(
 				getter: source => (getter(source), true),
 				setter,
-				listenerCount: 1,
-				subscriber: (TSource source, ref TypedBindingListeners listeners) => listeners.Listen(source, propertyName))
+				handlers: new Tuple<Func<TSource, object>, string>[]
+				{
+					new(static source => source, propertyName),
+				})
 			{
 				Converter = converter,
 				ConverterParameter = converterParameter,
@@ -667,25 +131,14 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 	}
 
-	// Only the code that reads and writes the source is here. The runtime compiles it for every value type that TProperty is,
-	// so TypedBindingBase has the rest.
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public sealed class TypedBinding<TSource, TProperty> : TypedBindingBase
 	{
 		readonly Func<TSource, (TProperty value, bool success)> _getter;
 		readonly Action<TSource, TProperty> _setter;
-		readonly Tuple<Func<TSource, object>, string>[] _handlers;
-		readonly TypedBindingSubscriber<TSource> _subscriber;
+		readonly PropertyChangedProxy[] _handlers;
 
-		/// <summary>Creates a binding that observes the objects returned by <paramref name="handlers"/>.</summary>
-		/// <param name="getter">Reads the value of the binding path.</param>
-		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
-		/// <param name="handlers">
-		/// For every observed property, a function that returns the object that owns it, and the name of the property.
-		/// The objects are read in order, and a <see langword="null"/> object ends the path.
-		/// </param>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, Tuple<Func<TSource, object>, string>[] handlers)
-			: base(handlers?.Length ?? 0, singleListenerSubscriber: false)
 		{
 			_getter = getter ?? throw new ArgumentNullException(nameof(getter));
 			_setter = setter;
@@ -693,44 +146,108 @@ namespace Microsoft.Maui.Controls.Internals
 			if (handlers == null)
 				return;
 
-			_handlers = new Tuple<Func<TSource, object>, string>[handlers.Length];
-			Array.Copy(handlers, _handlers, handlers.Length);
+			_handlers = new PropertyChangedProxy[handlers.Length];
+			for (var i = 0; i < handlers.Length; i++)
+			{
+				if (handlers[i] is null)
+					continue;
+				_handlers[i] = new PropertyChangedProxy(handlers[i].Item1, handlers[i].Item2, this);
+			}
 		}
 
-		/// <summary>Creates a binding whose observed objects and properties are reported by <paramref name="subscriber"/>.</summary>
-		/// <param name="getter">Reads the value of the binding path.</param>
-		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
-		/// <param name="listenerCount">
-		/// The number of objects in the path that <paramref name="subscriber"/> reads, counting the source, which is the most
-		/// times it calls <see cref="TypedBindingListeners.Listen{T}(T, string)"/>. When it is 1 and the subscriber observes
-		/// the source itself, notifications from the source don't run <paramref name="subscriber"/> again.
-		/// </param>
-		/// <param name="subscriber">Reports the observed objects and properties, or <see langword="null"/> when the binding doesn't observe changes.</param>
-		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, int listenerCount, TypedBindingSubscriber<TSource> subscriber)
-			: base(listenerCount, singleListenerSubscriber: listenerCount == 1)
+		readonly WeakReference<object> _weakSource = new WeakReference<object>(null);
+		readonly WeakReference<BindableObject> _weakTarget = new WeakReference<BindableObject>(null);
+		SetterSpecificity _specificity;
+		BindableProperty _targetProperty;
+		List<WeakReference<Element>> _ancestryChain;
+		bool _isBindingContextRelativeSource;
+		BindingMode _cachedMode;
+		Type _lastReportedSourceType;
+		object _cachedDefaultValue; // cached default value
+		bool _hasDefaultValue;
+		bool _skipConvert; // true when TProperty matches property.ReturnType
+
+		// Applies the binding to a previously set source and target.
+		internal override void Apply(bool fromTarget = false)
 		{
-			if (listenerCount < 0)
-				throw new ArgumentOutOfRangeException(nameof(listenerCount));
+			base.Apply(fromTarget);
 
-			_getter = getter ?? throw new ArgumentNullException(nameof(getter));
-			_setter = setter;
-			_subscriber = subscriber;
+			BindableObject target;
+#if DO_NOT_CHECK_FOR_BINDING_REUSE
+			if (!_weakTarget.TryGetTarget(out target))
+				return;
+#else
+			if (!_weakTarget.TryGetTarget(out target) || target == null) {
+				Unapply();
+				return;
+			}
+#endif
+			object source;
+			if (_weakSource.TryGetTarget(out source) && source != null)
+				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
-		TypedBinding(TypedBinding<TSource, TProperty> other)
-			: base(other)
+		// Applies the binding to a new source or target.
+		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			_getter = other._getter;
-			_setter = other._setter;
-			_handlers = other._handlers;
-			_subscriber = other._subscriber;
+			_targetProperty = targetProperty;
+			this._specificity = specificity;
+			var source = Source ?? Context ?? context;
+			var isApplied = IsApplied;
+
+			if (Source != null && isApplied && fromBindingContextChanged)
+				return;
+
+			base.Apply(source, bindObj, targetProperty, fromBindingContextChanged, specificity);
+
+			if (Source is RelativeBindingSource relativeSource)
+			{
+				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
+				if (relativeSourceTarget is not Element)
+				{
+					var message = bindObj is not null
+						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
+						: "Cannot apply relative binding when the target object is null.";
+
+					throw new InvalidOperationException(message);
+				}
+
+				ApplyRelativeSourceBinding(relativeSource, relativeSourceTarget, bindObj, targetProperty, specificity);
+			}
+			else
+			{
+				ApplyToResolvedSource(source, bindObj, targetProperty, false, specificity);
+			}
 		}
 
-		private protected override Type SourceType => typeof(TSource);
+#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
+		async void ApplyRelativeSourceBinding(
+			RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
+		{
+			try
+			{
+				await relativeSource.Apply(this, relativeSourceTarget, targetObject, targetProperty, specificity);
+			}
+			catch (Exception ex)
+			{
+				BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+			}
+		}
 
 		internal override BindingBase Clone()
 		{
-			return new TypedBinding<TSource, TProperty>(this)
+			Tuple<Func<TSource, object>, string>[] handlers = _handlers == null ? null : new Tuple<Func<TSource, object>, string>[_handlers.Length];
+			if (handlers != null)
+			{
+				for (var i = 0; i < _handlers.Length; i++)
+				{
+					if (_handlers[i] == null)
+						continue;
+					handlers[i] = new Tuple<Func<TSource, object>, string>(_handlers[i].PartGetter, _handlers[i].PropertyName);
+				}
+			}
+			return new TypedBinding<TSource, TProperty>(_getter, _setter, handlers)
 			{
 				Mode = Mode,
 				Converter = Converter,
@@ -742,149 +259,381 @@ namespace Microsoft.Maui.Controls.Internals
 			};
 		}
 
+		internal override void ApplyToResolvedSource(object source, BindableObject target, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
+		{
+#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
+			BindableObject prevTarget;
+			if (_weakTarget.TryGetTarget(out prevTarget) && !ReferenceEquals(prevTarget, target))
+				throw new InvalidOperationException("Binding instances cannot be reused");
+
+			object previousSource;
+			if (_weakSource.TryGetTarget(out previousSource) && !ReferenceEquals(previousSource, source))
+				throw new InvalidOperationException("Binding instances cannot be reused");
+#endif
+			_weakTarget.SetTarget(target);
+			_weakSource.SetTarget(source);
+
+			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
+		}
+
+		internal override object GetSourceValue(object value, Type targetPropertyType)
+		{
+			if (Converter != null)
+				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
+
+			return base.GetSourceValue(value, targetPropertyType);
+		}
+
+		internal override object GetTargetValue(object value, Type sourcePropertyType)
+		{
+			if (Converter != null)
+				value = Converter.ConvertBack(value, sourcePropertyType, ConverterParameter, ConverterCulture);
+
+			//return base.GetTargetValue(value, sourcePropertyType);
+			return value;
+		}
+
+		internal override void Unapply(bool fromBindingContextChanged = false)
+		{
+			if (Source != null && fromBindingContextChanged && IsApplied)
+				return;
+
+#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
+			base.Unapply(fromBindingContextChanged:fromBindingContextChanged);
+#endif
+			if (_handlers != null)
+				Unsubscribe();
+
+			_cachedMode = BindingMode.Default;
+			_hasDefaultValue = false;
+			_cachedDefaultValue = null;
+			_skipConvert = false;
+			_lastReportedSourceType = null;
+
+#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
+			_weakSource.SetTarget(null);
+			_weakTarget.SetTarget(null);
+#endif
+		}
+
 		// ApplyCore is as slim as it should be:
 		// Setting  100000 values						: 17ms.
 		// ApplyCore  100000 (w/o INPC, w/o unnapply)	: 20ms.
-		internal override void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, bool skipWalk = false)
+		internal void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
 		{
-			if (_removingTarget is not null && ReferenceEquals(target, _removingTarget) && ReferenceEquals(property, _removingProperty))
-				return;
-
-			var version = _version;
-			TSource source;
-			bool isTSource;
-			if (!typeof(TSource).IsValueType && sourceObject is not null && sourceObject.GetType() == typeof(TSource))
+			var isTSource = sourceObject is TSource;
+			if (!isTSource && sourceObject is not null)
 			{
-				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
-				// code calls.
-				// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
-				// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
-				source = unsafe (Unsafe.As<object, TSource>(ref sourceObject));
-				isTSource = true;
-			}
-			else if (sourceObject is TSource typedSource)
-			{
-				source = typedSource;
-				isTSource = true;
+				var sourceType = sourceObject.GetType();
+				if (_lastReportedSourceType != sourceType)
+				{
+					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({typeof(TSource)}) and the current binding context ({sourceType}).");
+					_lastReportedSourceType = sourceType;
+				}
 			}
 			else
 			{
-				source = default;
-				isTSource = false;
+				_lastReportedSourceType = null;
 			}
 
-			var mode = BeginApply(sourceObject, isTSource, property, fromTarget, version, out var pathException);
+			// Use cached mode if available, otherwise compute and cache it
+			var mode = _cachedMode;
 			if (mode == BindingMode.Default)
+			{
+				mode = this.GetRealizedMode(property);
+				_cachedMode = mode;
+			}
+
+			if ((mode == BindingMode.OneWay || mode == BindingMode.OneTime) && fromTarget)
 				return;
 
 			var needsGetter = (mode == BindingMode.TwoWay && !fromTarget) || mode == BindingMode.OneWay || mode == BindingMode.OneTime;
-			var refresh = needsGetter ? ++_refresh : _refresh;
 
-			// Walk the path on every Apply so that intermediate objects that changed are re-subscribed.
-			// The walk is idempotent: a position keeps its subscription while it reports the same object,
-			// so calling this repeatedly is safe.
-			if (isTSource && !skipWalk && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && (_subscriber != null || _handlers != null))
+			// Subscribe on every Apply so that intermediate objects that changed are re-subscribed.
+			// Subscribe() is idempotent: it diffs old vs new subscription targets and only
+			// updates what changed, so calling this repeatedly is safe.
+			if (isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
 			{
-				var subscriptions = _subscriptions ?? CreateSubscriptions();
-				var walked = subscriptions.TryBeginWalk(out var listeners);
-				if (walked)
-				{
-					try
-					{
-						if (_subscriber != null)
-							_subscriber(source, ref listeners);
-						else
-							ListenToHandlers(source, ref listeners);
-					}
-					catch (Exception ex)
-					{
-						pathException = ex;
-					}
-				}
-
-				pathException = CompleteWalk(subscriptions, walked, in listeners, pathException);
-				if (version != _version)
-					return;
+				Subscribe((TSource)sourceObject);
 			}
 
 			if (needsGetter)
 			{
 				// Use cached default value
-				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
+				object value;
+				if (FallbackValue != null)
+				{
+					value = FallbackValue;
+				}
+				else if (_hasDefaultValue)
+				{
+					value = _cachedDefaultValue;
+				}
+				else
+				{
+					value = property.GetDefaultValue(target);
+					_cachedDefaultValue = value;
+					_skipConvert = typeof(TProperty) == property.ReturnType && Converter == null;
+					_hasDefaultValue = true;
+				}
 
-				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
 				if (isTSource)
 				{
 					try
 					{
-						(var retval, bool success) = _getter(source);
+						(var retval, bool success) = _getter((TSource)sourceObject);
 						if (success) //if the getter failed, return the FallbackValue
 							value = GetSourceValue(retval, property.ReturnType);
 					}
+					catch (Exception ex) when (ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
+					{
+					}
 					catch (Exception ex)
 					{
-						// The getter usually reads the same path, so only its exception is reported.
-						if (!IsPathException(ex))
-							pathException = ex;
+						BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
 					}
 				}
+				// The converter returned Binding.DoNothing: don't update the target
+				if (ReferenceEquals(value, MultiBinding.DoNothing))
+					return;
 
-				UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh);
+				// Skip TryConvert when types match and no converter
+				if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+				{
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
+					return;
+				}
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 				return;
 			}
-
-			if (pathException != null)
-				ReportPathException(pathException, sourceObject, target, property);
 
 			var needsSetter = (mode == BindingMode.TwoWay && fromTarget) || mode == BindingMode.OneWayToSource;
 			if (needsSetter && _setter != null && isTSource)
-				UpdateSource(source, sourceObject, target, property, version);
+			{
+				var value = GetTargetValue(target.GetValue(property), typeof(TProperty));
+
+				// The converter returned Binding.DoNothing: don't update the source
+				if (ReferenceEquals(value, MultiBinding.DoNothing))
+					return;
+
+				if (!BindingExpressionHelper.TryConvert(ref value, property, typeof(TProperty), false))
+				{
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, typeof(TProperty));
+					return;
+				}
+
+				try
+				{
+					_setter((TSource)sourceObject, (TProperty)value);
+				}
+				catch (Exception ex) when (ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
+				{
+					// Ignore exceptions that are thrown when the source object is null or the property
+					// cannot be found. This can happen when the source object is a collection and the
+					// property is not found in the collection item.
+				}
+				catch (Exception ex)
+				{
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+				}
+			}
 		}
 
-		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
+		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
+		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
+		// there has been an ancestry change requiring re-applying the binding, and to minimize
+		// re-applications especially during visual tree building.
+		internal override void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
-			if (!TryGetValueForSource(sourceObject, target, property, typeof(TProperty), version, out var value))
+			ClearAncestryChangeSubscriptions();
+			if (chain == null)
+				return;
+			_isBindingContextRelativeSource = includeBindingContext;
+			_ancestryChain = new List<WeakReference<Element>>();
+			for (int i = 0; i < chain.Count; i++)
+			{
+				var elem = chain[i];
+				if (i != chain.Count - 1 || !rootIsSource)
+					// don't care about a successfully resolved source's parents
+					elem.ParentSet += OnElementParentSet;
+				if (_isBindingContextRelativeSource)
+					elem.BindingContextChanged += OnElementBindingContextChanged;
+				_ancestryChain.Add(new WeakReference<Element>(elem));
+			}
+		}
+
+		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
+		{
+			if (_ancestryChain == null || _ancestryChain.Count == 0)
+				return;
+			int count = _ancestryChain.Count;
+			for (int i = beginningWith; i < count; i++)
+			{
+				Element elem;
+				var weakElement = _ancestryChain.Last();
+				if (weakElement.TryGetTarget(out elem))
+				{
+					elem.ParentSet -= OnElementParentSet;
+					if (_isBindingContextRelativeSource)
+						elem.BindingContextChanged -= OnElementBindingContextChanged;
+				}
+				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
+			}
+		}
+
+		// Returns -1 if the member is not in the chain or the
+		// chain is no longer valid.
+		int FindAncestryIndex(Element elem)
+		{
+			for (int i = 0; i < _ancestryChain.Count; i++)
+			{
+				WeakReference<Element> weak = _ancestryChain[i];
+				Element chainMember = null;
+				if (!weak.TryGetTarget(out chainMember))
+					return -1;
+				else if (object.Equals(elem, chainMember))
+					return i;
+			}
+			return -1;
+		}
+
+		void OnElementBindingContextChanged(object sender, EventArgs e)
+		{
+			if (!(sender is Element elem))
 				return;
 
-			try
+			BindableObject target = null;
+			if (_weakTarget?.TryGetTarget(out target) != true)
+				return;
+
+			object currentSource = null;
+			if (_weakSource?.TryGetTarget(out currentSource) == true)
 			{
-				_setter(source, (TProperty)value);
+				// make sure that this isn't just a repeat notice
+				// from someone else in the chain about our already-resolved 
+				// binding source
+				if (object.ReferenceEquals(currentSource, elem.BindingContext))
+					return;
 			}
-			catch (Exception ex)
+
+			Unapply();
+			Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
+		}
+
+		void OnElementParentSet(object sender, EventArgs e)
+		{
+			if (!(sender is Element elem))
+				return;
+
+			BindableObject target = null;
+			if (_weakTarget?.TryGetTarget(out target) != true)
+				return;
+
+			if (elem.Parent == null)
 			{
-				// Ignore exceptions that are thrown when the source object is null or the property
-				// cannot be found. This can happen when the source object is a collection and the
-				// property is not found in the collection item.
-				if (!IsPathException(ex))
-					ReportSetterException(ex, sourceObject, target, property);
+				// Remove anything further up in the chain
+				// than the element with the null parent
+				int index = FindAncestryIndex(elem);
+				if (index == -1)
+				{
+					Unapply();
+					return;
+				}
+				if (index + 1 < _ancestryChain.Count)
+					ClearAncestryChangeSubscriptions(index + 1);
+
+				// Force the binding expression to resolve to null
+				// for now, until someone in the chain gets a new
+				// non-null parent.
+				ApplyCore(null, target, _targetProperty, false, _specificity);
+			}
+			else
+			{
+				Unapply();
+				Apply(null, target, _targetProperty, false, _specificity);
 			}
 		}
 
-		// A handler is at the position of its index, also when it is null. The walk reaches the position of the first
-		// handler that returns null or throws.
-		void ListenToHandlers(TSource source, ref TypedBindingListeners listeners)
+		class PropertyChangedProxy
 		{
-			var handlers = _handlers;
-			var subscriptions = listeners.Subscriptions;
-			var walk = listeners.Walk;
-			var position = 0;
-			for (; position < handlers.Length; position++)
+			public Func<TSource, object> PartGetter { get; }
+			public string PropertyName { get; }
+			public BindingExpression.WeakPropertyChangedProxy Listener { get; }
+			readonly BindingBase _binding;
+			PropertyChangedEventHandler handler;
+
+			~PropertyChangedProxy() => Listener?.Unsubscribe();
+
+			public INotifyPropertyChanged Part
 			{
-				var handler = handlers[position];
-				if (handler == null)
-					continue;
+				get
+				{
+					if (Listener != null && Listener.TryGetSource(out var target))
+						return target;
+					return null;
+				}
+				set
+				{
+					if (Listener != null)
+					{
+						//Already subscribed
+						if (Listener.TryGetSource(out var source) && ReferenceEquals(value, source))
+							return;
 
-				listeners.Position = position;
-				var part = handler.Item1(source);
-				if (part == null)
-					break;
-
-				subscriptions.Listen(walk, position, part, handler.Item2);
+						//clear out previous subscription
+						Listener.Unsubscribe();
+						Listener.Subscribe(value, handler);
+					}
+				}
 			}
 
-			listeners.Position = position;
+			public PropertyChangedProxy(Func<TSource, object> partGetter, string propertyName, BindingBase binding)
+			{
+				PartGetter = partGetter;
+				PropertyName = propertyName;
+				_binding = binding;
+				Listener = new BindingExpression.WeakPropertyChangedProxy();
+				//avoid GC collection, keep a ref to the OnPropertyChanged handler
+				handler = new PropertyChangedEventHandler(OnPropertyChanged);
+				//cache the Apply delegate to avoid allocation on every property change
+				_applyAction = () => _binding.Apply(false);
+			}
+
+			readonly Action _applyAction;
+
+			void OnPropertyChanged(object sender, PropertyChangedEventArgs e)
+			{
+				if (!string.IsNullOrEmpty(e.PropertyName) && string.CompareOrdinal(e.PropertyName, PropertyName) != 0)
+					return;
+
+				// Note: sender is typically a ViewModel (INotifyPropertyChanged), not a BindableObject,
+				// so (sender as BindableObject)?.Dispatcher usually returns null.
+				// DispatchIfRequired handles null dispatcher via EnsureDispatcher fallback.
+				IDispatcher dispatcher = (sender as BindableObject)?.Dispatcher;
+				dispatcher.DispatchIfRequired(_applyAction);
+			}
+		}
+
+		void Subscribe(TSource sourceObject)
+		{
+			for (var i = 0; i < _handlers.Length; i++)
+			{
+				if (_handlers[i] == null)
+					continue;
+				var part = _handlers[i].PartGetter(sourceObject);
+				if (part == null)
+					break;
+				var inpc = part as INotifyPropertyChanged;
+				if (inpc == null)
+					continue;
+				_handlers[i].Part = (inpc);
+			}
+		}
+
+		void Unsubscribe()
+		{
+			for (var i = 0; i < _handlers.Length; i++)
+				_handlers[i]?.Listener.Unsubscribe();
 		}
 	}
 }

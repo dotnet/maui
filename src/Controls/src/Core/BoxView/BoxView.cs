@@ -2,15 +2,13 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
 	/// A <see cref="View" /> used to draw a solid colored rectangle.
 	/// </summary>
-	[ElementHandler(typeof(BoxViewHandler))]
-	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath
+	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape
 	{
 		WeakBrushChangedProxy _fillProxy = null;
 		EventHandler _fillChanged;
@@ -193,49 +191,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="bounds">The bounds of the BoxView.</param>
 		/// <returns>A <see cref="PathF"/> representing the shape of the BoxView.</returns>
-		PathF IShape.PathForBounds(Rect bounds) => CreatePath(bounds, CornerRadius);
-
-		// The path that ShapeDrawable draws, kept until the bounds or the corner radius change.
-		PathF? _reusablePath;
-		Rect _reusablePathBounds;
-		CornerRadius _reusablePathCornerRadius;
-
-		PathF IShapeWithReusablePath.GetReusablePathForBounds(Rect bounds)
-		{
-			// A subclass can reimplement IShape.PathForBounds, which then has to be used.
-			if (GetType() != typeof(BoxView))
-				return ((IShape)this).PathForBounds(bounds);
-
-			var cornerRadius = CornerRadius;
-
-			if (_reusablePath is null || _reusablePathBounds != bounds || _reusablePathCornerRadius != cornerRadius)
-			{
-				_reusablePath = CreatePath(bounds, cornerRadius);
-				_reusablePathBounds = bounds;
-				_reusablePathCornerRadius = cornerRadius;
-			}
-
-			return _reusablePath;
-		}
-
-		static PathF CreatePath(Rect bounds, CornerRadius cornerRadius)
+		PathF IShape.PathForBounds(Rect bounds)
 		{
 			var path = new PathF();
 
-			// Without rounded corners, a rectangle has fewer segments to build and convert.
-			if (cornerRadius == default)
-			{
-				path.AppendRectangle(bounds);
-			}
-			else
-			{
-				path.AppendRoundedRectangle(
-					bounds,
-					(float)cornerRadius.TopLeft,
-					(float)cornerRadius.TopRight,
-					(float)cornerRadius.BottomLeft,
-					(float)cornerRadius.BottomRight);
-			}
+			path.AppendRoundedRectangle(
+				bounds,
+				(float)CornerRadius.TopLeft,
+				(float)CornerRadius.TopRight,
+				(float)CornerRadius.BottomLeft,
+				(float)CornerRadius.BottomRight);
 
 			return path;
 		}
