@@ -629,7 +629,10 @@ static class SetPropertyHelpers
 
 		if (node is ValueNode valueNode)
 		{
-			ReportReadOnlyAssignment();
+			// An untyped C# expression can evaluate to a binding that SetValue handles before checking IsReadOnly.
+			if (valueNode.Value is not Expression)
+				ReportReadOnlyAssignment();
+
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var valueString = bpFieldSymbol != null

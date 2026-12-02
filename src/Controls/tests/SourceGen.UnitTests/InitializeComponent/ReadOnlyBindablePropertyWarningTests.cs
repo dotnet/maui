@@ -205,6 +205,37 @@ public class App : Application
 		Assert.Contains(".SetValue(global::Microsoft.Maui.Controls.VisualElement.HeightProperty,", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Binding")]
+	[InlineData("object")]
+	public void SettingReadOnlyPropertyWithBindingExpression_WarnsOnlyForLiteral(string bindingType)
+	{
+		var codeBehind = $$"""
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public {{bindingType}} HeightBinding => new Binding("ActualHeight", BindingMode.OneWayToSource);
+			}
+			""";
+
+		var (result, generated) = RunGenerator(Page("""
+			<Grid>
+				<Button Height="{this.HeightBinding}" Width="1" />
+			</Grid>
+			"""), codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Contains("\"Width\"", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(".SetValue(global::Microsoft.Maui.Controls.VisualElement.HeightProperty, this.HeightBinding);", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void SettingWritablePropertyWithoutClrSetterOfSourceControl_DoesNotEmitWarning()
 	{
