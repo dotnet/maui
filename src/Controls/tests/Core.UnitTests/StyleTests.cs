@@ -659,6 +659,125 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		//https://github.com/dotnet/maui/issues/20679
+		public void ImplicitStyleWithCanCascadeAlsoAppliesOuterImplicitStyle()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = {
+					new Setter { Property = Button.BackgroundColorProperty, Value = Colors.Blue },
+					new Setter { Property = Button.TextColorProperty, Value = Colors.White },
+				}
+			});
+			Application.Current = app;
+
+			var button = new Button();
+			var page = new ContentPage
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Button))
+					{
+						CanCascade = true,
+						Setters = {
+							new Setter { Property = Button.BorderColorProperty, Value = Colors.Red },
+							new Setter { Property = Button.TextColorProperty, Value = Colors.Green },
+						}
+					}
+				},
+				Content = new VerticalStackLayout { button }
+			};
+
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Equal(Colors.Green, button.TextColor);
+
+#pragma warning disable CS0618 // Type or member is obsolete
+			app.MainPage = page;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Equal(Colors.Green, button.TextColor);
+		}
+
+		[Fact]
+		//https://github.com/dotnet/maui/issues/20679
+		public void CascadedImplicitStylesAreUnappliedWithTheCascadingStyle()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = { new Setter { Property = Button.BackgroundColorProperty, Value = Colors.Blue } }
+			});
+			Application.Current = app;
+
+			var pageStyle = new Style(typeof(Button))
+			{
+				CanCascade = true,
+				Setters = { new Setter { Property = Button.BorderColorProperty, Value = Colors.Red } }
+			};
+			var viewStyle = new Style(typeof(Button))
+			{
+				CanCascade = true,
+				Setters = { new Setter { Property = Button.TextColorProperty, Value = Colors.Green } }
+			};
+			var button = new Button();
+			var view = new ContentView { Resources = new ResourceDictionary { viewStyle }, Content = button };
+			var page = new ContentPage { Resources = new ResourceDictionary { pageStyle }, Content = view };
+
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Equal(Colors.Green, button.TextColor);
+
+			// The outer style no longer cascades: the application style is unapplied
+			page.Resources[typeof(Button).FullName] = new Style(typeof(Button))
+			{
+				Setters = { new Setter { Property = Button.BorderColorProperty, Value = Colors.Orange } }
+			};
+
+			Assert.Null(button.BackgroundColor);
+			Assert.Equal(Colors.Orange, button.BorderColor);
+			Assert.Equal(Colors.Green, button.TextColor);
+
+			// The nearest style no longer cascades: only that one applies
+			view.Resources[typeof(Button).FullName] = new Style(typeof(Button));
+
+			Assert.Null(button.BackgroundColor);
+			Assert.Null(button.BorderColor);
+			Assert.Null(button.TextColor);
+		}
+
+		[Fact]
+		//https://github.com/dotnet/maui/issues/20679
+		public void ImplicitStyleWithoutCanCascadeReplacesOuterImplicitStyle()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Button))
+			{
+				Setters = { new Setter { Property = Button.BackgroundColorProperty, Value = Colors.Blue } }
+			});
+			Application.Current = app;
+
+			var button = new Button();
+			var view = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Button))
+					{
+						Setters = { new Setter { Property = Button.BorderColorProperty, Value = Colors.Red } }
+					}
+				},
+				Content = button
+			};
+
+			Assert.Null(button.BackgroundColor);
+			Assert.Equal(Colors.Red, button.BorderColor);
+		}
+
+		[Fact]
 		public void MultipleStylesCanShareTheSameClassName()
 		{
 			var buttonStyle = new Style(typeof(Button))
