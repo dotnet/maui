@@ -8,12 +8,151 @@ internal class PathParser
 {
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
+	private readonly bool _updatedMemorySafetyRules;
+	private readonly List<(IPathPart Part, Location Location)> _unsafeReads = new();
+	private readonly List<(IPathPart Part, Location Location)> _unsafeSetters = new();
+	private readonly List<IPathPart> _readOnlyValueTypeFields = new();
 
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
 	{
 		_context = context;
 		_enabledNullable = enabledNullable;
+		_updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
 	}
+
+	/// <summary>
+	/// Whether the path contains a member that requires an unsafe context and that the caller wrapped in an
+	/// <c>unsafe(...)</c> expression. Generated code for such a binding must run in an unsafe context.
+	/// </summary>
+	internal bool AcceptsUnsafeContextObligations { get; private set; }
+
+	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
+	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
+	// A member inside an unsafe(...) expression in the getter lambda is an explicit opt-in: the caller accepts its
+	// obligations for every read and write the generated binding performs, at any later time and on any thread.
+	private void TrackUnsafeMember(ISymbol? symbol, IPathPart part, SyntaxNode node)
+	{
+		// Tracked regardless of the unsafe opt-in: no binding may generate setters that write into read-only memory.
+		if (symbol is IFieldSymbol { IsReadOnly: true, Type.IsValueType: true })
+		{
+			_readOnlyValueTypeFields.Add(part);
+		}
+
+		if (!_updatedMemorySafetyRules || symbol is null)
+		{
+			return;
+		}
+
+		var requiresUnsafeRead = symbol.RequiresUnsafeContextToRead();
+		var requiresUnsafeWrite = symbol.RequiresUnsafeContextToWrite();
+		if (!requiresUnsafeRead && !requiresUnsafeWrite)
+		{
+			return;
+		}
+
+		if (IsInUnsafeExpression(node))
+		{
+			AcceptsUnsafeContextObligations = true;
+			return;
+		}
+
+		var location = node.GetLocation();
+		if (requiresUnsafeRead)
+		{
+			_unsafeReads.Add((part, location));
+		}
+
+		if (requiresUnsafeWrite)
+		{
+			_unsafeSetters.Add((part, location));
+		}
+	}
+
+	// Only an unsafe(...) expression within the binding's getter lambda counts. An enclosing unsafe block covers the
+	// caller's lambda, but not the getters, setters and handlers the generator emits from the path.
+	private static bool IsInUnsafeExpression(SyntaxNode node)
+		=> node.Ancestors()
+			.TakeWhile(static ancestor => ancestor is not (AnonymousFunctionExpressionSyntax or StatementSyntax or MemberDeclarationSyntax))
+			.Any(static ancestor => ancestor.IsKind(SyntaxKind.UnsafeExpression));
+
+	internal DiagnosticInfo? ValidateUnsafeMembers(BindingInvocationDescription binding)
+	{
+		// The final value is read only by the caller's getter lambda, which the compiler checks in the caller's
+		// context. Other parts may be read by generated code; a member before a trailing cast is treated as read.
+		var lastPart = binding.Path.Length > 0 ? Unwrap(binding.Path[binding.Path.Length - 1]) : null;
+		foreach (var candidate in _unsafeReads)
+		{
+			if (!ReferenceEquals(candidate.Part, lastPart))
+			{
+				return DiagnosticsFactory.MemberRequiresUnsafeContext(candidate.Location);
+			}
+		}
+
+		if (!binding.SetterOptions.IsWritable || _unsafeSetters.Count == 0)
+		{
+			return null;
+		}
+
+		if (!binding.NullableContextEnabled)
+		{
+			binding = new ReferenceTypesConditionalAccessTransformer().Transform(binding);
+		}
+
+		var parts = binding.Path.ToArray();
+		for (int i = 0; i < parts.Length; i++)
+		{
+			if (i != parts.Length - 1 && !Setter.RequiresCopyBack(parts, i))
+			{
+				continue;
+			}
+
+			var part = Unwrap(parts[i]);
+			foreach (var candidate in _unsafeSetters)
+			{
+				// Conditional-access transformation wraps the original part; record equality is not identity.
+				if (ReferenceEquals(part, candidate.Part))
+				{
+					return DiagnosticsFactory.MemberRequiresUnsafeContext(candidate.Location);
+				}
+			}
+		}
+
+		return null;
+	}
+
+	// A generated setter assigns into the receiver of the last part. Value-type receivers are mutated in place
+	// (fields and array elements through a ref, properties and indexers through copy-back), so the mutation
+	// propagates outwards until it reaches a reference-type container. If it reaches a read-only field, the
+	// setter would write to read-only memory through an UnsafeAccessor ref (or fail with CS1648).
+	internal bool SetterMutatesReadOnlyField(IReadOnlyList<IPathPart> path)
+	{
+		if (_readOnlyValueTypeFields.Count == 0)
+		{
+			return false;
+		}
+
+		for (int i = path.Count - 2; i >= 0; i--)
+		{
+			var part = Unwrap(path[i]);
+			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
+			{
+				return false;
+			}
+
+			foreach (var readOnlyField in _readOnlyValueTypeFields)
+			{
+				if (ReferenceEquals(part, readOnlyField))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static IPathPart Unwrap(IPathPart part)
+		=> part is ConditionalAccess conditional ? conditional.Part : part;
 
 	internal Result<List<IPathPart>> ParsePath(CSharpSyntaxNode? expressionSyntax)
 	{
@@ -26,6 +165,7 @@ internal class PathParser
 			ConditionalAccessExpressionSyntax conditionalAccess => HandleConditionalAccessExpression(conditionalAccess),
 			MemberBindingExpressionSyntax memberBinding => HandleMemberBindingExpression(memberBinding),
 			ParenthesizedExpressionSyntax parenthesized => ParsePath(parenthesized.Expression),
+			UnsafeExpressionSyntax unsafeExpression => ParsePath(unsafeExpression.Expression),
 			BinaryExpressionSyntax asExpression when asExpression.Kind() == SyntaxKind.AsExpression => HandleBinaryExpression(asExpression),
 			CastExpressionSyntax castExpression => HandleCastExpression(castExpression),
 			_ => HandleDefaultCase(),
@@ -78,6 +218,7 @@ internal class PathParser
 			IsGetterAccessible: isGetterAccessible,
 			IsSetterAccessible: isSetterAccessible);
 
+		TrackUnsafeMember(symbol, part, memberAccess.Name);
 		result.Value.Add(part);
 		return Result<List<IPathPart>>.Success(result.Value);
 	}
@@ -139,7 +280,7 @@ internal class PathParser
 		var elementType = _context.SemanticModel.GetTypeInfo(elementAccess).Type;
 		var receiverType = _context.SemanticModel.GetTypeInfo(elementAccess.Expression).Type;
 
-		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementAccess.ArgumentList.Arguments, elementAccess.GetLocation());
+		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementAccess.ArgumentList.Arguments, elementAccess);
 		if (elementAccessResult.HasDiagnostics)
 		{
 			return elementAccessResult;
@@ -170,10 +311,12 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)
 	{
+		var symbol = _context.SemanticModel.GetSymbolInfo(memberBinding).Symbol;
 		var member = memberBinding.Name.Identifier.Text;
 		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
 		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable));
+		TrackUnsafeMember(symbol, part, memberBinding.Name);
 		part = new ConditionalAccess(part);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
@@ -187,7 +330,7 @@ internal class PathParser
 			? _context.SemanticModel.GetTypeInfo(conditionalAccess.Expression).Type
 			: null;
 
-		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementBinding.ArgumentList.Arguments, elementBinding.GetLocation());
+		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementBinding.ArgumentList.Arguments, elementBinding);
 		if (elementAccessResult.HasDiagnostics)
 		{
 			return elementAccessResult;
@@ -249,11 +392,11 @@ internal class PathParser
 		ITypeSymbol? typeSymbol,
 		ITypeSymbol? receiverType,
 		SeparatedSyntaxList<ArgumentSyntax> argumentList,
-		Location location)
+		SyntaxNode node)
 	{
 		if (argumentList.Count != 1)
 		{
-			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(location));
+			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(node.GetLocation()));
 		}
 
 		var indexExpression = argumentList[0].Expression;
@@ -267,6 +410,7 @@ internal class PathParser
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable));
+		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
 	}

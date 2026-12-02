@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <TargetFrameworks>$(MauiEmbeddingPlatforms)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <RootNamespace>Maui.Controls.Sample</RootNamespace>

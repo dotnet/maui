@@ -1256,8 +1256,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
-		[Fact]
-		public void ReplacingExplicitStyleBaseResourceWithComposedClassesUpdatesExplicitStyle()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingExplicitStyleBaseResourceWithComposedClassesUpdatesExplicitStyle(bool useTypeName)
 		{
 			var label = new Label { StyleClass = new[] { "large", "bold" } };
 			var parent = new ContentView
@@ -1278,7 +1280,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					}
 				}
 			};
-			label.Style = new Style(typeof(Label)) { BaseResourceKey = "base" };
+			var style = useTypeName ? new Style(typeof(Label).AssemblyQualifiedName!) : new Style(typeof(Label));
+			style.BaseResourceKey = "base";
+			label.Style = style;
 
 			Assert.Equal(Colors.Blue, label.TextColor);
 			Assert.Equal(30d, label.FontSize);
