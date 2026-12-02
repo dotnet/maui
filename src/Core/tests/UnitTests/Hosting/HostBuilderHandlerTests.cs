@@ -964,25 +964,41 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
-		public void UnregisteredContentInterfaceImplementersResolveDefaultHandlers()
+		public void ContentInterfacesRequireExplicitRegistration()
 		{
 			var contentButtonType = Substitute.For<IContentButton>().GetType();
 			var contentViewType = Substitute.For<IContentView>().GetType();
-			using var app = MauiApp.CreateBuilder()
-				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IButton, ButtonHandlerStub>())
-				.Build();
+			using var app = MauiApp.CreateBuilder().Build();
 			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
 
-			Assert.IsType<ContentButtonHandler>(factory.GetHandler(contentButtonType));
-			Assert.Same(typeof(ContentButtonHandler), factory.GetHandlerType(contentButtonType));
-			Assert.IsType<ContentViewHandler>(factory.GetHandler(contentViewType));
-			Assert.Same(typeof(ContentViewHandler), factory.GetHandlerType(contentViewType));
+			foreach (var viewType in new[] { typeof(IContentButton), typeof(IContentView), contentButtonType, contentViewType })
+			{
+				Assert.Null(factory.GetHandlerType(viewType));
+				Assert.Throws<HandlerNotFoundException>(() => factory.GetHandler(viewType));
+			}
 		}
 
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void AppContentInterfaceRegistrationsReplaceDefaults(bool tryAdd)
+		public void AppInterfaceRegistrationHandlesContentImplementers(bool contentButton)
+		{
+			var viewType = contentButton
+				? Substitute.For<IContentButton>().GetType()
+				: Substitute.For<IButton, IContentView>().GetType();
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IButton, ButtonHandlerStub>())
+				.Build();
+			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.IsType<ButtonHandlerStub>(factory.GetHandler(viewType));
+			Assert.Same(typeof(ButtonHandlerStub), factory.GetHandlerType(viewType));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContentInterfacesCanBeRegisteredExplicitly(bool tryAdd)
 		{
 			var contentButtonType = Substitute.For<IContentButton>().GetType();
 			var contentViewType = Substitute.For<IContentView>().GetType();
@@ -1010,30 +1026,6 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
-		public void HotReloadReplacesContentViewDefaultHandler()
-		{
-			var contentViewType = Substitute.For<IContentView>().GetType();
-			using var app = MauiApp.CreateBuilder().Build();
-			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
-			MauiHotReloadHelper.RegisterHandlers(factory.GetCollection());
-			try
-			{
-				Assert.IsType<ContentViewHandler>(factory.GetHandler(contentViewType));
-
-				MauiHotReloadHelper.RegisterHandlerReplacement(typeof(ContentViewHandler).FullName!, typeof(AlternateContentViewHandler));
-
-				Assert.Same(typeof(AlternateContentViewHandler), factory.GetHandlerType(contentViewType));
-				Assert.IsType<AlternateContentViewHandler>(factory.GetHandler(contentViewType));
-			}
-			finally
-			{
-				MauiHotReloadHelper.Reset();
-			}
-		}
-
-		class AlternateContentViewHandler : ContentViewHandler { }
-
-		[Fact]
 		public void MoreSpecificInterfaceRegistrationResolvesEarlierAmbiguity()
 		{
 			var contentButtonType = Substitute.For<IContentButton>().GetType();
@@ -1054,7 +1046,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		[Fact]
 		public void UnrelatedInterfaceRegistrationsRemainAmbiguous()
 		{
-			var viewType = Substitute.For<IButton, IContentView>().GetType();
+			var contentButtonType = Substitute.For<IContentButton>().GetType();
 			using var app = MauiApp.CreateBuilder()
 				.ConfigureMauiHandlers(handlers =>
 				{
@@ -1064,7 +1056,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 				.Build();
 			var factory = app.Services.GetRequiredService<IMauiHandlersFactory>();
 
-			Assert.Throws<InvalidOperationException>(() => factory.GetHandlerType(viewType));
+			Assert.Throws<InvalidOperationException>(() => factory.GetHandlerType(contentButtonType));
 		}
 
 		[Fact]

@@ -75,6 +75,13 @@ public static partial class AppHostBuilderExtensions
 		builder.ConfigureImageSourceHandlers();
 		builder.EnableElementHandlerDefaults();
 
+		// Run interface defaults before app callbacks, including callbacks added before UseMauiApp.
+		builder.Services.Insert(0, ServiceDescriptor.Singleton(new HandlerMauiAppBuilderExtensions.HandlerRegistration(static handlers =>
+		{
+			handlers.TryAddHandler<IContentButton, ContentButtonHandler>();
+			handlers.TryAddHandler<IContentView, ContentViewHandler>();
+		})));
+
 		// Core defaults may be disabled, so register the handler services even though the default is attribute-based.
 		builder.ConfigureMauiHandlers(configureDelegate: null);
 
