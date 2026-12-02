@@ -31,6 +31,7 @@ namespace Microsoft.Maui
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool IsHotReloadEnabledByDefault = true;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
+		const bool AreMobileContextFlyoutsEnabledByDefault = true;
 		const bool IsImageDownsamplingEnabledByDefault = true;
 		const bool IsDependencyServiceAssemblyScanningEnabledByDefault = true;
 
@@ -138,6 +139,16 @@ namespace Microsoft.Maui
 				: UseMauiAndroidSystemBarBackgroundsByDefault;
 
 #pragma warning restore IL4000
+
+		/// <summary>
+		/// Context flyouts on iOS and Android, and context flyout items in the system's text menus of text inputs
+		/// (also on Mac Catalyst). When disabled, context flyouts work like before: only on Windows and Mac Catalyst.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}")]
+		internal static bool AreMobileContextFlyoutsEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}", out bool isEnabled)
+				? isEnabled
+				: AreMobileContextFlyoutsEnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}")]
 		internal static bool IsCssEnabled =>
