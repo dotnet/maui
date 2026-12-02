@@ -1,4 +1,5 @@
 #nullable enable
+using Microsoft.Maui.Primitives;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -36,9 +37,6 @@ namespace Microsoft.Maui.Platform
 				_backgroundLayer.Arrange(new WRect(0, 0, finalSize.Width, finalSize.Height));
 			}
 
-			// Border shape clipping is applied to ContentPanel's stationary clip host.
-			// This rectangular clip only represents the Layout's own IsClippedToBounds setting.
-			if (ClipsToBounds)
 			{
 				_boundsClip ??= new RectangleGeometry();
 				_boundsClip.Rect = new WRect(0, 0, finalSize.Width, finalSize.Height);
@@ -50,6 +48,39 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return actual;
+		}
+
+		bool HasConstrainedStackOverflow(WSize finalSize)
+		{
+			if (CrossPlatformLayout is not IStackLayout stack)
+			{
+				return false;
+			}
+
+			bool constrainWidth = Dimension.IsExplicitSet(stack.Width);
+			bool constrainHeight = Dimension.IsExplicitSet(stack.Height);
+			if (!constrainWidth && !constrainHeight)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < stack.Count; i++)
+			{
+				var child = stack[i];
+				if (child.Visibility != Maui.Visibility.Visible)
+				{
+					continue;
+				}
+
+				var frame = child.Frame;
+				if ((constrainWidth && (frame.Left < 0 || frame.Right > finalSize.Width)) ||
+					(constrainHeight && (frame.Top < 0 || frame.Bottom > finalSize.Height)))
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		public void UpdateInputTransparent(bool inputTransparent, Brush? background)
