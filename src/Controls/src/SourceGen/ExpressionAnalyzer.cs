@@ -19,10 +19,14 @@ internal readonly struct BindingHandler
 	/// <summary>The property name to subscribe to (e.g., "Name").</summary>
 	public string PropertyName { get; }
 
-	public BindingHandler(string parentExpression, string propertyName)
+	/// <summary>The index access used to resolve the indexer's notification name.</summary>
+	public string? IndexerAccess { get; }
+
+	public BindingHandler(string parentExpression, string propertyName, string? indexerAccess = null)
 	{
 		ParentExpression = parentExpression;
 		PropertyName = propertyName;
+		IndexerAccess = indexerAccess;
 	}
 }
 
@@ -372,6 +376,7 @@ internal static class ExpressionAnalyzer
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
+				rootIdent = rootIdent.Split('[')[0];
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
 		}
@@ -460,7 +465,7 @@ internal static class ExpressionAnalyzer
 	/// Recursively checks if an expression is a simple settable property chain.
 	/// </summary>
 	/// <param name="node">The syntax node to check</param>
-	private static bool IsSettableExpression(SyntaxNode node)
+	internal static bool IsSettableExpression(SyntaxNode node)
 	{
 		return node switch
 		{
@@ -469,6 +474,8 @@ internal static class ExpressionAnalyzer
 			// Member access: "User.Name" - check both parts
 			MemberAccessExpressionSyntax memberAccess =>
 				IsSettableExpression(memberAccess.Expression) && memberAccess.Name is IdentifierNameSyntax,
+			ElementAccessExpressionSyntax elementAccess =>
+				IsSettableExpression(elementAccess.Expression) && IsSupportedIndex(elementAccess.ArgumentList),
 			// Null-conditional access: "User?.Name" - settable in C# 13+ (guaranteed on .NET 10+)
 			ConditionalAccessExpressionSyntax conditionalAccess =>
 				IsSettableExpression(conditionalAccess.Expression) && IsSettableWhenAccessed(conditionalAccess.WhenNotNull),
@@ -489,9 +496,19 @@ internal static class ExpressionAnalyzer
 			// .Nested.Name
 			MemberAccessExpressionSyntax memberAccess =>
 				IsSettableWhenAccessed(memberAccess.Expression) && memberAccess.Name is IdentifierNameSyntax,
+			ElementAccessExpressionSyntax elementAccess =>
+				IsSettableWhenAccessed(elementAccess.Expression) && IsSupportedIndex(elementAccess.ArgumentList),
+			ElementBindingExpressionSyntax elementBinding => IsSupportedIndex(elementBinding.ArgumentList),
+			ConditionalAccessExpressionSyntax conditionalAccess =>
+				IsSettableWhenAccessed(conditionalAccess.Expression) && IsSettableWhenAccessed(conditionalAccess.WhenNotNull),
 			_ => false
 		};
 	}
+
+	internal static bool IsSupportedIndex(BracketedArgumentListSyntax arguments)
+		=> arguments.Arguments.Count == 1 && arguments.Arguments[0].Expression is
+			(LiteralExpressionSyntax { Token.Value: int or string }
+			or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.UnaryMinusExpression, Operand: LiteralExpressionSyntax { Token.Value: int or 2147483648U } });
 
 	/// <summary>
 	/// Transforms root identifiers that are on the DataType to use the source parameter prefix.
@@ -521,6 +538,8 @@ internal static class ExpressionAnalyzer
 
 				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+					continue;
+				if (identifier.Parent is MemberBindingExpressionSyntax)
 					continue;
 
 				// Skip if it's part of a global:: alias-qualified name
@@ -579,7 +598,7 @@ internal static class ExpressionAnalyzer
 		var root = tree.GetRoot();
 
 		// Find all member access expressions
-		var memberAccesses = new List<MemberAccessExpressionSyntax>();
+		var memberAccesses = new List<ExpressionSyntax>();
 		var identifiers = new List<IdentifierNameSyntax>();
 		CollectExpressions(root, memberAccesses, identifiers);
 
@@ -591,6 +610,20 @@ internal static class ExpressionAnalyzer
 
 		foreach (var memberAccess in memberAccesses)
 		{
+			// A conditional's relative path is handled with its receiver, but arguments have independent roots.
+			var pathRoot = memberAccess;
+			while (pathRoot is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax or ConditionalAccessExpressionSyntax)
+			{
+				pathRoot = pathRoot switch
+				{
+					MemberAccessExpressionSyntax member => member.Expression,
+					ElementAccessExpressionSyntax element => element.Expression,
+					ConditionalAccessExpressionSyntax conditional => conditional.Expression,
+					_ => pathRoot
+				};
+			}
+			if (pathRoot is MemberBindingExpressionSyntax or ElementBindingExpressionSyntax)
+				continue;
 			var chain = BuildPropertyChain(memberAccess);
 			if (chain.Count > 0)
 			{
@@ -602,7 +635,7 @@ internal static class ExpressionAnalyzer
 		foreach (var identifier in identifiers)
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+			if (identifier.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or AliasQualifiedNameSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation
@@ -628,11 +661,11 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Recursively collects all MemberAccessExpressionSyntax and IdentifierNameSyntax nodes.
 	/// </summary>
-	private static void CollectExpressions(SyntaxNode node, List<MemberAccessExpressionSyntax> memberAccesses, List<IdentifierNameSyntax> identifiers)
+	private static void CollectExpressions(SyntaxNode node, List<ExpressionSyntax> memberAccesses, List<IdentifierNameSyntax> identifiers)
 	{
-		if (node is MemberAccessExpressionSyntax memberAccess)
+		if (node is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax or ConditionalAccessExpressionSyntax)
 		{
-			memberAccesses.Add(memberAccess);
+			memberAccesses.Add((ExpressionSyntax)node);
 		}
 		else if (node is IdentifierNameSyntax identifier
 			&& identifier.Parent is not AliasQualifiedNameSyntax
@@ -651,31 +684,46 @@ internal static class ExpressionAnalyzer
 	/// Builds a property chain from a member access expression.
 	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]).
 	/// </summary>
-	private static List<string> BuildPropertyChain(MemberAccessExpressionSyntax memberAccess)
+	internal static List<string> BuildPropertyChain(ExpressionSyntax expression, bool preserveConditionalAccess = false)
 	{
 		var chain = new List<string>();
-		ExpressionSyntax current = memberAccess;
-
-		while (current is MemberAccessExpressionSyntax ma)
+		if (expression.DescendantNodesAndSelf().Any(node =>
+			node is ElementAccessExpressionSyntax element && !IsSupportedIndex(element.ArgumentList)
+			|| node is ElementBindingExpressionSyntax binding && !IsSupportedIndex(binding.ArgumentList)))
+			return chain;
+		switch (expression)
 		{
-			// Only include if accessing a simple name (property/field)
-			if (ma.Name is SimpleNameSyntax simpleName)
-			{
-				chain.Insert(0, simpleName.Identifier.Text);
-			}
-			current = ma.Expression;
+			case MemberAccessExpressionSyntax member:
+				chain.AddRange(BuildPropertyChain(member.Expression, preserveConditionalAccess));
+				chain.Add(member.Name.Identifier.Text);
+				break;
+			case IdentifierNameSyntax identifier:
+				chain.Add(identifier.Identifier.Text);
+				break;
+			case AliasQualifiedNameSyntax alias:
+				chain.Add(alias.ToString());
+				break;
+			case ElementAccessExpressionSyntax element when IsSupportedIndex(element.ArgumentList):
+				chain.AddRange(BuildPropertyChain(element.Expression, preserveConditionalAccess));
+				chain.Add(element.ArgumentList.ToString());
+				break;
+			case ConditionalAccessExpressionSyntax conditional:
+				chain.AddRange(BuildPropertyChain(conditional.Expression, preserveConditionalAccess));
+				var whenNotNull = BuildPropertyChain(conditional.WhenNotNull, preserveConditionalAccess);
+				if (preserveConditionalAccess && whenNotNull.Count > 0)
+					whenNotNull[0] = "?" + whenNotNull[0];
+				chain.AddRange(whenNotNull);
+				break;
+			case MemberBindingExpressionSyntax member:
+				chain.Add(member.Name.Identifier.Text);
+				break;
+			case ElementBindingExpressionSyntax element when IsSupportedIndex(element.ArgumentList):
+				chain.Add(element.ArgumentList.ToString());
+				break;
+			case PostfixUnaryExpressionSyntax suppression when suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+				chain.AddRange(BuildPropertyChain(suppression.Operand, preserveConditionalAccess));
+				break;
 		}
-
-		// The root should be an identifier (the first property after the source) or global::Namespace root
-		if (current is IdentifierNameSyntax rootIdentifier)
-		{
-			chain.Insert(0, rootIdentifier.Identifier.Text);
-		}
-		else if (current is AliasQualifiedNameSyntax aliasQualified)
-		{
-			chain.Insert(0, aliasQualified.ToString());
-		}
-
 		return chain;
 	}
 
@@ -698,6 +746,18 @@ internal static class ExpressionAnalyzer
 		for (int i = 0; i < chain.Count; i++)
 		{
 			var propertyName = chain[i];
+			if (propertyName.StartsWith("[", StringComparison.Ordinal))
+			{
+				var argument = SyntaxFactory.ParseExpression("value" + propertyName)
+					.DescendantNodes().OfType<ArgumentSyntax>().Single().Expression;
+				var index = argument is LiteralExpressionSyntax literal
+					? literal.Token.Value
+					: -Convert.ToInt64(((LiteralExpressionSyntax)((PrefixUnaryExpressionSyntax)argument).Operand).Token.Value, System.Globalization.CultureInfo.InvariantCulture);
+				handlers.Add(new BindingHandler(parentPath, "Item", propertyName));
+				handlers.Add(new BindingHandler(parentPath, $"Item[{index}]", propertyName));
+				parentPath += propertyName;
+				continue;
+			}
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level

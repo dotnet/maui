@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -1069,7 +1070,7 @@ static class SetPropertyHelpers
 		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
+		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
@@ -1089,14 +1090,14 @@ static class SetPropertyHelpers
 		writer.Indent++;
 
 		var getterExpression = analysis.TransformedExpression;
-		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
+		if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		writer.WriteLine($"__source => ({getterExpression}, true),");
+		WriteExpressionGetter(writer, getterExpression, expressionType);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
-		var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
+		var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context: null, compilation);
 		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
@@ -1137,7 +1138,7 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
+		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
@@ -1164,12 +1165,12 @@ static class SetPropertyHelpers
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = analysis.TransformedExpression;
-			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
+			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			writer.WriteLine($"__source => ({getterExpression}, true),");
+			WriteExpressionGetter(writer, getterExpression, expressionType);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
-			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
+			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
 			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
 				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
@@ -1204,6 +1205,16 @@ static class SetPropertyHelpers
 			writer.Indent--;
 			writer.WriteLine("}");
 		}
+	}
+
+	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, ITypeSymbol? type)
+	{
+		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
+		if (type is { IsValueType: true } && !IsNullableValueType(type)
+			&& (expression.Contains("?.") || expression.Contains("?[")))
+			writer.WriteLine($"__source => ({expression}) is {{ }} __result ? (__result, true) : (default, false),");
+		else
+			writer.WriteLine($"__source => ({expression}, true),");
 	}
 
 	/// <summary>
@@ -1241,7 +1252,18 @@ static class SetPropertyHelpers
 		var parts = 0;
 		foreach (var handler in handlers)
 		{
-			var propertyName = CSharpExpressionHelpers.EscapeForString(handler.PropertyName);
+			var notificationName = handler.PropertyName;
+			if (handler.IndexerAccess != null
+				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner))
+			{
+				var index = (ElementAccessExpressionSyntax)SyntaxFactory.ParseExpression("value" + handler.IndexerAccess);
+				var argumentType = index.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax { Token.Value: string }
+					? SpecialType.System_String : SpecialType.System_Int32;
+				var indexer = GetExpressionIndexer(indexerOwner!, argumentType, context);
+				if (indexer != null)
+					notificationName = indexer.MetadataName + notificationName.Substring("Item".Length);
+			}
+			var propertyName = CSharpExpressionHelpers.EscapeForString(notificationName);
 			if (handler.ParentExpression == source)
 			{
 				if (dataType.MayNotifyPropertyChanged())
@@ -1287,12 +1309,11 @@ static class SetPropertyHelpers
 
 		var path = string.Empty;
 		var liftNext = false;
-		foreach (var segment in parentExpression.Substring(source.Length + 1).Split('.'))
+		var syntax = SyntaxFactory.ParseExpression(parentExpression.Substring(source.Length + 1));
+		foreach (var segment in ExpressionAnalyzer.BuildPropertyChain(syntax))
 		{
-			if (!SyntaxFacts.IsValidIdentifier(segment))
-				return false;
-
-			path = path.Length == 0 ? segment : $"{path}.{segment}";
+			var isIndex = segment.StartsWith("[", StringComparison.Ordinal);
+			path = path.Length == 0 ? segment : path + (isIndex ? "" : ".") + segment;
 			var memberType = ResolveExpressionType(path, dataType, context, compilation);
 			if (memberType is null)
 				return false;
@@ -1303,7 +1324,8 @@ static class SetPropertyHelpers
 			}
 			else
 			{
-				expression += liftNext || (expression != source && ownerType.IsReferenceType) ? $"?.{segment}" : $".{segment}";
+				var conditional = liftNext || (expression != source && ownerType.IsReferenceType);
+				expression += isIndex ? (conditional ? "?" : "") + segment : (conditional ? "?." : ".") + segment;
 				liftNext = false;
 			}
 
@@ -1340,7 +1362,7 @@ static class SetPropertyHelpers
 		return currentType;
 	}
 
-	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts)
+	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts, bool preserveConditionalAccess = false)
 	{
 		parts = Array.Empty<string>();
 		if (string.IsNullOrWhiteSpace(expression))
@@ -1364,8 +1386,14 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(expr))
 			return false;
 
-		parts = expr.Replace("?.", ".").Split('.');
-		return true;
+		var syntax = SyntaxFactory.ParseExpression(expr);
+		syntax = syntax.ReplaceNodes(syntax.DescendantNodesAndSelf().OfType<PostfixUnaryExpressionSyntax>()
+			.Where(static node => node.IsKind(SyntaxKind.SuppressNullableWarningExpression)),
+			static (_, rewritten) => rewritten.Operand);
+		if (!ExpressionAnalyzer.IsSettableExpression(syntax))
+			return false;
+		parts = ExpressionAnalyzer.BuildPropertyChain(syntax, preserveConditionalAccess).ToArray();
+		return parts.Length > 0;
 	}
 
 	static bool TryResolveChainMember(
@@ -1380,6 +1408,28 @@ static class SetPropertyHelpers
 		memberType = null!;
 		isWritable = false;
 		isField = false;
+
+		if (memberName.StartsWith("[", StringComparison.Ordinal))
+		{
+			var index = (ElementAccessExpressionSyntax)SyntaxFactory.ParseExpression("value" + memberName);
+			var argument = index.ArgumentList.Arguments[0].Expression;
+			var argumentType = argument is LiteralExpressionSyntax { Token.Value: string }
+				? SpecialType.System_String : SpecialType.System_Int32;
+			if (currentType is IArrayTypeSymbol array && argumentType == SpecialType.System_Int32 && array.Rank == 1)
+			{
+				memberType = array.ElementType;
+				isWritable = true;
+				isField = true;
+				return true;
+			}
+
+			var indexer = GetExpressionIndexer(currentType, argumentType, context);
+			if (indexer == null)
+				return false;
+			memberType = indexer.Type;
+			isWritable = indexer.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
+			return true;
+		}
 
 		// If it contains parens, operators, or special chars, it's not a simple property chain
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
@@ -1414,6 +1464,12 @@ static class SetPropertyHelpers
 
 		return false;
 	}
+
+	static IPropertySymbol? GetExpressionIndexer(ITypeSymbol type, SpecialType argumentType, SourceGenContext? context)
+		=> type.GetAllMembers(context).OfType<IPropertySymbol>()
+			.FirstOrDefault(property => property.IsIndexer && property.Parameters.Length == 1
+				&& property.Parameters[0].Type.SpecialType == argumentType
+				&& property.GetMethod is { DeclaredAccessibility: Accessibility.Public });
 
 	/// <summary>
 	/// Known BindableProperties that default to TwoWay binding mode.
@@ -1470,7 +1526,7 @@ static class SetPropertyHelpers
 		/// For StructCopyWriteback: the chain of property names from root to terminal.
 		/// Each bool indicates whether that property is a value-type intermediate requiring writeback.
 		/// </summary>
-		public (string Name, bool IsStructIntermediate)[]? Chain { get; init; }
+		public (string Name, bool IsStructIntermediate, bool IsConditional)[]? Chain { get; init; }
 	}
 
 	/// <summary>
@@ -1482,19 +1538,20 @@ static class SetPropertyHelpers
 	{
 		var notWritable = new ExpressionWriteInfo { Kind = ExpressionWriteKind.NotWritable };
 
-		if (!TryGetMemberChainParts(expression, dataType, context, compilation, out var parts))
+		if (!TryGetMemberChainParts(expression, dataType, context, compilation, out var parts, preserveConditionalAccess: true))
 			return notWritable;
 
 		// Walk the dot-separated property chain (also handle ?. null-conditional access)
 		var currentType = dataType;
-		var chain = new (string Name, bool IsStructIntermediate)[parts.Length];
+		var chain = new (string Name, bool IsStructIntermediate, bool IsConditional)[parts.Length];
 		bool hasStructIntermediate = false;
 		bool hasUnsettableStructIntermediate = false;
 		bool terminalWritable = false;
 
 		for (int i = 0; i < parts.Length; i++)
 		{
-			var memberName = parts[i].Trim().TrimEnd('!');
+			var isConditional = parts[i].StartsWith("?", StringComparison.Ordinal);
+			var memberName = parts[i].TrimStart('?').Trim().TrimEnd('!');
 			if (!TryResolveChainMember(currentType, memberName, context, compilation, out var memberType, out var isWritable, out var isField))
 				return notWritable;
 
@@ -1504,13 +1561,13 @@ static class SetPropertyHelpers
 			{
 				if (!isWritable)
 					return notWritable;
-				chain[i] = (memberName, false); // Fields don't need writeback
+				chain[i] = (MemberAccessor(memberName), false, isConditional); // Fields don't need writeback
 				terminalWritable = true;
 			}
 			else
 			{
 				bool isStructIntermediate = i < parts.Length - 1 && currentType.IsValueType;
-				chain[i] = (memberName, isStructIntermediate);
+				chain[i] = (MemberAccessor(memberName), isStructIntermediate, isConditional);
 
 				if (isStructIntermediate && !isWritable)
 					hasUnsettableStructIntermediate = true;
@@ -1539,7 +1596,7 @@ static class SetPropertyHelpers
 	/// For example, {Margin.Top} generates:
 	/// <c>(__source, __value) =&gt; { var __t0 = __source.Margin; __t0.Top = __value; __source.Margin = __t0; },</c>
 	/// </summary>
-	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate)[] chain)
+	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate, bool IsConditional)[] chain)
 	{
 		writer.Write("(__source, __value) => { ");
 
@@ -1550,32 +1607,43 @@ static class SetPropertyHelpers
 		// Process non-terminal parts
 		for (int i = 0; i < chain.Length - 1; i++)
 		{
-			var (name, isStruct) = chain[i];
+			var (name, isStruct, isConditional) = chain[i];
+			if (isConditional)
+			{
+				var owner = $"__owner{i}";
+				writer.Write($"if ({currentAccessor} is not {{ }} {owner}) return; ");
+				currentAccessor = owner;
+			}
 			if (isStruct)
 			{
 				var tempVar = $"__t{tempIndex++}";
-				writer.Write($"var {tempVar} = {currentAccessor}.{name}; ");
+				writer.Write($"var {tempVar} = {currentAccessor}{name}; ");
 				structStack.Add((tempVar, currentAccessor, name));
 				currentAccessor = tempVar;
 			}
 			else
 			{
-				currentAccessor = $"{currentAccessor}.{name}";
+				currentAccessor = $"{currentAccessor}{name}";
 			}
 		}
 
 		// Terminal assignment
-		writer.Write($"{currentAccessor}.{chain[chain.Length - 1].Name} = __value; ");
+		var terminal = chain[chain.Length - 1];
+		if (terminal.IsConditional)
+			writer.Write($"if ({currentAccessor} is not {{ }} __owner) return; ");
+		writer.Write($"{(terminal.IsConditional ? "__owner" : currentAccessor)}{terminal.Name} = __value; ");
 
 		// Write back struct copies in reverse order
 		for (int i = structStack.Count - 1; i >= 0; i--)
 		{
 			var (tempVar, parent, propName) = structStack[i];
-			writer.Write($"{parent}.{propName} = {tempVar}; ");
+			writer.Write($"{parent}{propName} = {tempVar}; ");
 		}
 
 		writer.WriteLine("},");
 	}
+
+	static string MemberAccessor(string name) => name.StartsWith("[", StringComparison.Ordinal) ? name : "." + name;
 
 	sealed class ExtensionPropertyAccessors
 	{
