@@ -173,7 +173,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			_formsEmptyView?.Arrange(new Rect(0, 0, finalSize.Width, finalSize.Height));
+			FormsListView.ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _formsEmptyView, finalSize);
 
 			return base.ArrangeOverride(finalSize);
 		}
