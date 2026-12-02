@@ -427,25 +427,56 @@ internal class KnownMarkups
 			// isRelativeSourceType is true whenever the source type was requested, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
-			TryGetRelativeSourceSourceType(markupNode, context, out var ancestorTypeSymbol, out bool isRelativeSourceType);
-			if (isTemplateBinding)
+			var scope = XDataTypeResolver.GetScope(markupNode, context);
+			var hasLocalDataType = markupNode.Properties.ContainsKey(XmlName.xDataType);
+			ITypeSymbol? ancestorTypeSymbol = null;
+			bool isRelativeSourceType = false;
+			if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
+				TryGetRelativeSourceSourceType(markupNode, context, out ancestorTypeSymbol, out isRelativeSourceType);
+			if (isTemplateBinding && scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
 			{
 				ancestorTypeSymbol = TryGetControlTemplateTargetType(markupNode, context);
-				isRelativeSourceType = ancestorTypeSymbol is not null;
+				isRelativeSourceType = true;
 			}
 			ITypeSymbol? xRefSourceType = null;
 			ITypeSymbol? xRefBindingContextType = null;
-			if (ancestorTypeSymbol is not null)
+			if (scope.Kind == XDataTypeScopeKind.ExplicitNull)
+			{
+				// Explicit null disables all compiled-binding inference.
+			}
+			else if (hasLocalDataType)
+			{
+				var reportDiagnostics = scope.DeclarationValue is ValueNode
+					|| (scope.DeclarationValue is not null && XDataTypeResolver.IsTypeExtension(scope.DeclarationValue));
+				XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics);
+			}
+			else if (ancestorTypeSymbol is not null)
 			{
 				dataTypeSymbol = ancestorTypeSymbol;
 			}
 
-			if (!isRelativeSourceType && !HasRelativeSourceBinding(markupNode))
+			if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType
+				&& !isRelativeSourceType && !HasRelativeSourceBinding(markupNode))
 			{
 				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context, out xRefBindingContextType);
 				dataTypeSymbol = xRefSourceType;
 				if (dataTypeSymbol is null)
-					XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
+				{
+					if (TryGetProperty(markupNode, "Source", out var sourceNode))
+					{
+						if (sourceNode is ElementNode staticNode
+							&& staticNode.XmlType.NamespaceUri is XamlParser.X2006Uri or XamlParser.X2009Uri
+							&& staticNode.XmlType.Name is "Static" or "StaticExtension"
+							&& context.Variables.TryGetValue(staticNode, out var staticValue)
+							&& staticValue.Type.SpecialType != SpecialType.System_Object
+							&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
+							dataTypeSymbol = staticValue.Type;
+						else if (sourceNode is ElementNode resourceNode)
+							XDataTypeResolver.TryGetStaticResourceType(resourceNode, context, out dataTypeSymbol);
+					}
+					else
+						XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
+				}
 			}
 
 			if (dataTypeSymbol is not null)
@@ -603,11 +634,8 @@ internal class KnownMarkups
 		// so we should NOT compile the binding using x:DataType.
 		static bool HasRelativeSourceBinding(ElementNode bindingNode)
 		{
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
-			{
+			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
 				return false;
-			}
 
 			if (sourceNode is ElementNode sourceElementNode)
 			{
@@ -624,8 +652,7 @@ internal class KnownMarkups
 		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? bindingContextType)
 		{
 			bindingContextType = null;
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
+			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
 				return null;
 
 			if (sourceNode is not ElementNode refNode)
@@ -670,15 +697,18 @@ internal class KnownMarkups
 		// declares x:DataType itself, or inherits it without overriding BindingContext.
 		static ITypeSymbol? TryGetBindingContextType(ElementNode referencedNode, SourceGenContext context)
 		{
-			var hasOwnDataType = referencedNode.Properties.ContainsKey(XmlName.xDataType);
-			if (!hasOwnDataType
-				&& (referencedNode.Properties.ContainsKey(new XmlName("", "BindingContext"))
-					|| referencedNode.Properties.ContainsKey(new XmlName(null, "BindingContext"))
-					|| referencedNode.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "BindingContext"))))
+			var scope = XDataTypeResolver.GetScope(referencedNode, context);
+			if (scope.Kind != XDataTypeScopeKind.Resolved || scope.CrossedTemplateBoundary)
 				return null;
 
-			var scope = XDataTypeResolver.GetScope(referencedNode, context);
-			return scope.Kind == XDataTypeScopeKind.Resolved && !scope.CrossedTemplateBoundary ? scope.Type : null;
+			for (var current = referencedNode; current is not null && current != scope.Declaration; current = GetParentElement(current))
+			{
+				if (current.Properties.ContainsKey(new XmlName("", "BindingContext"))
+					|| current.Properties.ContainsKey(new XmlName(null, "BindingContext"))
+					|| current.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "BindingContext")))
+					return null;
+			}
+			return scope.Type;
 		}
 
 		static ElementNode? FindNamedElementInEnclosingNamescopes(ElementNode node, string name)
@@ -745,13 +775,16 @@ internal class KnownMarkups
 			sourceType = null;
 			hasRelativeSourceType = false;
 
-			if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out INode? sourceNode)
-				&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out sourceNode))
+			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
 				return false;
 
 			if (sourceNode is not ElementNode relativeSourceNode
 				|| (relativeSourceNode.XmlType.Name != "RelativeSourceExtension"
 					&& relativeSourceNode.XmlType.Name != "RelativeSource"))
+				return false;
+
+			if (!relativeSourceNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var relativeType)
+				|| relativeType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.RelativeSourceExtension")
 				return false;
 
 			var mode = context.RelativeSourceModes.TryGetValue(relativeSourceNode, out var resolvedMode)
@@ -764,14 +797,14 @@ internal class KnownMarkups
 				hasRelativeSourceType = true;
 				if (ancestorTypeNode is null)
 					return false;
-				return TryResolveTypeNode(ancestorTypeNode!, bindingNode, context, out sourceType);
+				return TryResolveTypeNode(ancestorTypeNode!, relativeSourceNode, context, out sourceType);
 			}
 
 			if (string.Equals(mode, "Self", StringComparison.Ordinal))
 			{
 				hasRelativeSourceType = true;
 				var target = GetBindingTargetElement(bindingNode);
-				if (target is not null
+				if (target is not null && target.XmlType.Name is not ("Setter" or "Style")
 					&& target.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var targetType))
 				{
 					sourceType = targetType;
@@ -841,7 +874,7 @@ internal class KnownMarkups
 
 		static bool TryResolveTypeNode(INode typeNode, ElementNode scopeNode, SourceGenContext context, out ITypeSymbol? type)
 		{
-			if (typeNode is ElementNode typeElement && context.Types.TryGetValue(typeElement, out type))
+			if (context.Types.TryGetValue(typeNode, out type))
 				return type is not null;
 
 			if (typeNode is ValueNode { Value: string typeName })

@@ -1,6 +1,10 @@
 using System;
 using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
+
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
@@ -14,9 +18,10 @@ using System.Collections.ObjectModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Xaml;
 
+[assembly: XmlnsDefinition("http://schemas.microsoft.com/dotnet/2021/maui", "Test")]
+
 namespace Test;
 
-[XamlProcessing(XamlInflator.SourceGen)]
 public sealed partial class TestPage : ContentPage
 {
 	public TestPage() => InitializeComponent();
@@ -55,6 +60,16 @@ public sealed class MyItemsControl : ContentView
 	public IEnumerable? ItemsSource { get; set; }
 	public DataTemplate? ItemTemplate { get; set; }
 }
+
+public sealed class IdentityConverter : IValueConverter
+{
+	public object? Convert(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+	public object? ConvertBack(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+}
+public sealed class ItemsExtension : IMarkupExtension
+{
+	public object ProvideValue(System.IServiceProvider serviceProvider) => new List<string>();
+}
 """;
 
 	const string ItemBinding = "TypedBinding<global::Test.ItemViewModel, string>";
@@ -74,6 +89,7 @@ $"""
 	[Theory]
 	[InlineData("{Binding Items}")]
 	[InlineData("{Binding Path=Items}")]
+	[InlineData("{Binding Path='Items'}")]
 	[InlineData("{Binding Items, Mode=OneWay}")]
 	[InlineData("{Binding ItemArray}")]
 	[InlineData("{Binding NullableItems}")]
@@ -82,7 +98,7 @@ $"""
 	{
 		var xaml = Page(
 $"""
-	<CollectionView ItemsSource="{itemsSource}">
+	<CollectionView ItemsSource="{itemsSource}" IsGrouped="False">
 		<CollectionView.ItemTemplate>
 			<DataTemplate>
 				<Label Text="{"{Binding Name}"}" />
@@ -104,7 +120,7 @@ $"""
 	{
 		var xaml = Page(
 """
-	<CollectionView>
+	<CollectionView IsGrouped="False">
 		<CollectionView.ItemsSource>
 			<Binding Path="Items" />
 		</CollectionView.ItemsSource>
@@ -181,7 +197,7 @@ $"""
 	{
 		var xaml = Page(
 """
-	<ListView ItemsSource="{Binding Items}">
+	<ListView ItemsSource="{Binding Items}" IsGroupingEnabled="False">
 		<ListView.ItemTemplate>
 			<DataTemplate>
 				<ViewCell>
@@ -225,12 +241,12 @@ $"""
 	{
 		var xaml = Page(
 """
-	<CollectionView ItemsSource="{Binding Groups}">
+	<CollectionView ItemsSource="{Binding Groups}" IsGrouped="False">
 		<CollectionView.ItemTemplate>
 			<DataTemplate>
 				<VerticalStackLayout>
 					<Label Text="{Binding Title}" />
-					<CollectionView ItemsSource="{Binding .}">
+					<CollectionView ItemsSource="{Binding .}" IsGrouped="False">
 						<CollectionView.ItemTemplate>
 							<DataTemplate>
 								<Label Text="{Binding Name}" />
@@ -251,15 +267,79 @@ $"""
 		Assert.Contains(ItemBinding, generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void ExplicitSourceInsideInferredTemplateDoesNotUseItemType()
+	{
+		var xaml = Page("""
+	<ContentPage.Resources>
+		<local:PageViewModel x:Key="Source" />
+	</ContentPage.Resources>
+	<CollectionView ItemsSource="{Binding Items}" IsGrouped="False">
+		<CollectionView.ItemTemplate>
+			<DataTemplate>
+				<Label Text="{Binding Name, Source={StaticResource Source}}" />
+			</DataTemplate>
+		</CollectionView.ItemTemplate>
+	</CollectionView>
+""");
+		var (_, generated) = RunGenerator(xaml, Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
+		Assert.Contains(PageBinding, generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NullDataTypeDisablesTemplateInference()
+	{
+		var xaml = Page("""
+	<CollectionView ItemsSource="{Binding Items}" IsGrouped="False" x:DataType="{x:Null}">
+		<CollectionView.ItemTemplate>
+			<DataTemplate>
+				<Label Text="{Binding Name}" />
+			</DataTemplate>
+		</CollectionView.ItemTemplate>
+	</CollectionView>
+""");
+		var (_, generated) = RunGenerator(xaml, Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(" x:DataType=\"{x:Null}\"", "{Binding Name}")]
+	[InlineData("", "{Binding Name, x:DataType={x:Null}}")]
+	public void NullDataTypeOnTemplateOrBindingDisablesItemInference(string templateDataType, string binding)
+	{
+		var xaml = Page($$"""
+	<CollectionView ItemsSource="{Binding Items}" IsGrouped="False">
+		<CollectionView.ItemTemplate>
+			<DataTemplate{{templateDataType}}>
+				<Label Text="{{binding}}" />
+			</DataTemplate>
+		</CollectionView.ItemTemplate>
+	</CollectionView>
+""");
+		var (_, generated) = RunGenerator(xaml, Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	// Anything that can change what reaches the template at runtime disables inference.
-	[InlineData("<CollectionView ItemsSource=\"{Binding Untyped}\">")]
-	[InlineData("<CollectionView ItemsSource=\"{Binding Objects}\">")]
-	[InlineData("<CollectionView ItemsSource=\"{Binding Items, Converter={StaticResource Conv}}\">")]
-	[InlineData("<CollectionView ItemsSource=\"{Binding Items, Source={x:Reference Root}}\">")]
-	[InlineData("<CollectionView ItemsSource=\"{Binding Items}\" BindingContext=\"{Binding Nested}\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Untyped}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Objects}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items, Converter={StaticResource Conv}}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items, Source={x:Reference Root}}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items, TargetNullValue={StaticResource Conv}}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items, FallbackValue={StaticResource Conv}}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items}\" BindingContext=\"{Binding Nested}\" IsGrouped=\"False\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items}\">")]
 	[InlineData("<CollectionView ItemsSource=\"{Binding Items}\" IsGrouped=\"{Binding Grouped}\">")]
 	[InlineData("<CollectionView ItemsSource=\"{Binding Groups}\" IsGrouped=\"{Binding Grouped}\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Binding Items}\" Style=\"{StaticResource GroupStyle}\">")]
+	[InlineData("<CollectionView ItemsSource=\"{Items}\" IsGrouped=\"False\">")]
 	[InlineData("<local:MyItemsControl ItemsSource=\"{Binding Items}\">")]
 	public void DoesNotInferWhenTheItemTypeIsNotProvable(string openingTag)
 	{
@@ -269,6 +349,9 @@ $"""
 $"""
 	<ContentPage.Resources>
 		<local:IdentityConverter x:Key="Conv" />
+		<Style x:Key="GroupStyle" TargetType="CollectionView">
+			<Setter Property="IsGrouped" Value="True" />
+		</Style>
 	</ContentPage.Resources>
 	{openingTag}
 		<{propertyPrefix}.ItemTemplate>
@@ -279,23 +362,38 @@ $"""
 	{closingTag}
 """);
 
-		var code = Code + """
-
-namespace Test
-{
-	public sealed class IdentityConverter : IValueConverter
-	{
-		public object? Convert(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
-		public object? ConvertBack(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
-	}
-}
-""";
-
-		var (result, generated) = RunGenerator(xaml.Replace("x:Class=\"Test.TestPage\"", "x:Class=\"Test.TestPage\" x:Name=\"Root\"", StringComparison.Ordinal), code);
+		var input = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(Code, cancellationToken: TestContext.Current.CancellationToken));
+		Assert.DoesNotContain(input.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0103");
+		var (result, generated) = RunGenerator(xaml.Replace("x:Class=\"Test.TestPage\"", "x:Class=\"Test.TestPage\" x:Name=\"Root\"", StringComparison.Ordinal), Code);
 
 		Assert.NotNull(generated);
 		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
-		// The template keeps the pre-existing behavior: outer x:DataType plus the MAUIG2024 warning.
+		if (openingTag.Contains("{Items}", StringComparison.Ordinal))
+			Assert.Contains("global::Test.ItemsExtension", generated, StringComparison.Ordinal);
+		if (!openingTag.StartsWith("<local:", StringComparison.Ordinal))
+			Assert.DoesNotContain(PageBinding, generated, StringComparison.Ordinal);
+		Assert.Contains(result.Diagnostics, d => d.Id == "MAUIG2024");
+	}
+
+	[Theory]
+	[InlineData("FallbackValue")]
+	[InlineData("TargetNullValue")]
+	public void BindingElementWithReplacementDoesNotInferItemType(string replacement)
+	{
+		var xaml = Page($$"""
+	<CollectionView IsGrouped="False">
+		<CollectionView.ItemsSource>
+			<Binding Path="Items" {{replacement}}="{x:Null}" />
+		</CollectionView.ItemsSource>
+		<CollectionView.ItemTemplate>
+			<DataTemplate><Label Text="{Binding Name}" /></DataTemplate>
+		</CollectionView.ItemTemplate>
+	</CollectionView>
+""");
+		var (result, generated) = RunGenerator(xaml, Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(PageBinding, generated, StringComparison.Ordinal);
 		Assert.Contains(result.Diagnostics, d => d.Id == "MAUIG2024");
 	}
 

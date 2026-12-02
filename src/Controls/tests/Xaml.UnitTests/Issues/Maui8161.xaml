@@ -7,7 +7,7 @@
     x:DataType="local:Maui8161ViewModel">
     <VerticalStackLayout>
         <!-- No x:DataType on any template: SourceGen infers it from ItemsSource. -->
-        <CollectionView x:Name="Flat" ItemsSource="{Binding Items}">
+        <CollectionView x:Name="Flat" ItemsSource="{Binding Items}" IsGrouped="False">
             <CollectionView.ItemTemplate>
                 <DataTemplate>
                     <Label Text="{Binding Name}" />
@@ -37,7 +37,7 @@
         </VerticalStackLayout>
 
         <!-- https://github.com/dotnet/maui/issues/34490: reach the page view model from an item template. -->
-        <CollectionView x:Name="Commands" ItemsSource="{Binding Items}">
+        <CollectionView x:Name="Commands" ItemsSource="{Binding Items}" IsGrouped="False">
             <CollectionView.ItemTemplate>
                 <DataTemplate>
                     <Button Text="{Binding Name}"

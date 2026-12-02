@@ -1132,43 +1132,35 @@ static class SetPropertyHelpers
 		if (!TryParseNamedElementMemberPath(expression, out var elementName, out var memberPath))
 			return false;
 
-		var namedElement = FindNamedElementInEnclosingScopes(parentElement, elementName);
-		if (namedElement is null)
+		ILocalValue? source = null;
+		ElementNode? node = parentElement;
+		var currentContext = context;
+		while (currentContext is not null && node is not null)
+		{
+			while (currentContext is not null && !currentContext.Scopes.ContainsKey(node))
+				currentContext = currentContext.ParentContext;
+			if (currentContext is null)
+				break;
+			if (currentContext.Scopes[node].namesInScope.TryGetValue(elementName, out source))
+				break;
+			node = GetParentElement(node);
+		}
+		if (source is null)
 			return false;
 
-		var sourceType = context.Types.TryGetValue(namedElement, out var resolvedType)
-			? resolvedType
-			: namedElement.XmlType.GetTypeSymbol(context);
-		if (sourceType is null)
+		if (memberPath.StartsWith("BindingContext.", StringComparison.Ordinal)
+			|| XDataTypeResolver.GetScope(parentElement, context).Kind == XDataTypeScopeKind.ExplicitNull)
+		{
+			var bpName = bpFieldSymbol != null
+				? bpFieldSymbol.ToFQDisplayString()
+				: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
+			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({SymbolDisplay.FormatLiteral(memberPath, true)}, source: {source.ValueAccessor}));");
+			return true;
+		}
+
+		var expressionType = ResolveExpressionType(memberPath, source.Type, context);
+		if (expressionType is null)
 			return false;
-
-		ITypeSymbol? expressionType;
-		string sourceExpression;
-		string bindingExpression;
-		if (memberPath.StartsWith("BindingContext.", StringComparison.Ordinal))
-		{
-			if (!XDataTypeResolver.TryGetXDataType(namedElement, context, out var bindingContextType)
-				|| bindingContextType is null)
-				return false;
-
-			var bindingContextPath = memberPath.Substring("BindingContext.".Length);
-			if (string.IsNullOrEmpty(bindingContextPath)
-				|| ResolveExpressionType(bindingContextPath, bindingContextType, context) is not ITypeSymbol resolvedExpressionType)
-				return false;
-
-			expressionType = resolvedExpressionType;
-			bindingExpression = $"(__source.BindingContext as {bindingContextType.ToFQDisplayString()})?.{bindingContextPath}";
-			sourceExpression = $"this.{EscapeIdentifier(elementName)}";
-		}
-		else
-		{
-			expressionType = ResolveExpressionType(memberPath, sourceType, context);
-			if (expressionType is null)
-				return false;
-
-			bindingExpression = $"__source.{memberPath}";
-			sourceExpression = $"this.{EscapeIdentifier(elementName)}";
-		}
 
 		SetExpressionBinding(
 			writer,
@@ -1176,11 +1168,11 @@ static class SetPropertyHelpers
 			bpFieldSymbol,
 			localName,
 			explicitPropertyName,
-			bindingExpression,
-			sourceType,
+			memberPath,
+			source.Type,
 			context,
 			valueNode,
-			sourceExpression,
+			source.ValueAccessor,
 			expressionType);
 		return true;
 	}
@@ -1210,7 +1202,7 @@ static class SetPropertyHelpers
 		return true;
 	}
 
-	static ElementNode? FindNamedElementInEnclosingScopes(ElementNode node, string name)
+	internal static ElementNode? FindNamedElementInEnclosingScopes(ElementNode node, string name)
 	{
 		for (ElementNode? current = node; current is not null; current = GetParentElement(current))
 		{

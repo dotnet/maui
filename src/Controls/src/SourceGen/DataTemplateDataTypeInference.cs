@@ -80,6 +80,10 @@ static class DataTemplateDataTypeInference
 		}
 	}
 
+	public static bool IsItemsControlTemplate(ElementNode dataTemplate, ElementNode owner, SourceGenContext context)
+		=> TryGetTemplateProperty(dataTemplate, owner, out var itemsControl, out _, out var attachedPrefix)
+			&& IsKnownItemsControl(itemsControl, attachedPrefix, context);
+
 	// Only controls that pass each ItemsSource element to ItemTemplate as its BindingContext are
 	// supported. A third-party control with an unrelated "ItemTemplate" property is not inferred.
 	static bool IsKnownItemsControl(ElementNode itemsControl, string attachedPrefix, SourceGenContext context)
@@ -156,10 +160,7 @@ static class DataTemplateDataTypeInference
 			TryGetProperty(itemsControl, "IsGroupingEnabled", out groupingNode);
 
 		if (groupingNode is null)
-		{
-			// A Style could still turn grouping on, but the default is off for every built-in control.
-			return Grouping.None;
-		}
+			return Grouping.Unknown;
 
 		if (groupingNode is ValueNode { Value: string value })
 		{
@@ -172,18 +173,23 @@ static class DataTemplateDataTypeInference
 		return Grouping.Unknown;
 	}
 
-	static bool TryGetItemsSourcePath(INode itemsSourceNode, SourceGenContext context, out string? path)
+	internal static bool TryGetItemsSourcePath(INode itemsSourceNode, SourceGenContext context, out string? path, bool allowSource = false)
 	{
 		path = null;
 
 		switch (itemsSourceNode)
 		{
-			case ElementNode bindingElement when IsBindingElement(bindingElement):
-				if (HasAnyProperty(bindingElement, "Source", "Converter", "x:DataType")
+			case ElementNode bindingElement when IsBindingElement(bindingElement, context):
+				if ((!allowSource && HasProperty(bindingElement, "Source"))
+					|| HasAnyProperty(bindingElement, "Converter", "StringFormat", "FallbackValue", "TargetNullValue", "x:DataType")
 					|| bindingElement.Properties.ContainsKey(XmlName.xDataType))
 				{
 					return false;
 				}
+				if (TryGetProperty(bindingElement, "Mode", out var mode)
+					&& (mode is not ValueNode { Value: string modeName }
+						|| modeName is not ("Default" or "OneWay" or "TwoWay" or "OneTime")))
+					return false;
 
 				if (TryGetProperty(bindingElement, "Path", out var pathNode))
 				{
@@ -201,103 +207,36 @@ static class DataTemplateDataTypeInference
 				return true;
 
 			case MarkupNode markup:
-				return TryParseBindingMarkup(markup.MarkupString, out path)
-					|| TryParseExpressionPath(markup.MarkupString, out path);
+				if (MarkupExpressionParser.MatchMarkup(out var match, markup.MarkupString, out _)
+					&& match == "Binding"
+					&& markup.NamespaceResolver.LookupNamespace("") is string ns
+					&& (ns == XamlParser.MauiUri || ns == XamlParser.MauiGlobalUri))
+				{
+					var expression = markup.MarkupString;
+					var parsed = new ExpandMarkupsVisitor(context).ParseExpression(ref expression, markup.NamespaceResolver, markup, markup, markup.Parent!);
+					return parsed is not null && TryGetItemsSourcePath(parsed, context, out path, allowSource);
+				}
+				return IsExpression(markup.MarkupString, markup, context)
+					&& TryParseExpressionPath(markup.MarkupString, out path);
 
 			case ValueNode { Value: string value }:
 				// Implicit C# expressions are kept as ValueNodes until they are expanded.
-				return TryParseExpressionPath(value, out path);
+				return IsExpression(value, itemsSourceNode, context) && TryParseExpressionPath(value, out path);
 
 			default:
 				return false;
 		}
 	}
 
-	static bool IsBindingElement(ElementNode node)
+	static bool IsBindingElement(ElementNode node, SourceGenContext context)
 		=> (node.XmlType.NamespaceUri == XamlParser.MauiUri || node.XmlType.NamespaceUri == XamlParser.MauiGlobalUri)
-			&& node.XmlType.Name is "Binding" or "BindingExtension";
+			&& node.XmlType.Name is "Binding" or "BindingExtension"
+			&& node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+			&& type?.ToFQDisplayString() is "global::Microsoft.Maui.Controls.Binding" or "global::Microsoft.Maui.Controls.Xaml.BindingExtension";
 
-	static bool TryParseBindingMarkup(string markup, out string? path)
-	{
-		path = null;
-		var trimmed = markup.Trim();
-		if (trimmed.Length < 2 || trimmed[0] != '{' || trimmed[trimmed.Length - 1] != '}')
-			return false;
-
-		var body = trimmed.Substring(1, trimmed.Length - 2).Trim();
-		string rest;
-		if (body == "Binding")
-			rest = "";
-		else if (body.StartsWith("Binding ", StringComparison.Ordinal))
-			rest = body.Substring("Binding ".Length);
-		else
-			return false;
-
-		path = ".";
-		var first = true;
-		foreach (var rawArgument in SplitArguments(rest))
-		{
-			var argument = rawArgument.Trim();
-			if (argument.Length == 0)
-				continue;
-
-			var equalsIndex = argument.IndexOf('=');
-			if (equalsIndex < 0)
-			{
-				if (!first)
-					return false;
-				path = argument;
-			}
-			else
-			{
-				var name = argument.Substring(0, equalsIndex).Trim();
-				var value = argument.Substring(equalsIndex + 1).Trim();
-				switch (name)
-				{
-					case "Path":
-						path = value;
-						break;
-					case "Mode":
-					case "StringFormat":
-					case "FallbackValue":
-					case "TargetNullValue":
-					case "UpdateSourceEventName":
-						break;
-					default:
-						// Source, RelativeSource, Converter, x:DataType, ... can change what the template receives.
-						return false;
-				}
-			}
-
-			first = false;
-		}
-
-		return !string.IsNullOrWhiteSpace(path) && path!.IndexOf('{') < 0;
-	}
-
-	static IEnumerable<string> SplitArguments(string arguments)
-	{
-		var depth = 0;
-		var start = 0;
-		for (var i = 0; i < arguments.Length; i++)
-		{
-			switch (arguments[i])
-			{
-				case '{':
-					depth++;
-					break;
-				case '}':
-					depth--;
-					break;
-				case ',' when depth == 0:
-					yield return arguments.Substring(start, i - start);
-					start = i + 1;
-					break;
-			}
-		}
-
-		yield return arguments.Substring(start);
-	}
+	static bool IsExpression(string value, INode node, SourceGenContext context)
+		=> CSharpExpressionHelpers.IsExpression(value,
+			name => ExpandMarkupsVisitor.TryResolveMarkupExtensionType(name, node.NamespaceResolver, context));
 
 	// Supports the simple member-access subset of XAML C# expressions: {Items}, {Vm.Items}, {.Items},
 	// {BindingContext.Items} and {= Items}. Anything else (method calls, operators, this.) is not inferred.
@@ -334,7 +273,7 @@ static class DataTemplateDataTypeInference
 		return true;
 	}
 
-	static bool TryResolvePathType(ITypeSymbol sourceType, string path, SourceGenContext context, out ITypeSymbol? type)
+	internal static bool TryResolvePathType(ITypeSymbol sourceType, string path, SourceGenContext context, out ITypeSymbol? type)
 	{
 		type = sourceType;
 		var trimmed = path.Trim().Trim('.');
