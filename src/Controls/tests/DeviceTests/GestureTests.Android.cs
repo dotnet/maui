@@ -144,6 +144,85 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisabledButtonPassesTouchToParentAfterCanExecuteChanges()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Button, ButtonHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			bool canExecute = true;
+			int commandCount = 0;
+			int clickedCount = 0;
+			int parentTapCount = 0;
+			var button = new Button
+			{
+				Text = "child",
+				WidthRequest = 150,
+				HeightRequest = 100,
+				HorizontalOptions = LayoutOptions.Start
+			};
+			var command = new Command(() =>
+			{
+				commandCount++;
+				canExecute = false;
+				((Command)button.Command).ChangeCanExecute();
+			}, () => canExecute);
+			button.Command = command;
+			button.Clicked += (sender, e) => clickedCount++;
+
+			var layout = new Grid { HeightRequest = 200, BackgroundColor = Colors.Purple, Children = { button } };
+			var parentTap = new TapGestureRecognizer();
+			parentTap.Tapped += (sender, e) => parentTapCount++;
+			layout.GestureRecognizers.Add(parentTap);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				var platformButton = button.ToPlatform();
+				Assert.True(platformButton.Width > 0 && platformButton.Height > 0);
+				Assert.True(platformButton.Enabled);
+
+				await TapChild();
+				Assert.Equal(1, commandCount);
+				Assert.Equal(1, clickedCount);
+				Assert.Equal(0, parentTapCount);
+
+				Assert.False(button.IsEnabled);
+				Assert.False(platformButton.Enabled);
+
+				await TapChild();
+				Assert.Equal(1, parentTapCount);
+				Assert.Equal(1, commandCount);
+				Assert.Equal(1, clickedCount);
+
+				canExecute = true;
+				command.ChangeCanExecute();
+				Assert.True(button.IsEnabled);
+				Assert.True(platformButton.Enabled);
+
+				await TapChild();
+				Assert.Equal(2, commandCount);
+				Assert.Equal(2, clickedCount);
+				Assert.Equal(1, parentTapCount);
+
+				async Task TapChild()
+				{
+					long downTime = global::Android.OS.SystemClock.UptimeMillis();
+					DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+					DispatchTouchEvent(platformLayout, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+					// Allow posted native clicks to run and separate successive taps.
+					await Task.Delay(ViewConfiguration.LongPressTimeout + 500);
+				}
+			});
+		}
+
 		(Grid Layout, int[] LongPressedCounts, int[] ClickedCounts) CreateLongPressOnlyButtonLayout()
 		{
 			EnsureHandlerCreated(builder =>

@@ -75,6 +75,17 @@ namespace Microsoft.Maui.Platform
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 		}
 
+		public override bool OnTouchEvent(MotionEvent? e)
+		{
+			// A disabled clickable view still consumes touches by default; let them reach the parent instead.
+			if (!Enabled)
+			{
+				return false;
+			}
+
+			return base.OnTouchEvent(e);
+		}
+
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
 			base.OnLayout(changed, left, top, right, bottom);
