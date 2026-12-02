@@ -202,7 +202,8 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			catch (Exception ex)
 			{
-				BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
 			}
 		}
 
@@ -292,7 +293,10 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// The binding is unapplied even when an event accessor threw. The next unapply or walk retries the removal.
 				if (exception != null)
-					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
+				{
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
+				}
 				else if (!fromBindingContextChanged)
 					_subscriptions?.Release();
 			}
@@ -384,7 +388,8 @@ namespace Microsoft.Maui.Controls.Internals
 			// Skip TryConvert when types match and no converter
 			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 			{
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 				return;
 			}
 
@@ -407,7 +412,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (!BindingExpressionHelper.TryConvert(ref value, property, sourcePropertyType, false))
 			{
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, sourcePropertyType);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, sourcePropertyType);
 				return false;
 			}
 
@@ -560,7 +566,8 @@ namespace Microsoft.Maui.Controls.Internals
 				subscriptions.ReportingNotSettled = true;
 				try
 				{
-					BindingDiagnostics.SendBindingFailure(this, "Binding", notSettled.Message);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, "Binding", notSettled.Message);
 				}
 				finally
 				{
@@ -578,13 +585,16 @@ namespace Microsoft.Maui.Controls.Internals
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
-			if (!IsPathException(ex))
+			if (RuntimeFeature.EnableMauiDiagnostics && !IsPathException(ex))
 				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property) =>
-			BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void ReportSourceTypeMismatch(object sourceObject)
@@ -593,7 +603,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_lastReportedSourceType != sourceType)
 			{
 				_lastReportedSourceType = sourceType;
-				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({SourceType}) and the current binding context ({sourceType}).");
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({SourceType}) and the current binding context ({sourceType}).");
 			}
 		}
 
@@ -754,12 +765,9 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
 				// code calls.
-				unsafe
-				{
-					// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
-					// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
-					source = Unsafe.As<object, TSource>(ref sourceObject);
-				}
+				// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
+				// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
+				source = unsafe (Unsafe.As<object, TSource>(ref sourceObject));
 				isTSource = true;
 			}
 			else if (sourceObject is TSource typedSource)

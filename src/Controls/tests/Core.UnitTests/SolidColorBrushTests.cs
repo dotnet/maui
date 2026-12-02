@@ -43,6 +43,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NamedBrushesAreCachedAndUseNamedColors()
+		{
+			Assert.Same(Brush.AliceBlue, Brush.AliceBlue);
+			Assert.Equal(Colors.AliceBlue, Brush.AliceBlue.Color);
+			Assert.Same(Brush.Transparent, Brush.Transparent);
+			Assert.Equal(Colors.Transparent, Brush.Transparent.Color);
+			Assert.Same(Brush.YellowGreen, Brush.YellowGreen);
+			Assert.Equal(Colors.YellowGreen, Brush.YellowGreen.Color);
+		}
+
+		[Fact]
 		public void TestDefaultBrushes()
 		{
 			SolidColorBrush black = Brush.Black;

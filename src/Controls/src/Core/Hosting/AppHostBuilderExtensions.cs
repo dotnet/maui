@@ -75,8 +75,9 @@ public static partial class AppHostBuilderExtensions
 		builder.ConfigureImageSourceHandlers();
 		builder.EnableElementHandlerDefaults();
 
-		// HybridWebView remains registered through DI because it is not declared with [ElementHandler].
-		builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<HybridWebView>(static _ => new HybridWebViewHandler()));
+		// Core defaults may be disabled, so register the handler services even though the default is attribute-based.
+		builder.ConfigureMauiHandlers(configureDelegate: null);
+
 		builder.Services.AddScoped<IHybridWebViewTaskManager>(_ => new HybridWebViewTaskManager());
 
 		builder.ConfigureMauiControlsDiagnostics();

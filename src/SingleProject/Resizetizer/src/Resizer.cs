@@ -9,6 +9,8 @@ namespace Microsoft.Maui.Resizetizer
 	{
 		public const string RasterFileExtension = ".png";
 
+		public const string LosslessWebPFileExtension = ".webp";
+
 		SkiaSharpTools tools;
 
 		public Resizer(ResizeImageInfo info, string intermediateOutputPath, ILogger logger)
@@ -25,6 +27,11 @@ namespace Microsoft.Maui.Resizetizer
 		public ResizeImageInfo Info { get; private set; }
 
 		public FileRetryPolicy RetryPolicy { get; set; } = FileRetryPolicy.Default;
+
+		/// <summary>
+		/// Gets or sets whether images that would be rasterized to PNG are written as lossless WebP instead.
+		/// </summary>
+		public bool UseLosslessWebP { get; set; }
 
 		public SKSize? BaseSize => Info.BaseSize;
 
@@ -75,6 +82,9 @@ namespace Microsoft.Maui.Resizetizer
 		public ResizedImageInfo CopyFile(DpiPath dpi, string inputsFile)
 		{
 			var destination = GetRasterFileDestination(dpi);
+
+			if (Info.IsVector)
+				destination = GetRasterizedDestination(destination);
 
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
 				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
@@ -132,6 +142,8 @@ namespace Microsoft.Maui.Resizetizer
 			if (Info.IsVector)
 				destination = Path.ChangeExtension(destination, RasterFileExtension);
 
+			destination = GetRasterizedDestination(destination);
+
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
 				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
 
@@ -143,7 +155,12 @@ namespace Microsoft.Maui.Resizetizer
 		public SKSize GetOriginalSize() =>
 			Tools.GetOriginalSize();
 
+		string GetRasterizedDestination(string destination) =>
+			UseLosslessWebP && string.Equals(Path.GetExtension(destination), RasterFileExtension, System.StringComparison.OrdinalIgnoreCase)
+				? Path.ChangeExtension(destination, LosslessWebPFileExtension)
+				: destination;
+
 		void Rasterize(DpiPath dpi, string destination) =>
-			Tools.Resize(dpi, destination);
+			Tools.Resize(dpi, destination, losslessWebP: string.Equals(Path.GetExtension(destination), LosslessWebPFileExtension, System.StringComparison.OrdinalIgnoreCase) && UseLosslessWebP);
 	}
 }

@@ -321,6 +321,9 @@ namespace Microsoft.Maui.Layouts.Flex
 
 		public bool IsVisible { get; set; } = true;
 
+		/// <summary>Gets or sets whether the owner must re-read this item's flex properties (order, grow, shrink, basis and align-self) before the next layout.</summary>
+		internal bool NeedsFlexPropertiesUpdate { get; set; }
+
 		/// <summary>This property defines how the layout engine will distribute space between and around child items along the main-axis.</summary>
 		/// <value>Any value part of the<see cref="T:Microsoft.Maui.Controls.Flex.Align" /> enumeration, with the exception of Stretch and Auto.</value>
 		/// <remarks>The default value for this property is Start.</remarks>

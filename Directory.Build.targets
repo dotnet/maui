@@ -7,6 +7,33 @@
     <Features>runtime-async=on;$(Features)</Features>
   </PropertyGroup>
 
+  <!-- Opt-in to the updated C# memory-safety rules (https://devblogs.microsoft.com/dotnet/improving-csharp-memory-safety/).
+       Projects enable this one by one by setting MauiUpdatedMemorySafetyRules=true once they build cleanly.
+       Set in targets so it also applies to projects that pin their own LangVersion. -->
+  <PropertyGroup Condition="'$(MauiUpdatedMemorySafetyRules)' == 'true'">
+    <LangVersion>preview</LangVersion>
+    <Features Condition="!$([System.String]::Copy('$(Features)').Contains('updated-memory-safety-rules'))">$(Features);updated-memory-safety-rules</Features>
+  </PropertyGroup>
+
+  <!-- The SDK's satellite assembly Csc call forwards Features but not LangVersion, so the feature
+       fails there with CS8630. Satellite assemblies contain no code; drop the flag for that step only. -->
+  <Target Name="_MauiDisableMemorySafetyRulesForSatellites"
+          BeforeTargets="CoreGenerateSatelliteAssemblies"
+          Condition="'$(MauiUpdatedMemorySafetyRules)' == 'true'">
+    <PropertyGroup>
+      <_MauiFeaturesBeforeSatellites>$(Features)</_MauiFeaturesBeforeSatellites>
+      <Features>$(Features.Replace('updated-memory-safety-rules', ''))</Features>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_MauiRestoreMemorySafetyRulesAfterSatellites"
+          AfterTargets="CoreGenerateSatelliteAssemblies"
+          Condition="'$(MauiUpdatedMemorySafetyRules)' == 'true'">
+    <PropertyGroup>
+      <Features>$(_MauiFeaturesBeforeSatellites)</Features>
+    </PropertyGroup>
+  </Target>
+
   <PropertyGroup>
     <!-- Don't ship .NET Standard packages by default, EXCEPT when a project explicitly opts in via
          <IsPackable>true</IsPackable> (e.g. the workload manifest and SDK packs, which are netstandard-only

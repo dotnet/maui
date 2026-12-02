@@ -424,6 +424,9 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
 ~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
+Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
+~static readonly Microsoft.Maui.Controls.Picker.PresentationModeProperty -> Microsoft.Maui.Controls.BindableProperty
 ~Microsoft.Maui.Controls.UrlWebViewSource.Headers.get -> System.Collections.Generic.IDictionary<string, string>
 ~Microsoft.Maui.Controls.UrlWebViewSource.Headers.set -> void
 ~static readonly Microsoft.Maui.Controls.UrlWebViewSource.HeadersProperty -> Microsoft.Maui.Controls.BindableProperty

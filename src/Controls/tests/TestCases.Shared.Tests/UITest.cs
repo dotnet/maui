@@ -692,10 +692,10 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 
 		[DllImport(CoreGraphicsLibrary)]
-		static extern uint CGMainDisplayID();
+		static safe extern uint CGMainDisplayID();
 
 		[DllImport(CoreGraphicsLibrary)]
-		static extern NativeRectangle CGDisplayBounds(uint display);
+		static safe extern NativeRectangle CGDisplayBounds(uint display);
 
 		protected byte[] TakeScreenshot()
 		{
