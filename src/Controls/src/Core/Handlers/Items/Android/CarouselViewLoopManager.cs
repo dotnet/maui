@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		IItemsViewSource _itemsSource;
 		ScrollToRequestEventArgs _pendingScrollTo;
+		bool _pendingReplayPosted;
 
 		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
 		{
@@ -32,14 +33,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void CheckPendingScrollToEvents(RecyclerView recyclerView)
 		{
-			if (recyclerView is not IMauiRecyclerView<ItemsView> mauiRecyclerView)
+			if (_pendingScrollTo is null || _pendingReplayPosted ||
+				recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
 				return;
 
-			if (_pendingScrollTo is { } args)
+			// A jump requests another layout, which can be lost during the current traversal.
+			_pendingReplayPosted = recyclerView.Post(() =>
 			{
+				_pendingReplayPosted = false;
+				if (_pendingScrollTo is not { } args || !recyclerView.IsAttachedToWindow)
+				{
+					return;
+				}
+
 				_pendingScrollTo = null;
 				mauiRecyclerView.ScrollTo(args);
-			}
+			});
 		}
 
 		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;

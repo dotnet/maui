@@ -695,7 +695,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		internal bool ShouldSuppressLoopScrollToPosition(int position) =>
-			_isLoopItemScroll && ShouldSuppressScrollToPosition(position);
+			(_isLoopItemScroll && ShouldSuppressScrollToPosition(position)) ||
+			(_gotoPosition >= 0 && _gotoPositionOrigin >= 0 && position != _gotoPosition &&
+			 (position == _gotoPositionOrigin || IsStrictlyBetween(position, _gotoPositionOrigin, _gotoPosition)) &&
+			 !IsUserScrolling());
 
 		bool ShouldSuppressScrollToPosition(int position) =>
 			(_replacedLoopScrollRange is { } range

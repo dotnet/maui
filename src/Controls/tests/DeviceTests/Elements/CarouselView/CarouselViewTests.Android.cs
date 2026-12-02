@@ -275,26 +275,10 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await InvokeOnMainThreadAsync(async () =>
+			await RunDeferredScrollTest(carousel, items, target, () =>
 			{
-				var handler = CreateHandler<CarouselViewHandler>(carousel);
-				var recyclerView = handler.PlatformView;
-				try
-				{
-					Assert.Equal(0, recyclerView.ChildCount);
-					carousel.ScrollTo(target, position: ScrollToPosition.Center);
-					(items[1], items[3]) = (items[3], items[1]);
-
-					await recyclerView.AttachAndRun(() => AssertEventually(() =>
-						recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
-						carousel.Position == 1 &&
-						ReferenceEquals(carousel.CurrentItem, target) &&
-						GetPlatformPosition(handler) % items.Length == 1));
-				}
-				finally
-				{
-					((IElementHandler)handler).DisconnectHandler();
-				}
+				carousel.ScrollTo(target, position: ScrollToPosition.Center);
+				(items[1], items[3]) = (items[3], items[1]);
 			});
 		}
 
@@ -313,40 +297,70 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await InvokeOnMainThreadAsync(async () =>
+			await RunDeferredScrollTest(carousel, items, items[1], () =>
 			{
-				var handler = CreateHandler<CarouselViewHandler>(carousel);
-				var recyclerView = handler.PlatformView;
-				try
+				carousel.ScrollTo(items[3], animate: false);
+
+				if (duringFirstScroll)
 				{
-					Assert.Equal(0, recyclerView.ChildCount);
-					carousel.ScrollTo(items[3], animate: false);
-
-					if (duringFirstScroll)
-						carousel.Scrolled += RequestLatestItem;
-					else
-						carousel.ScrollTo(items[1], animate: false);
-
-					await recyclerView.AttachAndRun(() => AssertEventually(() =>
-						recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
-						carousel.Position == 1 &&
-						ReferenceEquals(carousel.CurrentItem, items[1]) &&
-						GetPlatformPosition(handler) % items.Length == 1));
-
-					void RequestLatestItem(object sender, ItemsViewScrolledEventArgs args)
-					{
-						if (args.CenterItemIndex < 0)
-							return;
-
-						carousel.Scrolled -= RequestLatestItem;
-						carousel.ScrollTo(items[1], animate: false);
-					}
+					carousel.Scrolled += RequestLatestItem;
 				}
-				finally
+				else
 				{
-					((IElementHandler)handler).DisconnectHandler();
+					carousel.ScrollTo(items[1], animate: false);
 				}
 			});
+
+			void RequestLatestItem(object sender, ItemsViewScrolledEventArgs args)
+			{
+				if (args.CenterItemIndex < 0)
+				{
+					return;
+				}
+
+				carousel.Scrolled -= RequestLatestItem;
+				carousel.ScrollTo(items[1], animate: false);
+			}
+		}
+
+		Task RunDeferredScrollTest(CarouselView carousel, CarouselItem[] items, CarouselItem target, System.Action queueRequests)
+		{
+			CarouselViewHandler queuedHandler = null;
+			// Queue on the window's handler before MAUI measures or arranges it.
+			carousel.HandlerChanged += OnHandlerChanged;
+			return CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, handler =>
+			{
+				Assert.Same(queuedHandler, handler);
+				return AssertDeferredScrollReachedItem(handler, carousel, items, target);
+			});
+
+			void OnHandlerChanged(object sender, System.EventArgs args)
+			{
+				if (carousel.Handler is not CarouselViewHandler handler)
+				{
+					return;
+				}
+
+				carousel.HandlerChanged -= OnHandlerChanged;
+				Assert.Equal(0, handler.PlatformView.ChildCount);
+				queueRequests();
+				queuedHandler = handler;
+			}
+		}
+
+		async Task AssertDeferredScrollReachedItem(CarouselViewHandler handler, CarouselView carousel, CarouselItem[] items, CarouselItem target)
+		{
+			var recyclerView = handler.PlatformView;
+			var reachedTarget = await Wait(() =>
+				recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+				carousel.Position == 1 &&
+				ReferenceEquals(carousel.CurrentItem, target) &&
+				GetPlatformPosition(handler) % items.Length == 1);
+
+			Assert.True(reachedTarget,
+				$"Expected the deferred scroll to reach position 1. Position: {carousel.Position}, " +
+				$"current item index: {System.Array.IndexOf(items, carousel.CurrentItem)}, adapter position: {GetPlatformPosition(handler)}, " +
+				$"scroll state: {recyclerView.ScrollState}, viewport: {recyclerView.Width}x{recyclerView.Height}, children: {recyclerView.ChildCount}.");
 		}
 
 		[Theory]

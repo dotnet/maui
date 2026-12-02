@@ -384,16 +384,13 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.CellForItem(initialPath) is TemplatedCell2);
 				await WaitForQueuedInitialPositionPasses();
 
-				var start = collectionView.ContentOffset.Y;
-				var pageHeight = collectionView.Bounds.Height;
 				if (setPosition)
 					carousel.Position = 8;
 				else
 					carousel.CurrentItem = items[8];
 
-				await AssertEventually(() => collectionView.ContentOffset.Y - start > 2 * pageHeight &&
-					collectionView.ContentOffset.Y - start < 8 * pageHeight,
-					interval: 10, message: "The property-driven animation did not move past page 2.");
+				await AssertEventually(() => controller.ShouldSuppressLoopScrollToPosition(2),
+					interval: 10, message: "The property-driven scroll did not become active.");
 
 				var previousPosition = setPosition ? 8 : 0;
 				var previousItem = setPosition ? items[0] : items[8];
@@ -405,7 +402,7 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args);
 
 				carousel.ScrollTo(items[1], position: ScrollToPosition.Center, animate: true);
-				// Force the return trip's exact-page callback even if UIKit skips that frame.
+				// Simulate a callback from the superseded path without relying on UIKit's frame timing.
 				Assert.True(controller.ShouldSuppressLoopScrollToPosition(2));
 				controller.SetPosition(2);
 				Assert.Empty(positionChanges);

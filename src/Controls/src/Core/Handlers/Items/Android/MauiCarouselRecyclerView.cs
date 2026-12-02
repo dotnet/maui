@@ -155,6 +155,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_disposed = true;
 				_loopItemScrollTarget = -1;
+				_carouselViewLoopManager?.ClearPendingScrollToEvents();
 				_carouselViewLoopManager?.SetItemsSource(null);
 				_carouselViewLoopManager = null;
 
@@ -291,11 +292,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var supersedesLoopItemScroll = _loopItemScrollTarget >= 0;
 			_loopItemScrollTarget = -1;
 
-			if (position == -1)
+			var deferJump = loopItemRequest && !args.IsAnimated && (IsInLayout || IsComputingLayout);
+			if (position == -1 || deferJump)
 			{
 				_gotoPosition = -1;
 				if (carousel.Loop)
+				{
 					_carouselViewLoopManager.SetPendingScrollTo(args);
+					if (deferJump)
+					{
+						_carouselViewLoopManager.CheckPendingScrollToEvents(this);
+					}
+				}
 
 				return;
 			}
@@ -1202,16 +1210,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ItemsView.Scrolled += CarouselViewScrolled;
 				if (Carousel.Loop)
-				{
 					_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal);
-					_carouselViewLoopManager.CheckPendingScrollToEvents(this);
-				}
+
 				_initialized = true;
 				_isVisible = ItemsView.IsVisible;
 			}
 
 			UpdatePositionFromVisibilityChanges();
 			UpdateVisualStates();
+
+			if (Carousel?.Loop == true)
+			{
+				_carouselViewLoopManager.CheckPendingScrollToEvents(this);
+			}
 		}
 
 		void ClearLayoutListener()
