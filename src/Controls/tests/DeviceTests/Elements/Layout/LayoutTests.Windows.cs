@@ -86,29 +86,46 @@ namespace Microsoft.Maui.DeviceTests
 			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.VerticalStackLayoutManager(this);
 		}
 
-		[Fact]
-		public async Task StackWithoutSizeRequestsDoesNotClipOverflow()
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task StackClipsOverflowOnlyWithSizeRequest(StackOrientation orientation)
 		{
 			SetupLayoutBuilder();
 
-			var child = new Grid { HeightRequest = 120 };
+			bool vertical = orientation == StackOrientation.Vertical;
+			var child = new Grid
+			{
+				HeightRequest = vertical ? 120 : 40,
+				WidthRequest = vertical ? 40 : 120
+			};
 			var stack = new StackLayout
 			{
-				// The overlap lets the total desired height fit while the first child extends past it.
-				Spacing = -60,
+				Orientation = orientation,
 				IsClippedToBounds = false,
-				Children = { child, new Grid { HeightRequest = 20 } }
+				Children = { child }
 			};
 
 			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var panel = handler.PlatformView;
-				panel.Measure(new global::Windows.Foundation.Size(80, 80));
-				panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+					Assert.True(vertical ? child.Frame.Bottom > panel.ActualHeight : child.Frame.Right > panel.ActualWidth);
+				}
 
-				Assert.True(child.Frame.Bottom > panel.ActualHeight);
+				Arrange();
 				Assert.Null(panel.Clip);
+
+				if (vertical)
+					stack.HeightRequest = 80;
+				else
+					stack.WidthRequest = 80;
+				Arrange();
+				Assert.NotNull(panel.Clip);
 			});
 		}
 
