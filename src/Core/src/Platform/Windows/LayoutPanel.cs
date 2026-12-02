@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Platform
 				_backgroundLayer.Arrange(new WRect(0, 0, finalSize.Width, finalSize.Height));
 			}
 
+			if (ClipsToBounds || HasConstrainedStackOverflow(finalSize))
 			{
 				_boundsClip ??= new RectangleGeometry();
 				_boundsClip.Rect = new WRect(0, 0, finalSize.Width, finalSize.Height);
