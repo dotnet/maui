@@ -179,6 +179,33 @@ $$"""
 	}
 
 	[Fact]
+	public void SettingReadOnlyPropertyWithRuntimeResolvedBinding_WarnsOnlyForLiteral()
+	{
+		// The application resource is not visible to the generator as a typed Binding.
+		const string application = """
+
+public class App : Application
+{
+	public App()
+	{
+		Resources["HeightBinding"] = new Binding("ActualHeight", BindingMode.OneWayToSource);
+	}
+}
+""";
+		var (result, generated) = RunGenerator(Page("""
+			<Grid>
+				<Button Height="{StaticResource HeightBinding}" />
+				<Button Width="1" />
+			</Grid>
+			"""), DefaultCodeBehind + application);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Contains("\"Width\"", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(".SetValue(global::Microsoft.Maui.Controls.VisualElement.HeightProperty,", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void SettingWritablePropertyWithoutClrSetterOfSourceControl_DoesNotEmitWarning()
 	{
 		// The CLR property is getter-only, but the BindableProperty itself is writable, so SetValue works at runtime

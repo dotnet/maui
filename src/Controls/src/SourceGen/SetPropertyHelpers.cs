@@ -624,17 +624,12 @@ static class SetPropertyHelpers
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
 
-		if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, context))
-		{
-			var location = LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, localName);
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.ReadOnlyBindableProperty, location, localName, parentVar.Type.Name));
-		}
-
 		var pType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type;
 		var property = bpFieldSymbol == null ? parentVar.Type.GetAllProperties(localName, context).FirstOrDefault() : null;
 
 		if (node is ValueNode valueNode)
 		{
+			ReportReadOnlyAssignment();
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var valueString = bpFieldSymbol != null
@@ -648,6 +643,10 @@ static class SetPropertyHelpers
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var localVar = getNodeValue(elementNode, context.Compilation.ObjectType);
+				// An object-typed result can be a BindingBase that SetValue handles before checking IsReadOnly.
+				if (localVar.Type.SpecialType != SpecialType.System_Object)
+					ReportReadOnlyAssignment();
+
 				var cast = string.Empty;
 
 				if (bpFieldSymbol != null)
@@ -672,6 +671,15 @@ static class SetPropertyHelpers
 				}
 
 				writer.WriteLine($"{parentVar.ValueAccessor}.SetValue({bpName}, {cast}{localVar.ValueAccessor});");
+			}
+		}
+
+		void ReportReadOnlyAssignment()
+		{
+			if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, context))
+			{
+				var location = LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, localName);
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.ReadOnlyBindableProperty, location, localName, parentVar.Type.Name));
 			}
 		}
 	}
