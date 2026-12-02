@@ -6,7 +6,10 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty(nameof(Children))]
 	public class HorizontalStackLayout : StackBase, IStackLayoutOrientation
 	{
-		bool IStackLayoutOrientation.IsHorizontal => true;
+		bool? IStackLayoutOrientation.IsHorizontal =>
+			_layoutManager is HorizontalStackLayoutManager manager &&
+			manager.GetType() == typeof(HorizontalStackLayoutManager) &&
+			ReferenceEquals(manager.Stack, this) ? true : null;
 
 		protected override ILayoutManager CreateLayoutManager() => new HorizontalStackLayoutManager(this);
 

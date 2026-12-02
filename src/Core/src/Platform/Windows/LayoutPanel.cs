@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Platform
 
 		bool HasConstrainedStackOverflow(WSize finalSize)
 		{
-			// A custom stack may arrange children differently. Preserve its existing clip behavior.
+			// A custom stack or manager may arrange children differently.
 			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation)
 			{
 				return false;
@@ -69,7 +69,11 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			bool horizontal = orientation.IsHorizontal;
+			if (orientation.IsHorizontal is not bool horizontal)
+			{
+				return false;
+			}
+
 			if (stack.Spacing < 0)
 			{
 				if ((horizontal ? constrainWidth : constrainHeight) &&
