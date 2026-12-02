@@ -7,6 +7,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
+using Android.Content;
+using AndroidX.Activity;
+using AndroidX.Activity.Result;
+using AndroidX.Activity.Result.Contract;
+using AndroidX.Core.App;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Media;
 using Microsoft.Maui.Storage;
@@ -17,6 +22,7 @@ using AColor = Android.Graphics.Color;
 using AndroidUri = Android.Net.Uri;
 using JavaBoolean = Java.Lang.Boolean;
 using JavaList = Android.Runtime.JavaList;
+using JavaObject = Java.Lang.Object;
 
 namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 {
@@ -510,17 +516,51 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			Assert.Null(GetActiveOperation());
 		}
 
-		[Fact]
-		public async Task Video_Capture_Returned_Uri_Is_Copied_For_Live_Result_Without_Duplicate_Recovery()
+		[Theory]
+		[InlineData(Result.Ok)]
+		[InlineData(Result.Canceled)]
+		public async Task Video_Capture_Dispatches_Live_Result_To_Recovery(Result resultCode)
 		{
-			var videoPath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
+			var videoPath = CreateExternalMediaFile(FileExtensions.Mp4);
 			using var permissions = TrackPickerUriPermissions();
+			using var videoUri = CreateContentUri(videoPath);
+			using var resultIntent = new Intent().SetData(videoUri);
+			var (capturePath, outputUri) = Android_MediaPicker_Tests.WithCameraOwnedVideoOutput(
+				true, () => MediaPickerImplementation.CreateVideoCaptureOutput(33));
+			Assert.Null(capturePath);
 			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
 				RecoveredMediaPickerResultKind.CaptureVideo,
-				[],
+				capturePath is null ? [] : [capturePath],
 				PersistedPhotoProcessingOptions.Default);
 
-			Assert.True(MediaPickerRecoveryManager.RecordVideoCaptureCallbackResult(true, CreateContentUri(videoPath)));
+			using var result = await MainThread.InvokeOnMainThreadAsync(async () =>
+			{
+				using var activity = new ComponentActivity();
+				using var registry = new VideoCaptureResultRegistry();
+				var request = new TestCaptureVideoForResult { Registry = registry };
+				request.Register(activity, null);
+				try
+				{
+					var launch = request.Launch(activity, outputUri);
+					Assert.False(launch.IsCompleted);
+					Assert.True(registry.DispatchResult(registry.RequestCode, (int)resultCode, resultIntent));
+					return await WaitForCompletion(launch);
+				}
+				finally
+				{
+					request.CancelPendingRequest(activity);
+					request.Launcher.Unregister();
+				}
+			});
+			Assert.Equal((int)resultCode, result.ResultCode);
+
+			if (resultCode == Result.Canceled)
+			{
+				Assert.Null(GetActiveOperation());
+				Assert.Empty(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+				return;
+			}
+
 			Assert.Equal(PendingMediaPickerState.ResultAccepted, GetActiveOperation()?.State);
 
 			var paths = await MediaPickerRecoveryManager.MaterializeAcceptedFilePathsAsync(
@@ -537,24 +577,29 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			finally
 			{
 				File.Delete(copiedPath);
-				File.Delete(videoPath);
 			}
 		}
 
 		[Fact]
 		public async Task Video_Capture_Returned_Uri_Is_Recovered_After_Process_Recreation()
 		{
-			var videoPath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
+			var videoPath = CreateExternalMediaFile(FileExtensions.Mp4);
 			using var permissions = TrackPickerUriPermissions();
+			var request = new TestCaptureVideoForResult();
+			using var videoUri = CreateContentUri(videoPath);
+			using var resultIntent = new Intent().SetData(videoUri);
+			using var callbackResult = new ActivityResult((int)Result.Ok, resultIntent);
 			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
 				RecoveredMediaPickerResultKind.CaptureVideo,
 				[],
 				PersistedPhotoProcessingOptions.Default);
 
 			SimulateProcessRecreation();
-			await MediaPickerRecoveryManager.RecoverOrphanedVideoCaptureResultAsync(true, CreateContentUri(videoPath));
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(CancellationToken.None);
+			Assert.Equal(1, GetPendingWaiterCount());
+			request.DispatchOrphanedResult(callbackResult);
 
-			var result = Assert.Single(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+			var result = Assert.Single(await WaitForCompletion(waitTask));
 			var copiedPath = GetSingleRecoveredFile(result).FullPath;
 			try
 			{
@@ -567,26 +612,30 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			finally
 			{
 				File.Delete(copiedPath);
-				File.Delete(videoPath);
 			}
 		}
 
 		[Theory]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		public async Task Video_Capture_Canceled_Or_Missing_Uri_Does_Not_Recover(bool success, bool hasUri)
+		[InlineData(Result.Canceled, true)]
+		[InlineData(Result.Ok, false)]
+		public async Task Video_Capture_Canceled_Or_Missing_Uri_Does_Not_Recover(Result resultCode, bool hasUri)
 		{
 			var videoPath = CreateExternalMediaFile(FileExtensions.Mp4);
+			var request = new TestCaptureVideoForResult();
+			using var videoUri = hasUri ? CreateFileUri(videoPath) : null;
+			using var resultIntent = hasUri ? new Intent().SetData(videoUri) : null;
+			using var callbackResult = new ActivityResult((int)resultCode, resultIntent);
 			MediaPickerRecoveryManager.BeginOperation(
 				RecoveredMediaPickerResultKind.CaptureVideo,
 				[],
 				PersistedPhotoProcessingOptions.Default);
 
 			SimulateProcessRecreation();
-			await MediaPickerRecoveryManager.RecoverOrphanedVideoCaptureResultAsync(
-				success, hasUri ? CreateFileUri(videoPath) : null);
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(CancellationToken.None);
+			Assert.Equal(1, GetPendingWaiterCount());
+			request.DispatchOrphanedResult(callbackResult);
 
-			Assert.Empty(await MediaPicker.GetRecoveredMediaPickerResultsAsync());
+			Assert.Empty(await WaitForCompletion(waitTask));
 			Assert.Null(GetActiveOperation());
 		}
 
@@ -2300,6 +2349,31 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static string GetSingleActiveOperationPickerUri(PendingMediaPickerOperation operation)
 			=> Assert.Single(operation.PickerUriStrings);
+
+		sealed class TestCaptureVideoForResult : CaptureVideoForResult
+		{
+			internal VideoCaptureResultRegistry Registry { get; init; }
+
+			internal ActivityResultLauncher Launcher { get; private set; }
+
+			protected override ActivityResultLauncher RegisterForActivityResult(
+				ComponentActivity componentActivity,
+				CaptureVideoResultContract contract,
+				ActivityResultCallback<ActivityResult> callback)
+				=> Launcher = Registry.Register(nameof(TestCaptureVideoForResult), contract, callback);
+
+			internal void DispatchOrphanedResult(ActivityResult result)
+				=> HandleActivityResult(result);
+		}
+
+		sealed class VideoCaptureResultRegistry : ActivityResultRegistry
+		{
+			internal int RequestCode { get; private set; }
+
+			public override void OnLaunch(
+				int requestCode, ActivityResultContract contract, JavaObject input, ActivityOptionsCompat options)
+				=> RequestCode = requestCode;
+		}
 
 		sealed class TestMediaCaptureForResult : MediaCaptureForResult<TakePicture>
 		{

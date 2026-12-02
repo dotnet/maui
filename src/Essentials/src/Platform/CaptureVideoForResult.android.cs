@@ -19,7 +19,7 @@ internal class CaptureVideoForResult : ActivityForResultRequest<CaptureVideoResu
 
 	public static CaptureVideoForResult Instance => LazyInstance.Value;
 
-	CaptureVideoForResult()
+	protected CaptureVideoForResult()
 	{
 	}
 
@@ -39,8 +39,7 @@ internal sealed class CaptureVideoResultContract : ActivityResultContract
 		var intent = new Intent(MediaStore.ActionVideoCapture);
 		intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
 
-		// Some cameras cannot finalize an MP4 when given EXTRA_OUTPUT. Let the camera
-		// own the output unless Android 12's pending MediaStore ownership requires it.
+		// A caller opting into camera-owned output supplies an empty URI.
 		if (input is AndroidUri outputUri && !outputUri.Equals(AndroidUri.Empty))
 			intent.PutExtra(MediaStore.ExtraOutput, outputUri);
 
