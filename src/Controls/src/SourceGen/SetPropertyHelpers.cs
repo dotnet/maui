@@ -1258,6 +1258,11 @@ static class SetPropertyHelpers
 				ownerType = null;
 			}
 
+			// A conditional chain can traverse a ref-like value, but reading that value on its
+			// own would lift it to Nullable<T>. The ref-like owner cannot be observed anyway.
+			if (ownerType?.IsRefLikeType == true && expression.IndexOf("?.", StringComparison.Ordinal) >= 0)
+				continue;
+
 			if (!emittedHandlers.Add((expression, handler.PropertyName)))
 				continue;
 

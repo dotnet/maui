@@ -164,6 +164,53 @@ namespace Test
 		Assert.Contains($"try {{ _ = {owner}; }} catch (global::System.Exception) {{ }}", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Memory?.Span.Length", "Memory", "Memory?.Span", false)]
+	[InlineData("Holder.Buffer.Span.Length", "Holder", "Holder?.Buffer.Span", false)]
+	[InlineData("Buffer.Span.Length", "Buffer", "Buffer.Span", true)]
+	public void RefLikeIntermediateCompilesAndObservesTheSourceProperty(string path, string property, string owner, bool expectOwnerRead)
+	{
+		var xaml = $$"""
+			<ContentPage
+				xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage"
+				x:DataType="test:ViewModel">
+				<Label Text="{= {{path}}}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public sealed class BufferHolder : BindableObject
+			{
+				public ReadOnlyMemory<char> Buffer { get; set; }
+			}
+			public sealed class ViewModel : BindableObject
+			{
+				public ReadOnlyMemory<char>? Memory { get; set; }
+				public BufferHolder Holder { get; } = new();
+				public ReadOnlyMemory<char> Buffer { get; set; }
+			}
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+		Assert.Empty(result.Diagnostics);
+		var output = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith("Test.xaml.xsg.cs", StringComparison.Ordinal)).ToString();
+		Assert.Contains($"__source.{path}", output, StringComparison.Ordinal);
+		Assert.Contains($"__listeners.Listen(__source, \"{property}\");", output, StringComparison.Ordinal);
+		var ownerRead = $"_ = __source.{owner};";
+		if (expectOwnerRead)
+			Assert.Contains(ownerRead, output, StringComparison.Ordinal);
+		else
+			Assert.DoesNotContain(ownerRead, output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void NullableValuePathObservesMembersOfTheUnderlyingStruct()
 	{
