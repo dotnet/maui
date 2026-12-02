@@ -59,6 +59,30 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void ObservableDeliveryAndConversionUseTheTargetDispatcher()
+	{
+		var target = new MockBindable { BindingContext = new Model() };
+		var currentDispatcher = new QueueDispatcher();
+		DispatcherProvider.SetCurrent(currentDispatcher);
+		var values = new Values();
+		var converter = new Converter();
+		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null)
+		{
+			Converter = converter,
+			FallbackValue = "pending",
+		});
+
+		values.Next("ready");
+		currentDispatcher.Drain();
+		Assert.Equal("pending", target.GetValue(ValueProperty));
+		Assert.Equal(0, converter.Calls);
+
+		_dispatcher.Drain();
+		Assert.Equal("converted ready", target.GetValue(ValueProperty));
+		Assert.Equal(1, converter.Calls);
+	}
+
+	[Fact]
 	public async Task QueuedCompletionCannotResurrectAnUnappliedBinding()
 	{
 		var task = new TaskCompletionSource<string>();
