@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -1164,6 +1165,60 @@ namespace Microsoft.Maui.DeviceTests
 
 			// Verify the handler was collected
 			Assert.False(weakHandler.IsAlive, "CollectionViewHandler2 should have been garbage collected");
+		}
+
+		[Theory(DisplayName = "Native CollectionView Does Not Leak After Incremental Inserts and Navigation Pop (Issue 40857)")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeCollectionViewDoesNotLeakAfterIncrementalInsertsAndNavigationPop(bool withHeader)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+
+			var navPage = new NavigationPage(new ContentPage());
+			await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+			{
+				var nativeReference = await PushCollectionViewAndAddItemsThenPop(navPage, withHeader);
+				await AssertionExtensions.WaitForGC(nativeReference);
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static async Task<WeakReference> PushCollectionViewAndAddItemsThenPop(NavigationPage navPage, bool withHeader)
+		{
+			const int itemCount = 20;
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				Header = withHeader ? new Label { Text = "Header" } : null,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(static () => new Label())
+			};
+
+			await navPage.PushAsync(new ContentPage { Content = collectionView });
+
+			var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+			var native = handler.Controller.CollectionView;
+			await AssertEventually(() => native.Window is not null && !native.Bounds.IsEmpty,
+				message: "The empty native CollectionView should be displayed before items are added.");
+
+			for (int i = 0; i < itemCount; i++)
+			{
+				items.Add($"Item {i}");
+			}
+
+			await AssertEventually(() => native.NumberOfItemsInSection(0) == itemCount && native.VisibleCells.Length > 0,
+				message: "UIKit should display cells for the incrementally added items before the page is popped.");
+
+			var nativeReference = new WeakReference(native);
+			await navPage.PopAsync();
+			return nativeReference;
 		}
 
 		/// <summary>
