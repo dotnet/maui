@@ -5,7 +5,7 @@ description: |
   state: MAUI expert review -> fix -> expert review ... until the expert reviewer has no findings,
   then `/review run-tests` -> fix -> expert review -> run-tests ... until the relevant tests pass.
   Every fix round has GPT-6.2 Sol and MAI Code 2 each propose a fix, critique the other and revise their own,
-  then the best one per item is kept. A loop runs at most 3 fix rounds before a maintainer decides how to continue.
+  then the best one per item is kept. Fix rounds continue toward a clean review and passing tests without a fixed round limit.
   The loop runs while the PR carries `s/autopilot-running`; removing the label ends it. Maintainers still decide whether anything is merged. See .github/docs/maui-expert-autopilot.md.
 
 imports:
@@ -302,11 +302,6 @@ on:
             if (source === 'tests' || source === 'threads') round++;
           }
           core.setOutput('round', String(Math.max(round, 1)));
-          // Fix rounds are expensive: after 3, a maintainer decides how to continue.
-          if (stage === 'fix' && source !== 'conflicts' && round > 3) {
-            stage = 'stop';
-            note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ 3 fix rounds ran without a clean result. Decide how to continue, or comment \`/review autopilot\` for 3 more.`;
-          }
           // opus_run is still accepted from earlier runs; no Opus candidate is requested.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
           // On a comment, gh-aw re-checks out the PR head, undoing the conflict merge: dispatch the fix round.
@@ -323,7 +318,7 @@ on:
               '<details><summary>Models</summary>',
               '',
               '- Review: GPT-6.1 Sol (MAUI expert reviewer)',
-              '- Fix: GPT-6.2 Sol and MAI Code 2 fix independently, then cross-examine each other; the best fix is kept (at most 3 rounds)',
+              '- Fix: GPT-6.2 Sol and MAI Code 2 fix independently, then cross-examine each other; the best fix is kept until the review is clean and relevant tests pass',
               '- Test selection: GPT-6.2 Sol and MAI Code 2',
               '',
               '</details>',
@@ -806,6 +801,9 @@ engine:
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
     DOTNET_NOLOGO: "1"
     DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    # CI=true unblocks TypeScript compilation (Directory.Build.props), so building Core would
+    # rewrite the tracked HybridWebView.js and dirty the publication checkout.
+    TypeScriptCompileBlocked: "true"
     COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, secrets.COPILOT_GITHUB_TOKEN) }}
 
 timeout-minutes: 120

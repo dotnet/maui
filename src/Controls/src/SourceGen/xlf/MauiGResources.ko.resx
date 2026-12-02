@@ -238,6 +238,10 @@
     <value>바인딩: "{1}"에서 "{0}" 속성을 찾을 수 없습니다. 바인딩은 런타임에 느린 리플렉션 기반 바인딩을 사용합니다. 이 속성이 다른 원본 생성기에서 생성되는 경우 원본 생성기 상호 운용성을 개선하는 데 도움이 되도록 https://github.com/dotnet/maui/issues에 보고하는 것이 좋습니다.</value>
     <comment>0 is property name, 1 is type name</comment>
   </data>
+  <data name="BindingSourceNotWritable" xml:space="preserve">
+    <value>Binding: "{0}" on "{1}" has no public set accessor usable after initialization, so the {2} binding cannot update the source. Set Mode=OneWay, or provide a public set accessor (not an init accessor).</value>
+    <comment>0 is binding path, 1 is source type name, 2 is the binding mode, e.g. "TwoWay" or "TwoWay (default for Editor.Text)"</comment>
+  </data>
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>x:DataType 주석이 외부 범위에서 제공되었으므로 바인딩이 잘못 컴파일되었을 수 있습니다. 올바른 x:DataType으로 모든 DataTemplate XAML 요소에 주석을 추가해야 합니다. 자세한 내용은 https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings를 참조하세요.</value>
   </data>
@@ -268,6 +272,13 @@
   <data name="ObsoleteFontSizeMessage" xml:space="preserve">
     <value>"{0}" is obsolete: Named font sizes are obsolete; use a numeric FontSize value instead.</value>
     <comment>0 is the NamedSize member name (e.g., "NamedSize.Large")</comment>
+  </data>
+  <data name="ReadOnlyBindablePropertyTitle" xml:space="preserve">
+    <value>Read-only bindable property cannot be set</value>
+  </data>
+  <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
+    <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
   </data>
   <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
     <value>Style TargetType is not compatible with the element</value>

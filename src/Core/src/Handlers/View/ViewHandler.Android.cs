@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Handlers
 			if (platformView.IsAlive())
 			{
 				platformView.FocusChange -= OnPlatformViewFocusChange;
+				MauiContextMenu.Remove(platformView);
 
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
 				{
@@ -251,8 +252,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
+			if (handler.PlatformView is not PlatformView platformView)
+				return;
+
+			MauiContextMenu.Remove(platformView);
 			if (!RuntimeFeature.AreMobileContextFlyoutsEnabled ||
-				view is not IContextFlyoutElement contextFlyoutContainer || handler.PlatformView is not PlatformView platformView)
+				view is not IContextFlyoutElement contextFlyoutContainer)
 				return;
 
 			if (contextFlyoutContainer.ContextFlyout is null)

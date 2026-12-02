@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using CoreGraphics;
 using Foundation;
+using Microsoft.Maui.Handlers;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -156,7 +157,10 @@ namespace Microsoft.Maui.Platform
 				return null;
 
 			// The menu is rebuilt every time it opens, so it always reflects the current state of the items
-			contextFlyout.Handler?.DisconnectHandler();
+			if (contextFlyout.Handler is { } flyoutHandler)
+				flyoutHandler.DisconnectHandler();
+			else if (contextFlyout is IMenuFlyout uncachedMenu)
+				MenuFlyoutSubItemHandler.RefreshContextChildren(uncachedMenu, mauiContext);
 			var contextFlyoutHandler = contextFlyout.ToHandler(mauiContext);
 			var contextFlyoutPlatformView = contextFlyoutHandler.PlatformView;
 

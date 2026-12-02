@@ -311,10 +311,36 @@ Simple property paths support two-way binding automatically:
 |------------|----------|
 | `{Name}` | ✅ |
 | `{User.Name}` | ✅ |
+| `{= Items[0].Name}` | ✅ (when `Name` is writable) |
+| `{= Names[0]}` | ✅ (when the indexer is writable) |
+| `{= Lookup['primary'].Name}` | ✅ (string indexer) |
+| `{= Items?[0]?.Name}` | ✅ (null receivers skip assignment) |
+| `{= Groups[0].Items[1].Name}` | ✅ |
 | `{Price * Qty}` | ❌ |
 | `{Name.ToUpper()}` | ❌ |
 
 Complex expressions (operators, method calls) cannot generate a setter and are one-way only.
+
+### Indexed Paths
+
+Integer and string literal indexers participate in the same path analysis as members,
+including array elements, successive indexers (`Groups[0][1].Name`), and null-conditional
+access (`Items?[0]?.Name`). String keys use C# expression quoting rules; a dot in a key
+is part of the key, not a path separator. Use literal indices: computed indices and
+multi-argument indexers do not generate setters.
+
+Bindings observe the collection property on its owner, the indexer on the collection,
+and any members after the indexer on the selected item. Replacing a collection or item
+rebuilds the subscriptions. Indexer notifications use the declared indexer name
+(`Item` by default), including `Item[index]` and the standard all-indices `Item[]`
+notification. The shared typed-binding listener handles `Item[]` for C# expressions,
+compiled `{Binding}`, and compiled `SetBinding` / `BindingBase.Create` lambdas alike.
+
+Read-only indexers can be traversed to reach writable members of reference-type items,
+but cannot themselves be assigned. Value-type indexer results require a writable
+indexer for copy-back, while array elements can be updated in place. A non-writable
+path remains one-way and reports the normal `MAUIX2010` diagnostic on a two-way-default
+target, or `MAUIX2018` for a read-only value-type intermediate.
 
 ## Diagnostics
 
@@ -328,7 +354,7 @@ Complex expressions (operators, method calls) cannot generate a setter and are o
 
 ## Limitations
 
-- **SourceGen only** — not available in XamlC or Runtime inflation
+- **SourceGen only** — not available with Runtime inflation
 - **Single expressions** — no multi-statement blocks or control flow
 - **Event lambdas require parameters** — `{(s, e) => ...}` not `{() => ...}`
 - **No async lambdas** — use regular methods for async event handling

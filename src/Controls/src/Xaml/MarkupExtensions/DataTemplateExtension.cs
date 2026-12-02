@@ -7,7 +7,6 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that creates a <see cref="DataTemplate"/> for a specified type.
 	/// </summary>
 	[ContentProperty(nameof(TypeName))]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.DataTemplateExtension")]
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
 	public sealed class DataTemplateExtension : IMarkupExtension<DataTemplate>
 	{

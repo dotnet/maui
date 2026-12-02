@@ -41,6 +41,7 @@ When performing a code review on PRs that change functional code, run the pr-fin
   - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
+- **XAML** - On `main`, the XAML source generator (XSG) compiles XAML to C# at build time; runtime inflation remains available when selected.
 - **Testing frameworks**:
   - **xUnit** - Unit tests (`*.UnitTests.csproj`)
   - **NUnit** - UI tests (`TestCases.Shared.Tests`)
@@ -52,6 +53,11 @@ This guidance assumes:
 - Repository is already cloned and tools are restored (`dotnet tool restore` completed)
 - Build tasks are compiled (`Microsoft.Maui.BuildTasks.slnf` built successfully)
 - Correct .NET SDK version installed (verify with `dotnet --version` against `global.json`)
+
+In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
+errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
+before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
+and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
 
@@ -105,8 +111,8 @@ Platform-specific files use naming conventions to control compilation:
 
 ### Sample Projects
 
-- `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
-- `src/Controls/samples/Maui.Controls.Sample.Sandbox` - Empty project for testing/reproduction
+- `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
+- `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
 - `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
@@ -277,7 +283,17 @@ git add .
 git commit -m "Fix: Description of the change"
 ```
 1. **STOP and ask the user** before pushing: "Changes are committed locally. Would you like me to push these changes to the PR?"
-2. Exception: If the user's instructions explicitly include pushing, proceed without asking.
+2. Exception: If the user's instructions explicitly include pushing (for example "push and open a PR"), proceed without asking; this overrides every ask-before-pushing rule in this section.
+
+**Stacked branches:** before debugging a failure on a branch stacked on another PR, merge the latest base branch. The fix may already be there; do not re-fix it independently.
+
+**PR assessment:** after pushing new commits, refresh the Agent assessment's `Assessed revision` to the new head SHA (and reassess) rather than leaving a stale revision.
+
+### Agent tool tips
+
+- Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
+- The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
+- `write_agent`/`read_agent` work only with background agents; sync task results are final.
 
 ### Documentation
 - Update XML documentation for public APIs
@@ -408,7 +424,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
-   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XamlC behavior", "reproduce XAML parsing bug"
+   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
 
 9. **verify-tests-fail-without-fix** (`.github/skills/verify-tests-fail-without-fix/SKILL.md`)
