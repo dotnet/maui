@@ -104,8 +104,9 @@
 	
 <!--#endif -->
 	<!-- Keep this after project settings so explicitly configured runtime identifiers take precedence.
-	     Restore both architectures for the SDK's universal Release default, without changing Debug builds. -->
-	<PropertyGroup Condition="'$(MSBuildIsRestoring)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(SupportedOSPlatformVersion)' != ''">
+	     Restore both architectures for the SDK's universal Release default, without changing Debug builds.
+	     Skip it when an IDE selects a runtime through _MacCatalystRuntimeIdentifier, so only that runtime is restored. -->
+	<PropertyGroup Condition="'$(MSBuildIsRestoring)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(_MacCatalystRuntimeIdentifier)' == '' and '$(SupportedOSPlatformVersion)' != ''">
 		<RuntimeIdentifiers Condition="$([MSBuild]::VersionLessThan('$(SupportedOSPlatformVersion)', '27.0'))">maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
 	</PropertyGroup>
 </Project>
