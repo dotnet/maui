@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using Microsoft.Maui.Controls.Maps;
 using Microsoft.Maui.Devices.Sensors;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -152,6 +154,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BoundImageSourceColorChangeNotifiesPin()
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var item = new PinItem();
+			var pin = new Pin { ImageSource = source, BindingContext = item };
+
+			int notifications = 0;
+			pin.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Pin.ImageSource))
+					notifications++;
+			};
+
+			Assert.Equal(Colors.Blue, source.Color);
+			item.Select();
+			Assert.Same(source, pin.ImageSource);
+			Assert.Equal(Colors.Red, source.Color);
+			Assert.Equal(1, notifications);
+
+			var nextItem = new PinItem();
+			pin.BindingContext = nextItem;
+			Assert.Equal(Colors.Blue, source.Color);
+			notifications = 0;
+			nextItem.Select();
+			Assert.Equal(Colors.Red, source.Color);
+			Assert.Equal(1, notifications);
+
+			pin.ImageSource = new FontImageSource { Glyph = "Y" };
+			notifications = 0;
+			Assert.Null(source.BindingContext);
+			source.Glyph = "Z";
+			Assert.Equal("Z", source.Glyph);
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
 		public void ImageSourceBindableProperty()
 		{
 			var pin = new Pin();
@@ -172,6 +211,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Access through interface to test explicit implementation
 			var mapPin = (Microsoft.Maui.Maps.IMapPin)pin;
 			Assert.NotNull(mapPin.ImageSource);
+		}
+
+		public sealed class PinItem : INotifyPropertyChanged
+		{
+			bool _isSelected;
+
+			public Color Color => _isSelected ? Colors.Red : Colors.Blue;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void Select()
+			{
+				_isSelected = true;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Color)));
+			}
 		}
 	}
 }
