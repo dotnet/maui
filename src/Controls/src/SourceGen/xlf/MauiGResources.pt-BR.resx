@@ -273,6 +273,13 @@
     <value>"{0}" is obsolete: Named font sizes are obsolete; use a numeric FontSize value instead.</value>
     <comment>0 is the NamedSize member name (e.g., "NamedSize.Large")</comment>
   </data>
+  <data name="ReadOnlyBindablePropertyTitle" xml:space="preserve">
+    <value>Read-only bindable property cannot be set</value>
+  </data>
+  <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
+    <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
+  </data>
   <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
     <value>Style TargetType is not compatible with the element</value>
   </data>
