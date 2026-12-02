@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -124,6 +125,35 @@ public class AsyncTypedBindingTests : IDisposable
 		_dispatcher.Drain();
 		Assert.Equal("last", target.GetValue(ValueProperty));
 		Assert.Equal(1, values.Disposals);
+	}
+
+	[Theory]
+	[InlineData(false, "new")]
+	[InlineData(true, "fallback")]
+	public void ObservableNotificationsKeepOrderAcrossDispatcherModes(bool fail, string last)
+	{
+		var values = new Values();
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null)
+		{
+			FallbackValue = "fallback",
+		});
+		var delivered = new List<string>();
+		target.PropertyChanged += (_, args) =>
+		{
+			if (args.PropertyName == ValueProperty.PropertyName)
+				delivered.Add((string)target.GetValue(ValueProperty));
+		};
+
+		values.Next("old");
+		_dispatcher.IsDispatchRequired = false;
+		if (fail)
+			values.Observer.OnError(new InvalidOperationException("stream failed"));
+		else
+			values.Next("new");
+		_dispatcher.Drain();
+
+		Assert.Equal(new[] { "old", last }, delivered);
 	}
 
 	[Theory]
@@ -283,7 +313,7 @@ public class AsyncTypedBindingTests : IDisposable
 		readonly ConcurrentQueue<Action> _queue = new();
 		readonly SemaphoreSlim _delivery = new(0);
 		public IDispatcher GetForCurrentThread() => this;
-		public bool IsDispatchRequired => true;
+		public bool IsDispatchRequired { get; set; } = true;
 		public bool Dispatch(Action action) { _queue.Enqueue(action); _delivery.Release(); return true; }
 		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();

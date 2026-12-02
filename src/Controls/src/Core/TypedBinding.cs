@@ -915,42 +915,29 @@ namespace Microsoft.Maui.Controls.Internals
 			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
 			var weakTarget = new WeakReference<BindableObject>(target);
 			var weakSource = new WeakReference<object>(sourceObject);
-			var pending = new AsyncBindingOperation<TProperty>((operation, result, error) =>
+			var pending = new AsyncBindingOperation<TProperty>(dispatcher, (operation, result, error) =>
 			{
-				void Deliver()
-				{
-					if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
-						|| binding._version != version || binding._refresh != refresh
-						|| !weakTarget.TryGetTarget(out var currentTarget))
-						return;
+				if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
+					|| binding._version != version || binding._refresh != refresh
+					|| !weakTarget.TryGetTarget(out var currentTarget))
+					return;
 
-					weakSource.TryGetTarget(out var currentSource);
-					var value = binding.FallbackValue ?? (binding._hasDefaultValue ? binding._cachedDefaultValue : binding.CacheDefaultValue(currentTarget, property, typeof(TProperty)));
-					if (error == null)
+				weakSource.TryGetTarget(out var currentSource);
+				var value = binding.FallbackValue ?? (binding._hasDefaultValue ? binding._cachedDefaultValue : binding.CacheDefaultValue(currentTarget, property, typeof(TProperty)));
+				if (error == null)
+				{
+					try
 					{
-						try
-						{
-							value = binding.GetSourceValue(result, property.ReturnType);
-						}
-						catch (Exception ex)
-						{
-							error = ex;
-						}
+						value = binding.GetSourceValue(result, property.ReturnType);
 					}
-					if (error != null && RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
-					binding.UpdateTarget(value, null, currentSource, currentTarget, property, specificity, version, refresh);
+					catch (Exception ex)
+					{
+						error = ex;
+					}
 				}
-
-				if (dispatcher.IsDispatchRequired)
-				{
-					if (!dispatcher.Dispatch(Deliver))
-						throw new InvalidOperationException("The dispatcher rejected an asynchronous binding update.");
-				}
-				else
-				{
-					Deliver();
-				}
+				if (error != null && RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
+				binding.UpdateTarget(value, null, currentSource, currentTarget, property, specificity, version, refresh);
 			}, oneTime);
 			_pendingValue = pending;
 			Task<TProperty> task = null;

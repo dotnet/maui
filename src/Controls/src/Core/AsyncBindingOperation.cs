@@ -1,7 +1,9 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Internals;
 
@@ -9,6 +11,7 @@ namespace Microsoft.Maui.Controls.Internals;
 internal sealed class AsyncBindingOperation<T> : IObserver<T>
 {
 	readonly Action<AsyncBindingOperation<T>, T, Exception?> _publish;
+	readonly IDispatcher _dispatcher;
 	readonly bool _oneTime;
 	readonly CancellationTokenSource _cancellation = new();
 	readonly CancellationToken _token;
@@ -16,9 +19,11 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 	IDisposable? _subscription;
 	bool _completed;
 	bool _stopped;
+	Queue<(T Value, Exception? Error)>? _deliveries;
 
-	internal AsyncBindingOperation(Action<AsyncBindingOperation<T>, T, Exception?> publish, bool oneTime)
+	internal AsyncBindingOperation(IDispatcher dispatcher, Action<AsyncBindingOperation<T>, T, Exception?> publish, bool oneTime)
 	{
+		_dispatcher = dispatcher;
 		_publish = publish;
 		_oneTime = oneTime;
 		_token = _cancellation.Token;
@@ -26,6 +31,73 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 
 	internal CancellationToken Token => _token;
 	internal bool IsStopped { get { lock (_gate) return _stopped; } }
+
+	void EnqueueDelivery(T value, Exception? error)
+	{
+		Queue<(T Value, Exception? Error)> deliveries;
+		lock (_gate)
+		{
+			if (_stopped)
+				return;
+			if (_deliveries is not null)
+			{
+				_deliveries.Enqueue((value, error));
+				return;
+			}
+			_deliveries = deliveries = new();
+			deliveries.Enqueue((value, error));
+		}
+
+		// Once a drain is scheduled, even notifications from the UI thread join that drain.
+		try
+		{
+			if (!_dispatcher.IsDispatchRequired)
+				DrainDeliveries(deliveries);
+			else if (!_dispatcher.Dispatch(() => DrainDeliveries(deliveries)))
+				throw new InvalidOperationException("The dispatcher rejected an asynchronous binding update.");
+		}
+		catch
+		{
+			ResetDeliveries(deliveries);
+			throw;
+		}
+	}
+
+	void DrainDeliveries(Queue<(T Value, Exception? Error)> deliveries)
+	{
+		try
+		{
+			while (true)
+			{
+				(T Value, Exception? Error) delivery;
+				lock (_gate)
+				{
+					if (!deliveries.TryDequeue(out delivery))
+					{
+						if (ReferenceEquals(_deliveries, deliveries))
+							_deliveries = null;
+						return;
+					}
+				}
+				_publish(this, delivery.Value, delivery.Error);
+			}
+		}
+		catch
+		{
+			ResetDeliveries(deliveries);
+			throw;
+		}
+	}
+
+	void ResetDeliveries(Queue<(T Value, Exception? Error)> deliveries)
+	{
+		lock (_gate)
+		{
+			deliveries.Clear();
+			if (ReferenceEquals(_deliveries, deliveries))
+				_deliveries = null;
+		}
+	}
 
 	internal void Subscribe(IObservable<T>? observable)
 	{
@@ -92,7 +164,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		}
 		try
 		{
-			_publish(this, value, null);
+			EnqueueDelivery(value, null);
 		}
 		finally
 		{
@@ -116,7 +188,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 	{
 		try
 		{
-			_publish(this, default!, error);
+			EnqueueDelivery(default!, error);
 		}
 		finally
 		{
@@ -147,14 +219,17 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		{
 			if (IsStopped)
 				throw;
-			_publish(this, default!, ex);
+			EnqueueDelivery(default!, ex);
 		}
 	}
 
 	internal Exception? Stop()
 	{
 		lock (_gate)
+		{
 			_stopped = true;
+			_deliveries?.Clear();
+		}
 		Exception? error = null;
 		try
 		{
