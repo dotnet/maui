@@ -30,7 +30,10 @@ namespace Microsoft.Maui.Hosting
 		/// <para>On Android, registered aliases can take precedence over native canvas font names such as <c>cursive</c>.
 		/// Set <c>Microsoft.Maui.Graphics.UseNativeAndroidFontNames</c> to <see langword="true"/> before building the
 		/// app to use only native canvas font lookup.</para>
-		/// These AppContext switches do not affect font resolution in MAUI controls.
+		/// <para>On iOS and Mac Catalyst, registered aliases can take precedence over native canvas font face names
+		/// such as <c>Helvetica-Bold</c>. Set <c>Microsoft.Maui.Graphics.UseNativeAppleFontNames</c> to
+		/// <see langword="true"/> before building the app to use only native canvas font lookup.</para>
+		/// None of these AppContext switches affect font resolution in MAUI controls.
 		/// </remarks>
 		/// <param name="builder">The <see cref="MauiAppBuilder"/> to configure.</param>
 		/// <param name="configureDelegate">A configuration delegate that can register fonts in the provided <see cref="IFontCollection"/>.</param>
