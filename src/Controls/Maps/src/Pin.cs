@@ -137,7 +137,8 @@ namespace Microsoft.Maui.Controls.Maps
 
 			newSource.SourceChanged += OnImageSourceSourceChanged;
 
-			if (newSource.Parent is null)
+			// Some consumers (such as ImageCell) supply a binding context without setting Parent.
+			if (newSource.Parent is null && newSource.BindingContext is null)
 			{
 				newSource.Parent = this;
 			}
