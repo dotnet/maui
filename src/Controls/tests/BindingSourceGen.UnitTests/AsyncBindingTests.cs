@@ -58,6 +58,60 @@ public class AsyncBindingTests
 		Assert.Equal("string", result.Binding.AsyncResultType?.GlobalName);
 		Assert.False(result.Binding.SetterOptions.IsWritable);
 
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Fact]
+	public void AmbiguousObservableLeafRemainsRaw()
+	{
+		const string source = """
+			using System;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public AmbiguousValues Value { get; } = new();
+			}
+			public sealed class AmbiguousValues : IObservable<string>, IObservable<int>
+			{
+				public int SubscriptionCount { get; private set; }
+				IDisposable IObservable<string>.Subscribe(IObserver<string> observer) =>
+					Subscribe();
+				IDisposable IObservable<int>.Subscribe(IObserver<int> observer) =>
+					Subscribe();
+
+				IDisposable Subscribe()
+				{
+					SubscriptionCount++;
+					throw new InvalidOperationException("The raw binding must not subscribe.");
+				}
+			}
+			public sealed class Scenario : BindableObject
+			{
+				public static readonly BindableProperty ResultProperty =
+					BindableProperty.Create("Result", typeof(object), typeof(Scenario));
+
+				public static (bool Preserved, int SubscriptionCount) Run()
+				{
+					var vm = new VM();
+					var target = new Scenario { BindingContext = vm };
+					target.SetBinding(ResultProperty, static (VM vm) => vm.Value);
+					return (ReferenceEquals(vm.Value, target.GetValue(ResultProperty)), vm.Value.SubscriptionCount);
+				}
+			}
+			""";
+
+		var result = SourceGenHelpers.Run(source + "\npublic class Program { public static void Main() { } }");
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.NotNull(result.Binding);
+		Assert.Null(result.Binding.AsyncKind);
+		Assert.Null(result.Binding.AsyncResultType);
+		var (preserved, subscriptionCount) = Assert.IsType<(bool, int)>(RunScenario(source));
+		Assert.True(preserved);
+		Assert.Equal(0, subscriptionCount);
+	}
+
+	static object? RunScenario(string source)
+	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.WithAssemblyName($"AsyncBinding_{Guid.NewGuid():N}")
 			.WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
@@ -72,7 +126,7 @@ public class AsyncBindingTests
 		try
 		{
 			var assembly = Assembly.Load(stream.ToArray());
-			Assert.Equal("ready", assembly.GetType("Scenario")!.GetMethod("Run")!.Invoke(null, null));
+			return assembly.GetType("Scenario")!.GetMethod("Run")!.Invoke(null, null);
 		}
 		finally
 		{
