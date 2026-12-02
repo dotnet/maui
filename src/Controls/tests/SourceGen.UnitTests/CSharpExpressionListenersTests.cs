@@ -218,6 +218,56 @@ namespace Test
 				}
 			}
 			""";
+		Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de"], RunGeneratedScenario(xaml, code));
+	}
+
+	[Theory]
+	[InlineData("a&gt;b", "a>b")]
+	[InlineData("a&lt;b", "a<b")]
+	[InlineData("a//b", "a//b")]
+	public void CompiledBindingUsesLiteralDictionaryKeyAndObservesTheLeaf(string xamlKey, string key)
+	{
+		var values = RunGeneratedScenario(BindingXaml($"{{Binding Path='Data[{xamlKey}].Name'}}"), $$"""
+			using System.Collections.Generic;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Dictionary<string, Item> Data { get; } = new() { ["{{key}}"] = new Item() };
+			}
+			public class Item : BindableObject
+			{
+				public string Name { get; private set; } = "Before";
+				public void Rename() { Name = "After"; OnPropertyChanged(nameof(Name)); }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var source = new Model();
+					var page = new TestPage { BindingContext = source };
+					var label = (Label)page.Content;
+					var before = label.Text;
+					source.Data["{{key}}"].Rename();
+					return new[] { before, label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["Before", "After"], values);
+	}
+
+	static string BindingXaml(string expression) => $$"""
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		             xmlns:test="clr-namespace:Test"
+		             x:Class="Test.TestPage" x:DataType="test:Model">
+		    <Label Text="{{expression}}" />
+		</ContentPage>
+		""";
+
+	static string?[] RunGeneratedScenario(string xaml, string code)
+	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ArgumentDependencies_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
@@ -231,8 +281,7 @@ namespace Test
 		DispatcherProvider.SetCurrent(new ImmediateDispatcher());
 		try
 		{
-			var values = Assert.IsType<string?[]>(assembly.GetType("Test.TestPage")!.GetMethod("Run")!.Invoke(null, null));
-			Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de"], values);
+			return Assert.IsType<string?[]>(assembly.GetType("Test.TestPage")!.GetMethod("Run")!.Invoke(null, null));
 		}
 		finally
 		{

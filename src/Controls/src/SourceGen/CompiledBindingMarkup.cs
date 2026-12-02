@@ -754,38 +754,32 @@ internal struct CompiledBindingMarkup
 		return true;
 	}
 
-	// Dots inside argument paths, generic type names and quoted index keys are not path separators.
+	// Dots inside C# arguments, generic type names and literal index keys are not path separators.
 	static List<string> SplitPath(string path)
 	{
 		var parts = new List<string>();
 		var start = 0;
-		var depth = 0;
-		foreach (var token in SyntaxFactory.ParseTokens(path))
+		var offset = 0;
+		while (offset < path.Length)
 		{
-			switch (token.Kind())
+			var nextOffset = path.Length;
+			foreach (var token in GetTopLevelPathSeparators(path.Substring(offset)))
 			{
-				case SyntaxKind.OpenParenToken:
-				case SyntaxKind.OpenBracketToken:
-				case SyntaxKind.LessThanToken:
-					depth++;
+				if (token.IsKind(SyntaxKind.OpenBracketToken))
+				{
+					// Legacy binding indexers consume raw text up to the first ']'. Lex again
+					// after it so even a C# quote or comment opener in the key stays literal.
+					var close = path.IndexOf(']', offset + token.Span.End);
+					if (close >= 0)
+						nextOffset = close + 1;
 					break;
-				case SyntaxKind.CloseParenToken:
-				case SyntaxKind.CloseBracketToken:
-				case SyntaxKind.GreaterThanToken:
-					depth--;
-					break;
-				case SyntaxKind.GreaterThanGreaterThanToken:
-					depth -= 2;
-					break;
-				case SyntaxKind.GreaterThanGreaterThanGreaterThanToken:
-					depth -= 3;
-					break;
-				case SyntaxKind.DotToken when depth == 0:
-					if (token.SpanStart > start)
-						parts.Add(path.Substring(start, token.SpanStart - start));
-					start = token.Span.End;
-					break;
+				}
+				var end = offset + token.SpanStart;
+				if (end > start)
+					parts.Add(path.Substring(start, end - start));
+				start = offset + token.Span.End;
 			}
+			offset = nextOffset;
 		}
 		if (start < path.Length)
 			parts.Add(path.Substring(start));
@@ -794,21 +788,38 @@ internal struct CompiledBindingMarkup
 
 	static int FindTopLevelIndexer(string part)
 	{
-		var depth = 0;
+		foreach (var token in GetTopLevelPathSeparators(part))
+			if (token.IsKind(SyntaxKind.OpenBracketToken))
+				return token.SpanStart;
+		return -1;
+	}
+
+	static IEnumerable<SyntaxToken> GetTopLevelPathSeparators(string part)
+	{
+		var parenDepth = 0;
+		var genericDepth = 0;
 		foreach (var token in SyntaxFactory.ParseTokens(part))
 		{
-			if (token.IsKind(SyntaxKind.OpenParenToken) || token.IsKind(SyntaxKind.LessThanToken))
-				depth++;
-			else if (token.IsKind(SyntaxKind.CloseParenToken) || token.IsKind(SyntaxKind.GreaterThanToken))
-				depth--;
-			else if (token.IsKind(SyntaxKind.GreaterThanGreaterThanToken))
-				depth -= 2;
-			else if (token.IsKind(SyntaxKind.GreaterThanGreaterThanGreaterThanToken))
-				depth -= 3;
-			else if (token.IsKind(SyntaxKind.OpenBracketToken) && depth == 0)
-				return token.SpanStart;
+			switch (token.Kind())
+			{
+				case SyntaxKind.OpenParenToken:
+					parenDepth++;
+					break;
+				case SyntaxKind.CloseParenToken:
+					parenDepth--;
+					break;
+				case SyntaxKind.LessThanToken when parenDepth == 0:
+					genericDepth++;
+					break;
+				case SyntaxKind.GreaterThanToken or SyntaxKind.GreaterThanGreaterThanToken
+					or SyntaxKind.GreaterThanGreaterThanGreaterThanToken when parenDepth == 0:
+					genericDepth -= token.Span.Length;
+					break;
+				case SyntaxKind.DotToken or SyntaxKind.OpenBracketToken when parenDepth == 0 && genericDepth == 0:
+					yield return token;
+					break;
+			}
 		}
-		return -1;
 	}
 
 	MethodCall? ParseMethodWithArguments(string text, ITypeSymbol sourceType, ITypeSymbol receiverType, out ITypeSymbol? resultType)
