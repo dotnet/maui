@@ -374,9 +374,8 @@ internal static class ExpressionAnalyzer
 					return true;
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
-				var dotIdx = afterSource.IndexOf('.');
-				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
-				rootIdent = rootIdent.Split('[')[0];
+				var separator = afterSource.IndexOfAny(new[] { '.', '[', '?' });
+				var rootIdent = separator >= 0 ? afterSource.Substring(0, separator) : afterSource;
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
 		}
@@ -429,7 +428,7 @@ internal static class ExpressionAnalyzer
 		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'));
+		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.').Select(static part => part.TrimEnd('?')));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -610,7 +609,7 @@ internal static class ExpressionAnalyzer
 
 		foreach (var memberAccess in memberAccesses)
 		{
-			var chain = BuildPropertyChain(memberAccess);
+			var chain = BuildPropertyChain(memberAccess, preserveConditionalAccess: true);
 			if (chain.Count > 0)
 			{
 				AddHandlersForChain(handlers, chain, sourceParameterName);
@@ -682,6 +681,11 @@ internal static class ExpressionAnalyzer
 			switch (node)
 			{
 				case MemberAccessExpressionSyntax member when Append(member.Expression, relative):
+					// These members can belong to the lifted nullable result, not the last member in the chain.
+					if (member.Name.Identifier.ValueText is "Value" or "HasValue"
+						&& member.Expression is ParenthesizedExpressionSyntax
+						&& chain.Any(static part => part.StartsWith("?", StringComparison.Ordinal)))
+						return false;
 					chain.Add(member.Name.Identifier.Text);
 					return true;
 				case IdentifierNameSyntax identifier when !relative:
@@ -735,7 +739,9 @@ internal static class ExpressionAnalyzer
 		var parentPath = sourceParameterName;
 		for (int i = 0; i < chain.Count; i++)
 		{
-			var propertyName = chain[i];
+			var segment = chain[i];
+			var isConditional = segment.StartsWith("?", StringComparison.Ordinal);
+			var propertyName = isConditional ? segment.Substring(1) : segment;
 			if (propertyName.StartsWith("[", StringComparison.Ordinal))
 			{
 				var argument = SyntaxFactory.ParseExpression("value" + propertyName)
@@ -745,13 +751,13 @@ internal static class ExpressionAnalyzer
 					: -Convert.ToInt64(((LiteralExpressionSyntax)((PrefixUnaryExpressionSyntax)argument).Operand).Token.Value, System.Globalization.CultureInfo.InvariantCulture);
 				handlers.Add(new BindingHandler(parentPath, "Item", propertyName));
 				handlers.Add(new BindingHandler(parentPath, $"Item[{index}]", propertyName));
-				parentPath += propertyName;
+				parentPath += segment;
 				continue;
 			}
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
-			parentPath = parentPath + "." + propertyName;
+			parentPath += (isConditional ? "?." : ".") + propertyName;
 		}
 	}
 

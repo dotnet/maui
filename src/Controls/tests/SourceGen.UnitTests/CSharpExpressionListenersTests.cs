@@ -249,6 +249,24 @@ namespace Test
 		Assert.Matches($"__listeners\\.Listen\\(__\\w+, \"{observedProperty}\"\\);", output);
 	}
 
+	[Theory]
+	[InlineData("Date?.TimeOfDay.TotalSeconds", "try { _ = __source.Date?.TimeOfDay; }")]
+	[InlineData("(Date?.TimeOfDay).Value.TotalSeconds", "try { _ = __source.Date; }")]
+	public void ConditionalListenerReceiversCompile(string expression, string expectedListener)
+	{
+		var (result, output) = RunGenerator(CreateXaml(expression), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains(expectedListener, output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ParenthesizedConditionalIndexerStillObservesItemChanges()
+	{
+		var (result, output) = RunGenerator(CreateXaml("(Items?[0]).Name"), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.Matches("__listeners\\.Listen\\(__part\\d+, \"Name\"\\);", output);
+	}
+
 	[Fact]
 	public void IndexerNotificationsUseTheDeclaredMetadataName()
 	{

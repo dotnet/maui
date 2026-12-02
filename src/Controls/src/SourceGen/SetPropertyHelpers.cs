@@ -1307,24 +1307,28 @@ static class SetPropertyHelpers
 		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))
 			return false;
 
-		var path = string.Empty;
 		var liftNext = false;
 		var syntax = SyntaxFactory.ParseExpression(parentExpression.Substring(source.Length + 1));
-		foreach (var segment in ExpressionAnalyzer.BuildPropertyChain(syntax))
+		var chain = ExpressionAnalyzer.BuildPropertyChain(syntax, preserveConditionalAccess: true);
+		if (chain.Count == 0)
+			return false;
+
+		foreach (var part in chain)
 		{
+			var isConditional = part.StartsWith("?", StringComparison.Ordinal);
+			var segment = isConditional ? part.Substring(1) : part;
 			var isIndex = segment.StartsWith("[", StringComparison.Ordinal);
-			path = path.Length == 0 ? segment : path + (isIndex ? "" : ".") + segment;
-			var memberType = ResolveExpressionType(path, dataType, context, compilation);
-			if (memberType is null)
+			if (!TryResolveChainMember(isConditional ? UnwrapNullableValueType(ownerType) : ownerType,
+				segment, context, compilation, out var memberType, out _, out _))
 				return false;
 
-			if (segment == "Value" && IsNullableValueType(ownerType))
+			if (!isConditional && segment == "Value" && IsNullableValueType(ownerType))
 			{
 				liftNext = true;
 			}
 			else
 			{
-				var conditional = liftNext || (expression != source && ownerType.IsReferenceType);
+				var conditional = isConditional || liftNext || (expression != source && ownerType.IsReferenceType);
 				expression += isIndex ? (conditional ? "?" : "") + segment : (conditional ? "?." : ".") + segment;
 				liftNext = false;
 			}
@@ -1337,6 +1341,10 @@ static class SetPropertyHelpers
 
 	static bool IsNullableValueType(ITypeSymbol type)
 		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+
+	static ITypeSymbol UnwrapNullableValueType(ITypeSymbol type)
+		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+			? nullable.TypeArguments[0] : type;
 
 	/// <summary>
 	/// Resolves the result type of a C# expression by walking the property chain on the dataType.
