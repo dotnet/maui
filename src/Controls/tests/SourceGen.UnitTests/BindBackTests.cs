@@ -1,0 +1,142 @@
+using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
+
+public class BindBackTests : SourceGenXamlInitializeComponentTestBase
+{
+	const string CodeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class PersonViewModel : INotifyPropertyChanged
+{
+	string _name = "John";
+	public string Name => _name;
+	public string GetName() => _name;
+	public void SetName(string value) => _name = value;
+	public void SetName(int value, int other) { }
+	public static void SetStatic(string value) { }
+	void SetPrivate(string value) { }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public class PlainView : ContentView
+{
+	public string? Plain { get; set; }
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class BindBackPage : ContentPage
+{
+	public BindBackPage() => InitializeComponent();
+}
+""";
+
+	static string Page(string entry) =>
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.BindBackPage"
+             x:DataType="local:PersonViewModel">
+    {entry}
+</ContentPage>
+""";
+
+	[Theory]
+	[InlineData("{GetName(), BindBack=SetName}")]
+	[InlineData("{= GetName(), BindBack=SetName}")]
+	[InlineData("{Name, BindBack = SetName}")]
+	public void Expression_WithBindBack_GeneratesSetterCallingMethod(string markup)
+	{
+		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
+
+		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
+		Assert.Contains("(__source, __value) => __source.SetName(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Expression_WithoutBindBack_OnMethodCall_HasNoSetter()
+	{
+		var (result, output) = RunGenerator(Page("<Entry Text=\"{GetName()}\" />"), CodeBehind, assertNoCompilationErrors: false);
+
+		Assert.DoesNotContain(".SetName(", output!, StringComparison.Ordinal);
+		Assert.Contains(result.Diagnostics, d => d.Id == "MAUIX2010");
+	}
+
+	[Theory]
+	[InlineData("Missing")]
+	[InlineData("SetStatic")]
+	[InlineData("SetPrivate")]
+	[InlineData("GetName")]
+	public void Expression_WithInvalidBindBack_ReportsMethodNotFound(string method)
+	{
+		var (result, output) = RunGenerator(Page($"<Entry Text=\"{{GetName(), BindBack={method}}}\" />"), CodeBehind, assertNoCompilationErrors: false);
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains(method, diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Expression_WithBindBack_OnNonBindableProperty_ReportsRequiresBinding()
+	{
+		var (result, _) = RunGenerator(Page("<local:PlainView Plain=\"{GetName(), BindBack=SetName}\" />"), CodeBehind, assertNoCompilationErrors: false);
+
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+
+	[Theory]
+	[InlineData("{Binding Name, BindBack=SetName}")]
+	[InlineData("{Binding Path=Name, Mode=TwoWay, BindBack=SetName}")]
+	public void Binding_WithBindBack_GeneratesSetterCallingMethod(string markup)
+	{
+		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id.StartsWith("MAUIX", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+		Assert.Contains("static (source, value) => source.SetName(value);", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain("Cannot set value on the source object", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Binding_WithoutBindBack_OnReadOnlyPath_ThrowsFromSetter()
+	{
+		var (_, output) = RunGenerator(Page("<Entry Text=\"{Binding Name, Mode=TwoWay}\" />"), CodeBehind, assertNoCompilationErrors: false);
+
+		Assert.DoesNotContain(".SetName(", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Binding_WithInvalidBindBack_ReportsMethodNotFound()
+	{
+		var (result, _) = RunGenerator(Page("<Entry Text=\"{Binding Name, BindBack=Missing}\" />"), CodeBehind, assertNoCompilationErrors: false);
+
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+
+	[Fact]
+	public void Binding_WithBindBack_WithoutDataType_ReportsRequiresBinding()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.BindBackPage">
+    <Entry Text="{Binding Name, BindBack=SetName}" />
+</ContentPage>
+""";
+		var (result, _) = RunGenerator(xaml, CodeBehind, assertNoCompilationErrors: false);
+
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+}

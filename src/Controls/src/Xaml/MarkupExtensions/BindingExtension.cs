@@ -65,6 +65,18 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// </summary>
 		public object FallbackValue { get; set; }
 
+		/// <summary>
+		/// Gets or sets the name of a method on the binding source that receives the target value in
+		/// <see cref="BindingMode.TwoWay"/> and <see cref="BindingMode.OneWayToSource"/> bindings.
+		/// </summary>
+		/// <remarks>
+		/// Use <c>BindBack</c> when the <see cref="Path"/> can't be assigned, for example when it ends in a method call:
+		/// <c>{Binding GetName(), BindBack=SetName}</c>. The method must be an accessible instance method of the
+		/// <c>x:DataType</c> with one parameter, and it replaces assigning the path. <c>BindBack</c> requires a binding
+		/// compiled by the XAML source generator; other bindings report an error.
+		/// </remarks>
+		public string BindBack { get; set; }
+
 		/// <summary>For internal use only. This API can be changed or removed without notice at any time.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)] public TypedBindingBase TypedBinding { get; set; }
 
@@ -72,6 +84,9 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			if (TypedBinding is null)
 			{
+				if (BindBack is not null)
+					throw new InvalidOperationException($"{nameof(BindBack)} '{BindBack}' requires a binding compiled by the XAML source generator with an x:DataType.");
+
 				return CreateBinding();
 			}
 

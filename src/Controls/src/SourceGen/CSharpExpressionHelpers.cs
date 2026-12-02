@@ -17,7 +17,11 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// Used as the Value of a ValueNode when the value is a C# expression rather than a literal string.
 /// </summary>
 /// <param name="Code">The C# expression code to emit (already has single quotes transformed to double quotes).</param>
-internal sealed record Expression(string Code);
+/// <param name="BindBack">
+/// The name of an x:DataType method that receives target values of a two-way binding
+/// (<c>{GetName(), BindBack=SetName}</c>), or <see langword="null"/> when none was specified.
+/// </param>
+internal sealed record Expression(string Code, string? BindBack = null);
 
 internal readonly struct InterpolatedStringIdentifier
 {
@@ -372,6 +376,77 @@ static class CSharpExpressionHelpers
 	{
 		return KnownMarkupExtensions.Contains(name)
 			|| KnownMarkupExtensions.Contains(name + "Extension");
+	}
+
+	static readonly Regex BindBackClausePattern = new Regex(
+		@"^\s*BindBack\s*=\s*([A-Za-z_]\w*)\s*$",
+		RegexOptions.Compiled);
+
+	/// <summary>
+	/// Splits a trailing top-level <c>, BindBack=MethodName</c> clause off a <c>{...}</c> expression markup string.
+	/// A top-level comma is not valid in a C# expression, so the clause can't be part of the expression itself.
+	/// </summary>
+	/// <param name="markup">The raw markup string including braces, e.g. <c>{GetName(), BindBack=SetName}</c>.</param>
+	/// <param name="markupWithoutBindBack">The markup string without the clause, e.g. <c>{GetName()}</c>.</param>
+	/// <param name="bindBack">The method name, e.g. <c>SetName</c>.</param>
+	/// <returns><see langword="true"/> if a BindBack clause was found.</returns>
+	public static bool TrySplitBindBack(string markup, out string markupWithoutBindBack, out string? bindBack)
+	{
+		markupWithoutBindBack = markup;
+		bindBack = null;
+
+		var trimmed = markup.Trim();
+		if (trimmed.Length < 3 || trimmed[0] != '{' || trimmed[trimmed.Length - 1] != '}')
+			return false;
+
+		int depth = 0;
+		char quote = '\0';
+		int lastTopLevelComma = -1;
+		for (int i = 1; i < trimmed.Length - 1; i++)
+		{
+			var c = trimmed[i];
+			if (quote != '\0')
+			{
+				if (c == '\\')
+					i++;
+				else if (c == quote)
+					quote = '\0';
+				continue;
+			}
+
+			switch (c)
+			{
+				case '\'':
+				case '"':
+					quote = c;
+					break;
+				case '(':
+				case '[':
+				case '{':
+					depth++;
+					break;
+				case ')':
+				case ']':
+				case '}':
+					depth--;
+					break;
+				case ',' when depth == 0:
+					lastTopLevelComma = i;
+					break;
+			}
+		}
+
+		if (lastTopLevelComma < 0)
+			return false;
+
+		var clause = trimmed.Substring(lastTopLevelComma + 1, trimmed.Length - lastTopLevelComma - 2);
+		var match = BindBackClausePattern.Match(clause);
+		if (!match.Success)
+			return false;
+
+		markupWithoutBindBack = trimmed.Substring(0, lastTopLevelComma).TrimEnd() + "}";
+		bindBack = match.Groups[1].Value;
+		return true;
 	}
 
 	/// <summary>

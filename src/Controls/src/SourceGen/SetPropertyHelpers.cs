@@ -941,6 +941,22 @@ static class SetPropertyHelpers
 	/// </summary>
 	static bool TryHandleExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context)
 	{
+		if (TryHandleExpressionBindingCore(writer, parentVar, bpFieldSymbol, localName, valueNode, context))
+			return true;
+
+		// BindBack only makes sense on a binding; don't silently drop it when the expression becomes a one-time value
+		if (valueNode is ValueNode { Value: Expression { BindBack: { } bindBack } expression })
+		{
+			var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression.Code);
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackRequiresBinding, location, bindBack, expression.Code));
+			return true;
+		}
+
+		return false;
+	}
+
+	static bool TryHandleExpressionBindingCore(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context)
+	{
 		// Only handle ValueNode with Expression value
 		if (valueNode is not ValueNode vn || vn.Value is not Expression expression)
 			return false;
@@ -1028,7 +1044,7 @@ static class SetPropertyHelpers
 		// This covers complex expressions like (Price * TaxRate) where MemberResolver returns Neither
 		if (analysis.HasBindingProperties)
 		{
-			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, dataTypeSymbol, context, vn);
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, expression.BindBack, dataTypeSymbol, context, vn);
 			return true;
 		}
 
@@ -1043,7 +1059,7 @@ static class SetPropertyHelpers
 			case MemberLocation.DataType:
 			case MemberLocation.ForcedDataType:
 				// Binding expression - generate TypedBinding
-				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn);
+				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, expression.BindBack, dataTypeSymbol, context, vn);
 				return true;
 
 			case MemberLocation.Neither:
@@ -1059,7 +1075,7 @@ static class SetPropertyHelpers
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// Overload for UC: accepts string accessors instead of IC's ILocalValue/IFieldSymbol.
 	/// </summary>
-	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation)
+	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, string? bindBack = null)
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
@@ -1070,6 +1086,8 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
+		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+			expressionType = bindBackMethod!.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
@@ -1097,7 +1115,9 @@ static class SetPropertyHelpers
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
 		var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
-		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+		if (bindBack is not null)
+			WriteBindBackSetter(writer, bindBack);
+		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
@@ -1117,8 +1137,16 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, string? bindBack, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
 	{
+		IMethodSymbol? bindBackMethod = null;
+		if (bindBack is not null && !TryGetBindBackMethod(dataTypeSymbol, bindBack, context.RootType as INamedTypeSymbol, context.Compilation, out bindBackMethod))
+		{
+			var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackMethodNotFound, location, bindBack, dataTypeSymbol.ToFQDisplayString()));
+			return;
+		}
+
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
@@ -1137,7 +1165,8 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
+		// A BindBack method defines the value type of bindings whose expression type can't be resolved
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context) ?? bindBackMethod?.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
@@ -1170,7 +1199,11 @@ static class SetPropertyHelpers
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
-			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+			if (bindBack is not null)
+			{
+				WriteBindBackSetter(writer, bindBack);
+			}
+			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
 				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 			}
@@ -1311,6 +1344,43 @@ static class SetPropertyHelpers
 		}
 
 		return true;
+	}
+
+	/// <summary>
+	/// Writes the setter of an expression binding that passes target values to the x:DataType's BindBack method.
+	/// </summary>
+	static void WriteBindBackSetter(IndentedTextWriter writer, string bindBack)
+		=> writer.WriteLine($"(__source, __value) => __source.{bindBack}(__value),");
+
+	/// <summary>
+	/// Whether <paramref name="sourceType"/> has a method that can be a BindBack target: an accessible, non-generic
+	/// instance method with exactly one parameter, like a <see cref="System.Action{T}"/> taking the target value.
+	/// </summary>
+	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	{
+		for (ITypeSymbol? type = sourceType; type is not null; type = type.BaseType)
+		{
+			foreach (var member in type.GetMembers(methodName))
+			{
+				if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
+					&& method.Parameters[0].RefKind == RefKind.None
+					&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
+				{
+					bindBackMethod = method;
+					return true;
+				}
+			}
+		}
+
+		if (sourceType.TypeKind == TypeKind.Interface)
+		{
+			foreach (var iface in sourceType.AllInterfaces)
+				if (TryGetBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
+					return true;
+		}
+
+		bindBackMethod = null;
+		return false;
 	}
 
 	static bool IsNullableValueType(ITypeSymbol type)
