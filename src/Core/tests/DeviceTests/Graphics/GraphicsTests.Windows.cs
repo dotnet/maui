@@ -45,6 +45,29 @@ public partial class GraphicsTests
 		canvas.GetStringSize("Maui WWW iii", new GraphicsFont(name), 40);
 
 	[Fact]
+	public Task CanvasResolverNormalizesEachRegisteredFontSourceOnlyOnce() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const string name = "cached-dokdo";
+			var registrar = new FontRegistrar(new EmbeddedFontLoader());
+			registrar.Register("dokdo_regular.ttf", name);
+			var manager = new FontManager(registrar);
+			var source = manager.GetFontFamily(Font.OfSize(name, 0, enableScaling: false)).Source;
+			var expected = FontImageSourceService.GetWin2DFontSource(source);
+			var normalizations = 0;
+			var resolver = GraphicsFontResolver.CreateFontFamilyResolver(registrar, new(() => manager), rawSource =>
+			{
+				normalizations++;
+				return FontImageSourceService.GetWin2DFontSource(rawSource);
+			});
+
+			Assert.Equal(expected, resolver(name));
+			Assert.Equal(expected, resolver(name));
+			Assert.Null(resolver("unregistered"));
+			Assert.Equal(1, normalizations);
+		});
+
+	[Fact]
 	public Task NativeWindowsFontNamesSwitchPreservesCollidingFamily() =>
 		InvokeOnMainThreadAsync(() =>
 		{
