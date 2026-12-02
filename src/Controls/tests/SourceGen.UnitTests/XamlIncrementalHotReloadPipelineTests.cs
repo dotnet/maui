@@ -683,7 +683,7 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 			""";
 
 		XamlHotReloadState.Reset();
-		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(host));
+		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(host, cancellationToken: TestContext.Current.CancellationToken));
 
 		// assertNoCompilationErrors: true throws if the generated .xsg.cs has C# errors (e.g. the
 		// duplicate-method CS0128 this test guards against).
@@ -737,7 +737,7 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 			""";
 
 		XamlHotReloadState.Reset();
-		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(host));
+		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(host, cancellationToken: TestContext.Current.CancellationToken));
 
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(
 			compilation, MakeFile(xaml), assertNoCompilationErrors: true);
@@ -927,6 +927,56 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		Assert.NotNull(ucSource);
 		Assert.Contains("internal void UpdateComponent()", ucSource!, StringComparison.Ordinal);
 		Assert.DoesNotContain("XamlComponentRegistry", ucSource!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void LineShiftOnly_WithoutDiagnostics_EmitsEmptyUC()
+	{
+		// https://github.com/dotnet/maui/issues/40605: locations only matter for VisualDiagnostics, so a
+		// pure line shift stays a no-op when diagnostics are disabled.
+		XamlHotReloadState.Reset();
+		var shifted = PageXamlV1.Replace("<VerticalStackLayout>", "<VerticalStackLayout>\n", StringComparison.Ordinal);
+		var v1 = MakeFile(PageXamlV1) with { EnableDiagnostics = false };
+		var v2 = MakeFile(shifted) with { EnableDiagnostics = false };
+
+		var (_, run2) = SourceGeneratorDriver.RunGeneratorWithChanges<XamlGenerator>(
+			CreateCompilation(),
+			applyChanges: (driver, comp) => (driver.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])), comp),
+			v1);
+
+		var ucSource = FindUCSource(run2, "uc.xsg");
+		Assert.NotNull(ucSource);
+		Assert.DoesNotContain("RegisterSourceInfo", ucSource!, StringComparison.Ordinal);
+		Assert.DoesNotContain("XamlComponentRegistry.TryGet", ucSource!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void StructuralReset_SignalsRequiresReload_StableAcrossCSharpOnlyEdits()
+	{
+		// https://github.com/dotnet/maui/issues/40605: a structural change (here, changing x:FieldModifier,
+		// which a patch can't apply) can't be applied to live instances. The companion signal reports it, and a later
+		// generation with the same XAML re-emits the same output, so it isn't reported twice.
+		XamlHotReloadState.Reset();
+		var compilation = CreateCompilation();
+		static string Named(string fieldModifier) => PageXamlV1.Replace(
+			"<Label Text=\"Hello\" />",
+			$"<Label x:Name=\"label\" x:FieldModifier=\"{fieldModifier}\" Text=\"Hello\" />",
+			StringComparison.Ordinal);
+		var v1 = MakeFile(Named("private"));
+		var v2 = MakeFile(Named("internal"));
+
+		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baselineUc = FindUCSource(baseline.GetRunResult(), "uc.xsg");
+		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation);
+		var structural = FindUCSource(edited.GetRunResult(), "uc.xsg");
+		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs"));
+		var afterCSharpEdit = FindUCSource(edited.RunGenerators(csharpEdited).GetRunResult(), "uc.xsg");
+
+		Assert.Contains("RequiresReload() => false", baselineUc!, StringComparison.Ordinal);
+		Assert.Contains("RequiresReload() => true", structural!, StringComparison.Ordinal);
+		Assert.DoesNotContain("XamlComponentRegistry", structural!, StringComparison.Ordinal);
+		Assert.NotEqual(GetSignalFingerprint(baselineUc), GetSignalFingerprint(structural));
+		Assert.Equal(structural, afterCSharpEdit);
 	}
 
 	[Fact]
@@ -1852,13 +1902,13 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 
 		// Compile all V2 generated sources together and assert the UC has no compile errors.
 		var compilation = CreateCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(stubs, path: "Stubs.cs"));
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(stubs, path: "Stubs.cs", cancellationToken: TestContext.Current.CancellationToken));
 		foreach (var gen in run2.Results)
 			foreach (var src in gen.GeneratedSources)
 				compilation = compilation.AddSyntaxTrees(
-					CSharpSyntaxTree.ParseText(src.SourceText.ToString(), path: src.HintName));
+					CSharpSyntaxTree.ParseText(src.SourceText.ToString(), path: src.HintName, cancellationToken: TestContext.Current.CancellationToken));
 
-		var errors = compilation.GetDiagnostics()
+		var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
 			.Where(d => d.Severity == DiagnosticSeverity.Error
 				&& d.Location.SourceTree?.FilePath?.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase) == true)
 			.ToArray();
@@ -1996,9 +2046,9 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		foreach (var gen in r3.Results)
 			foreach (var src in gen.GeneratedSources)
 				compilation = compilation.AddSyntaxTrees(
-					CSharpSyntaxTree.ParseText(src.SourceText.ToString(), path: src.HintName));
+					CSharpSyntaxTree.ParseText(src.SourceText.ToString(), path: src.HintName, cancellationToken: TestContext.Current.CancellationToken));
 
-		var errors = compilation.GetDiagnostics()
+		var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
 			.Where(d => d.Severity == DiagnosticSeverity.Error
 				&& d.Location.SourceTree?.FilePath?.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase) == true)
 			.ToArray();
@@ -2652,12 +2702,12 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v1 = MakeFile(PageXamlV1);
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var baselineUc = FindUCSource(baseline.GetRunResult(), "uc.xsg");
 		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2]));
 
-		var first = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
-		var second = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
+		var first = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
+		var second = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.NotNull(first);
 		Assert.NotEqual(baselineUc, first);
@@ -2673,12 +2723,12 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v1 = MakeFile(PageXamlV1);
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2]));
 
 		// A throwaway compilation over the same sources (e.g. a design-time request) runs first and is discarded.
-		_ = edited.RunGenerators(compilation.Clone());
-		var real = edited.RunGenerators(compilation).GetRunResult();
+		_ = edited.RunGenerators(compilation.Clone(), cancellationToken: TestContext.Current.CancellationToken);
+		var real = edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult();
 
 		var uc = FindUCSource(real, "uc.xsg");
 		Assert.NotNull(uc);
@@ -2709,16 +2759,16 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 				public Styles() => InitializeComponent();
 			}
 			""";
-		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind));
+		var compilation = CreateCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
 		var vRed = MakeFileAt("Styles.xaml", red);
 		var vBlue = MakeFileAt("Styles.xaml", blue);
 
-		var baseline = CreateDriver(vRed).RunGenerators(compilation);
+		var baseline = CreateDriver(vRed).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var baselineUc = FindUCSource(baseline.GetRunResult(), "uc.xsg");
 		var edited = baseline.ReplaceAdditionalText(vRed.Text, vBlue.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([vBlue]));
 
-		var first = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
-		var second = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
+		var first = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
+		var second = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.NotNull(first);
 		Assert.NotEqual(baselineUc, first);
@@ -2731,16 +2781,16 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 	{
 		XamlHotReloadState.Reset();
 		var compilation = CreateCompilation();
-		var otherCompilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Speculative { }", path: "Speculative.cs"));
+		var otherCompilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Speculative { }", path: "Speculative.cs", cancellationToken: TestContext.Current.CancellationToken));
 		var v1 = MakeFile(PageXamlV1);
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2]));
 
-		var first = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
-		_ = edited.RunGenerators(otherCompilation);
-		var again = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
+		var first = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
+		_ = edited.RunGenerators(otherCompilation, cancellationToken: TestContext.Current.CancellationToken);
+		var again = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.Contains("\"World\"", first, StringComparison.Ordinal);
 		Assert.Equal(first, again);
@@ -2753,15 +2803,15 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		// evaluates the edited XAML before the real compilation does.
 		XamlHotReloadState.Reset();
 		var compilation = CreateCompilation();
-		var throwawayCompilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Speculative { }", path: "Speculative.cs"));
+		var throwawayCompilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Speculative { }", path: "Speculative.cs", cancellationToken: TestContext.Current.CancellationToken));
 		var v1 = MakeFile(PageXamlV1);
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2]));
 
-		var throwaway = FindUCSource(edited.RunGenerators(throwawayCompilation).GetRunResult(), "uc.xsg");
-		var real = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
+		var throwaway = FindUCSource(edited.RunGenerators(throwawayCompilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
+		var real = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.Contains("\"World\"", real, StringComparison.Ordinal);
 		Assert.Equal(throwaway, real);
@@ -2790,10 +2840,10 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var throwaway = MakeFile(LabelPage("Text=\"World\" FontSize=\"30\""));
 		var real = MakeFile(LabelPage("Text=\"World\""));
 
-		var baseline = CreateDriver(applied).RunGenerators(compilation);
-		_ = baseline.ReplaceAdditionalText(applied.Text, throwaway.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([throwaway])).RunGenerators(compilation);
+		var baseline = CreateDriver(applied).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
+		_ = baseline.ReplaceAdditionalText(applied.Text, throwaway.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([throwaway])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var edited = baseline.ReplaceAdditionalText(applied.Text, real.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([real]));
-		var uc = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg");
+		var uc = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.NotNull(uc);
 		Assert.Equal(1, UpdateComponentText.BaselineCaseCount(uc!));
@@ -2803,9 +2853,9 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		Assert.Contains("\"World\"", uc!.Replace(fromThrowaway, string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
 
 		// Re-evaluating the same snapshot, or a C#-only edit, emits the same multi-baseline patch.
-		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs"));
-		Assert.Equal(uc, FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "uc.xsg"));
-		Assert.Equal(uc, FindUCSource(edited.RunGenerators(csharpEdited).GetRunResult(), "uc.xsg"));
+		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs", cancellationToken: TestContext.Current.CancellationToken));
+		Assert.Equal(uc, FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg"));
+		Assert.Equal(uc, FindUCSource(edited.RunGenerators(csharpEdited, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg"));
 	}
 
 	[Fact]
@@ -2817,11 +2867,11 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 			.Select(i => MakeFile(LabelPage($"Text=\"Text{i}\"")))
 			.ToArray();
 
-		GeneratorDriver driver = CreateDriver(files[0]).RunGenerators(compilation);
+		GeneratorDriver driver = CreateDriver(files[0]).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		string? uc = null;
 		for (var i = 1; i < files.Length; i++)
 		{
-			driver = driver.ReplaceAdditionalText(files[i - 1].Text, files[i].Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([files[i]])).RunGenerators(compilation);
+			driver = driver.ReplaceAdditionalText(files[i - 1].Text, files[i].Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([files[i]])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 			uc = FindUCSource(driver.GetRunResult(), "uc.xsg");
 			Assert.Equal(Math.Min(i, XamlHotReloadState.MaxBaselines) - 1, UpdateComponentText.BaselineCaseCount(uc!));
 		}
@@ -2837,14 +2887,14 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v1 = MakeFile(PageXamlV1);
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var baselineUc = FindUCSource(baseline.GetRunResult(), "uc.xsg");
-		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation);
+		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var patch = FindUCSource(edited.GetRunResult(), "uc.xsg");
 		Assert.Contains("\"World\"", patch, StringComparison.Ordinal);
 
-		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs"));
-		var afterCSharpEdit = FindUCSource(edited.RunGenerators(csharpEdited).GetRunResult(), "uc.xsg");
+		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs", cancellationToken: TestContext.Current.CancellationToken));
+		var afterCSharpEdit = FindUCSource(edited.RunGenerators(csharpEdited, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.Equal(patch, afterCSharpEdit);
 		Assert.NotEqual(GetSignalFingerprint(baselineUc), GetSignalFingerprint(patch));
@@ -2859,11 +2909,11 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 		var v1Again = MakeFile(PageXamlV1);
 
-		var driver = CreateDriver(v1).RunGenerators(compilation);
+		var driver = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var first = GetSignalFingerprint(FindUCSource(driver.GetRunResult(), "uc.xsg"));
-		driver = driver.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation);
+		driver = driver.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var forward = GetSignalFingerprint(FindUCSource(driver.GetRunResult(), "uc.xsg"));
-		driver = driver.ReplaceAdditionalText(v2.Text, v1Again.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v1Again])).RunGenerators(compilation);
+		driver = driver.ReplaceAdditionalText(v2.Text, v1Again.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v1Again])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var reverted = GetSignalFingerprint(FindUCSource(driver.GetRunResult(), "uc.xsg"));
 
 		Assert.Equal(string.Empty, first);
@@ -2891,12 +2941,12 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v2 = MakeFile(PageXamlV2_PropertyChange);
 		var v1Again = MakeFile(PageXamlV1);
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2]));
-		_ = edited.RunGenerators(compilation);
-		var editedRun = edited.RunGenerators(compilation);
+		_ = edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
+		var editedRun = edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 
-		var reverted = editedRun.ReplaceAdditionalText(v2.Text, v1Again.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v1Again])).RunGenerators(compilation);
+		var reverted = editedRun.ReplaceAdditionalText(v2.Text, v1Again.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v1Again])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var uc = FindUCSource(reverted.GetRunResult(), "uc.xsg");
 
 		Assert.NotNull(uc);
@@ -2922,14 +2972,14 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var other1 = MakeFileAt("OtherPage.xaml", otherV1);
 		var other2 = MakeFileAt("OtherPage.xaml", otherV2);
 
-		var driver = CreateDriver(main1, other1).RunGenerators(compilation);
-		driver = driver.ReplaceAdditionalText(main1.Text, main2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([main2, other1])).RunGenerators(compilation);
+		var driver = CreateDriver(main1, other1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
+		driver = driver.ReplaceAdditionalText(main1.Text, main2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([main2, other1])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var mainPatch = FindUCSource(driver.GetRunResult(), "MainPage.xaml.uc.xsg");
 		Assert.Contains("\"World\"", mainPatch, StringComparison.Ordinal);
 
 		// Editing OtherPage (including a new x:Name, which changes the generated code-behind of the
 		// compilation) re-runs MainPage's generation with unchanged MainPage XAML and unchanged user C#.
-		driver = driver.ReplaceAdditionalText(other1.Text, other2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([main2, other2])).RunGenerators(compilation);
+		driver = driver.ReplaceAdditionalText(other1.Text, other2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([main2, other2])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 
 		Assert.Equal(mainPatch, FindUCSource(driver.GetRunResult(), "MainPage.xaml.uc.xsg"));
 		Assert.Contains("\"Other2\"", FindUCSource(driver.GetRunResult(), "OtherPage.xaml.uc.xsg"), StringComparison.Ordinal);
@@ -2988,16 +3038,16 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 				public MainPage() => InitializeComponent();
 				void OnCounterClicked(object? sender, EventArgs e) => CounterBtn.Text = "Clicked";
 			}
-			"""));
+			""", cancellationToken: TestContext.Current.CancellationToken));
 		var v1 = MakeFile(TemplateMainPageXaml);
 		var v2 = MakeFile(TemplateMainPageXaml.Replace("Hello, Maui!", "Hello, World!", StringComparison.Ordinal));
 		var styles = MakeFileAt("Resources/Styles/Styles.xaml", TemplateStylesXaml);
 
-		var edited = CreateDriver(v1, styles).RunGenerators(compilation)
+		var edited = CreateDriver(v1, styles).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken)
 			.ReplaceAdditionalText(v1.Text, v2.Text)
 			.WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2, styles]));
-		var first = FindUCSource(edited.RunGenerators(throwawayFirst ? compilation.Clone() : compilation).GetRunResult(), "MainPage.xaml.uc.xsg");
-		var applied = FindUCSource(edited.RunGenerators(compilation).GetRunResult(), "MainPage.xaml.uc.xsg");
+		var first = FindUCSource(edited.RunGenerators(throwawayFirst ? compilation.Clone() : compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "MainPage.xaml.uc.xsg");
+		var applied = FindUCSource(edited.RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "MainPage.xaml.uc.xsg");
 
 		Assert.Contains("\"Hello, World!\"", first, StringComparison.Ordinal);
 		Assert.Equal(first, applied);
@@ -3078,7 +3128,7 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 				"build_metadata.additionalfiles.Inflator" => "SourceGen",
 				"build_property.targetFramework" => _file.TargetFramework,
 				"build_property.Configuration" => "Debug",
-				"build_property.EnableMauiXamlDiagnostics" => "true",
+				"build_property.EnableMauiXamlDiagnostics" => _file.EnableDiagnostics ? "true" : "false",
 				"build_property.EnableMauiIncrementalHotReload" => _file.EnableIncrementalHotReload ? "true" : "false",
 				_ => null
 			};

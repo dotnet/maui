@@ -8,6 +8,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using Windows.Foundation;
@@ -42,6 +43,20 @@ namespace Microsoft.Maui.Platform
 			IsTabStop = false;
 			PassthroughTitlebarElements = new List<FrameworkElement>();
 			_viewSettings = new ViewManagement.UISettings();
+			Loaded += OnLoaded;
+			Unloaded += OnUnloaded;
+		}
+
+		void OnLoaded(object sender, RoutedEventArgs e)
+		{
+			_viewSettings.ColorValuesChanged -= ViewSettingsColorValuesChanged;
+			_viewSettings.ColorValuesChanged += ViewSettingsColorValuesChanged;
+			ApplyTitlebarColorPrevalence();
+		}
+
+		void OnUnloaded(object sender, RoutedEventArgs e)
+		{
+			_viewSettings.ColorValuesChanged -= ViewSettingsColorValuesChanged;
 		}
 
 		internal double AppTitleBarActualHeight => AppTitleBarContentControl?.ActualHeight ?? 0;
@@ -142,11 +157,15 @@ namespace Microsoft.Maui.Platform
 		{
 			base.OnApplyTemplate();
 
-			_viewSettings.ColorValuesChanged += ViewSettingsColorValuesChanged;
-
 			AppTitleBarContainer = (FrameworkElement)GetTemplateChild("AppTitleBarContainer");
 			AppTitleBarContentControl = (ContentControl?)GetTemplateChild("AppTitleBarContentControl") ??
 				AppTitleBarContainer.GetDescendantByName<ContentControl>("AppTitleBarContentControl");
+
+			SetBinding(WindowTitleForegroundProperty, new Binding
+			{
+				Source = AppTitleBarContainer,
+				Path = new PropertyPath(nameof(Control.Foreground))
+			});
 
 			if (AppTitleBarContentControl != null)
 			{

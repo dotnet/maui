@@ -47,6 +47,12 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// <item>Property not found on type — omit that property assignment.</item>
 /// </list>
 /// </para>
+/// <para>
+/// When XAML diagnostics are enabled, the patch also re-registers <c>VisualDiagnostics</c> source info on
+/// the live objects whose XAML location moved and on the objects it creates (see
+/// <see cref="XamlTreeDiff.SourceInfoChanges"/>, https://github.com/dotnet/maui/issues/40605). A structural
+/// change live instances can't be patched to is reported by the companion's <c>RequiresReload()</c>.
+/// </para>
 /// </remarks>
 static class UpdateComponentCodeWriter
 {
@@ -60,6 +66,13 @@ static class UpdateComponentCodeWriter
 	/// <c>XamlIncrementalHotReloadHandler.SignalTypeName</c> in Microsoft.Maui.Controls.Xaml.
 	/// </summary>
 	internal const string SignalTypeName = "__XamlHotReloadSignal";
+
+	/// <summary>
+	/// Name of the static method of the <see cref="SignalTypeName"/> companion that tells whether the
+	/// generation is a structural change live instances can't be patched to. Must match
+	/// <c>XamlIncrementalHotReloadHandler.RequiresReloadMethodName</c> in Microsoft.Maui.Controls.Xaml.
+	/// </summary>
+	internal const string RequiresReloadMethodName = "RequiresReload";
 
 	/// <summary>
 	/// Prefix of the <c>XamlComponentRegistry</c> entry that records the
@@ -227,8 +240,71 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine();
 		}
 
+		EmitSourceInfoChanges(codeWriter, diff, rootType, compilation, xmlnsCache, typeCache, projectItem, templateNodeIds);
+
 		codeWriter.Flush();
 		return codeWriter.InnerWriter.ToString();
+	}
+
+	/// <summary>
+	/// Re-registers <c>VisualDiagnostics</c> source info on the live objects of the nodes in
+	/// <see cref="XamlTreeDiff.SourceInfoChanges"/> (https://github.com/dotnet/maui/issues/40605), so
+	/// tools that map a live object back to its XAML (go to source, live property editing) keep
+	/// pointing at the right declaration after an edit. Emitted after every other change, so the
+	/// registry lookups resolve the objects the patch just created. Like <c>InitializeComponent()</c>,
+	/// an object registered for a value-provider node is the provided value: it is only updated when
+	/// it is an instance of the node's own type (e.g. a <c>Setter</c>), never a provided value.
+	/// </summary>
+	static void EmitSourceInfoChanges(
+		IndentedTextWriter codeWriter,
+		XamlTreeDiff diff,
+		INamedTypeSymbol rootType,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		ProjectItem? projectItem,
+		ISet<string>? templateNodeIds)
+	{
+		if (diff.SourceInfoChanges.Count == 0 || projectItem is null)
+			return;
+
+		const string uriVar = "__xihrSourceUri";
+		codeWriter.WriteLine($"var {uriVar} = {NodeSGExtensions.GetSourceInfoUriExpression(projectItem.RelativePath, compilation.Assembly.Name)};");
+		var index = 0;
+		foreach (var change in diff.SourceInfoChanges)
+		{
+			var location = $"{change.Node.LineNumber}, {change.Node.LinePosition}";
+			if (change.NodeId.Length == 0)
+			{
+				codeWriter.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(this, {uriVar}, {location});");
+				continue;
+			}
+
+			if (!change.Node.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var nodeType)
+				|| nodeType is null
+				|| !compilation.IsSymbolAccessibleWithin(nodeType, rootType))
+				continue;
+
+			var targetVar = $"__si_{index++}";
+			var id = EscapeString(change.NodeId);
+			var typeName = nodeType.ToFQDisplayString();
+			if (templateNodeIds?.Contains(change.NodeId) == true)
+			{
+				codeWriter.WriteLine($"foreach (var {targetVar} in global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetTemplateComponents(this, \"{id}\"))");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"if ({targetVar} is {typeName})");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({targetVar}, {uriVar}, {location});");
+				codeWriter.Indent -= 2;
+			}
+			else
+			{
+				codeWriter.WriteLine($"if (global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, \"{id}\", out var {targetVar}) && {targetVar} is {typeName})");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({targetVar}, {uriVar}, {location});");
+				codeWriter.Indent--;
+			}
+		}
 	}
 
 	static void EmitNameChanges(
@@ -420,11 +496,26 @@ static class UpdateComponentCodeWriter
 		}
 	}
 
+	/// <summary>
+	/// Generates the <c>UpdateComponent()</c> of a generation whose XAML change can't be applied to live
+	/// instances (a structural change): the method is empty, as for any generation without a patch, but the
+	/// companion signal type reports <c>RequiresReload() =&gt; true</c> and gets a fingerprint unique to
+	/// <paramref name="reloadKey"/>. The runtime then reports the type in <c>ReloadRequiredTypes</c>, so
+	/// tools know the live instances still reflect the previous XAML (including their
+	/// <c>VisualDiagnostics</c> source info, https://github.com/dotnet/maui/issues/40605).
+	/// </summary>
+	public static string GenerateStructuralResetUpdateComponent(
+		INamedTypeSymbol rootType,
+		string accessModifier,
+		string reloadKey)
+		=> GenerateUpdateComponent(rootType, accessModifier, static _ => { }, "reload:" + reloadKey, requiresReload: true);
+
 	static string GenerateUpdateComponent(
 		INamedTypeSymbol rootType,
 		string accessModifier,
 		Action<IndentedTextWriter> writeBody,
-		string? fingerprintSource)
+		string? fingerprintSource,
+		bool requiresReload = false)
 	{
 		using var codeWriter = new IndentedTextWriter(new StringWriter(CultureInfo.InvariantCulture), "\t") { NewLine = NewLine };
 
@@ -466,6 +557,9 @@ static class UpdateComponentCodeWriter
 			using (PrePost.NewBlock(codeWriter))
 			{
 				codeWriter.WriteLine($"internal static string Fingerprint() => \"{ComputeFingerprint(fingerprintSource)}\";");
+				// Always emitted (member stability). True when this generation's XAML change could not be
+				// applied to live instances; read by XamlIncrementalHotReloadHandler (RequiresReloadMethodName).
+				codeWriter.WriteLine($"internal static bool {RequiresReloadMethodName}() => {(requiresReload ? "true" : "false")};");
 			}
 		}
 
@@ -609,7 +703,7 @@ static class UpdateComponentCodeWriter
 		// rather than generate invalid code.
 		bool contentPropertyIsSettable = contentPropertyName != null
 			&& parentType!.GetAllProperties(contentPropertyName, context: null)
-				.FirstOrDefault()?.SetMethod?.IsPublic() == true;
+				.FirstOrDefault()?.SetMethod is { IsInitOnly: false } contentSetter && contentSetter.IsPublic();
 
 		// A getter-only collection content property (e.g. FormattedString.Spans) is unsupported
 		// regardless of whether this change is an add/rebuild or a pure removal — even "set to
@@ -710,7 +804,8 @@ static class UpdateComponentCodeWriter
 								codeWriter.WriteLine($"int __existing = {layoutVar}.IndexOf((global::Microsoft.Maui.IView){staleVar}!);");
 								codeWriter.WriteLine($"if (__existing >= 0) {layoutVar}.RemoveAt(__existing);");
 							}
-							EmitNewElement(codeWriter, entry.NewElement!, layoutVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, insertIndex: i);
+							if (!EmitNewElement(codeWriter, entry.NewElement!, layoutVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, insertIndex: i))
+								return false;
 						}
 					}
 				}
@@ -731,7 +826,8 @@ static class UpdateComponentCodeWriter
 						else // Added or Rebuilt
 						{
 							var newElement = entry.NewElement!;
-							EmitNewElement(codeWriter, newElement, layoutVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+							if (!EmitNewElement(codeWriter, newElement, layoutVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+								return false;
 						}
 					}
 				}
@@ -741,7 +837,8 @@ static class UpdateComponentCodeWriter
 		{
 			// Content property container (ContentPage, ContentView, ScrollView, Border, etc.)
 			// These have a single content property — set directly instead of using Children.Add()
-			EmitContentPropertyChange(codeWriter, change, changeIdx, parentVar, parentType, isRoot, contentPropertyName, ref addedCounter, newIds, existingNamedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+			if (!EmitContentPropertyChange(codeWriter, change, changeIdx, parentVar, parentType, isRoot, contentPropertyName, ref addedCounter, newIds, existingNamedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				return false;
 		}
 		// else: no content property at all (e.g. ResourceDictionary) and nothing to insert (the
 		// bail-out above already covers the case where there WAS something to insert) — this is a
@@ -770,7 +867,8 @@ static class UpdateComponentCodeWriter
 	/// Emits code for a child list change on a content property container (ContentPage, ContentView, etc.).
 	/// Sets the content property to the single new child, or null if all children were removed.
 	/// </summary>
-	static void EmitContentPropertyChange(
+	/// <returns><see langword="false"/> when the new content can't be represented by an assignment.</returns>
+	static bool EmitContentPropertyChange(
 		IndentedTextWriter codeWriter,
 		ChildListChangeDiff change,
 		int changeIdx,
@@ -799,10 +897,30 @@ static class UpdateComponentCodeWriter
 		else
 			parentAccessor = $"((dynamic){parentVar}!)";
 
+		var contentProperty = parentType?.GetAllProperties(contentPropertyName, context: null).FirstOrDefault();
+		if (contentProperty?.Type.CanAdd(context: null) == true
+			&& (change.NewChildren.Count != 1 || change.NewChildren[0].Kind == ChildChangeKind.Retained && change.RemovedNodeIds.Count > 0))
+		{
+			// A collection-shaped property can itself have been the assigned content value
+			// (such as TableView.Root). Otherwise removing an item needs collection mutation.
+			bool removesAssignedValue = change.NewChildren.Count == 0
+				&& contentProperty.Type.IsReferenceType
+				&& contentProperty.SetMethod is { IsStatic: false }
+				&& change.SingleRemovedChildXmlType is { } removedXmlType
+				&& removedXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var removedType)
+				&& removedType != null
+				&& !IsMarkupExtensionOrValueProvider(removedType)
+				&& !removedType.InheritsFrom(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context: null)
+				&& !removedType.InheritsFrom(compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.DynamicResource")!, context: null)
+				&& compilation.ClassifyConversion(removedType, contentProperty.Type).IsImplicit;
+			if (!removesAssignedValue)
+				return false;
+		}
+
 		if (change.NewChildren.Count == 0)
 		{
 			codeWriter.WriteLine($"{parentAccessor}.{contentPropertyName} = null!;");
-			return;
+			return true;
 		}
 
 		// Content containers only have one child — use the first one
@@ -811,7 +929,7 @@ static class UpdateComponentCodeWriter
 		{
 			// Child is the same element — nothing to do for content property
 			// (the retained child is already set as content)
-			return;
+			return true;
 		}
 
 		// New child — create it and set as content
@@ -826,8 +944,14 @@ static class UpdateComponentCodeWriter
 			// Skip emission for this unresolvable change; do NOT emit `return;` — that would
 			// abort the entire UpdateComponent() and drop the remaining changes. See B5 design note in GeneratePatchBody.
 			codeWriter.WriteLine($"// Cannot resolve type '{newElement.XmlType.Name}' — content change skipped");
-			return;
+			return true;
 		}
+
+		// A settable content property whose type doesn't accept the child (e.g. a settable
+		// IList<View>, where InitializeComponent adds the child to the collection) can't be
+		// represented by an assignment.
+		if (contentProperty != null && !compilation.ClassifyConversion(childType, contentProperty.Type).IsImplicit)
+			return false;
 
 		var fqName = childType.ToFQDisplayString();
 		codeWriter.WriteLine($"var {childVar} = new {fqName}();");
@@ -838,7 +962,8 @@ static class UpdateComponentCodeWriter
 		EmitNewElementProperties(codeWriter, newElement, childVar, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 
 		// Recursively create grandchildren
-		EmitNewElementChildren(codeWriter, newElement, childVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		if (!EmitNewElementChildren(codeWriter, newElement, childVar, entry.NewNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return false;
 
 		// Set as content. Assign the concrete child directly: a single content property (e.g.
 		// ContentPage.Content, typed View) is not IView-typed, so casting up to IView would fail
@@ -848,6 +973,7 @@ static class UpdateComponentCodeWriter
 
 		// Register the new child
 		codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{entry.NewNodeId}\", {childVar});");
+		return true;
 	}
 
 	/// <summary>
@@ -855,7 +981,8 @@ static class UpdateComponentCodeWriter
 	/// its children, adds them, and registers everything in the component registry.
 	/// Uses the <paramref name="newIds"/> dictionary to look up IDs for each node.
 	/// </summary>
-	static void EmitNewElement(
+	/// <returns><see langword="false"/> when the element's subtree can't be represented in a patch.</returns>
+	static bool EmitNewElement(
 		IndentedTextWriter codeWriter,
 		ElementNode element,
 		string parentLayoutVar,
@@ -877,7 +1004,7 @@ static class UpdateComponentCodeWriter
 		{
 			// Skip without emitting `return;` (see EmitContentPropertyChange note).
 			codeWriter.WriteLine($"// Cannot resolve type '{element.XmlType.Name}' — element creation skipped");
-			return;
+			return true;
 		}
 
 		var fqName = typeSymbol.ToFQDisplayString();
@@ -893,7 +1020,8 @@ static class UpdateComponentCodeWriter
 		EmitNewElementProperties(codeWriter, element, varName, typeSymbol, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 
 		// Recursively create children
-		EmitNewElementChildren(codeWriter, element, varName, nodeId, newIds, existingNamedFields, ref addedCounter, typeSymbol, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		if (!EmitNewElementChildren(codeWriter, element, varName, nodeId, newIds, existingNamedFields, ref addedCounter, typeSymbol, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return false;
 
 		// Add to parent layout — at a specific slot when replacing a single rebuilt child
 		// in place (insertIndex given), otherwise appended in iteration order (plain add).
@@ -904,6 +1032,7 @@ static class UpdateComponentCodeWriter
 
 		// Register in component registry
 		codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{nodeId}\", {varName});");
+		return true;
 	}
 
 	static void EmitNewElementNameScope(
@@ -1249,7 +1378,8 @@ static class UpdateComponentCodeWriter
 	/// Recursively creates children for a newly created element, handling both
 	/// Layout containers (Children.Add) and Content containers (Content property).
 	/// </summary>
-	static void EmitNewElementChildren(
+	/// <returns><see langword="false"/> when a child can't be placed into its parent's content property.</returns>
+	static bool EmitNewElementChildren(
 		IndentedTextWriter codeWriter,
 		ElementNode element,
 		string varName,
@@ -1266,7 +1396,7 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem)
 	{
 		if (element.CollectionItems.Count == 0)
-			return;
+			return true;
 
 		bool hasElementChildren = false;
 		for (int i = 0; i < element.CollectionItems.Count; i++)
@@ -1276,7 +1406,7 @@ static class UpdateComponentCodeWriter
 		}
 
 		if (!hasElementChildren)
-			return;
+			return true;
 
 		bool isLayout = InheritsFrom(typeSymbol, "global::Microsoft.Maui.Controls.Layout");
 		if (isLayout)
@@ -1296,19 +1426,21 @@ static class UpdateComponentCodeWriter
 						childNodeId = childId;
 					else
 						childNodeId = $"{nodeId}_{i}"; // fallback
-					EmitNewElement(codeWriter, childElement, childLayoutVar, childNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+					if (!EmitNewElement(codeWriter, childElement, childLayoutVar, childNodeId, newIds, existingNamedFields, ref addedCounter, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+						return false;
 				}
 			}
 		}
 		else
 		{
-			// Content property container — set the first element child as content
+			// Content property container — place each element child exactly like InitializeComponent
+			// does (see EmitContentPropertyPlacement).
 			var contentProp = typeSymbol.GetContentPropertyName(context: null);
 			if (contentProp == null)
 			{
 				// Skip without `return;` — see EmitContentPropertyChange note.
 				codeWriter.WriteLine($"// Non-layout container '{typeSymbol.Name}' has no [ContentProperty] — grandchild emission skipped");
-				return;
+				return true;
 			}
 
 			for (int i = 0; i < element.CollectionItems.Count; i++)
@@ -1325,9 +1457,9 @@ static class UpdateComponentCodeWriter
 					if (!childElement.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var childType)
 						|| childType == null)
 					{
-						// Skip without `return;` — see EmitContentPropertyChange note.
+						// Skip only this child; its siblings still belong in a collection content property.
 						codeWriter.WriteLine($"// Cannot resolve type '{childElement.XmlType.Name}' — content child skipped");
-						return;
+						continue;
 					}
 
 					var childIdx = addedCounter++;
@@ -1335,15 +1467,73 @@ static class UpdateComponentCodeWriter
 					codeWriter.WriteLine($"var {childVar} = new {childType.ToFQDisplayString()}();");
 					EmitNewElementNameScope(codeWriter, childElement, childVar, childType, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 					EmitNewElementProperties(codeWriter, childElement, childVar, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-					EmitNewElementChildren(codeWriter, childElement, childVar, childNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-					// Assign the concrete child directly (not cast to IView): a content property is not
-					// IView-typed, so an IView -> View cast would fail with CS0266. See EmitContentPropertyChange.
-					codeWriter.WriteLine($"{varName}.{contentProp} = {childVar};");
+					if (!EmitNewElementChildren(codeWriter, childElement, childVar, childNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+						return false;
+
+					if (!EmitContentPropertyPlacement(codeWriter, varName, typeSymbol, contentProp, childElement, childVar, childType,
+						compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+						return false;
 					codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{childNodeId}\", {childVar});");
-					break; // content property only has one child
 				}
 			}
 		}
+
+		return true;
+	}
+
+	static bool IsMarkupExtensionOrValueProvider(ITypeSymbol type) =>
+		type.AllInterfaces.Any(i => i.OriginalDefinition.ToFQDisplayString() is
+			"global::Microsoft.Maui.Controls.Xaml.IMarkupExtension"
+			or "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<T>"
+			or "global::Microsoft.Maui.Controls.Xaml.IValueProvider");
+
+	/// <summary>
+	/// Places a newly created child into its parent's content property with the same
+	/// <see cref="SetPropertyHelpers.SetPropertyValue"/> call InitializeComponent uses for implicit
+	/// content, so the patch assigns, calls <c>SetValue</c>, or calls <c>Add</c> exactly as a fresh
+	/// instance would.
+	/// </summary>
+	/// <returns><see langword="false"/> when InitializeComponent can't place the child either (it
+	/// reports an error for that XAML).</returns>
+	static bool EmitContentPropertyPlacement(
+		IndentedTextWriter codeWriter,
+		string parentVar,
+		INamedTypeSymbol parentType,
+		string contentPropertyName,
+		ElementNode childElement,
+		string childVar,
+		INamedTypeSymbol childType,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
+		// InitializeComponent places the value a markup extension or value provider returns, which this
+		// patch doesn't compute; placing the raw instance wouldn't compile.
+		if (IsMarkupExtensionOrValueProvider(childType))
+			return false;
+
+		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
+		using var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
+		// InitializeComponent already reports any diagnostic for this XAML; only record failure here.
+		bool failed = false;
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem,
+			captureWriter, diagnostic => failed |= diagnostic.Severity == DiagnosticSeverity.Error);
+		context.Variables[childElement] = new DirectValue(childType, childVar);
+
+		SetPropertyHelpers.SetPropertyValue(captureWriter, new DirectValue(parentType, parentVar),
+			new XmlName(childElement.NamespaceURI, contentPropertyName), childElement, context);
+
+		captureWriter.Flush();
+		var captured = captureStringWriter.ToString();
+		if (failed || string.IsNullOrWhiteSpace(captured))
+			return false;
+
+		foreach (var line in captured.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+			codeWriter.WriteLine(line);
+		return true;
 	}
 
 	/// <summary>

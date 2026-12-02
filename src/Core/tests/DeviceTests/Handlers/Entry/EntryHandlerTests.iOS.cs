@@ -757,6 +757,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EditorWithCursorBelowItsVisibleTextDoesNotMovePageDown()
+		{
+			const int keyboardClearance = 20;
+			const double positionTolerance = 1;
+			var editor = new EditorStub
+			{
+				Text = "First\nSecond\nThird\nFourth\nFifth\nSixth"
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 280, 280))
+				{
+					ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never,
+					ContentSize = new CGSize(280, 560)
+				};
+				var handler = CreateHandler<EditorHandler>(editor);
+				var textView = handler.PlatformView;
+				textView.Frame = new CGRect(0, 20, 280, 60);
+				scrollView.AddSubview(textView);
+
+				await scrollView.AttachAndRun(async () =>
+				{
+					textView.SelectedRange = new NSRange(0, 0);
+					Assert.True(textView.BecomeFirstResponder());
+
+					try
+					{
+						// Some simulators run with the software keyboard disabled.
+						if (!await Wait(() => KeyboardAutoManagerScroll.IsKeyboardShowing, 1000))
+							return;
+
+						await Task.Delay(500);
+
+						textView.SelectedRange = new NSRange(editor.Text.Length, 0);
+						textView.ContentOffset = CGPoint.Empty;
+						var cursorRect = Assert.IsType<CGRect>(KeyboardAutoManagerScroll.FindCursorPosition());
+						var editorRect = textView.ConvertRectToView(textView.Bounds, null);
+						var scrollRect = scrollView.ConvertRectToView(scrollView.Bounds, null);
+						var bottomBoundary = Math.Min(scrollRect.Bottom, KeyboardAutoManagerScroll.FindKeyboardHeight()) - keyboardClearance;
+						Assert.True(editorRect.Bottom - bottomBoundary < -positionTolerance, "The unclamped move must be detectably negative.");
+						Assert.True(cursorRect.Y >= editorRect.Bottom, "The caret must be below the editor viewport.");
+
+						// Keep the later scroll-view adjustment from replacing the negative move.
+						Assert.True(cursorRect.Bottom <= bottomBoundary, "The caret must remain above the outer scroll boundary.");
+
+						UIView.PerformWithoutAnimation(KeyboardAutoManagerScroll.AdjustPosition);
+
+						var editorRectAfterAdjust = textView.ConvertRectToView(textView.Bounds, null);
+						Assert.InRange(Math.Abs((double)(editorRectAfterAdjust.Y - editorRect.Y)), 0, positionTolerance);
+					}
+					finally
+					{
+						textView.ResignFirstResponder();
+						await textView.WaitForKeyboardToHide();
+					}
+				});
+			});
+		}
+
+		[Fact]
 		public async Task CursorPositionPreservedDuringInsertTextWithTextTransformUppercase()
 		{
 			var entry = new EntryStub();
@@ -821,16 +882,20 @@ namespace Microsoft.Maui.DeviceTests
 			// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
 			if (isKeyboardShowing)
 			{
-				var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
-				var keyboardHeight = KeyboardAutoManagerScroll.FindKeyboardHeight();
-
-				if (cursorRect is CGRect rect)
-					Assert.True(rect.Y < keyboardHeight, "cursor position");
-				else
-					Assert.Fail("CursorRect should not be null");
-
-				uiTextField.ResignFirstResponder();
-				await uiTextField.WaitForKeyboardToHide();
+				try
+				{
+					await AssertEventually(() =>
+					{
+						var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
+						Assert.True(cursorRect.HasValue, "CursorRect should not be null");
+						return cursorRect.Value.Y < KeyboardAutoManagerScroll.FindKeyboardHeight();
+					}, message: "cursor position");
+				}
+				finally
+				{
+					uiTextField.ResignFirstResponder();
+					await uiTextField.WaitForKeyboardToHide();
+				}
 			}
 		}
 
@@ -848,16 +913,20 @@ namespace Microsoft.Maui.DeviceTests
 			// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
 			if (isKeyboardShowing)
 			{
-				var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
-				var keyboardHeight = KeyboardAutoManagerScroll.FindKeyboardHeight();
-
-				if (cursorRect is CGRect rect)
-					Assert.True(rect.Y < keyboardHeight, "cursor position");
-				else
-					Assert.Fail("CursorRect should not be null");
-
-				nextUIText.ResignFirstResponder();
-				await nextUIText.WaitForKeyboardToHide();
+				try
+				{
+					await AssertEventually(() =>
+					{
+						var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
+						Assert.True(cursorRect.HasValue, "CursorRect should not be null");
+						return cursorRect.Value.Y < KeyboardAutoManagerScroll.FindKeyboardHeight();
+					}, message: "cursor position");
+				}
+				finally
+				{
+					nextUIText.ResignFirstResponder();
+					await nextUIText.WaitForKeyboardToHide();
+				}
 			}
 		}
 

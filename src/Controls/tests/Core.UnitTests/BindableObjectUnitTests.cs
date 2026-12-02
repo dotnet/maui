@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Maui.Controls.Internals;
@@ -24,11 +25,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		: VisualElement
 	{
 		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(MockBindable.Text), typeof(string), typeof(MockBindable), "default", BindingMode.TwoWay);
+		public static readonly BindableProperty OtherProperty = BindableProperty.Create(nameof(MockBindable.Other), typeof(bool), typeof(MockBindable), false);
 
 		public string Text
 		{
 			get { return (string)GetValue(TextProperty); }
 			set { SetValue(TextProperty, value); }
+		}
+
+		public bool Other
+		{
+			get { return (bool)GetValue(OtherProperty); }
+			set { SetValue(OtherProperty, value); }
 		}
 
 		public string Foo { get; set; }
@@ -75,6 +83,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class BindableObjectUnitTests : BaseTestFixture
 	{
+		sealed class ThrowOnFirstTextSetViewModel : MockViewModel
+		{
+			bool _throwOnFirstSet = true;
+
+			public ThrowOnFirstTextSetViewModel(string text)
+				: base(text)
+			{
+			}
+
+			public override string Text
+			{
+				get => base.Text;
+				set
+				{
+					if (_throwOnFirstSet && value == "throws")
+					{
+						_throwOnFirstSet = false;
+						throw new InvalidOperationException("The source setter failed.");
+					}
+
+					base.Text = value;
+				}
+			}
+		}
+
 		[Fact]
 		public void TriggerSpecificityIsNotAllocatedWithoutTriggers()
 		{
@@ -351,6 +384,126 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				throw new XunitException("The PropertyChanged event was not fired.");
 			}
+		}
+
+		[Fact]
+		public void PropertyChangedExceptionDoesNotPreventLaterWriteToSameProperty()
+		{
+			var mock = new MockBindable();
+			bool throwOnFirstChange = true;
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(MockBindable.Text) && throwOnFirstChange)
+				{
+					throwOnFirstChange = false;
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "throws");
+
+			mock.Text = "after";
+
+			Assert.Equal("after", mock.Text);
+		}
+
+		[Fact]
+		public void TargetNotificationExceptionDoesNotPreventLaterOneWayBindingUpdate()
+		{
+			var mock = new MockBindable();
+			var vm = new MockViewModel("initial");
+			mock.SetBinding(MockBindable.TextProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWay));
+			mock.BindingContext = vm;
+			Assert.Equal("initial", mock.Text);
+
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (notifications.Count == 1)
+					throw new InvalidOperationException("The target PropertyChanged handler failed.");
+			};
+
+			Assert.Throws<InvalidOperationException>(() => vm.Text = "throws");
+			vm.Text = "after";
+
+			Assert.Equal("after", mock.Text);
+			Assert.Equal(new[] { "throws", "after" }, notifications);
+		}
+
+		[Fact]
+		public void TwoWaySourceSetterExceptionDoesNotPreventWritebackForAnotherProperty()
+		{
+			var mock = new MockBindable();
+			var vm = new ThrowOnFirstTextSetViewModel("initial");
+			mock.SetBinding(MockBindable.TextProperty, new Binding(nameof(MockViewModel.Text), BindingMode.TwoWay));
+			mock.SetBinding(MockBindable.OtherProperty, new Binding(nameof(MockViewModel.Boolean), BindingMode.TwoWay));
+			mock.BindingContext = vm;
+
+			Assert.Equal("initial", mock.Text);
+			var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() => mock.Text = "throws");
+			Assert.IsType<InvalidOperationException>(exception.InnerException);
+
+			mock.Other = true;
+
+			Assert.True(vm.Boolean);
+		}
+
+		[Fact]
+		public void PropertyChangedExceptionDiscardsQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "throws")
+				{
+					mock.Text = "abandoned";
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "throws");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "throws", "fresh" }, notifications);
+		}
+
+		[Fact]
+		public void ExceptionWhileDrainingDiscardsRemainingQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "initial")
+				{
+					mock.Text = "throws";
+					mock.Text = "abandoned";
+				}
+				else if (mock.Text == "throws")
+				{
+					throw new InvalidOperationException("The delayed write failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "initial");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "initial", "throws", "fresh" }, notifications);
 		}
 
 		[Fact]
