@@ -37,6 +37,19 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal(expected, new WebViewRequestHeaderScope(loaded, Headers()).IsAllowed(target));
 
 		[Fact]
+		public void RequestSnapshotKeepsOriginalHeadersWhenCallerEditsDictionary()
+		{
+			var callerHeaders = Headers();
+			var headers = WebViewRequestHeaderScope.Snapshot(callerHeaders)!;
+
+			callerHeaders["X-Tenant"] = "changed";
+			callerHeaders.Remove("Authorization");
+
+			Assert.Equal("42", headers["X-Tenant"]);
+			Assert.True(headers.ContainsKey("Authorization"));
+		}
+
+		[Fact]
 		public void HeadersSentToAnotherOriginAreReportedAsLeaked()
 		{
 			var state = new WebViewRequestHeaders();

@@ -164,7 +164,8 @@ namespace Microsoft.Maui.Platform
 			try
 			{
 				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
-				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headers);
+				var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
+				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headerSnapshot);
 
 				if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
 					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
@@ -177,8 +178,8 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				// WebKit removes Authorization on a redirect to another origin, but keeps the other headers.
-				if (headers is { Count: > 0 })
-					handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headers);
+				if (headerSnapshot is not null)
+					handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headerSnapshot);
 				else
 					handler.RequestHeaders.BeginOtherNavigation();
 
