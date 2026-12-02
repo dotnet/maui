@@ -174,32 +174,39 @@ public class Maui39983Tests
 		});
 	}
 
-	[Fact]
-	public void RuntimeValuedStyleTarget_WithLazyResources_UsesRuntimeKey()
+	const string RuntimeTargetExtension = """
+		namespace Test39983;
+		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
+		{
+			public string TypeName { get; set; } = "";
+			public bool VaryTarget { get; set; }
+			static int targetEvaluations;
+			public global::System.Type ProvideValue(global::System.IServiceProvider provider) =>
+				VaryTarget && ++targetEvaluations > 1
+					? typeof(global::Microsoft.Maui.Controls.Button)
+					: typeof(global::Microsoft.Maui.Controls.Label);
+			object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
+				ProvideValue(provider);
+		}
+		""";
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void RuntimeValuedStyleTarget_WithLazyResources_UsesRuntimeKey(bool shared)
 	{
-		const string xaml = """
+		var xaml = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			                    xmlns:local="clr-namespace:Test39983"
 			                    x:Class="Test39983.Styles">
-			    <Style TargetType="{local:Type TypeName=Label}">
+			    <Style TargetType="{local:Type TypeName=Button, VaryTarget=True}" x:Shared="{{shared}}">
 			        <Setter Property="Label.TextColor" Value="Red" />
 			    </Style>
 			</ResourceDictionary>
 			""";
-		const string extension = """
-			namespace Test39983;
-			public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
-			{
-				public string TypeName { get; set; } = "";
-				public global::System.Type ProvideValue(global::System.IServiceProvider provider) =>
-					typeof(global::Microsoft.Maui.Controls.Label);
-				object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
-					ProvideValue(provider);
-			}
-			""";
 		using var harness = new XamlHotReloadTestHarness(nameof(RuntimeValuedStyleTarget_WithLazyResources_UsesRuntimeKey),
-			"Test39983.Styles", DictionarySource, extension);
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
 		var generation = harness.GenerateDocuments(new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
 		{
 			["MainPage.xaml"] = new(xaml, LazyRD: true),
@@ -209,8 +216,46 @@ public class Maui39983Tests
 		{
 			var dictionary = live.GetInstance<MauiResourceDictionary>();
 			var style = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
+			var nextStyle = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
+			Assert.Equal(shared, ReferenceEquals(style, nextStyle));
 			Assert.Equal(typeof(Label), style.TargetType);
+			Assert.Equal(typeof(Label), nextStyle.TargetType);
 			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
+		});
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void AddImplicitStyleWithRuntimeTarget_UsesActualKey(bool shared)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <x:String x:Key="Retained">before</x:String>
+				    {{(includeStyle ? $$"""<Style TargetType="{local:Type TypeName=Button}" x:Shared="{{shared}}"><Setter Property="Label.TextColor" Value="Red" /></Style>""" : "")}}
+				</ResourceDictionary>
+				""", EnableDiagnostics: false, LazyRD: true),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(AddImplicitStyleWithRuntimeTarget_UsesActualKey),
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
+		var generations = harness.GenerateDocuments(Snapshot(false), Snapshot(true));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var key = typeof(Label).FullName!;
+			Assert.False(dictionary.ContainsKey(key));
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			var style = Assert.IsType<Style>(dictionary[key]);
+			Assert.Equal(shared, ReferenceEquals(style, dictionary[key]));
+			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
+			Assert.False(dictionary.ContainsKey(typeof(Button).FullName!));
+			Assert.Equal("before", dictionary["Retained"]);
 		});
 	}
 

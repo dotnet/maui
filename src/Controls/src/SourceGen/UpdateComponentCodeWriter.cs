@@ -1783,21 +1783,23 @@ static class UpdateComponentCodeWriter
 			if (!string.IsNullOrEmpty(context.ProjectItem.TargetFramework))
 				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
 			node = (ElementNode)dictionary.CollectionItems[0];
-			if (key == null)
-			{
-				var targetType = SetPropertyHelpers.GetStyleTargetTypeExpression(node, context);
+			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
+			if (targetType != null)
 				codeWriter.WriteLine($"if (!{target}.ContainsKey({targetType}.FullName))");
-			}
-			using var implicitStyleGuard = key == null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+			using var implicitStyleGuard = targetType != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
 			if (node.IsLazyResource(dictionary, context))
 			{
-				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter, context.Variables[dictionary], node, context, useLocalFactory: true);
+				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter, context.Variables[dictionary], node, context, useLocalFactory: true, guardRuntimeKey: true);
 				if (trackResourceKeys && key != null)
 					codeWriter.WriteLine($"__resourceKeys.Add({key});");
 			}
 			else
 			{
 				node.Accept(new CreateValuesVisitor(context), null);
+				bool runtimeKey = key == null && targetType == null;
+				if (runtimeKey)
+					codeWriter.WriteLine($"if (!{target}.ContainsKey({context.Variables[node].ValueAccessor}.TargetType.FullName!))");
+				using var runtimeKeyGuard = runtimeKey ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
 				node.Accept(new SetNamescopesAndRegisterNamesVisitor(context), dictionary);
 				EmitEagerResourceRegistrations(codeWriter, dictionary, context, clonedIds,
 					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
@@ -1871,7 +1873,7 @@ static class UpdateComponentCodeWriter
 	{
 		foreach (var entry in context.Variables)
 		{
-			if (entry.Key is not ElementNode element || element == dictionary)
+			if (entry.Key is not ElementNode element || element == dictionary || string.IsNullOrEmpty(entry.Value.ValueAccessor))
 				continue;
 			if (nodeIds?.TryGetValue(element, out var id) == true && id.Length != 0)
 			{
