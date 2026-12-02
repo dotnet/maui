@@ -179,10 +179,8 @@ public class Maui39983Tests
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
 		{
 			public string TypeName { get; set; } = "";
-			public bool VaryTarget { get; set; }
 			public bool NeedsReady { get; set; }
-			static int targetEvaluations;
-			public global::System.Type ProvideValue(global::System.IServiceProvider provider)
+			public virtual global::System.Type ProvideValue(global::System.IServiceProvider provider)
 			{
 				if (NeedsReady)
 				{
@@ -190,14 +188,19 @@ public class Maui39983Tests
 						typeof(global::Microsoft.Maui.Controls.Xaml.IProvideValueTarget))!;
 					_ = ((global::Microsoft.Maui.Controls.ResourceDictionary)target.TargetObject)["Ready"];
 				}
-				return VaryTarget && ++targetEvaluations > 1
-						? typeof(global::Microsoft.Maui.Controls.Button)
-						: typeof(global::Microsoft.Maui.Controls.Label);
+				return typeof(global::Microsoft.Maui.Controls.Label);
 			}
 			object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
 				ProvideValue(provider);
 		}
-		public class RuntimeTypeExtension : TypeExtension { }
+		public class RuntimeTypeExtension : TypeExtension
+		{
+			public static int Evaluations { get; private set; }
+			public override global::System.Type ProvideValue(global::System.IServiceProvider provider) =>
+				++Evaluations == 1
+					? typeof(global::Microsoft.Maui.Controls.Label)
+					: typeof(global::Microsoft.Maui.Controls.Button);
+		}
 		public class CountedValue
 		{
 			public static int Constructions { get; private set; }
@@ -459,7 +462,7 @@ public class Maui39983Tests
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			                    xmlns:local="clr-namespace:Test39983"
 			                    x:Class="Test39983.Styles">
-			    <Style TargetType="{local:RuntimeType TypeName=Button, VaryTarget=True}" x:Shared="{{shared}}">
+			    <Style TargetType="{local:RuntimeType TypeName=Button}" x:Shared="{{shared}}">
 			        <Setter Property="Label.TextColor" Value="Red" />
 			    </Style>
 			</ResourceDictionary>
@@ -474,12 +477,15 @@ public class Maui39983Tests
 		harness.RunLive(generation, live =>
 		{
 			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var counter = dictionary.GetType().Assembly.GetType("Test39983.RuntimeTypeExtension")!.GetProperty("Evaluations")!;
+			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
 			var style = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
 			var nextStyle = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
 			Assert.Equal(shared, ReferenceEquals(style, nextStyle));
 			Assert.Equal(typeof(Label), style.TargetType);
 			Assert.Equal(typeof(Label), nextStyle.TargetType);
 			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
+			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
 		});
 	}
 
