@@ -64,11 +64,14 @@ namespace Microsoft.Maui.Controls
 
 			if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var height))
 			{
-				// A bare value below 1 is almost certainly meant as a fraction, which is ambiguous with a height.
-				if (!(height >= 1) || double.IsInfinity(height))
-					throw new FormatException($"Cannot convert \"{value}\" into {typeof(BottomSheetDetent)}: a height must be at least 1. Use a percentage such as \"25%\" for a fraction of the available height.");
-
-				return BottomSheetDetent.Height(height);
+				try
+				{
+					return BottomSheetDetent.Height(height);
+				}
+				catch (ArgumentOutOfRangeException ex)
+				{
+					throw new FormatException($"Cannot convert \"{value}\" into {typeof(BottomSheetDetent)}: a height must be positive and finite after rounding to three decimal places.", ex);
+				}
 			}
 
 			throw new FormatException($"Cannot convert \"{value}\" into {typeof(BottomSheetDetent)}. Use Medium, Large, FitContent, a percentage such as \"40%\", or a height such as \"300\".");

@@ -80,6 +80,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(detent, converter.ConvertFromInvariantString(detent.ToString()));
 		}
 
+		[Theory]
+		[InlineData(0.5)]
+		[InlineData(0.001)]
+		public void SubUnitHeightRoundTripsInCollection(double height)
+		{
+			var converter = new BottomSheetDetentCollectionTypeConverter();
+			var detents = new[] { BottomSheetDetent.Height(height), BottomSheetDetent.Large };
+			var text = converter.ConvertToInvariantString(detents);
+
+			Assert.Equal<BottomSheetDetent>(detents, (IReadOnlyList<BottomSheetDetent>)converter.ConvertFromInvariantString(text));
+		}
+
 		[Fact]
 		public void ConverterIgnoresCulture()
 		{
@@ -98,7 +110,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData("0.25")]
+		[InlineData("0.0004")]
+		[InlineData("0")]
 		[InlineData("0%")]
 		[InlineData("150%")]
 		[InlineData("Small")]
