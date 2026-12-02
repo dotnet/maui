@@ -74,12 +74,27 @@ static class TargetTypeConversion
 		}
 	}
 
+	// Color is immutable, and its Brush operator returns a Brush for every Color.
+	static bool IsColorToBrush(ITypeSymbol fromType, ITypeSymbol toType)
+		=> fromType.ToFQDisplayString() == "global::Microsoft.Maui.Graphics.Color"
+			&& toType.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Brush";
+
+	internal static string? TryConvertThemeValue(string expression, ITypeSymbol fromType, ITypeSymbol? toType, Compilation compilation)
+	{
+		// A theme binding must see updates to a resource's state on every theme application.
+		if (toType is null)
+			return null;
+		if (fromType.SpecialType == SpecialType.System_Object)
+			return TryConvertObject(expression, toType, compilation, forTheme: true);
+		return IsColorToBrush(fromType, toType) ? TryConvert(expression, fromType, toType, compilation) : null;
+	}
+
 	/// <summary>
 	/// For a value whose type is only known at runtime (for example a <c>StaticResource</c> defined in another file),
 	/// returns an expression that applies the implicit operators of <paramref name="toType"/> to the types they accept,
 	/// and leaves every other value, including <see langword="null"/>, unchanged for the runtime.
 	/// </summary>
-	public static string? TryConvertObject(string expression, ITypeSymbol? toType, Compilation compilation)
+	public static string? TryConvertObject(string expression, ITypeSymbol? toType, Compilation compilation, bool forTheme = false)
 	{
 		if (toType is null || IsKnownTypeConverterTarget(toType) || toType.SpecialType == SpecialType.System_Object)
 			return null;
@@ -89,6 +104,8 @@ static class TargetTypeConversion
 		foreach (var op in GetImplicitOperators(toType, toType))
 		{
 			var parameterType = op.Parameters[0].Type;
+			if (forTheme && !IsColorToBrush(parameterType, toType))
+				continue;
 			if (parameterType.TypeKind is TypeKind.Interface or TypeKind.TypeParameter
 				|| parameterType.SpecialType == SpecialType.System_Object
 				|| parameterType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
@@ -245,7 +262,7 @@ static class TargetTypeConversion
 	static bool IsKnownTypeConverterTarget(ITypeSymbol type)
 	{
 		var underlying = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
-		var name = underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
+		var name = underlying.ToFQDisplayString().Replace("global::", "");
 		return Array.IndexOf(s_knownTypeConverterTargets, name) != -1;
 	}
 
@@ -256,7 +273,7 @@ static class TargetTypeConversion
 	{
 		for (var t = type as INamedTypeSymbol; t is not null; t = t.BaseType)
 		{
-			var definition = t.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			var definition = t.OriginalDefinition.ToFQDisplayString();
 			if (definition is "global::Microsoft.Maui.Controls.OnPlatform<T>" or "global::Microsoft.Maui.Controls.OnIdiom<T>")
 				return true;
 		}

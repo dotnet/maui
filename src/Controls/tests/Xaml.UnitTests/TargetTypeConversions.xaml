@@ -30,5 +30,6 @@
         <Slider x:Name="slider" Maximum="100" Value="{Binding Count}" />
         <BoxView x:Name="swatchBox" Background="{Binding Swatch}" />
         <CollectionView x:Name="items" ItemsSource="{Binding Items}" />
+        <BoxView x:Name="themePaintBox" Background="{AppThemeBinding Light={StaticResource ThemePaint}, Dark=Black}" />
     </VerticalStackLayout>
 </ContentPage>

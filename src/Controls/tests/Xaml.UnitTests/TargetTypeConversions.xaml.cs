@@ -68,6 +68,7 @@ public partial class TargetTypeConversions : ContentPage
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 			Application.Current.Resources["AppColor"] = Colors.Green;
 			Application.Current.Resources["AppPadding"] = 6d;
+			Application.Current.Resources["ThemePaint"] = new SolidPaint { Color = Colors.Red };
 			Application.Current.UserAppTheme = AppTheme.Light;
 		}
 
@@ -147,6 +148,19 @@ public partial class TargetTypeConversions : ContentPage
 			page.slider.Value = 9;
 			Assert.Equal(9, vm.Count);
 			Assert.Equal("9", page.countLabel.Text);
+		}
+
+		[Fact]
+		internal void ThemeBindingReevaluatesMutablePaint()
+		{
+			var page = Create(XamlInflator.SourceGen);
+			AssertBrush(Colors.Red, page.themePaintBox.Background);
+
+			((SolidPaint)Application.Current.Resources["ThemePaint"]).Color = Colors.Blue;
+			Application.Current.UserAppTheme = AppTheme.Dark;
+			AssertBrush(Colors.Black, page.themePaintBox.Background);
+			Application.Current.UserAppTheme = AppTheme.Light;
+			AssertBrush(Colors.Blue, page.themePaintBox.Background);
 		}
 
 		[Fact]

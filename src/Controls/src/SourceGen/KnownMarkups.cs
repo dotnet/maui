@@ -1116,8 +1116,7 @@ internal class KnownMarkups
 				// For ElementNode, use getNodeValue to get the variable reference
 				var local = getNodeValue(targetNode, propertyType);
 
-				// Convert to the property type here, so applying the binding doesn't have to look up the conversion.
-				if (bpFieldSymbol is not null && SetPropertyHelpers.TryConvertToPropertyType(local, propertyType, context) is string converted)
+				if (bpFieldSymbol is not null && TargetTypeConversion.TryConvertThemeValue(local.ValueAccessor, local.Type, propertyType, context.Compilation) is string converted)
 					return converted;
 
 				return local.ValueAccessor;
