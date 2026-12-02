@@ -98,24 +98,18 @@ namespace Microsoft.Maui.Controls
 
 		internal void Unapply()
 		{
-			if (_weakSource != null && _weakSource.TryGetTarget(out var sourceObject))
-			{
-				for (var i = 0; i < _parts.Count - 1; i++)
-				{
-					BindingExpressionPart part = _parts[i];
-
-					if (!part.IsSelf)
-						part.TryGetValue(sourceObject, out sourceObject);
-
-					part.Unsubscribe();
-				}
-			}
-
-			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			DisconnectSource();
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_isApplied = false;
 
 			ClearAncestryChangeSubscriptions();
+		}
+
+		void DisconnectSource()
+		{
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			for (var i = 0; i < _parts.Count - 1; i++)
+				_parts[i].Unsubscribe();
 		}
 
 		/// <summary>
@@ -551,7 +545,7 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.Parent == null)
+			if (elem.RealParent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -567,9 +561,14 @@ namespace Microsoft.Maui.Controls
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
-				this.ApplyCore(null, target, _targetProperty, false, _specificity);
+				DisconnectSource();
+				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
-			else if (binding.Source is not RelativeBindingSource relativeSource || !_ancestryChain.TryExtend(elem, relativeSource))
+			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+			}
+			else
 			{
 				binding.Unapply();
 				binding.Apply(null, target, _targetProperty, false, _specificity);

@@ -10,9 +10,9 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	/// <remarks>
 	/// XAML and DataTemplates build trees bottom-up: an ancestor binding is first applied to a parentless element, and
-	/// then its chain grows one level at a time. Instead of re-applying the binding (re-walking and re-subscribing the
-	/// whole chain) on every level, an unresolved chain is extended from its top element while the new ancestors can't
-	/// be the source. The weak references are reused across re-applications.
+	/// then its chain grows one level at a time. While the new ancestors can't be the source, the chain is extended
+	/// without re-walking or re-subscribing to its existing elements. The binding still reapplies the unresolved
+	/// value on attachment. The weak references are reused across re-applications.
 	/// </remarks>
 	internal sealed class RelativeSourceAncestryChain
 	{
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Called when the top element of an unresolved chain gets a parent. Extends the chain with the new ancestors
-		/// if none of them can be the binding source, so the binding still resolves to null and doesn't need to be
-		/// re-applied. Returns false when the binding must be re-applied.
+		/// if none of them can be the binding source. The caller still applies the binding with a null source.
+		/// Returns false when the caller must resolve the source and rebuild the chain.
 		/// </summary>
 		public bool TryExtend(Element element, RelativeBindingSource relativeSource)
 		{

@@ -9,7 +9,6 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// </summary>
 	[ContentProperty(nameof(Key))]
 	[RequireService([typeof(XamlLineInfo), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.StaticResourceExtension")]
 	public sealed class StaticResourceExtension : IMarkupExtension
 	{
 		/// <summary>

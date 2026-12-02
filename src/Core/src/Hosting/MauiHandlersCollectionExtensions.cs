@@ -128,12 +128,10 @@ namespace Microsoft.Maui.Hosting
 			return handlersCollection;
 		}
 
-		// With the Controls defaults enabled, TryAddHandler must keep no-oping for every type that used to
-		// have a built-in default registration: directly attributed controls and the content interfaces.
+		// With the Controls defaults enabled, TryAddHandler must keep no-oping for directly attributed controls,
+		// which used to have built-in default registrations.
 		private static bool HasEnabledElementHandlerDefault(IMauiHandlersCollection handlersCollection, Type viewType) =>
 			handlersCollection is IElementHandlerDefaultsCollection { ElementHandlerDefaultsEnabled: true }
-			&& (viewType == typeof(IContentView)
-				|| viewType == typeof(IContentButton)
-				|| viewType.GetCustomAttribute<ElementHandlerAttribute>(inherit: false)?.GetHandlerType() is not null);
+			&& viewType.GetCustomAttribute<ElementHandlerAttribute>(inherit: false)?.GetHandlerType() is not null;
 	}
 }

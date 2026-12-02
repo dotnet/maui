@@ -208,7 +208,7 @@ namespace Microsoft.Maui.Resizetizer
 			{
 				LogDebugMessage($"iOS Icon Assets Generator");
 
-				var appleAssetGen = new AppleIconAssetsGenerator(img, appIconName, IntermediateOutputPath, appIconDpis, TaskEnvironment, this);
+				var appleAssetGen = new AppleIconAssetsGenerator(img, appIconName, IntermediateOutputPath, intermediateOutputPath, appIconDpis, this);
 
 				var assetsGenerated = appleAssetGen.Generate();
 

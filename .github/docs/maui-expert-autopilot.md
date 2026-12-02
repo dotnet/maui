@@ -53,11 +53,12 @@ Each step starts `maui-expert-autopilot` again when it finishes, while the PR ha
 - `review-run-tests-results` when the run finishes,
 - `maui-expert-autopilot`'s own `next_round` after a fix is pushed.
 
+There is no fixed limit on fix rounds. Publishing a fix continues the review -> fix -> tests loop toward
+completion, even after three rounds. The scheduled quota monitor still stops running loops at 50% usage.
+
 The loop stops when:
 
 - the tests pass,
-- **3 fix rounds** have run since this `/review autopilot` without a clean result (conflict merges don't count). A
-  maintainer decides how to continue; another `/review autopilot` allows 3 more,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
 - the PR is closed,
@@ -83,7 +84,7 @@ the loop moves:
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
-| `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, the fix-round limit was reached, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
+| `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
 
@@ -125,7 +126,9 @@ The items come from:
 
 How the fixes are published:
 
-- **Same-repository PRs:** the round pushes to the PR branch.
+- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, gh-aw's
+  push (which checks every file the branch changed since the base) would refuse it, so `publish_direct` pushes the
+  round's commits instead, checking only those commits stay under `src/`.
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.

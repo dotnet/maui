@@ -270,6 +270,7 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string BindingIndexerEmpty => ResourceManager.GetString("BindingIndexerEmpty", resourceCulture);
 		internal static string BindingIndexerTypeUnsupported => ResourceManager.GetString("BindingIndexerTypeUnsupported", resourceCulture);
 		internal static string BindingPropertyNotFound => ResourceManager.GetString("BindingPropertyNotFound", resourceCulture);
+		internal static string BindingSourceNotWritable => ResourceManager.GetString("BindingSourceNotWritable", resourceCulture);
 		internal static string BindingWithXDataTypeFromOuterScope => ResourceManager.GetString("BindingWithXDataTypeFromOuterScope", resourceCulture);
 
 		// Namescope diagnostics
@@ -284,5 +285,7 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string StyleTargetTypeMismatchMessage => ResourceManager.GetString("StyleTargetTypeMismatchMessage", resourceCulture);
 		internal static string ObsoleteFontSizeTitle => ResourceManager.GetString("ObsoleteFontSizeTitle", resourceCulture);
 		internal static string ObsoleteFontSizeMessage => ResourceManager.GetString("ObsoleteFontSizeMessage", resourceCulture);
+		internal static string ReadOnlyBindablePropertyTitle => ResourceManager.GetString("ReadOnlyBindablePropertyTitle", resourceCulture);
+		internal static string ReadOnlyBindablePropertyMessage => ResourceManager.GetString("ReadOnlyBindablePropertyMessage", resourceCulture);
 	}
 }
