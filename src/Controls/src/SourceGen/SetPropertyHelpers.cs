@@ -245,24 +245,14 @@ static class SetPropertyHelpers
 		Dictionary<ElementNode, string>? clonedIds = null;
 		if (runtimeKey)
 		{
-			// Run only the constructor to get the key. Defer setters and other properties to the factory.
-			var targetTypeName = new XmlName("", "TargetType");
-			if (!node.Properties.TryGetValue(targetTypeName, out var targetTypeNode))
-			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
+			runtimeTarget = EmitRuntimeStyleTarget(writer, node, context);
+			if (runtimeTarget is null)
 				return;
-			}
-			var keyProbe = new ElementNode(node.XmlType, node.NamespaceURI, node.NamespaceResolver);
-			keyProbe.Properties.Add(targetTypeName, targetTypeNode.Clone());
-			keyProbe.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), node.Parent);
-			var keyContext = new SourceGenContext(writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache,
-				context.TypeCache, context.RootType, null, context.ProjectItem, context.ReportDiagnostic) { ParentContext = context };
-			keyProbe.Accept(new CreateValuesVisitor(keyContext), node.Parent);
-			runtimeTarget = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetTypeByMetadataName("System.Type")!);
-			writer.WriteLine($"var {runtimeTarget} = {keyContext.Variables[keyProbe].ValueAccessor}.TargetType;");
 			resourceKeyExpression = $"{runtimeTarget}.FullName!";
 
+			var targetTypeName = new XmlName("", "TargetType");
 			// Reuse the evaluated type for each instance without evaluating the markup again.
+			var parentNode = node.Parent;
 			var originalElements = new Queue<ElementNode>();
 			node.Accept(new XamlNodeVisitor((child, _) =>
 			{
@@ -276,7 +266,7 @@ static class SetPropertyHelpers
 				child.Parent = parent;
 				if (child is ElementNode clone && context.TryGetNodeId(originalElements.Dequeue(), out var id))
 					clonedIds.Add(clone, id);
-			}), keyProbe.Parent);
+			}), parentNode);
 			node.Properties.Remove(targetTypeName);
 		}
 		if (runtimeKey)
@@ -355,6 +345,27 @@ static class SetPropertyHelpers
 				writer.WriteLine("}");
 			}
 		}
+	}
+
+	internal static string? EmitRuntimeStyleTarget(IndentedTextWriter writer, ElementNode node, SourceGenContext context)
+	{
+		// Evaluate only TargetType before checking the key; style content may have side effects.
+		var targetTypeName = new XmlName("", "TargetType");
+		if (!node.Properties.TryGetValue(targetTypeName, out var targetTypeNode))
+		{
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
+			return null;
+		}
+		var keyProbe = new ElementNode(node.XmlType, node.NamespaceURI, node.NamespaceResolver);
+		keyProbe.Properties.Add(targetTypeName, targetTypeNode.Clone());
+		keyProbe.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), node.Parent);
+		var keyContext = new SourceGenContext(writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache,
+			context.TypeCache, context.RootType, null, context.ProjectItem, context.ReportDiagnostic)
+		{ ParentContext = context };
+		keyProbe.Accept(new CreateValuesVisitor(keyContext), node.Parent);
+		var runtimeTarget = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetTypeByMetadataName("System.Type")!);
+		writer.WriteLine($"var {runtimeTarget} = {keyContext.Variables[keyProbe].ValueAccessor}.TargetType;");
+		return runtimeTarget;
 	}
 
 	internal static bool IsSharedResource(ElementNode node)

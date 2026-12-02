@@ -198,6 +198,11 @@ public class Maui39983Tests
 				ProvideValue(provider);
 		}
 		public class RuntimeTypeExtension : TypeExtension { }
+		public class CountedValue
+		{
+			public static int Constructions { get; private set; }
+			public CountedValue() => Constructions++;
+		}
 		""";
 
 	[MetadataUpdateFact]
@@ -315,9 +320,13 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public void AddImplicitStyleWithRuntimeTarget_UsesActualKey(bool shared)
+	[InlineData(true, false, true)]
+	[InlineData(false, false, true)]
+	[InlineData(true, true, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, true, false)]
+	[InlineData(false, true, false)]
+	public void AddImplicitStyleWithRuntimeTarget_UsesActualKey(bool shared, bool keyExists, bool lazyResources)
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
 		{
@@ -327,9 +336,14 @@ public class Maui39983Tests
 				                    xmlns:local="clr-namespace:Test39983"
 				                    x:Class="Test39983.Styles">
 				    <x:String x:Key="Retained">before</x:String>
-				    {{(includeStyle ? $$"""<Style TargetType="{local:Type TypeName=Button}" x:Shared="{{shared}}"><Setter Property="Label.TextColor" Value="Red" /></Style>""" : "")}}
+				    {{(includeStyle ? $$"""
+				        <Style TargetType="{local:Type TypeName=Button}" x:Shared="{{shared}}">
+				            <Setter Property="Label.TextColor" Value="Red" />
+				            <Setter Property="Label.BindingContext"><local:CountedValue /></Setter>
+				        </Style>
+				        """ : "")}}
 				</ResourceDictionary>
-				""", EnableDiagnostics: false, LazyRD: true),
+				""", EnableDiagnostics: false, LazyRD: lazyResources),
 		};
 		using var harness = new XamlHotReloadTestHarness(nameof(AddImplicitStyleWithRuntimeTarget_UsesActualKey),
 			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
@@ -340,7 +354,25 @@ public class Maui39983Tests
 			var dictionary = live.GetInstance<MauiResourceDictionary>();
 			var key = typeof(Label).FullName!;
 			Assert.False(dictionary.ContainsKey(key));
+			var incumbent = new Style(typeof(Label));
+			var incumbentCalls = 0;
+			if (keyExists)
+				dictionary.AddFactory(key, () =>
+				{
+					incumbentCalls++;
+					return incumbent;
+				});
+
 			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			if (keyExists)
+			{
+				var counter = dictionary.GetType().Assembly.GetType("Test39983.CountedValue")!.GetProperty("Constructions")!;
+				Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
+				Assert.Equal(0, incumbentCalls);
+				Assert.Same(incumbent, dictionary[key]);
+				Assert.Equal(1, incumbentCalls);
+				return;
+			}
 			var style = Assert.IsType<Style>(dictionary[key]);
 			Assert.Equal(shared, ReferenceEquals(style, dictionary[key]));
 			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);

@@ -1801,11 +1801,17 @@ static class UpdateComponentCodeWriter
 			}
 			else
 			{
-				node.Accept(new CreateValuesVisitor(context), null);
-				bool runtimeKey = key == null && targetType == null;
-				if (runtimeKey)
-					codeWriter.WriteLine($"if (!{target}.ContainsKey({context.Variables[node].ValueAccessor}.TargetType.FullName!))");
-				using var runtimeKeyGuard = runtimeKey ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+				string? runtimeTarget = null;
+				if (key == null && targetType == null && node.IsStyle(context))
+				{
+					runtimeTarget = SetPropertyHelpers.EmitRuntimeStyleTarget(codeWriter, node, context);
+					if (runtimeTarget is null)
+						return;
+					codeWriter.WriteLine($"if (!{target}.ContainsKey({runtimeTarget}.FullName!))");
+					node.Properties.Remove(new XmlName("", "TargetType"));
+				}
+				using var runtimeKeyGuard = runtimeTarget != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+				node.Accept(new CreateValuesVisitor(context, node, runtimeTarget), null);
 				node.Accept(new SetNamescopesAndRegisterNamesVisitor(context), dictionary);
 				EmitEagerResourceRegistrations(codeWriter, dictionary, context, clonedIds,
 					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
