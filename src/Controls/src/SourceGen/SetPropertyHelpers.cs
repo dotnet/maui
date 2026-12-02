@@ -1260,11 +1260,11 @@ static class SetPropertyHelpers
 				if (indexer != null)
 					notificationName = indexer.MetadataName + notificationName.Substring("Item".Length);
 			}
-			var propertyName = CSharpExpressionHelpers.EscapeForString(notificationName);
+			var propertyNameLiteral = SymbolDisplay.FormatLiteral(notificationName, quote: true);
 			if (handler.ParentExpression == source)
 			{
 				if (dataType.MayNotifyPropertyChanged())
-					statements.Add($"__listeners.Listen({source}, \"{propertyName}\");");
+					statements.Add($"__listeners.Listen({source}, {propertyNameLiteral});");
 				continue;
 			}
 
@@ -1283,7 +1283,7 @@ static class SetPropertyHelpers
 				var part = $"__part{++parts}";
 				statements.Add($"object? {part};");
 				statements.Add($"try {{ {part} = {expression}; }} catch (global::System.Exception) {{ {part} = null; }}");
-				statements.Add($"__listeners.Listen({part}, \"{propertyName}\");");
+				statements.Add($"__listeners.Listen({part}, {propertyNameLiteral});");
 			}
 			else
 			{

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 using Microsoft.Maui.Dispatching;
@@ -303,6 +304,34 @@ namespace Test
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("__listeners.Listen(__part1, \"Entry\");", output, StringComparison.Ordinal);
 		Assert.Contains("__listeners.Listen(__part2, \"Entry[0]\");", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(@"\u0085", "\u0085")]
+	[InlineData(@"\u2028", "\u2028")]
+	[InlineData(@"\u2029", "\u2029")]
+	public void IndexedListenerPreservesEscapedNewlineKey(string escapedKey, string key)
+	{
+		const string notifyingLookup =
+"""
+namespace Test
+{
+	public class NotifyingLookup : System.ComponentModel.INotifyPropertyChanged
+	{
+		public Item this[string key] => new Item();
+		public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+	}
+}
+""";
+		var code = CodeBehind.Replace("System.Collections.Generic.Dictionary<string, Item>", "NotifyingLookup", StringComparison.Ordinal) + notifyingLookup;
+		var (result, output) = RunGenerator(CreateXaml($"Lookup['{escapedKey}'].Name"), code);
+		Assert.Empty(result.Diagnostics);
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var listenerNames = CSharpSyntaxTree.ParseText(output!, cancellationToken: cancellationToken).GetRoot(cancellationToken).DescendantNodes()
+			.OfType<InvocationExpressionSyntax>()
+			.Where(invocation => invocation.Expression.ToString() == "__listeners.Listen")
+			.Select(invocation => ((LiteralExpressionSyntax)invocation.ArgumentList.Arguments[1].Expression).Token.ValueText);
+		Assert.Contains($"Item[{key}]", listenerNames);
 	}
 
 	[Fact]
