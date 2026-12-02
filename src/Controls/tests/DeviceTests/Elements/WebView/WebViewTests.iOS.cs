@@ -8,6 +8,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using ObjCRuntime;
+using WebKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -67,6 +68,36 @@ namespace Microsoft.Maui.DeviceTests
 				await secondLoaded;
 				await AssertPageTextAsync(webView, "/second");
 			});
+		}
+
+		[Fact]
+		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
+		{
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));
+			var url = $"{server.Origin}/construction";
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(url))));
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun(webView, async handler =>
+			{
+				Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				Assert.Null(webView.Source);
+				await loaded;
+				await AssertPageTextAsync(webView, "constructor load");
+			});
+		}
+
+		sealed class ConstructionLoadWebViewHandler(string url) : WebViewHandler
+		{
+			protected override WKWebView CreatePlatformView()
+			{
+				var view = new MauiWKWebView(this);
+				view.LoadUrl(url);
+				return view;
+			}
 		}
 
 		[Fact]

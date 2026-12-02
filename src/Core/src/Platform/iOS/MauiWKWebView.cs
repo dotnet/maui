@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Platform
 		int _loadVersion;
 		int _reloadVersion;
 		int? _pendingUrlLoadVersion;
+		bool _hasDisconnected;
 		readonly List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)> _headerNavigations = new();
 		readonly WeakReference<WebViewHandler> _handler;
 
@@ -153,6 +154,7 @@ namespace Microsoft.Maui.Platform
 
 		internal void DisconnectRequestLoads()
 		{
+			_hasDisconnected = true;
 			InvalidatePendingLoad();
 			_headerNavigations.Clear();
 		}
@@ -169,16 +171,23 @@ namespace Microsoft.Maui.Platform
 
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
 
-		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version) =>
+		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
 			_loadVersion == version &&
-			ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view);
+			ReferenceEquals(handler.VirtualView, view) &&
+			(ReferenceEquals(handler.PlatformView, this) ||
+				(allowDuringCreation && !_hasDisconnected && handler.PlatformView is null &&
+					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
 
 		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = BeginLoad();
 			if (!_handler.TryGetTarget(out var handler) ||
-				((IElementHandler)handler).VirtualView is not IWebView view ||
-				!IsCurrentLoad(handler, view, version))
+				((IElementHandler)handler).VirtualView is not IWebView view)
+				return;
+
+			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
+			bool allowDuringCreation = headers is null && view.Cookies is null;
+			if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
 				return;
 
 			try
@@ -195,7 +204,7 @@ namespace Microsoft.Maui.Platform
 
 				_pendingUrlLoadVersion = version;
 				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
-				if (!IsCurrentLoad(handler, view, version))
+				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
 					return;
 
 				// Reloading the previous page may not supersede this Source once it can navigate.
@@ -211,7 +220,7 @@ namespace Microsoft.Maui.Platform
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version))
+				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
 					++_reloadVersion;
 					if (!LoadFile(url))
