@@ -33,5 +33,6 @@
         <BoxView x:Name="themePaintBox" Background="{AppThemeBinding Light={StaticResource ThemePaint}, Dark=Black}" />
         <BoxView x:Name="derivedPaintBox" Background="{StaticResource DerivedPaint}" />
         <BoxView x:Name="polymorphicBox" Background="{Binding Tint, Mode=OneWay}" />
+        <BoxView x:Name="nullableConversionBox" Background="{Binding NullableTint, Mode=OneWay}" />
     </VerticalStackLayout>
 </ContentPage>

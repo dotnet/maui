@@ -54,9 +54,14 @@ static class TargetTypeConversion
 	/// to <paramref name="toType"/>, or <see langword="null"/> when the value doesn't need a conversion or the conversion
 	/// is left to the runtime. A <see langword="null"/> value stays <see langword="null"/>, as at runtime.
 	/// </summary>
-	public static string? TryConvert(string expression, ITypeSymbol? fromType, ITypeSymbol? toType, Compilation compilation)
+	public static string? TryConvert(string expression, ITypeSymbol? fromType, ITypeSymbol? toType, Compilation compilation, bool forBinding = false)
 	{
 		var kind = Classify(fromType, toType, compilation, out var op);
+		// Returning false from a typed getter applies fallback, not the existing target value.
+		// Leave operators that may return null to the binding's runtime conversion.
+		if (forBinding && kind == Kind.UserDefined && !op!.ReturnType.IsValueType && !IsColorToBrush(fromType!, toType!))
+			return null;
+
 		var to = toType?.ToFQDisplayString();
 		switch (kind)
 		{

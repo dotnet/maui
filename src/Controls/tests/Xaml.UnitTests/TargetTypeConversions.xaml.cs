@@ -16,6 +16,7 @@ public class TargetTypeConversionsViewModel : INotifyPropertyChanged
 {
 	int _count = 5;
 	Color _swatch = Colors.Blue;
+	TargetTypeConversionsNullableTint _nullableTint = new(true);
 
 	public int Count
 	{
@@ -32,6 +33,12 @@ public class TargetTypeConversionsViewModel : INotifyPropertyChanged
 	public List<string> Items { get; } = ["a", "b"];
 
 	public TargetTypeConversionsTint Tint { get; } = new TargetTypeConversionsDerivedTint();
+
+	public TargetTypeConversionsNullableTint NullableTint
+	{
+		get => _nullableTint;
+		set { _nullableTint = value; OnPropertyChanged(); }
+	}
 
 	public event PropertyChangedEventHandler PropertyChanged;
 
@@ -51,6 +58,13 @@ public sealed class TargetTypeConversionsDerivedTint : TargetTypeConversionsTint
 public sealed class TargetTypeConversionsDerivedPaint : SolidPaint
 {
 	public static implicit operator Brush(TargetTypeConversionsDerivedPaint paint) => Brush.Blue;
+}
+
+public sealed class TargetTypeConversionsNullableTint(bool canConvert)
+{
+	readonly bool _canConvert = canConvert;
+
+	public static implicit operator Brush(TargetTypeConversionsNullableTint tint) => tint._canConvert ? Brush.Blue : null;
 }
 
 // BindableProperty<T>.Create is strict: object writes must already have the property type.
@@ -188,6 +202,21 @@ public partial class TargetTypeConversions : ContentPage
 			var page = Create(inflator);
 			AssertBrush(Colors.Blue, page.derivedPaintBox.Background);
 			AssertBrush(Colors.Blue, page.polymorphicBox.Background);
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void NullOperatorResultDoesNotReplaceThePreviousValue(XamlInflator inflator)
+		{
+			var page = Create(inflator);
+			var vm = (TargetTypeConversionsViewModel)page.BindingContext;
+			AssertBrush(Colors.Blue, page.nullableConversionBox.Background);
+
+			vm.NullableTint = new(false);
+			AssertBrush(Colors.Blue, page.nullableConversionBox.Background);
+
+			vm.NullableTint = null;
+			Assert.Null(page.nullableConversionBox.Background);
 		}
 
 		[Fact]

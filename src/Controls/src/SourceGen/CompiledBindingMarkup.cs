@@ -820,7 +820,7 @@ internal struct CompiledBindingMarkup
 
 		var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
 		// A value whose type derives from the property type is already accepted as it is, even by a strict property.
-		convertedGetter = TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation);
+		convertedGetter = TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation, forBinding: true);
 		if (convertedGetter is null)
 			return false;
 

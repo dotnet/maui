@@ -26,7 +26,7 @@ public class Item
 
 public struct Hue
 {
-	public static implicit operator Brush(Hue hue) => Brush.Red;
+	public static implicit operator Microsoft.Maui.Thickness(Hue hue) => new(4);
 }
 
 [XamlProcessing(XamlInflator.SourceGen)]
@@ -129,9 +129,9 @@ $"""
 	[Fact]
 	public void UserDefinedOperatorOfTheSourceTypeIsUsed()
 	{
-		var generated = Generate("""<BoxView Background="{Binding Hue, Mode=OneTime}" />""");
+		var generated = Generate("""<Border Padding="{Binding Hue, Mode=OneTime}" />""");
 
-		Assert.Contains("getter: source => ((global::Microsoft.Maui.Controls.Brush)(global::Test.Hue)(source.Hue), true),", generated, System.StringComparison.Ordinal);
+		Assert.Contains("getter: source => ((global::Microsoft.Maui.Thickness)(global::Test.Hue)(source.Hue), true),", generated, System.StringComparison.Ordinal);
 		Assert.Contains("listenerCount: 0,", generated, System.StringComparison.Ordinal);
 	}
 
