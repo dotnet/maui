@@ -1629,6 +1629,8 @@ static class UpdateComponentCodeWriter
 			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
+				if (isImplicitStyle)
+					context.NodeIds = replacementIds;
 				var styleId = nodeIds?.TryGetValue(style, out var id) == true
 					? id : $"{style.LineNumber}_{style.LinePosition}";
 				string? liveFactory = null;

@@ -251,6 +251,48 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateFact]
+	public void LazyImplicitStyleRetarget_RegistersReplacementTemplateComponents()
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target, string text) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <Style TargetType="{{target}}">
+				        <Setter Property="ContentView.ControlTemplate">
+				            <ControlTemplate>
+				                <Label Text="{{text}}" />
+				            </ControlTemplate>
+				        </Setter>
+				    </Style>
+				</ResourceDictionary>
+				""", LazyRD: true, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(LazyImplicitStyleRetarget_RegistersReplacementTemplateComponents),
+			"Test39983.Styles", DictionarySource, """
+			namespace Test39983;
+			public class DerivedView : global::Microsoft.Maui.Controls.ContentView { }
+			""");
+		var generations = harness.GenerateDocuments(Snapshot("ContentView", "Before"),
+			Snapshot("local:DerivedView", "Before"), Snapshot("local:DerivedView", "After"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.False(dictionary.ContainsKey(typeof(ContentView).FullName!));
+			var style = Assert.IsType<Style>(dictionary["Test39983.DerivedView"]);
+			var template = Assert.IsType<ControlTemplate>(Assert.Single(style.Setters).Value);
+			var label = Assert.IsType<Label>(template.CreateContent());
+			Assert.Equal("Before", label.Text);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(2));
+			Assert.Equal("After", label.Text);
+		});
+	}
+
 	[Theory]
 	[InlineData("false", true)]
 	[InlineData("false", false)]
