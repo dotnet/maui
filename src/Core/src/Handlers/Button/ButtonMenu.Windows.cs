@@ -6,6 +6,7 @@ namespace Microsoft.Maui.Handlers
 {
 	internal sealed partial class ButtonMenu
 	{
+		Button? _button;
 		FlyoutBase? _originalFlyout;
 
 		partial void Connect()
@@ -13,15 +14,20 @@ namespace Microsoft.Maui.Handlers
 			var context = _handler.MauiContext ?? throw new InvalidOperationException("A button menu requires a MauiContext.");
 			var button = (Button)_handler.PlatformView!;
 			var flyout = (MenuFlyout)_menu.ToHandler(context).PlatformView!;
+			_button = button;
 			_originalFlyout = button.Flyout;
 			button.Flyout = flyout;
 		}
 
 		partial void Disconnect()
 		{
-			var button = (Button)_handler.PlatformView!;
+			if (_button is not { } button)
+				return;
+
+			_button = null;
 			button.Flyout?.Hide();
 			button.Flyout = _originalFlyout;
+			_originalFlyout = null;
 			_menu.Handler?.DisconnectHandler();
 		}
 	}

@@ -6,6 +6,7 @@ namespace Microsoft.Maui.Handlers
 {
 	internal sealed partial class ButtonMenu
 	{
+		UIButton? _button;
 		UIMenu? _originalMenu;
 		bool _originalShowsMenuAsPrimaryAction;
 
@@ -13,6 +14,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			_ = _handler.MauiContext ?? throw new InvalidOperationException("A button menu requires a MauiContext.");
 			var button = (UIButton)_handler.PlatformView!;
+			_button = button;
 			_originalMenu = button.Menu;
 			_originalShowsMenuAsPrimaryAction = button.ShowsMenuAsPrimaryAction;
 
@@ -47,9 +49,13 @@ namespace Microsoft.Maui.Handlers
 
 		partial void Disconnect()
 		{
-			var button = (UIButton)_handler.PlatformView!;
+			if (_button is not { } button)
+				return;
+
+			_button = null;
 			button.Menu = _originalMenu;
 			button.ShowsMenuAsPrimaryAction = _originalShowsMenuAsPrimaryAction;
+			_originalMenu = null;
 		}
 
 		static UIMenuElement[] CreateElements(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)

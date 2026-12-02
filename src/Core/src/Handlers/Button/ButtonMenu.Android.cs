@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using Android.Graphics.Drawables;
 using Android.Views;
 using AndroidX.Core.View;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PopupMenu = AndroidX.AppCompat.Widget.PopupMenu;
 using AView = Android.Views.View;
 
@@ -11,6 +15,7 @@ namespace Microsoft.Maui.Handlers
 	internal sealed partial class ButtonMenu
 	{
 		PopupMenu? _popup;
+		CancellationTokenSource? _presentationCancellation;
 		readonly Dictionary<int, IMenuElement> _items = new();
 		readonly List<IDisposable> _images = new();
 		bool _disconnected;
@@ -34,16 +39,23 @@ namespace Microsoft.Maui.Handlers
 			var context = _handler.MauiContext ?? throw new InvalidOperationException("A button menu requires a MauiContext.");
 			var anchor = (AView)_handler.PlatformView!;
 			var popup = new PopupMenu(context.Context!, anchor);
+			using var cancellation = new CancellationTokenSource();
+			_presentationCancellation = cancellation;
 			_popup = popup;
 			popup.MenuItemClick += OnMenuItemClick;
 			popup.DismissEvent += OnDismiss;
 			popup.SetForceShowIcon(true);
 			try
 			{
-				await PopulateAsync(popup.Menu, _menu, popup, context);
+				await PopulateAsync(popup.Menu, _menu, popup, context, cancellation.Token);
 				if (_popup == popup && !_disconnected && _handler.VirtualView is { IsEnabled: true })
 					popup.Show();
 				else if (_popup == popup)
+					Close();
+			}
+			catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+			{
+				if (_popup == popup)
 					Close();
 			}
 			catch
@@ -52,9 +64,14 @@ namespace Microsoft.Maui.Handlers
 					Close();
 				throw;
 			}
+			finally
+			{
+				if (_presentationCancellation == cancellation)
+					_presentationCancellation = null;
+			}
 		}
 
-		async Task PopulateAsync(IMenu target, IList<IMenuElement> items, PopupMenu popup, IMauiContext context)
+		async Task PopulateAsync(IMenu target, IList<IMenuElement> items, PopupMenu popup, IMauiContext context, CancellationToken cancellationToken)
 		{
 			MenuCompat.SetGroupDividerEnabled(target, true);
 			var group = 0;
@@ -62,6 +79,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (_popup != popup)
 					return;
+				cancellationToken.ThrowIfCancellationRequested();
 
 				if (item is IMenuFlyoutSeparator)
 				{
@@ -77,8 +95,23 @@ namespace Microsoft.Maui.Handlers
 
 				if (item.Source is { } source)
 				{
-					var result = await source.GetPlatformImageAsync(context);
-					if (_popup != popup)
+					IImageSourceServiceResult<Drawable>? result = null;
+					try
+					{
+						var provider = context.Services.GetRequiredService<IImageSourceServiceProvider>();
+						var service = provider.GetRequiredImageSourceService(source);
+						result = await service.GetDrawableAsync(source, context.Context!, cancellationToken);
+					}
+					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+					{
+						throw;
+					}
+					catch (Exception ex)
+					{
+						context.CreateLogger<ButtonMenu>()?.LogWarning(ex, "Unable to load button menu item icon.");
+					}
+
+					if (_popup != popup || cancellationToken.IsCancellationRequested)
 					{
 						result?.Dispose();
 						return;
@@ -92,7 +125,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				if (subMenu is not null && item is IMenuFlyoutSubItem subItem)
-					await PopulateAsync(subMenu, subItem, popup, context);
+					await PopulateAsync(subMenu, subItem, popup, context, cancellationToken);
 			}
 		}
 
@@ -111,6 +144,10 @@ namespace Microsoft.Maui.Handlers
 
 		void Close()
 		{
+			var cancellation = _presentationCancellation;
+			_presentationCancellation = null;
+			cancellation?.Cancel();
+
 			if (_popup is { } popup)
 			{
 				_popup = null;

@@ -6,7 +6,7 @@ using Xunit;
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.Button)]
-	public class ButtonMenuTests : ControlsHandlerTestBase
+	public partial class ButtonMenuTests : ControlsHandlerTestBase
 	{
 		[Theory]
 		[InlineData(false)]
@@ -49,6 +49,54 @@ namespace Microsoft.Maui.DeviceTests
 				handler.DisconnectHandler();
 			});
 
+#if IOS || MACCATALYST || WINDOWS
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task OriginalNativeMenuIsRestored(bool imageButton, bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				IViewHandler handler = imageButton
+					? CreateHandler<ImageButtonHandler>(button)
+					: CreateHandler<ButtonHandler>(button);
+#if IOS || MACCATALYST
+				var native = Assert.IsAssignableFrom<UIKit.UIButton>(handler.PlatformView);
+				using var original = UIKit.UIMenu.Create(children: System.Array.Empty<UIKit.UIMenuElement>());
+				native.Menu = original;
+				native.ShowsMenuAsPrimaryAction = false;
+#else
+				var native = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Button>(handler.PlatformView);
+				var original = new Microsoft.UI.Xaml.Controls.MenuFlyout();
+				native.Flyout = original;
+#endif
+				FlyoutBase.SetMenu(button, new MenuFlyout { new MenuFlyoutItem { Text = "Open" } });
+				AssertMenu(handler, true);
+				if (disconnect)
+				{
+					handler.DisconnectHandler();
+					Assert.Null(handler.PlatformView);
+					Assert.Null(handler.VirtualView);
+					Assert.Null(button.Handler);
+				}
+				else
+				{
+					button.ClearValue(FlyoutBase.MenuProperty);
+				}
+
+#if IOS || MACCATALYST
+				Assert.NotNull(native.Menu);
+				Assert.Equal(original.Identifier, native.Menu.Identifier);
+				Assert.False(native.ShowsMenuAsPrimaryAction);
+#else
+				Assert.Same(original, native.Flyout);
+#endif
+				handler.DisconnectHandler();
+			});
+#endif
+
 		static void AssertMenu(IViewHandler handler, bool expected)
 		{
 #if IOS || MACCATALYST
@@ -56,10 +104,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expected, native.Menu is not null);
 			Assert.Equal(expected, native.ShowsMenuAsPrimaryAction);
 #elif ANDROID
-			var native = Assert.IsAssignableFrom<Android.Views.View>(handler.PlatformView);
+			var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
 			using var node = native.CreateAccessibilityNodeInfo();
 			Assert.NotNull(node);
-			Assert.Equal(expected, node.CanOpenPopup);
+			Assert.Equal(expected, node.CanOpenPopup());
 #elif WINDOWS
 			var native = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Button>(handler.PlatformView);
 			Assert.Equal(expected, native.Flyout is not null);

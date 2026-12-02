@@ -43,6 +43,8 @@ Android accessibility nodes additionally expose `CanOpenPopup`. Platform menu
 navigation and dismissal remain native. Disabled items and submenus cannot be
 selected. Item icons use the platform's existing image support; Apple menus
 support file and font images, matching the existing menu conversion.
+On Android, an unavailable optional icon is logged and the menu remains usable
+without that icon. Dismissal or teardown cancels any pending icon loads.
 
 Menu items execute their own commands. Changes made between openings are
 reflected the next time the menu opens. Apple and Android resolve a snapshot
