@@ -27,11 +27,26 @@ namespace Microsoft.Maui.HotReload
 
 			lock (handlerReplacementLock)
 			{
-				// Replacements already applied to a previous collection still need to be applied to this one.
-				if (!ReferenceEquals(HandlerService, handlerService))
-					replacedHandlers.Clear();
+				if (ReferenceEquals(HandlerService, handlerService))
+					return;
 
+				// Replacements already applied to a previous collection still need to be applied to this one.
+				replacedHandlers.Clear();
 				HandlerService = handlerService;
+
+				if (!pendingHandlerReplacements.IsEmpty)
+				{
+					// Applying a replacement adds a descriptor, so enumerate a snapshot of the collection.
+					foreach (var descriptor in handlerService.ToArray())
+					{
+						if (handlerService.TryGetService(descriptor.ServiceType, out var currentDescriptor)
+							&& ReferenceEquals(descriptor, currentDescriptor)
+							&& GetRegisteredHandlerType(descriptor) is Type handlerType)
+						{
+							TryApplyPendingHandlerReplacement(handlerService, descriptor.ServiceType, handlerType);
+						}
+					}
+				}
 			}
 		}
 		public static void AddActiveView(IHotReloadableView view)
@@ -159,13 +174,12 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		/// <summary>
-		/// Applies a pending Hot Reload replacement of <paramref name="handlerType"/> to <paramref name="viewType"/> for a
-		/// handler that the factory resolved without a collection descriptor, such as an <see cref="Handlers.ElementHandlerAttribute"/>
-		/// or content interface default, which <see cref="RegisterHandlerReplacement"/> cannot find in the collection.
+		/// Applies a pending Hot Reload replacement of <paramref name="handlerType"/> to <paramref name="viewType"/> when
+		/// registering a new collection, or when resolving an <see cref="Handlers.ElementHandlerAttribute"/> without a
+		/// collection descriptor that <see cref="RegisterHandlerReplacement"/> can find.
 		/// Only the collection registered through <see cref="RegisterHandlers"/> receives replacements, so resolving
-		/// through another app's factory leaves both apps' registrations unchanged. The factory only resolves such a
-		/// handler when the collection has no registration for the view type, so the replacement is installed again
-		/// if its registration was removed.
+		/// through another app's factory leaves both apps' registrations unchanged. The factory reinstalls an attribute
+		/// handler's replacement if its registration was removed.
 		/// </summary>
 		/// <returns><see langword="true"/> if a replacement was registered in <paramref name="collection"/>, so resolving the view again uses it.</returns>
 		[UnconditionalSuppressMessage("Trimming", "IL2026",

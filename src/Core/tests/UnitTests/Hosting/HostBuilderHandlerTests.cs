@@ -470,6 +470,51 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
+		public void HotReloadAppliesPendingReplacementsOnlyToActiveRegistrationsInNewCollection()
+		{
+			using var firstApp = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IViewStub, ViewHandlerStub>())
+				.Build();
+			var firstFactory = firstApp.Services.GetRequiredService<IMauiHandlersFactory>();
+			MauiHotReloadHelper.RegisterHandlers(firstFactory.GetCollection());
+			try
+			{
+				MauiHotReloadHelper.RegisterHandlerReplacement(typeof(ViewHandlerStub).FullName!, typeof(AlternateViewHandlerStub));
+
+				var factoryCalls = 0;
+				using var secondApp = MauiApp.CreateBuilder()
+					.ConfigureMauiHandlers(handlers =>
+					{
+						handlers.AddHandler<IViewStub, ViewHandlerStub>();
+						handlers.AddHandler<ViewStub, ViewHandlerStub>();
+						handlers.AddHandler<ViewStub, ButtonHandlerStub>();
+						handlers.AddHandler<IButton>(_ =>
+						{
+							factoryCalls++;
+							return new ViewHandlerStub();
+						});
+					})
+					.Build();
+				var secondFactory = secondApp.Services.GetRequiredService<IMauiHandlersFactory>();
+				var collection = secondFactory.GetCollection();
+
+				Assert.Same(typeof(AlternateViewHandlerStub), secondFactory.GetHandlerType(typeof(IViewStub)));
+				Assert.IsType<AlternateViewHandlerStub>(secondFactory.GetHandler(typeof(IViewStub)));
+				Assert.Same(typeof(ButtonHandlerStub), secondFactory.GetHandlerType(typeof(ViewStub)));
+				Assert.IsType<ButtonHandlerStub>(secondFactory.GetHandler(typeof(ViewStub)));
+				Assert.Equal(0, factoryCalls);
+
+				var registrationCount = collection.Count;
+				MauiHotReloadHelper.RegisterHandlers(collection);
+				Assert.Equal(registrationCount, collection.Count);
+			}
+			finally
+			{
+				MauiHotReloadHelper.Reset();
+			}
+		}
+
+		[Fact]
 		public async Task ActivatedHandlerTypeMetadataDoesNotRootServiceDescriptor()
 		{
 			try

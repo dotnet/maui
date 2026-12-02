@@ -113,6 +113,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void HotReloadReplacesContentInterfaceDefaultBeforeFirstResolutionInNewApp(bool contentButton, bool lookUpTypeFirst)
+		{
+			var viewType = contentButton
+				? NSubstitute.Substitute.For<IContentButton>().GetType()
+				: NSubstitute.Substitute.For<IContentView>().GetType();
+			var defaultHandlerType = contentButton ? typeof(ContentButtonHandler) : typeof(ContentViewHandler);
+			var replacementHandlerType = contentButton ? typeof(AlternateContentButtonHandler) : typeof(AlternateContentViewHandler);
+			using var firstApp = MauiApp.CreateBuilder()
+				.UseMauiApp<ApplicationStub>()
+				.Build();
+			var firstFactory = firstApp.Services.GetRequiredService<IMauiHandlersFactory>();
+			MauiHotReloadHelper.RegisterHandlers(firstFactory.GetCollection());
+			try
+			{
+				MauiHotReloadHelper.RegisterHandlerReplacement(defaultHandlerType.FullName, replacementHandlerType);
+				Assert.Same(replacementHandlerType, firstFactory.GetHandlerType(viewType));
+
+				using var secondApp = MauiApp.CreateBuilder()
+					.UseMauiApp<ApplicationStub>()
+					.Build();
+				var secondFactory = secondApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+				if (lookUpTypeFirst)
+					Assert.Same(replacementHandlerType, secondFactory.GetHandlerType(viewType));
+				Assert.IsType(replacementHandlerType, secondFactory.GetHandler(viewType));
+				Assert.Same(replacementHandlerType, secondFactory.GetHandlerType(viewType));
+			}
+			finally
+			{
+				MauiHotReloadHelper.Reset();
+			}
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void HybridWebViewHandlerResolvesWithoutRegistration(bool useControlsDefaults)
