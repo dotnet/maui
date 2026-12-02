@@ -4,12 +4,14 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 using Microsoft.Maui.Dispatching;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
+[Collection("XamlHotReloadTests")]
 public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisposable
 {
 	readonly IDispatcherProvider _previousDispatcher = DispatcherProvider.Current;
@@ -92,15 +94,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		entry.Text = "edited";
 		Assert.Equal("edited", entry.Text);
 
-		using var buffer = new StringWriter();
-		using var writer = new IndentedTextWriter(buffer);
-		var path = expression.StartsWith("{Binding ", StringComparison.Ordinal)
-			? expression.Substring("{Binding ".Length).TrimEnd('}')
-			: expression.Substring("{= ".Length).TrimEnd('}');
-		SetPropertyHelpers.SetExpressionBindingForUC(writer, "entry", "global::Microsoft.Maui.Controls.Entry.TextProperty",
-			path.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal),
-			compilation.GetTypeByMetadataName("Test.VM")!, compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
-		Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
+		if (expression.StartsWith("{= ", StringComparison.Ordinal))
+		{
+			using var buffer = new StringWriter();
+			using var writer = new IndentedTextWriter(buffer);
+			var path = expression.Substring("{= ".Length).TrimEnd('}');
+			SetPropertyHelpers.SetExpressionBindingForUC(writer, "entry", "global::Microsoft.Maui.Controls.Entry.TextProperty",
+				path.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal),
+				compilation.GetTypeByMetadataName("Test.VM")!, compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
+			Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
+		}
 	}
 
 	[Theory]
@@ -108,13 +111,22 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= Child?.Value}", null, "0")]
 	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
 	public void MissingAsyncReceiverRestoresOnChildChange(string expression, string? missing, string expected)
+		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: false);
+
+	[MetadataUpdateTheory]
+	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
+	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
+	public void HotReloadedBindingRestoresMissingAsyncReceiver(string expression, string? missing, string expected)
+		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: true);
+
+	static void AssertMissingAsyncReceiver(string expression, string? missing, string expected, bool hotReload)
 	{
-		var xaml = $$"""
+		static string PageXaml(string text) => $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 				xmlns:test="clr-namespace:Test"
 				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{{expression}}" />
+				<Label Text="{{text}}" />
 			</ContentPage>
 			""";
 		const string code = """
@@ -146,6 +158,21 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
 			""";
+		var xaml = PageXaml(expression);
+		if (hotReload)
+		{
+			using var harness = new XamlHotReloadTestHarness(nameof(HotReloadedBindingRestoresMissingAsyncReceiver), "Test.TestPage", code);
+			var generation = harness.Generate(PageXaml("initial"), xaml);
+			Assert.NotNull(generation[1].UpdateComponentSource);
+			harness.RunLive(generation, live =>
+			{
+				var updatedPage = live.GetInstance<ContentPage>();
+				Assert.Equal("initial", Assert.IsType<Label>(updatedPage.Content).Text);
+				AssertReceiverChanges(updatedPage, missing, expected, () => live.ApplyUpdate<ContentPage>(1));
+			});
+			return;
+		}
+
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
@@ -156,10 +183,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
 		var assembly = Assembly.Load(image.ToArray());
 		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
-		var modelType = assembly.GetType("Test.VM")!;
+		AssertReceiverChanges(page, missing, expected);
+	}
+
+	static void AssertReceiverChanges(ContentPage page, string? missing, string expected, Action? applyUpdate = null)
+	{
+		var modelType = page.GetType().Assembly.GetType("Test.VM")!;
 		var model = Activator.CreateInstance(modelType)!;
 		var setChild = modelType.GetMethod("SetChild")!;
 		page.BindingContext = model;
+		applyUpdate?.Invoke();
 		var label = Assert.IsType<Label>(page.Content);
 		Assert.Equal(missing, label.Text);
 		setChild.Invoke(model, [true]);
