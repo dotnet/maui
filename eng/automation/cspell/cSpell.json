@@ -40,7 +40,8 @@
         "Vally",
         "Markout",
         "Emscripten",
-        "Trimmable"
+        "Trimmable",
+        "typemap"
     ],
     "ignoreWords": [],
     "patterns": [

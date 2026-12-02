@@ -59,5 +59,6 @@ Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
 static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
 Microsoft.Maui.IWebViewRequestDelegate
 Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void

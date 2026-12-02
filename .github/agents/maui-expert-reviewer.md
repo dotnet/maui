@@ -125,7 +125,7 @@ Every bug fix needs a regression test. Modified code must be checked against git
 - CHECK: Use `VerifyScreenshot(retryTimeout:)` instead of `Task.Delay` — built-in retry handles animations
 - CHECK: Test labels are visible even when content is clipped — position a sentinel element inside the clip boundary to prove content was drawn
 - CHECK: Android memory tests use `GetMemoryInfo()` with threshold assertions
-- CHECK: Test types match project infrastructure — source-gen tests in `SourceGen.UnitTests.csproj`, not `Xaml.UnitTests.csproj`; tests that don't need `[Values] XamlInflator` shouldn't use it
+- CHECK: Test types match project infrastructure — isolated generator tests belong in `SourceGen.UnitTests.csproj`; XAML inflation and generator-diagnostic tests can use `Xaml.UnitTests.csproj`. Use `[XamlInflatorData]` when both inflators apply.
 - CHECK: A new guard or branch has a test exercising the NEGATIVE case — the input that must NOT trip it — not only the positive. A passing test proves nothing if its fixture CONFLATES two signals (a sample that matches both the true-positive marker and a benign marker that *also* satisfies the condition): such a test cannot discriminate, so the missing discriminating test is itself a coverage gap. Verify green tests COVER the dangerous case, don't just confirm they pass.
 
 #### Frequently Regressed Components

@@ -374,7 +374,7 @@ internal class KnownMarkups
 				return false;
 			}
 
-			// Resolve the path at generation time: the runtime helpers used by XamlC are internal to Controls.
+			// Resolve the path at generation time because the runtime helpers are internal to Controls.
 			// The root path matches the XamlResourceId path generated for this XAML file.
 			var rootTargetPath = (context.ProjectItem.RelativePath ?? string.Empty).Replace('\\', '/');
 			var resourcePath = $"\"{CSharpExpressionHelpers.EscapeForString(RDSourceConverter.GetResourcePath(source, rootTargetPath))}\"";
@@ -928,7 +928,6 @@ internal class KnownMarkups
 		return true;
 	}
 
-	//all of this could/should be better, but is already slightly better than XamlC
 	internal static bool ProvideValueForStaticResourceExtension(ElementNode node, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		// If the resource is defined locally, we can return the value directly

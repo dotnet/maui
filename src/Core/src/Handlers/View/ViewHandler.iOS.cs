@@ -15,6 +15,10 @@ namespace Microsoft.Maui.Handlers
 		[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
+			if (handler.PlatformView is PlatformView uiView &&
+				(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
+				MauiContextFlyoutPopover.Remove(uiView);
+
 			// Before context flyouts on iOS, they only worked on Mac Catalyst
 			if (!OperatingSystem.IsMacCatalyst() && !RuntimeFeature.AreMobileContextFlyoutsEnabled)
 				return;
@@ -64,6 +68,9 @@ namespace Microsoft.Maui.Handlers
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
+			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				MauiContextFlyoutPopover.Remove(platformView);
+
 			if (VirtualView is not IContextFlyoutElement { ContextFlyout: { } contextFlyout })
 				return;
 

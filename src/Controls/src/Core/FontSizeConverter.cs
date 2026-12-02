@@ -6,7 +6,6 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Converts a string into a font size.</summary>
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.FontSizeTypeConverter")]
 	//FIXME rename to FontSizeTypeConverter
 	public class FontSizeConverter : TypeConverter, IExtendedTypeConverter
 	{
