@@ -68,6 +68,24 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
+			if (stack.Spacing < 0 && stack is IStackLayoutOrientation orientation)
+			{
+				bool horizontal = orientation.IsHorizontal;
+				if ((horizontal ? constrainWidth : constrainHeight) &&
+					StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height))
+				{
+					if (horizontal)
+						constrainWidth = false;
+					else
+						constrainHeight = false;
+				}
+			}
+
+			if (!constrainWidth && !constrainHeight)
+			{
+				return false;
+			}
+
 			for (int i = 0; i < stack.Count; i++)
 			{
 				var child = stack[i];
@@ -87,6 +105,41 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return false;
+		}
+
+		static bool StackContentFitsWithOverlap(IStackLayout stack, bool horizontal, double available)
+		{
+			var padding = stack.Padding;
+			// Negative padding can cause overhang independently of sibling overlap.
+			if (horizontal ? padding.Left < 0 || padding.Right < 0 : padding.Top < 0 || padding.Bottom < 0)
+			{
+				return false;
+			}
+
+			// Compare the wanted size along the stacking axis before the request clamps it.
+			double extent = 0;
+			int count = 0;
+			for (int i = 0; i < stack.Count; i++)
+			{
+				var child = stack[i];
+				if (child.Visibility == Maui.Visibility.Collapsed)
+				{
+					continue;
+				}
+
+				var desired = child.DesiredSize;
+				extent += horizontal ? desired.Width : desired.Height;
+				count++;
+			}
+
+			if (count < 2)
+			{
+				return false;
+			}
+
+			extent += stack.Spacing * (count - 1);
+			extent += horizontal ? padding.HorizontalThickness : padding.VerticalThickness;
+			return extent <= available;
 		}
 
 		public void UpdateInputTransparent(bool inputTransparent, Brush? background)
