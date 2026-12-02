@@ -1286,6 +1286,7 @@ static class SetPropertyHelpers
 		const string source = "__source";
 		expression = source;
 		ownerType = dataType;
+		parentExpression = parentExpression.TrimStart('(');
 		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))
 			return false;
 
@@ -1294,7 +1295,8 @@ static class SetPropertyHelpers
 		foreach (var part in parentExpression.Substring(source.Length + 1).Split('.'))
 		{
 			var conditionalNext = part.EndsWith("?", StringComparison.Ordinal);
-			var segment = conditionalNext ? part.Substring(0, part.Length - 1) : part;
+			var segmentWithGrouping = conditionalNext ? part.Substring(0, part.Length - 1) : part;
+			var segment = segmentWithGrouping.TrimEnd(')');
 			if (!SyntaxFacts.IsValidIdentifier(segment))
 				return false;
 
@@ -1315,6 +1317,19 @@ static class SetPropertyHelpers
 			}
 
 			ownerType = memberType;
+			// A grouped conditional has a lifted result. Reference results can still share
+			// the same null-propagating listener path as their ungrouped counterparts.
+			if (segment.Length != segmentWithGrouping.Length && ownerType.IsValueType)
+			{
+				expression = $"({expression})";
+				if (!IsNullableValueType(ownerType))
+				{
+					if ((context?.Compilation ?? compilation)?.GetSpecialType(SpecialType.System_Nullable_T) is not { } nullableType)
+						return false;
+					ownerType = nullableType.Construct(ownerType);
+				}
+				liftNext = false;
+			}
 			conditional = conditionalNext;
 		}
 

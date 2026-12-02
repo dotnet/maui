@@ -366,10 +366,11 @@ internal static class ExpressionAnalyzer
 				if (h.ParentExpression.Contains("__capture_"))
 					return false;
 
-				if (!h.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				var parentExpression = h.ParentExpression.TrimStart('(');
+				if (!parentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 					return true;
 
-				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
+				var afterSource = parentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOfAny(new[] { '.', '?' });
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
@@ -421,10 +422,11 @@ internal static class ExpressionAnalyzer
 		}
 
 		var sourcePrefix = sourceParameterName + ".";
-		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
+		var parentExpression = handler.ParentExpression.Replace("(", "").Replace(")", "");
+		if (!parentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Replace("?.", ".").Split('.'));
+		chain.AddRange(parentExpression.Substring(sourcePrefix.Length).Replace("?.", ".").Split('.'));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -604,7 +606,7 @@ internal static class ExpressionAnalyzer
 
 			var chain = TryBuildSimplePath(access, out var simplePath)
 				? simplePath
-				: BuildPropertyChain((MemberAccessExpressionSyntax)access).Select(static name => (name, false)).ToList();
+				: BuildPropertyChain((MemberAccessExpressionSyntax)access).Select(static name => (name, false, false)).ToList();
 			if (chain.Count > 0)
 			{
 				AddHandlersForChain(handlers, chain, sourceParameterName);
@@ -692,27 +694,34 @@ internal static class ExpressionAnalyzer
 		return chain;
 	}
 
-	private static bool TryBuildSimplePath(ExpressionSyntax expression, out List<(string Name, bool IsConditional)> chain)
+	private static bool TryBuildSimplePath(ExpressionSyntax expression, out List<(string Name, bool IsConditional, bool EndsConditionalGroup)> chain)
 	{
-		chain = new List<(string, bool)>();
+		chain = new List<(string, bool, bool)>();
 		return Append(expression, chain);
 
-		static bool Append(ExpressionSyntax node, List<(string, bool)> parts)
+		static bool Append(ExpressionSyntax node, List<(string Name, bool IsConditional, bool EndsConditionalGroup)> parts)
 		{
 			switch (node)
 			{
 				case IdentifierNameSyntax identifier when parts.Count == 0:
-					parts.Add((identifier.Identifier.Text, false));
+					parts.Add((identifier.Identifier.Text, false, false));
 					return true;
 				case ParenthesizedExpressionSyntax parenthesized:
-					return Append(parenthesized.Expression, parts);
+					if (!Append(parenthesized.Expression, parts))
+						return false;
+					if (parenthesized.Expression is ConditionalAccessExpressionSyntax)
+					{
+						var (name, isConditional, _) = parts[parts.Count - 1];
+						parts[parts.Count - 1] = (name, isConditional, true);
+					}
+					return true;
 				case MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member:
 					if (!Append(member.Expression, parts))
 						return false;
-					parts.Add((name.Identifier.Text, false));
+					parts.Add((name.Identifier.Text, false, false));
 					return true;
 				case MemberBindingExpressionSyntax { Name: IdentifierNameSyntax name } when parts.Count > 0:
-					parts.Add((name.Identifier.Text, true));
+					parts.Add((name.Identifier.Text, true, false));
 					return true;
 				case ConditionalAccessExpressionSyntax conditional:
 					return Append(conditional.Expression, parts) && Append(conditional.WhenNotNull, parts);
@@ -725,7 +734,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Adds handlers for each level of a property chain.
 	/// </summary>
-	private static void AddHandlersForChain(List<BindingHandler> handlers, List<(string Name, bool IsConditional)> chain, string sourceParameterName)
+	private static void AddHandlersForChain(List<BindingHandler> handlers, List<(string Name, bool IsConditional, bool EndsConditionalGroup)> chain, string sourceParameterName)
 	{
 		if (chain.Count == 0)
 			return;
@@ -740,11 +749,13 @@ internal static class ExpressionAnalyzer
 		var parentPath = sourceParameterName;
 		for (int i = 0; i < chain.Count; i++)
 		{
-			var (propertyName, isConditional) = chain[i];
+			var (propertyName, isConditional, endsConditionalGroup) = chain[i];
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
 			parentPath += (isConditional ? "?." : ".") + propertyName;
+			if (endsConditionalGroup)
+				parentPath = $"({parentPath})";
 		}
 	}
 

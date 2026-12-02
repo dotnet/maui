@@ -116,16 +116,32 @@ namespace Test
 	}
 
 	[Fact]
-	public void NullableValuePathCompilesAndObservesTheSourceProperty()
+	public void GroupedAndUngroupedReferencePathsShareListeners()
 	{
-		const string xaml = """
+		AssertSubscriber("{= First?.Child.Name + (First?.Child).Name}", 4,
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part1;",
+			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Child\");",
+			"object? __part2;",
+			"try { __part2 = __source.First?.Child; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");");
+	}
+
+	[Theory]
+	[InlineData("Timestamp?.Date.Year", "__source.Timestamp?.Date")]
+	[InlineData("(Timestamp?.Date).Value.Year", "(__source.Timestamp?.Date)")]
+	[InlineData("((Timestamp?.Date)).HasValue.ToString()", "(__source.Timestamp?.Date).HasValue")]
+	public void NullableValuePathCompilesAndObservesTheSourceProperty(string path, string owner)
+	{
+		var xaml = $$"""
 			<ContentPage
 				xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 				xmlns:test="clr-namespace:Test"
 				x:Class="Test.TestPage"
 				x:DataType="test:ViewModel">
-				<Label Text="{= Timestamp?.Date.Year}" />
+				<Label Text="{= {{path}}}" />
 			</ContentPage>
 			""";
 		const string code = """
@@ -145,7 +161,7 @@ namespace Test
 		Assert.Empty(result.Diagnostics);
 		var output = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith("Test.xaml.xsg.cs", StringComparison.Ordinal)).ToString();
 		Assert.Contains("__listeners.Listen(__source, \"Timestamp\");", output, StringComparison.Ordinal);
-		Assert.Contains("try { _ = __source.Timestamp?.Date; } catch (global::System.Exception) { }", output, StringComparison.Ordinal);
+		Assert.Contains($"try {{ _ = {owner}; }} catch (global::System.Exception) {{ }}", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
