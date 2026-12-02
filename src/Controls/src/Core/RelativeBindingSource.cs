@@ -88,75 +88,93 @@ namespace Microsoft.Maui.Controls
 
 #nullable enable
 
-		// Applies the binding synchronously when its source can be resolved now, and returns null. Otherwise, returns a
-		// task that applies it once the templated parent is in the tree.
-		internal Task? Apply(BindingExpression expression, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
-			=> Apply(new BindingExpressionAdapter(expression, targetObject, targetProperty, specificity), relativeSourceTarget);
-
-		internal Task? Apply(TypedBindingBase binding, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
-			=> Apply(new TypedBindingAdapter(binding, targetObject, targetProperty, specificity), relativeSourceTarget);
-
-		private Task? Apply<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget)
-			where TAdapter : struct, IBindingAdapter
+		internal async Task Apply(BindingExpression expression, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
 		{
+			var bindingAdapter = new BindingExpressionAdapter(expression, targetObject, targetProperty, specificity);
+			await Apply(bindingAdapter, relativeSourceTarget);
+		}
+
+		internal async Task Apply(TypedBindingBase binding, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+		{
+			var bindingAdapter = new TypedBindingAdapter(binding, targetObject, targetProperty, specificity);
+			await Apply(bindingAdapter, relativeSourceTarget);
+		}
+
+		private async Task Apply(IBindingAdapter bindingAdapter, Element relativeSourceTarget)
+		{
+			object? resolvedSource = null;
 			switch (Mode)
 			{
 				case RelativeBindingSourceMode.Self:
-					bindingAdapter.Apply(relativeSourceTarget);
-					return null;
+					resolvedSource = relativeSourceTarget;
+					break;
 
 				case RelativeBindingSourceMode.TemplatedParent:
-					if (!TemplateUtilities.TryFindTemplatedParent(relativeSourceTarget, out var templatedParent))
-						return ApplyTemplatedParentAsync(bindingAdapter, relativeSourceTarget);
-					bindingAdapter.Apply(templatedParent);
-					return null;
+					resolvedSource = await TemplateUtilities.FindTemplatedParentAsync(relativeSourceTarget);
+					break;
 
 				case RelativeBindingSourceMode.FindAncestor:
 				case RelativeBindingSourceMode.FindAncestorBindingContext:
-					ApplyAncestorTypeBinding(bindingAdapter, relativeSourceTarget);
-					return null;
+					ApplyAncestorTypeBinding(
+						bindingAdapter,
+						relativeSourceTarget,
+						chain: new List<Element> { relativeSourceTarget },
+						currentLevel: 0);
+					return;
 
 				default:
 					throw new InvalidOperationException();
 			}
+
+			bindingAdapter.Apply(resolvedSource);
 		}
 
-		static async Task ApplyTemplatedParentAsync<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget)
-			where TAdapter : struct, IBindingAdapter
+		private void ApplyAncestorTypeBinding(
+			IBindingAdapter bindingAdapter,
+			Element currentElement,
+			int currentLevel,
+			List<Element> chain,
+			object? lastMatchingBctx = null)
 		{
-			var templatedParent = await TemplateUtilities.FindTemplatedParentAsync(relativeSourceTarget);
-			bindingAdapter.Apply(templatedParent);
-		}
-
-		private void ApplyAncestorTypeBinding<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget)
-			where TAdapter : struct, IBindingAdapter
-		{
-			var chain = new List<Element> { relativeSourceTarget };
-			var currentLevel = 0;
-			object? lastMatchingBctx = null;
-			var includeBindingContext = Mode == RelativeBindingSourceMode.FindAncestorBindingContext;
-			for (var currentElement = relativeSourceTarget.RealParent; currentElement is not null and not Application; currentElement = currentElement.RealParent)
+			if (currentElement.RealParent is Application ||
+				currentElement.RealParent == null)
 			{
-				chain.Add(currentElement);
-				if (ElementFitsAncestorTypeAndLevel(currentElement, ref currentLevel, ref lastMatchingBctx))
+				// Couldn't find the desired ancestor type in the chain, but it may be added later, 
+				// so apply with a null source for now.
+				bindingAdapter.Apply(null);
+				bindingAdapter.SubscribeToAncestryChanges(
+					chain, includeBindingContext: Mode == RelativeBindingSourceMode.FindAncestorBindingContext, rootIsSource: false);
+			}
+			else if (currentElement.RealParent != null)
+			{
+				chain.Add(currentElement.RealParent);
+				if (ElementFitsAncestorTypeAndLevel(currentElement.RealParent, ref currentLevel, ref lastMatchingBctx))
 				{
-					bindingAdapter.Apply(Mode == RelativeBindingSourceMode.FindAncestor ? currentElement : currentElement.BindingContext);
-					bindingAdapter.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource: true);
-					return;
+					object? resolvedSource;
+					if (Mode == RelativeBindingSourceMode.FindAncestor)
+						resolvedSource = currentElement.RealParent;
+					else
+						resolvedSource = currentElement.RealParent?.BindingContext;
+					bindingAdapter.Apply(resolvedSource);
+					bindingAdapter.SubscribeToAncestryChanges(
+						chain, includeBindingContext: Mode == RelativeBindingSourceMode.FindAncestorBindingContext, rootIsSource: true);
+				}
+				else
+				{
+					ApplyAncestorTypeBinding(bindingAdapter, currentElement.RealParent, currentLevel, chain, lastMatchingBctx);
 				}
 			}
-
-			// Couldn't find the desired ancestor type in the chain, but it may be added later,
-			// so apply with a null source for now.
-			bindingAdapter.Apply(null);
-			bindingAdapter.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource: false);
+			else
+			{
+				EventHandler? onElementParentSet = null;
+				onElementParentSet = (sender, e) =>
+				{
+					currentElement.ParentSet -= onElementParentSet;
+					ApplyAncestorTypeBinding(bindingAdapter, currentElement, currentLevel, chain, lastMatchingBctx);
+				};
+				currentElement.ParentSet += onElementParentSet;
+			}
 		}
-
-		// Whether the element could be the source, ignoring AncestorLevel.
-		internal bool CouldBeAncestorSource(Element element)
-			=> Mode == RelativeBindingSourceMode.FindAncestor
-				? AncestorType!.IsAssignableFrom(element.GetType())
-				: element.BindingContext is { } bindingContext && AncestorType!.IsAssignableFrom(bindingContext.GetType());
 
 		private bool ElementFitsAncestorTypeAndLevel(Element element, ref int level, ref object? lastPotentialBctx)
 		{

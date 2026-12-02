@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
     <!--
       This assembly deliberately does NOT appear in Controls.Core's InternalsVisibleTo list.

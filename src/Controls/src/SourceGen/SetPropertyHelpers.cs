@@ -5,10 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
-using SRM = System.Reflection.Metadata;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
@@ -241,14 +238,14 @@ static class SetPropertyHelpers
 		if (isImplicitStyle)
 		{
 			// Get TargetType from Style
-			var targetTypeKey = GetStyleTargetTypeKey(node, context);
-			if (targetTypeKey == null)
+			var targetTypeExpr = GetStyleTargetTypeExpression(node, context);
+			if (targetTypeExpr == null)
 			{
 				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
 				return;
 			}
 
-			resourceKeyExpression = targetTypeKey;
+			resourceKeyExpression = targetTypeExpr;
 		}
 		else
 		{
@@ -295,30 +292,6 @@ static class SetPropertyHelpers
 			// stopOnResourceDictionary=true prevents infinite recursion if there are nested RDs
 			node.Accept(new SetPropertiesVisitor(lambdaContext, stopOnResourceDictionary: true), null);
 
-			// Hot reload patches realized lazy resources like template components: a factory can run
-			// after InitializeComponent, and more than once when the resource is not shared.
-			if (context.ProjectItem.EnableIncrementalHotReload)
-			{
-				var registrations = new List<(string NodeId, ILocalValue Value)>();
-				foreach (var entry in lambdaContext.Variables)
-				{
-					// Skip values a markup extension provided in place of the node (e.g. the Color from
-					// x:Static): patches cast registrations to the node's XAML type.
-					if (entry.Key is ElementNode element
-						&& context.TryGetNodeId(element, out var nodeId)
-						&& !string.IsNullOrEmpty(nodeId)
-						&& element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var nodeType)
-						&& nodeType is not null
-						&& entry.Value.Type is { } valueType
-						&& (valueType.InheritsFrom(nodeType, context) || valueType.Implements(nodeType)))
-						registrations.Add((nodeId, entry.Value));
-				}
-				registrations.Sort((left, right) => StringComparer.Ordinal.Compare(left.NodeId, right.NodeId));
-				// Lazy values can be null (e.g. x:Null or x:Static), which the registry rejects.
-				foreach (var registration in registrations)
-					writer.WriteLine($"if ((object){registration.Value.ValueAccessor} != null) global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterTemplateComponent(this, \"{CSharpExpressionHelpers.EscapeForString(registration.NodeId)}\", {registration.Value.ValueAccessor});");
-			}
-
 			// Return the created object
 			if (lambdaContext.Variables.TryGetValue(node, out var nodeVar))
 			{
@@ -332,7 +305,7 @@ static class SetPropertyHelpers
 		}
 		if (factoryName is not null && emitReplacement)
 		{
-			var keyExpression = isImplicitStyle && resourceKeyExpression.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
+			var keyExpression = isImplicitStyle ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
 			// Hot reload: update a live shared style in place so consumers holding it directly refresh;
 			// otherwise replace the factory so future lookups get the new value.
 			if (replacementFactoryName is not null && updateLiveStyle)
@@ -354,41 +327,24 @@ static class SetPropertyHelpers
 	}
 
 	/// <summary>
-	/// Gets the ResourceDictionary key expression for an implicit Style's TargetType.
+	/// Gets the TargetType expression for a Style node.
 	/// </summary>
-	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context)
+	internal static string? GetStyleTargetTypeExpression(ElementNode node, SourceGenContext context)
 	{
-		var targetType = GetStyleTargetType(node, context);
-		if (targetType is null)
-			return null;
-
-		// Type.FullName uses metadata names and '+' between nested types. Constructed generic
-		// types include assembly-qualified type arguments, so retain the Type overload for them.
-		if (!targetType.IsGenericType)
-			return SymbolDisplay.FormatLiteral(targetType.GetMetadataFullName(), true);
-
-		return $"typeof({targetType.ToFQDisplayString()})";
-	}
-
-	/// <summary>
-	/// Gets a Style's TargetType when it is a type name or <c>{x:Type}</c>; returns null for runtime values such as <c>{x:Static}</c>.
-	/// </summary>
-	internal static INamedTypeSymbol? GetStyleTargetType(ElementNode node, SourceGenContext context, bool reportDiagnostics = true)
-	{
-		var reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : (Action<Diagnostic>?)null;
 		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var targetTypeNode))
 			return null;
-
-		INamedTypeSymbol? targetType = null;
 
 		// Case 1: String value - TargetType="Label"
 		if (targetTypeNode is ValueNode valueNode && valueNode.Value is string typeName)
 		{
-			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+			var typeSymbol = typeName.GetTypeSymbol(context, node);
+			if (typeSymbol != null)
+				return $"typeof({typeSymbol.ToFQDisplayString()})";
+			return null;
 		}
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
-		else if (targetTypeNode is ElementNode elementNode &&
+		if (targetTypeNode is ElementNode elementNode &&
 			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type"))
 		{
 			// TypeExtension can have TypeName as property or positional argument
@@ -396,23 +352,21 @@ static class SetPropertyHelpers
 				typeNameNode is ValueNode tn)
 			{
 				var typeNameStr = tn.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+				var typeSymbol = typeNameStr!.GetTypeSymbol(context, node);
+				if (typeSymbol != null)
+					return $"typeof({typeSymbol.ToFQDisplayString()})";
 			}
 			else if (elementNode.CollectionItems.Count > 0 && elementNode.CollectionItems[0] is ValueNode positionalArg)
 			{
 				var typeNameStr = positionalArg.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+				var typeSymbol = typeNameStr!.GetTypeSymbol(context, node);
+				if (typeSymbol != null)
+					return $"typeof({typeSymbol.ToFQDisplayString()})";
 			}
 		}
 
-		return targetType;
+		return null;
 	}
-
-	/// <summary>
-	/// Gets the TargetType expression for a Style node.
-	/// </summary>
-	internal static string? GetStyleTargetTypeExpression(ElementNode node, SourceGenContext context)
-		=> GetStyleTargetType(node, context) is { } targetType ? $"typeof({targetType.ToFQDisplayString()})" : null;
 
 	static bool CanSet(ILocalValue parentVar, string localName, INode node, SourceGenContext context)
 	{
@@ -629,10 +583,6 @@ static class SetPropertyHelpers
 
 		if (node is ValueNode valueNode)
 		{
-			// An untyped C# expression can evaluate to a binding that SetValue handles before checking IsReadOnly.
-			if (valueNode.Value is not Expression)
-				ReportReadOnlyAssignment();
-
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var valueString = bpFieldSymbol != null
@@ -646,10 +596,6 @@ static class SetPropertyHelpers
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var localVar = getNodeValue(elementNode, context.Compilation.ObjectType);
-				// An object-typed result can be a BindingBase that SetValue handles before checking IsReadOnly.
-				if (localVar.Type.SpecialType != SpecialType.System_Object)
-					ReportReadOnlyAssignment();
-
 				var cast = string.Empty;
 
 				if (bpFieldSymbol != null)
@@ -676,138 +622,6 @@ static class SetPropertyHelpers
 				writer.WriteLine($"{parentVar.ValueAccessor}.SetValue({bpName}, {cast}{localVar.ValueAccessor});");
 			}
 		}
-
-		void ReportReadOnlyAssignment()
-		{
-			if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, context))
-			{
-				var location = LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, localName);
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.ReadOnlyBindableProperty, location, localName, parentVar.Type.Name));
-			}
-		}
-	}
-
-	/// <summary>
-	/// Determines whether a bindable property was created with <c>BindableProperty.CreateReadOnly</c>
-	/// (or <c>CreateAttachedReadOnly</c>). <c>BindableObject.SetValue</c> ignores values for such properties.
-	/// </summary>
-	static bool IsReadOnlyBindableProperty(IFieldSymbol bpFieldSymbol, SourceGenContext context)
-	{
-		var compilation = context.Compilation;
-		// In design-time builds a compilation reference can expose declarations from another project.
-		if (bpFieldSymbol.DeclaringSyntaxReferences.Length > 0
-			&& compilation.GetMetadataReference(bpFieldSymbol.ContainingAssembly) is CompilationReference compilationReference)
-			compilation = compilationReference.Compilation;
-
-		var bindablePropertyKeyType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyKey");
-		if (bindablePropertyKeyType == null)
-			return false;
-
-		// Source: read-only BPs are initialized from a BindablePropertyKey (e.g. FooPropertyKey.BindableProperty)
-		if (bpFieldSymbol.DeclaringSyntaxReferences.Length > 0)
-		{
-			foreach (var reference in bpFieldSymbol.DeclaringSyntaxReferences)
-			{
-				if (!compilation.ContainsSyntaxTree(reference.SyntaxTree))
-					continue;
-
-				if (reference.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BindableProperty" } memberAccess })
-					continue;
-				var semanticModel = compilation.GetSemanticModel(reference.SyntaxTree);
-				if (SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(memberAccess.Expression).Type, bindablePropertyKeyType))
-					return true;
-			}
-			return false;
-		}
-
-		// Metadata: by convention, the key of a read-only FooProperty is a FooPropertyKey field declared next to it.
-		// An inaccessible CLR setter is not proof: writable BPs can have non-public setters (e.g. LongPressGestureRecognizer.State).
-		if (!bpFieldSymbol.Name.EndsWith("Property", StringComparison.Ordinal))
-			return false;
-
-		var keyName = bpFieldSymbol.Name + "Key";
-		var declaringType = bpFieldSymbol.ContainingType;
-		if (declaringType.GetMembers(keyName).OfType<IFieldSymbol>().Any(f => SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyKeyType)))
-			return true;
-
-		// Key fields are usually private, and Roslyn doesn't import private members from metadata, so read the PE metadata directly.
-		// If it isn't available, don't warn.
-		return HasBindablePropertyKeyFieldInMetadata(declaringType, keyName, bindablePropertyKeyType, context);
-	}
-
-	static bool HasBindablePropertyKeyFieldInMetadata(INamedTypeSymbol declaringType, string keyName, INamedTypeSymbol bindablePropertyKeyType, SourceGenContext context)
-	{
-		if (context.Compilation.GetMetadataReference(declaringType.ContainingAssembly) is not PortableExecutableReference peReference)
-			return false;
-
-		AssemblyMetadata? assemblyMetadata;
-		try
-		{
-			assemblyMetadata = peReference.GetMetadata() as AssemblyMetadata;
-		}
-		catch (Exception e) when (e is BadImageFormatException or System.IO.IOException)
-		{
-			return false;
-		}
-		if (assemblyMetadata == null)
-			return false;
-
-		var keyTypeNamespace = GetMetadataNamespace(bindablePropertyKeyType);
-		foreach (var module in assemblyMetadata.GetModules())
-		{
-			var reader = module.GetMetadataReader();
-			foreach (var typeHandle in reader.TypeDefinitions)
-			{
-				var typeDefinition = reader.GetTypeDefinition(typeHandle);
-				if (!IsTypeDefinitionOf(reader, typeDefinition, declaringType))
-					continue;
-
-				foreach (var fieldHandle in typeDefinition.GetFields())
-				{
-					var field = reader.GetFieldDefinition(fieldHandle);
-					if (!reader.StringComparer.Equals(field.Name, keyName))
-						continue;
-
-					var signature = reader.GetBlobReader(field.Signature);
-					if (signature.ReadSignatureHeader().Kind != SRM.SignatureKind.Field
-						|| signature.ReadSignatureTypeCode() != SRM.SignatureTypeCode.TypeHandle)
-						return false;
-
-					var fieldType = signature.ReadTypeHandle();
-					return fieldType.Kind switch
-					{
-						SRM.HandleKind.TypeReference => IsNamed(reader, reader.GetTypeReference((SRM.TypeReferenceHandle)fieldType).Name, reader.GetTypeReference((SRM.TypeReferenceHandle)fieldType).Namespace),
-						SRM.HandleKind.TypeDefinition => IsNamed(reader, reader.GetTypeDefinition((SRM.TypeDefinitionHandle)fieldType).Name, reader.GetTypeDefinition((SRM.TypeDefinitionHandle)fieldType).Namespace),
-						_ => false,
-					};
-				}
-				return false;
-			}
-		}
-		return false;
-
-		bool IsNamed(SRM.MetadataReader reader, SRM.StringHandle name, SRM.StringHandle @namespace)
-			=> reader.StringComparer.Equals(name, bindablePropertyKeyType.MetadataName) && reader.StringComparer.Equals(@namespace, keyTypeNamespace);
-	}
-
-	static bool IsTypeDefinitionOf(SRM.MetadataReader reader, SRM.TypeDefinition typeDefinition, INamedTypeSymbol type)
-	{
-		if (!reader.StringComparer.Equals(typeDefinition.Name, type.MetadataName))
-			return false;
-
-		var declaringTypeHandle = typeDefinition.GetDeclaringType();
-		if (type.ContainingType is INamedTypeSymbol containingType)
-			return !declaringTypeHandle.IsNil && IsTypeDefinitionOf(reader, reader.GetTypeDefinition(declaringTypeHandle), containingType);
-
-		return declaringTypeHandle.IsNil && reader.StringComparer.Equals(typeDefinition.Namespace, GetMetadataNamespace(type));
-	}
-
-	static string GetMetadataNamespace(INamedTypeSymbol type)
-	{
-		var parts = new List<string>();
-		for (var ns = type.ContainingNamespace; ns != null && !ns.IsGlobalNamespace; ns = ns.ContainingNamespace)
-			parts.Insert(0, ns.Name);
-		return string.Join(".", parts);
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
@@ -1211,7 +1025,7 @@ static class SetPropertyHelpers
 		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
-		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
@@ -1231,14 +1045,14 @@ static class SetPropertyHelpers
 		writer.Indent++;
 
 		var getterExpression = analysis.TransformedExpression;
-		if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
+		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		WriteExpressionGetter(writer, getterExpression, expressionType);
+		writer.WriteLine($"__source => ({getterExpression}, true),");
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
-		var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context: null, compilation);
+		var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
 		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
@@ -1246,7 +1060,23 @@ static class SetPropertyHelpers
 		else
 			writer.WriteLine("null,");
 
-		AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context: null, compilation);
+		if (handlers.Count == 0)
+		{
+			writer.WriteLine($"null));");
+		}
+		else
+		{
+			writer.WriteLine($"new global::System.Tuple<global::System.Func<{sourceTypeName}, object>, string>[] {{");
+			writer.Indent++;
+			for (int i = 0; i < handlers.Count; i++)
+			{
+				var handler = handlers[i];
+				var comma = i < handlers.Count - 1 ? "," : "";
+				writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
+			}
+			writer.Indent--;
+			writer.WriteLine($"}}));");
+		}
 		writer.Indent -= 2;
 
 		if (hasCaptures)
@@ -1279,7 +1109,7 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
@@ -1306,12 +1136,12 @@ static class SetPropertyHelpers
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = analysis.TransformedExpression;
-			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
+			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			WriteExpressionGetter(writer, getterExpression, expressionType);
+			writer.WriteLine($"__source => ({getterExpression}, true),");
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
-			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
+			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
 			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
 				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
@@ -1337,7 +1167,25 @@ static class SetPropertyHelpers
 				}
 			}
 
-			AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation);
+			// Generate handlers array
+			if (handlers.Count == 0)
+			{
+				writer.WriteLine($"null));");
+			}
+			else
+			{
+				writer.WriteLine($"new global::System.Tuple<global::System.Func<{sourceTypeName}, object>, string>[] {{");
+				writer.Indent++;
+				for (int i = 0; i < handlers.Count; i++)
+				{
+					var handler = handlers[i];
+					var comma = i < handlers.Count - 1 ? "," : "";
+					// Lambda parameter is always __source, body is the parent expression
+					writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
+				}
+				writer.Indent--;
+				writer.WriteLine($"}}));");
+			}
 			writer.Indent -= 2;
 		}
 
@@ -1347,141 +1195,6 @@ static class SetPropertyHelpers
 			writer.WriteLine("}");
 		}
 	}
-
-	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, ITypeSymbol? type)
-	{
-		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
-		if (type is { IsValueType: true } && !IsNullableValueType(type)
-			&& (expression.Contains("?.") || expression.Contains("?[")))
-			writer.WriteLine($"__source => ({expression}) is {{ }} __result ? (__result, true) : (default, false),");
-		else
-			writer.WriteLine($"__source => ({expression}, true),");
-	}
-
-	/// <summary>
-	/// Writes the arguments of an expression binding that describe the observed properties, and closes the binding.
-	/// The subscriber reads the same objects, in the same order, as the handlers of the legacy constructor did, with
-	/// null-conditional access after reference types, so that a null object or a member that throws in one member chain of
-	/// the expression doesn't stop the binding from observing the other chains. Objects whose type can't notify property
-	/// changes aren't observed.
-	/// </summary>
-	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation)
-	{
-		var statements = GetExpressionListeners(handlers, dataType, context, compilation);
-		writer.WriteLine($"{handlers.Count},");
-		if (statements.Count == 0)
-		{
-			writer.WriteLine("null));");
-			return;
-		}
-
-		writer.WriteLine($"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) =>");
-		writer.WriteLine("{");
-		writer.Indent++;
-		if (!dataType.IsValueType || IsNullableValueType(dataType))
-			writer.WriteLine("if (__source is null) return;");
-		foreach (var statement in statements)
-			writer.WriteLine(statement);
-		writer.Indent--;
-		writer.WriteLine("}));");
-	}
-
-	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)
-	{
-		const string source = "__source";
-		var statements = new List<string>();
-		var parts = 0;
-		foreach (var handler in handlers)
-		{
-			var notificationName = handler.PropertyName;
-			if (handler.IndexerAccess != null
-				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner))
-			{
-				var indexer = GetExpressionIndexer(indexerOwner!, handler.IndexerAccess, context, compilation);
-				if (indexer != null)
-					notificationName = indexer.MetadataName + notificationName.Substring("Item".Length);
-			}
-			var propertyNameLiteral = SymbolDisplay.FormatLiteral(notificationName, quote: true);
-			if (handler.ParentExpression == source)
-			{
-				if (dataType.MayNotifyPropertyChanged())
-					statements.Add($"__listeners.Listen({source}, {propertyNameLiteral});");
-				continue;
-			}
-
-			// An owner whose type can't be resolved, such as a member of a dynamic object, is read as the handler of the
-			// legacy constructor read it, and observed.
-			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType))
-			{
-				expression = handler.ParentExpression;
-				ownerType = null;
-			}
-
-			if (ownerType?.MayNotifyPropertyChanged() ?? true)
-			{
-				// A member that throws doesn't stop the binding from observing the other member chains of the expression.
-				// The local is an object, so that a dynamic member doesn't make the call on the ref struct dynamic.
-				var part = $"__part{++parts}";
-				statements.Add($"object? {part};");
-				statements.Add($"try {{ {part} = {expression}; }} catch (global::System.Exception) {{ {part} = null; }}");
-				statements.Add($"__listeners.Listen({part}, {propertyNameLiteral});");
-			}
-			else
-			{
-				statements.Add($"try {{ _ = {expression}; }} catch (global::System.Exception) {{ }}");
-			}
-		}
-
-		return statements;
-	}
-
-	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,
-	// which throws when there's no value.
-	internal static bool TryGetOwnerExpression(string parentExpression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string expression, out ITypeSymbol? ownerType, string source = "__source")
-	{
-		expression = source;
-		ownerType = dataType;
-		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))
-			return false;
-
-		var liftNext = false;
-		var syntax = SyntaxFactory.ParseExpression(parentExpression.Substring(source.Length + 1));
-		var chain = ExpressionAnalyzer.BuildPropertyChain(syntax, preserveConditionalAccess: true);
-		if (chain.Count == 0)
-			return false;
-
-		foreach (var part in chain)
-		{
-			var isConditional = part.StartsWith("?", StringComparison.Ordinal);
-			var segment = isConditional ? part.Substring(1) : part;
-			var isIndex = segment.StartsWith("[", StringComparison.Ordinal);
-			if (!TryResolveChainMember(isConditional ? UnwrapNullableValueType(ownerType) : ownerType,
-				segment, context, compilation, out var memberType, out _, out _))
-				return false;
-
-			if (!isConditional && segment == "Value" && IsNullableValueType(ownerType))
-			{
-				liftNext = true;
-			}
-			else
-			{
-				var conditional = isConditional || liftNext || (expression != source && ownerType.IsReferenceType);
-				expression += isIndex ? (conditional ? "?" : "") + segment : (conditional ? "?." : ".") + segment;
-				liftNext = false;
-			}
-
-			ownerType = memberType;
-		}
-
-		return true;
-	}
-
-	static bool IsNullableValueType(ITypeSymbol type)
-		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
-
-	static ITypeSymbol UnwrapNullableValueType(ITypeSymbol type)
-		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-			? nullable.TypeArguments[0] : type;
 
 	/// <summary>
 	/// Resolves the result type of a C# expression by walking the property chain on the dataType.
@@ -1507,7 +1220,7 @@ static class SetPropertyHelpers
 		return currentType;
 	}
 
-	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts, bool preserveConditionalAccess = false)
+	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts)
 	{
 		parts = Array.Empty<string>();
 		if (string.IsNullOrWhiteSpace(expression))
@@ -1531,14 +1244,8 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(expr))
 			return false;
 
-		var syntax = SyntaxFactory.ParseExpression(expr);
-		syntax = syntax.ReplaceNodes(syntax.DescendantNodesAndSelf().OfType<PostfixUnaryExpressionSyntax>()
-			.Where(static node => node.IsKind(SyntaxKind.SuppressNullableWarningExpression)),
-			static (_, rewritten) => rewritten.Operand);
-		if (!ExpressionAnalyzer.IsSettableExpression(syntax))
-			return false;
-		parts = ExpressionAnalyzer.BuildPropertyChain(syntax, preserveConditionalAccess).ToArray();
-		return parts.Length > 0;
+		parts = expr.Replace("?.", ".").Split('.');
+		return true;
 	}
 
 	static bool TryResolveChainMember(
@@ -1553,28 +1260,6 @@ static class SetPropertyHelpers
 		memberType = null!;
 		isWritable = false;
 		isField = false;
-
-		if (memberName.StartsWith("[", StringComparison.Ordinal))
-		{
-			var index = (ElementAccessExpressionSyntax)SyntaxFactory.ParseExpression("value" + memberName);
-			var argument = index.ArgumentList.Arguments[0].Expression;
-			var argumentType = argument is LiteralExpressionSyntax { Token.Value: string }
-				? SpecialType.System_String : SpecialType.System_Int32;
-			if (currentType is IArrayTypeSymbol array && argumentType == SpecialType.System_Int32 && array.Rank == 1)
-			{
-				memberType = array.ElementType;
-				isWritable = true;
-				isField = true;
-				return true;
-			}
-
-			var indexer = GetExpressionIndexer(currentType, memberName, context, compilation);
-			if (indexer == null)
-				return false;
-			memberType = indexer.Type;
-			isWritable = indexer.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
-			return true;
-		}
 
 		// If it contains parens, operators, or special chars, it's not a simple property chain
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
@@ -1608,25 +1293,6 @@ static class SetPropertyHelpers
 		}
 
 		return false;
-	}
-
-	static IPropertySymbol? GetExpressionIndexer(ITypeSymbol type, string access, SourceGenContext? context, Compilation? compilation)
-	{
-		compilation ??= context?.Compilation;
-		if (compilation is not CSharpCompilation || type.TypeKind is TypeKind.Dynamic or TypeKind.Error)
-			return null;
-
-		var declaration = context?.RootType?.DeclaringSyntaxReferences.FirstOrDefault(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree));
-		var tree = declaration?.SyntaxTree ?? compilation.SyntaxTrees.FirstOrDefault();
-		if (tree is null)
-			return null;
-
-		// Bind on the receiver's static type, so C# handles accessibility and overload resolution.
-		var position = declaration?.GetSyntax() is TypeDeclarationSyntax { OpenBraceToken.IsMissing: false } root
-			? root.OpenBraceToken.Span.End : 0;
-		var expression = SyntaxFactory.ParseExpression($"default({type.ToFQDisplayString()}){access}");
-		var symbol = compilation.GetSemanticModel(tree).GetSpeculativeSymbolInfo(position, expression, SpeculativeBindingOption.BindAsExpression).Symbol;
-		return symbol as IPropertySymbol;
 	}
 
 	/// <summary>
@@ -1684,7 +1350,7 @@ static class SetPropertyHelpers
 		/// For StructCopyWriteback: the chain of property names from root to terminal.
 		/// Each bool indicates whether that property is a value-type intermediate requiring writeback.
 		/// </summary>
-		public (string Name, bool IsStructIntermediate, bool IsConditional)[]? Chain { get; init; }
+		public (string Name, bool IsStructIntermediate)[]? Chain { get; init; }
 	}
 
 	/// <summary>
@@ -1696,20 +1362,19 @@ static class SetPropertyHelpers
 	{
 		var notWritable = new ExpressionWriteInfo { Kind = ExpressionWriteKind.NotWritable };
 
-		if (!TryGetMemberChainParts(expression, dataType, context, compilation, out var parts, preserveConditionalAccess: true))
+		if (!TryGetMemberChainParts(expression, dataType, context, compilation, out var parts))
 			return notWritable;
 
 		// Walk the dot-separated property chain (also handle ?. null-conditional access)
 		var currentType = dataType;
-		var chain = new (string Name, bool IsStructIntermediate, bool IsConditional)[parts.Length];
+		var chain = new (string Name, bool IsStructIntermediate)[parts.Length];
 		bool hasStructIntermediate = false;
 		bool hasUnsettableStructIntermediate = false;
 		bool terminalWritable = false;
 
 		for (int i = 0; i < parts.Length; i++)
 		{
-			var isConditional = parts[i].StartsWith("?", StringComparison.Ordinal);
-			var memberName = parts[i].TrimStart('?').Trim().TrimEnd('!');
+			var memberName = parts[i].Trim().TrimEnd('!');
 			if (!TryResolveChainMember(currentType, memberName, context, compilation, out var memberType, out var isWritable, out var isField))
 				return notWritable;
 
@@ -1719,13 +1384,13 @@ static class SetPropertyHelpers
 			{
 				if (!isWritable)
 					return notWritable;
-				chain[i] = (MemberAccessor(memberName), false, isConditional); // Fields don't need writeback
+				chain[i] = (memberName, false); // Fields don't need writeback
 				terminalWritable = true;
 			}
 			else
 			{
 				bool isStructIntermediate = i < parts.Length - 1 && currentType.IsValueType;
-				chain[i] = (MemberAccessor(memberName), isStructIntermediate, isConditional);
+				chain[i] = (memberName, isStructIntermediate);
 
 				if (isStructIntermediate && !isWritable)
 					hasUnsettableStructIntermediate = true;
@@ -1754,7 +1419,7 @@ static class SetPropertyHelpers
 	/// For example, {Margin.Top} generates:
 	/// <c>(__source, __value) =&gt; { var __t0 = __source.Margin; __t0.Top = __value; __source.Margin = __t0; },</c>
 	/// </summary>
-	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate, bool IsConditional)[] chain)
+	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate)[] chain)
 	{
 		writer.Write("(__source, __value) => { ");
 
@@ -1765,43 +1430,32 @@ static class SetPropertyHelpers
 		// Process non-terminal parts
 		for (int i = 0; i < chain.Length - 1; i++)
 		{
-			var (name, isStruct, isConditional) = chain[i];
-			if (isConditional)
-			{
-				var owner = $"__owner{i}";
-				writer.Write($"if ({currentAccessor} is not {{ }} {owner}) return; ");
-				currentAccessor = owner;
-			}
+			var (name, isStruct) = chain[i];
 			if (isStruct)
 			{
 				var tempVar = $"__t{tempIndex++}";
-				writer.Write($"var {tempVar} = {currentAccessor}{name}; ");
+				writer.Write($"var {tempVar} = {currentAccessor}.{name}; ");
 				structStack.Add((tempVar, currentAccessor, name));
 				currentAccessor = tempVar;
 			}
 			else
 			{
-				currentAccessor = $"{currentAccessor}{name}";
+				currentAccessor = $"{currentAccessor}.{name}";
 			}
 		}
 
 		// Terminal assignment
-		var terminal = chain[chain.Length - 1];
-		if (terminal.IsConditional)
-			writer.Write($"if ({currentAccessor} is not {{ }} __owner) return; ");
-		writer.Write($"{(terminal.IsConditional ? "__owner" : currentAccessor)}{terminal.Name} = __value; ");
+		writer.Write($"{currentAccessor}.{chain[chain.Length - 1].Name} = __value; ");
 
 		// Write back struct copies in reverse order
 		for (int i = structStack.Count - 1; i >= 0; i--)
 		{
 			var (tempVar, parent, propName) = structStack[i];
-			writer.Write($"{parent}{propName} = {tempVar}; ");
+			writer.Write($"{parent}.{propName} = {tempVar}; ");
 		}
 
 		writer.WriteLine("},");
 	}
-
-	static string MemberAccessor(string name) => name.StartsWith("[", StringComparison.Ordinal) ? name : "." + name;
 
 	sealed class ExtensionPropertyAccessors
 	{

@@ -4,8 +4,13 @@ using Microsoft.Maui.Layouts;
 namespace Microsoft.Maui.Controls
 {
 	[ContentProperty(nameof(Children))]
-	public class VerticalStackLayout : StackBase
+	public class VerticalStackLayout : StackBase, IStackLayoutOrientation
 	{
+		bool? IStackLayoutOrientation.IsHorizontal =>
+			_layoutManager is VerticalStackLayoutManager manager &&
+			manager.GetType() == typeof(VerticalStackLayoutManager) &&
+			ReferenceEquals(manager.Stack, this) ? false : null;
+
 		protected override ILayoutManager CreateLayoutManager() => new VerticalStackLayoutManager(this);
 
 		protected override LayoutConstraint ComputeConstraintForView(View view)

@@ -35,7 +35,6 @@ public class ToolbarItem : MenuItem
 	/// </summary>
 	public ToolbarItem()
 	{
-		InstallToolbarItemSupport();
 	}
 
 	/// <summary>
@@ -54,20 +53,11 @@ public class ToolbarItem : MenuItem
 			throw new ArgumentNullException(nameof(activated));
 		}
 
-		InstallToolbarItemSupport();
 		Text = name;
 		IconImageSource = icon;
 		Clicked += (s, e) => activated();
 		Order = order;
 		Priority = priority;
-	}
-
-	static void InstallToolbarItemSupport()
-	{
-		ToolbarTracker.ItemsCollector ??= static tracker => tracker.CollectToolbarItems();
-#if ANDROID
-		Platform.ToolbarExtensions.MenuItemsUpdater ??= Platform.ToolbarExtensions.UpdateMenuItemsCore;
-#endif
 	}
 
 	/// <summary>
