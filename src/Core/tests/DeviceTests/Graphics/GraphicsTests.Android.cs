@@ -340,6 +340,32 @@ public partial class GraphicsTests : TestBase
 			}
 		});
 
+	[Fact]
+	public Task RegisteredCanvasFontClampsAndroidWeight() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+				return;
+
+			const string name = "weighted-dokdo";
+			var previous = FontExtensions.TypefaceResolver;
+			try
+			{
+				var registrar = new FontRegistrar(new EmbeddedFontLoader());
+				registrar.Register("dokdo_regular.ttf", name);
+				GraphicsFontResolver.Install(registrar, new FontManager(registrar));
+				var maxWeight = new Microsoft.Maui.Graphics.Font(name, weight: 1000).ToTypeface();
+				var overMaxWeight = new Microsoft.Maui.Graphics.Font(name, weight: 1001).ToTypeface();
+
+				Assert.Equal(1000, overMaxWeight.Weight);
+				Assert.Equal(maxWeight, overMaxWeight);
+			}
+			finally
+			{
+				FontExtensions.TypefaceResolver = previous;
+			}
+		});
+
 	static float Measure(IFont font)
 	{
 		using var paint = new global::Android.Graphics.Paint { TextSize = 40 };

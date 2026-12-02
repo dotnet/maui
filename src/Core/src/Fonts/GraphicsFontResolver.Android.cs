@@ -25,7 +25,7 @@ namespace Microsoft.Maui
 
 		internal static Font ToFont(GraphicsIFont font)
 		{
-			var weight = font.Weight > 0 ? (FontWeight)font.Weight : FontWeight.Regular;
+			var weight = font.Weight > 0 ? (FontWeight)Math.Min(font.Weight, 1000) : FontWeight.Regular;
 
 			var slant = font.StyleType switch
 			{
