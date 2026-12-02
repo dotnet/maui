@@ -680,25 +680,16 @@ namespace Microsoft.Maui.Controls
 				return firstExistCustomTrigger.VisualState;
 			}
 
-			// First trigger with the largest value, as OrderByDescending(...).FirstOrDefault() would return.
-			AdaptiveTrigger latestMinWindowWidthAdaptiveTrigger = null;
-			foreach (var conflict in conflicts)
-			{
-				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowWidth != -1d &&
-					(latestMinWindowWidthAdaptiveTrigger is null || trigger.MinWindowWidth > latestMinWindowWidthAdaptiveTrigger.MinWindowWidth))
-					latestMinWindowWidthAdaptiveTrigger = trigger;
-			}
+			var adaptiveTriggers = conflicts.Where(c => c is AdaptiveTrigger);
+
+			var minWindowWidthAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowWidth != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowWidth);
+			var latestMinWindowWidthAdaptiveTrigger = minWindowWidthAdaptiveTriggers.FirstOrDefault();
 
 			if (latestMinWindowWidthAdaptiveTrigger != null)
 				return latestMinWindowWidthAdaptiveTrigger.VisualState;
 
-			AdaptiveTrigger latestMinWindowHeightAdaptiveTrigger = null;
-			foreach (var conflict in conflicts)
-			{
-				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowHeight != -1d &&
-					(latestMinWindowHeightAdaptiveTrigger is null || trigger.MinWindowHeight > latestMinWindowHeightAdaptiveTrigger.MinWindowHeight))
-					latestMinWindowHeightAdaptiveTrigger = trigger;
-			}
+			var minWindowHeightAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowHeight != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowHeight);
+			var latestMinWindowHeightAdaptiveTrigger = minWindowHeightAdaptiveTriggers.FirstOrDefault();
 
 			if (latestMinWindowHeightAdaptiveTrigger != null)
 				return latestMinWindowHeightAdaptiveTrigger.VisualState;

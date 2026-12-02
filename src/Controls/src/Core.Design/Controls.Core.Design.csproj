@@ -1,6 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
 		<TargetFrameworks>net472</TargetFrameworks>
 		<AssemblyName>Microsoft.Maui.Controls.DesignTools</AssemblyName>
 		<EnableDefaultCompileItems>False</EnableDefaultCompileItems>

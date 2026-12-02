@@ -1,29 +1,11 @@
 ﻿using System;
+using System.Linq;
 
 namespace Microsoft.Maui.Handlers
 {
 	internal static class LayoutExtensions
 	{
-		// Stable insertion sort instead of LINQ OrderBy, which keeps the ordered-iterator machinery alive.
-		public static IView[] OrderByZIndex(this ILayout layout)
-		{
-			var count = layout.Count;
-			var views = new IView[count];
-			for (int i = 0; i < count; i++)
-			{
-				var view = layout[i];
-				var zIndex = view.ZIndex;
-				var j = i - 1;
-				while (j >= 0 && views[j].ZIndex > zIndex)
-				{
-					views[j + 1] = views[j];
-					j--;
-				}
-				views[j + 1] = view;
-			}
-
-			return views;
-		}
+		public static IOrderedEnumerable<IView> OrderByZIndex(this ILayout layout) => layout.OrderBy(v => v.ZIndex);
 
 		public static int GetLayoutHandlerIndex(this ILayout layout, IView view)
 		{
