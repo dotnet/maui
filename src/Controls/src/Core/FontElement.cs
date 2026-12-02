@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls
 		/// The backing store for the <see cref="IFontElement.FontFamily" /> bindable property.
 		/// </summary>
 		public static readonly BindableProperty FontFamilyProperty =
-			BindableProperty.Create("FontFamily", typeof(string), typeof(IFontElement), default(string),
+			BindableProperty<string>.CreateCompatible("FontFamily", typeof(IFontElement), default(string),
 									propertyChanged: OnFontFamilyChanged);
 
 		/// <summary>

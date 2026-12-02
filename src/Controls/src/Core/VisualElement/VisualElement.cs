@@ -33,15 +33,14 @@ namespace Microsoft.Maui.Controls
 		bool _inputTransparentExplicit = (bool)InputTransparentProperty.DefaultValue;
 
 		/// <summary>Bindable property for <see cref="InputTransparent"/>.</summary>
-		public static readonly BindableProperty InputTransparentProperty = BindableProperty.Create(
-			nameof(InputTransparent), typeof(bool), typeof(VisualElement), BooleanBoxes.FalseBox,
+		public static readonly BindableProperty InputTransparentProperty = BindableProperty<bool>.CreateCompatible(
+			nameof(InputTransparent), typeof(VisualElement), false,
 			propertyChanged: OnInputTransparentPropertyChanged, coerceValue: CoerceInputTransparentProperty);
 
 		bool _isEnabledExplicit = (bool)IsEnabledProperty.DefaultValue;
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),
-			typeof(VisualElement), BooleanBoxes.TrueBox, propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(VisualElement), true, propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
 		static readonly BindablePropertyKey XPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double));
 
@@ -95,10 +94,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="ScaleY"/>.</summary>
 		public static readonly BindableProperty ScaleYProperty = BindableProperty<double>.CreateCompatible(nameof(ScaleY), typeof(VisualElement), 1d);
 
-		internal static readonly BindableProperty TransformProperty = BindableProperty.Create("Transform", typeof(string), typeof(VisualElement), null, propertyChanged: OnTransformChanged);
+		internal static readonly BindableProperty TransformProperty = BindableProperty<string>.CreateCompatible("Transform", typeof(VisualElement), null, propertyChanged: OnTransformChanged);
 
 		/// <summary>Bindable property for <see cref="Clip"/>.</summary>
-		public static readonly BindableProperty ClipProperty = BindableProperty.Create(nameof(Clip), typeof(Geometry), typeof(VisualElement), null,
+		public static readonly BindableProperty ClipProperty = BindableProperty<Geometry>.CreateCompatible(nameof(Clip), typeof(VisualElement), null,
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue != null)
@@ -172,7 +171,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Visual"/>.</summary>
 		public static readonly BindableProperty VisualProperty =
-			BindableProperty.Create(nameof(Visual), typeof(IVisual), typeof(VisualElement), VisualMarker.MatchParent,
+			BindableProperty<IVisual>.CreateCompatible(nameof(Visual), typeof(VisualElement), VisualMarker.MatchParent,
 									validateValue: (b, v) => v != null, propertyChanged: OnVisualChanged);
 
 		static IVisual _defaultVisual = VisualMarker.Default;
@@ -184,8 +183,8 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(VisualTypeConverter))]
 		public IVisual Visual
 		{
-			get { return (IVisual)GetValue(VisualProperty); }
-			set { SetValue(VisualProperty, value); }
+			get { return GetValue((BindableProperty<IVisual>)VisualProperty); }
+			set { SetValue((BindableProperty<IVisual>)VisualProperty, value); }
 		}
 
 		internal static void SetDefaultVisual(IVisual visual) => _defaultVisual = visual;
@@ -297,8 +296,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal static readonly BindableProperty TransformOriginProperty =
-			BindableProperty.Create("TransformOrigin", typeof(Point), typeof(VisualElement), new Point(.5d, .5d),
-									propertyChanged: (b, o, n) => { (((VisualElement)b).AnchorX, ((VisualElement)b).AnchorY) = (Point)n; });
+			BindableProperty<Point>.CreateCompatible("TransformOrigin", typeof(VisualElement), new Point(.5d, .5d),
+									propertyChanged: (b, o, n) => { (((VisualElement)b).AnchorX, ((VisualElement)b).AnchorY) = n; });
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
 		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(VisualElement), true,
@@ -311,10 +310,10 @@ namespace Microsoft.Maui.Controls
 			coerceValue: static (bindable, value) => value.Clamp(0, 1));
 
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
-		public static readonly BindableProperty BackgroundColorProperty = BindableProperty.Create(nameof(BackgroundColor), typeof(Color), typeof(VisualElement), null);
+		public static readonly BindableProperty BackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(VisualElement), null);
 
 		/// <summary>Bindable property for <see cref="Background"/>.</summary>
-		public static readonly BindableProperty BackgroundProperty = BindableProperty.Create(nameof(Background), typeof(Brush), typeof(VisualElement), Brush.Default,
+		public static readonly BindableProperty BackgroundProperty = BindableProperty<Brush>.CreateCompatible(nameof(Background), typeof(VisualElement), Brush.Default,
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue == null)
@@ -423,7 +422,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal static readonly BindablePropertyKey BehaviorsPropertyKey = BindableProperty.CreateReadOnly(nameof(Behaviors), typeof(IList<Behavior>), typeof(VisualElement), default(IList<Behavior>),
+		internal static readonly BindablePropertyKey BehaviorsPropertyKey = BindableProperty<IList<Behavior>>.CreateReadOnlyCompatible(nameof(Behaviors), typeof(VisualElement), default(IList<Behavior>),
 			defaultValueCreator: bindable =>
 			{
 				var collection = new AttachedCollection<Behavior>();
@@ -434,7 +433,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Behaviors"/>.</summary>
 		public static readonly BindableProperty BehaviorsProperty = BehaviorsPropertyKey.BindableProperty;
 
-		internal static readonly BindablePropertyKey TriggersPropertyKey = BindableProperty.CreateReadOnly(nameof(Triggers), typeof(IList<TriggerBase>), typeof(VisualElement), default(IList<TriggerBase>),
+		internal static readonly BindablePropertyKey TriggersPropertyKey = BindableProperty<IList<TriggerBase>>.CreateReadOnlyCompatible(nameof(Triggers), typeof(VisualElement), default(IList<TriggerBase>),
 			defaultValueCreator: bindable =>
 			{
 				var collection = new AttachedCollection<TriggerBase>();
@@ -467,14 +466,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IsFocused"/>.</summary>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public static readonly BindablePropertyKey IsFocusedPropertyKey = BindableProperty.CreateReadOnly(nameof(IsFocused),
-			typeof(bool), typeof(VisualElement), default(bool), propertyChanged: OnIsFocusedPropertyChanged);
+		public static readonly BindablePropertyKey IsFocusedPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsFocused),
+			typeof(VisualElement), default(bool), propertyChanged: OnIsFocusedPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IsFocused"/>.</summary>
 		public static readonly BindableProperty IsFocusedProperty = IsFocusedPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="FlowDirection"/>.</summary>
-		public static readonly BindableProperty FlowDirectionProperty = BindableProperty.Create(nameof(FlowDirection), typeof(FlowDirection), typeof(VisualElement), FlowDirection.MatchParent, propertyChanging: FlowDirectionChanging, propertyChanged: FlowDirectionChanged);
+		public static readonly BindableProperty FlowDirectionProperty = BindableProperty<FlowDirection>.CreateCompatible(nameof(FlowDirection), typeof(VisualElement), FlowDirection.MatchParent, propertyChanging: FlowDirectionChanging, propertyChanged: FlowDirectionChanged);
 
 		IFlowDirectionController FlowController => this;
 
@@ -484,8 +483,8 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(FlowDirectionConverter))]
 		public FlowDirection FlowDirection
 		{
-			get { return (FlowDirection)GetValue(FlowDirectionProperty); }
-			set { SetValue(FlowDirectionProperty, value); }
+			get { return GetValue((BindableProperty<FlowDirection>)FlowDirectionProperty); }
+			set { SetValue((BindableProperty<FlowDirection>)FlowDirectionProperty, value); }
 		}
 
 		EffectiveFlowDirection _effectiveFlowDirection = default(EffectiveFlowDirection);
@@ -511,8 +510,8 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		EffectiveFlowDirection IVisualElementController.EffectiveFlowDirection => FlowController.EffectiveFlowDirection;
 
-		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty.CreateReadOnly(
-			nameof(Window), typeof(Window), typeof(VisualElement), null, propertyChanged: OnWindowChanged);
+		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty<Window>.CreateReadOnlyCompatible(
+			nameof(Window), typeof(VisualElement), null, propertyChanged: OnWindowChanged);
 
 		/// <summary>Bindable property for <see cref="Window"/>.</summary>
 		public static readonly BindableProperty WindowProperty = WindowPropertyKey.BindableProperty;
@@ -520,13 +519,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the <see cref="Window"/> that is associated with an element. This is a read-only bindable property.
 		/// </summary>
-		public Window Window => (Window)GetValue(WindowProperty);
+		public Window Window => GetValue((BindableProperty<Window>)WindowProperty);
 
 		/// <inheritdoc/>
 		Window IWindowController.Window
 		{
-			get => (Window)GetValue(WindowProperty);
-			set => SetValue(WindowPropertyKey, value);
+			get => GetValue((BindableProperty<Window>)WindowProperty);
+			set => SetValueTyped<Window>(WindowPropertyKey, value);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -586,8 +585,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For background gradients and such, use <see cref="Background"/>.</remarks>
 		public Color BackgroundColor
 		{
-			get { return (Color)GetValue(BackgroundColorProperty); }
-			set { SetValue(BackgroundColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)BackgroundColorProperty); }
+			set { SetValue((BindableProperty<Color>)BackgroundColorProperty, value); }
 		}
 
 		/// <summary>
@@ -596,8 +595,8 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(BrushTypeConverter))]
 		public Brush Background
 		{
-			get { return (Brush)GetValue(BackgroundProperty); }
-			set { SetValue(BackgroundProperty, value); }
+			get { return GetValue((BindableProperty<Brush>)BackgroundProperty); }
+			set { SetValue((BindableProperty<Brush>)BackgroundProperty, value); }
 		}
 
 		/// <summary>
@@ -605,7 +604,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public IList<Behavior> Behaviors
 		{
-			get { return (IList<Behavior>)GetValue(BehaviorsProperty); }
+			get { return GetValue((BindableProperty<IList<Behavior>>)BehaviorsProperty); }
 		}
 
 		/// <summary>
@@ -669,8 +668,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool InputTransparent
 		{
-			get { return (bool)GetValue(InputTransparentProperty); }
-			set { SetValue(InputTransparentProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)InputTransparentProperty); }
+			set { SetValue((BindableProperty<bool>)InputTransparentProperty, value); }
 		}
 
 		/// <summary>
@@ -682,8 +681,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		/// <summary>
@@ -746,7 +745,7 @@ namespace Microsoft.Maui.Controls
 		/// Gets a value indicating whether this element is focused currently. This is a bindable property.
 		/// </summary>
 		/// <remarks>Applications may have multiple focuses depending on the implementation of the underlying platform. Menus and modals in particular may leave multiple items with focus.</remarks>
-		public bool IsFocused => (bool)GetValue(IsFocusedProperty);
+		public bool IsFocused => GetValue((BindableProperty<bool>)IsFocusedProperty);
 
 		/// <summary>
 		/// Gets or sets a value that determines whether this element will be visible on screen and take up space in layouts. This is a bindable property.
@@ -961,7 +960,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the list of <see cref="TriggerBase"/> objects associated to this element. This is a read-only bindable property.
 		/// </summary>
-		public IList<TriggerBase> Triggers => (IList<TriggerBase>)GetValue(TriggersProperty);
+		public IList<TriggerBase> Triggers => GetValue((BindableProperty<IList<TriggerBase>>)TriggersProperty);
 
 		/// <summary>
 		/// Gets the current width of this element in device-independent units. This is a read-only bindable property.
@@ -1047,8 +1046,8 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Clip
 		{
-			get { return (Geometry)GetValue(ClipProperty); }
-			set { SetValue(ClipProperty, value); }
+			get { return GetValue((BindableProperty<Geometry>)ClipProperty); }
+			set { SetValue((BindableProperty<Geometry>)ClipProperty, value); }
 		}
 
 		/// <summary>
@@ -1882,14 +1881,14 @@ namespace Microsoft.Maui.Controls
 			(self as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.VisualProperty.PropertyName);
 		}
 
-		static void FlowDirectionChanging(BindableObject bindable, object oldValue, object newValue)
+		static void FlowDirectionChanging(BindableObject bindable, FlowDirection oldValue, FlowDirection newValue)
 		{
 			var self = bindable as IFlowDirectionController;
 
 			if (self.EffectiveFlowDirection.IsExplicit() && oldValue == newValue)
 				return;
 
-			var newFlowDirection = ((FlowDirection)newValue).ToEffectiveFlowDirection(isExplicit: true);
+			var newFlowDirection = newValue.ToEffectiveFlowDirection(isExplicit: true);
 
 			if (self is VisualElement ve)
 				ve.SetEffectiveFlowDirection(newFlowDirection, false);
@@ -1897,23 +1896,23 @@ namespace Microsoft.Maui.Controls
 				self.EffectiveFlowDirection = newFlowDirection;
 		}
 
-		static void FlowDirectionChanged(BindableObject bindable, object oldValue, object newValue)
+		static void FlowDirectionChanged(BindableObject bindable, FlowDirection oldValue, FlowDirection newValue)
 		{
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.FlowDirectionProperty.PropertyName);
 		}
 
-		static object CoerceIsEnabledProperty(BindableObject bindable, object value)
+		static bool CoerceIsEnabledProperty(BindableObject bindable, bool value)
 		{
 			if (bindable is VisualElement visualElement)
 			{
-				visualElement._isEnabledExplicit = (bool)value;
-				return BooleanBoxes.Box(visualElement.IsEnabledCore);
+				visualElement._isEnabledExplicit = value;
+				return visualElement.IsEnabledCore;
 			}
 
-			return BooleanBoxes.FalseBox;
+			return false;
 		}
 
-		static void OnIsEnabledPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsEnabledPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			var element = (VisualElement)bindable;
 
@@ -1925,23 +1924,23 @@ namespace Microsoft.Maui.Controls
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.IsEnabledProperty.PropertyName);
 		}
 
-		static object CoerceInputTransparentProperty(BindableObject bindable, object value)
+		static bool CoerceInputTransparentProperty(BindableObject bindable, bool value)
 		{
 			if (bindable is VisualElement visualElement)
 			{
-				visualElement._inputTransparentExplicit = (bool)value;
-				return BooleanBoxes.Box(visualElement.InputTransparentCore);
+				visualElement._inputTransparentExplicit = value;
+				return visualElement.InputTransparentCore;
 			}
 
-			return BooleanBoxes.FalseBox;
+			return false;
 		}
 
-		static void OnInputTransparentPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnInputTransparentPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.InputTransparentProperty.PropertyName);
 		}
 
-		static void OnIsFocusedPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnIsFocusedPropertyChanged(BindableObject bindable, bool oldvalue, bool newvalue)
 		{
 			var element = (VisualElement)bindable;
 
@@ -1950,7 +1949,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var isFocused = (bool)newvalue;
+			var isFocused = newvalue;
 			if (isFocused)
 			{
 				element.OnFocused();
@@ -2126,7 +2125,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Shadow"/>.</summary>
 		public static readonly BindableProperty ShadowProperty =
- 			BindableProperty.Create(nameof(Shadow), typeof(Shadow), typeof(VisualElement), defaultValue: null,
+ 			BindableProperty<Shadow?>.CreateCompatible(nameof(Shadow), typeof(VisualElement), defaultValue: null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null)
@@ -2144,16 +2143,16 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(ShadowTypeConverter))]
 		public Shadow Shadow
 		{
-			get { return (Shadow)GetValue(ShadowProperty); }
-			set { SetValue(ShadowProperty, value); }
+			get { return GetValue((BindableProperty<Shadow>)ShadowProperty); }
+			set { SetValue((BindableProperty<Shadow?>)ShadowProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="ZIndex"/>.</summary>
 		public static readonly BindableProperty ZIndexProperty =
-			BindableProperty.Create(nameof(ZIndex), typeof(int), typeof(VisualElement), default(int),
+			BindableProperty<int>.CreateCompatible(nameof(ZIndex), typeof(VisualElement), default(int),
 				propertyChanged: ZIndexPropertyChanged);
 
-		static void ZIndexPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void ZIndexPropertyChanged(BindableObject bindable, int oldValue, int newValue)
 		{
 			if (bindable is IView view)
 			{
@@ -2167,8 +2166,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>An element with a higher <see cref="ZIndex"/> value will be shown on top of an element with a lower <see cref="ZIndex"/> value.</remarks>
 		public int ZIndex
 		{
-			get { return (int)GetValue(ZIndexProperty); }
-			set { SetValue(ZIndexProperty, value); }
+			get { return GetValue((BindableProperty<int>)ZIndexProperty); }
+			set { SetValue((BindableProperty<int>)ZIndexProperty, value); }
 		}
 
 		/// <summary>
@@ -2266,7 +2265,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		bool IView.IsFocused
 		{
-			get => (bool)GetValue(IsFocusedProperty);
+			get => GetValue((BindableProperty<bool>)IsFocusedProperty);
 			set => SetValue(IsFocusedPropertyKey, BooleanBoxes.Box(value), SetterSpecificity.FromHandler);
 		}
 

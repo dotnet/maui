@@ -37,47 +37,47 @@ namespace Microsoft.Maui.Controls
 								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.MarginChanged));
 
 		internal static readonly BindableProperty MarginLeftProperty =
-			BindableProperty.Create("MarginLeft", typeof(double), typeof(View), default(double),
+			BindableProperty<double>.CreateCompatible("MarginLeft", typeof(View), default(double),
 									propertyChanged: OnMarginLeftPropertyChanged);
 
-		static void OnMarginLeftPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnMarginLeftPropertyChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
-			margin.Left = (double)newValue;
+			margin.Left = newValue;
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginTopProperty =
-			BindableProperty.Create("MarginTop", typeof(double), typeof(View), default(double),
+			BindableProperty<double>.CreateCompatible("MarginTop", typeof(View), default(double),
 									propertyChanged: OnMarginTopPropertyChanged);
 
-		static void OnMarginTopPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnMarginTopPropertyChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
-			margin.Top = (double)newValue;
+			margin.Top = newValue;
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginRightProperty =
-			BindableProperty.Create("MarginRight", typeof(double), typeof(View), default(double),
+			BindableProperty<double>.CreateCompatible("MarginRight", typeof(View), default(double),
 									propertyChanged: OnMarginRightPropertyChanged);
 
-		static void OnMarginRightPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnMarginRightPropertyChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
-			margin.Right = (double)newValue;
+			margin.Right = newValue;
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginBottomProperty =
-			BindableProperty.Create("MarginBottom", typeof(double), typeof(View), default(double),
+			BindableProperty<double>.CreateCompatible("MarginBottom", typeof(View), default(double),
 									propertyChanged: OnMarginBottomPropertyChanged);
 
 
-		static void OnMarginBottomPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnMarginBottomPropertyChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
-			margin.Bottom = (double)newValue;
+			margin.Bottom = newValue;
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 

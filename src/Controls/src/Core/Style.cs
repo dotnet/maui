@@ -68,11 +68,11 @@ namespace Microsoft.Maui.Controls
 			// Style, refresh when the resource behind BaseResourceKey changes. The property
 			// context can outlive the style, so don't retain the owner from the callback.
 			var owner = new WeakReference<Style>(this);
-			_basedOnResourceProperty = BindableProperty.CreateAttached("BasedOnResource", typeof(Style), typeof(Style), default(Style),
+			_basedOnResourceProperty = BindableProperty<Style>.CreateCompatible("BasedOnResource", typeof(Style), default(Style),
 				propertyChanged: (bindable, oldValue, newValue) =>
 				{
 					if (owner.TryGetTarget(out var style))
-						style.OnBasedOnResourceChanged(bindable, (Style)oldValue, (Style)newValue);
+						style.OnBasedOnResourceChanged(bindable, oldValue, newValue);
 				});
 			_basedOnResourceProperty.AcceptsNullResourceUpdates = true;
 		}
@@ -426,7 +426,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		Style GetBasedOnResource(BindableObject bindable) => (Style)bindable.GetValue(_basedOnResourceProperty);
+		Style GetBasedOnResource(BindableObject bindable) => bindable.GetValue((BindableProperty<Style>)_basedOnResourceProperty);
 
 		void OnBasedOnResourceChanged(BindableObject bindable, Style oldValue, Style newValue)
 		{

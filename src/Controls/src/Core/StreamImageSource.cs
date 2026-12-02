@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Controls
 	public partial class StreamImageSource : ImageSource, IStreamImageSource
 	{
 		/// <summary>Bindable property for <see cref="Stream"/>.</summary>
-		public static readonly BindableProperty StreamProperty = BindableProperty.Create(nameof(Stream), typeof(Func<CancellationToken, Task<Stream>>), typeof(StreamImageSource),
+		public static readonly BindableProperty StreamProperty = BindableProperty<Func<CancellationToken, Task<Stream>>>.CreateCompatible(nameof(Stream), typeof(StreamImageSource),
 			default(Func<CancellationToken, Task<Stream>>));
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
@@ -19,8 +19,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a cancellable async function that returns a stream containing the image data. This is a bindable property.</summary>
 		public virtual Func<CancellationToken, Task<Stream>> Stream
 		{
-			get { return (Func<CancellationToken, Task<Stream>>)GetValue(StreamProperty); }
-			set { SetValue(StreamProperty, value); }
+			get { return GetValue((BindableProperty<Func<CancellationToken, Task<Stream>>>)StreamProperty); }
+			set { SetValue((BindableProperty<Func<CancellationToken, Task<Stream>>>)StreamProperty, value); }
 		}
 
 		protected override void OnPropertyChanged(string propertyName)
