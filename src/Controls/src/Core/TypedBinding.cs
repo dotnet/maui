@@ -191,11 +191,20 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+		void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
 		{
 			Task pending;
 			try
 			{
+				if (ancestryAlreadyUpdated)
+				{
+					_hasDefaultValue = false;
+					_cachedDefaultValue = null;
+					_skipConvert = false;
+					ApplyToResolvedSource(null, targetObject, targetProperty, false, specificity);
+					return;
+				}
+
 				pending = relativeSource.Apply(this, relativeSourceTarget, targetObject, targetProperty, specificity);
 			}
 			catch (Exception ex)
@@ -508,7 +517,11 @@ namespace Microsoft.Maui.Controls.Internals
 				_version++;
 				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
-			else if (Source is not RelativeBindingSource relativeSource || !_ancestryChain.TryExtend(elem, relativeSource))
+			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+			}
+			else
 			{
 				Unapply();
 				Apply(null, target, _targetProperty, false, _specificity);

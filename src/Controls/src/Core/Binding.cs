@@ -192,11 +192,17 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+		internal void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
 		{
 			Task pending;
 			try
 			{
+				if (ancestryAlreadyUpdated)
+				{
+					_expression.Apply(null, targetObject, targetProperty, specificity);
+					return;
+				}
+
 				pending = relativeSource.Apply(_expression, relativeSourceTarget, targetObject, targetProperty, specificity);
 			}
 			catch (Exception ex)

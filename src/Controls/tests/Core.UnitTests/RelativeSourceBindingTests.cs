@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -637,6 +638,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		public void UnmatchedAncestorAttachmentRestoresFallback(bool typed, RelativeBindingSourceMode mode)
+		{
+			var source = new RelativeBindingSource(mode, typeof(StackLayout));
+			var label = new Label();
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (StackLayout stack) => stack.StyleId, BindingMode.TwoWay, source: source, fallbackValue: "empty");
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), BindingMode.TwoWay, source: source) { FallbackValue = "empty" });
+
+			var textChanges = new List<string>();
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					textChanges.Add(label.Text);
+			};
+
+			Assert.Equal("empty", label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "draft");
+			Assert.Equal("draft", label.Text);
+
+			var host = new Grid { label };
+			Assert.Equal("empty", label.Text);
+			Assert.Equal(new[] { "draft", "empty" }, textChanges);
+
+			// A deeper unmatched extension still must not raise a Text change when the value is unchanged.
+			_ = new Grid { host };
+			Assert.Equal(new[] { "draft", "empty" }, textChanges);
+		}
+
+		[Fact]
+		public void UnmatchedAncestorAttachmentReevaluatesTypedBindingDefault()
+		{
+			var property = BindableProperty.Create("ParentAwareValue", typeof(string), typeof(Label),
+				defaultValueCreator: static bindable => ((Label)bindable).Parent is null ? "detached" : "attached");
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout));
+			var label = new Label();
+			label.SetBinding(property, static (StackLayout stack) => stack.StyleId, source: source);
+			Assert.Equal("detached", label.GetValue(property));
+
+			_ = new Grid { label };
+			Assert.Equal("attached", label.GetValue(property));
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void DetachedAncestorBindingIgnoresSourceChangesAndTargetEdits(bool typed)
@@ -660,7 +709,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var newRoot = new Grid { host };
 			formerAncestor.StyleId = "changed";
-			Assert.Equal("detached edit", label.Text);
+			Assert.Null(label.Text);
 			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "unmatched edit");
 			Assert.Equal("changed", formerAncestor.StyleId);
 

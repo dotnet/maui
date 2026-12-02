@@ -564,7 +564,11 @@ namespace Microsoft.Maui.Controls
 				DisconnectSource();
 				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
-			else if (binding.Source is not RelativeBindingSource relativeSource || !_ancestryChain.TryExtend(elem, relativeSource))
+			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+			}
+			else
 			{
 				binding.Unapply();
 				binding.Apply(null, target, _targetProperty, false, _specificity);
