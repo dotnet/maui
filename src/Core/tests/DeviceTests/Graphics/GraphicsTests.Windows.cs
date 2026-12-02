@@ -45,6 +45,26 @@ public partial class GraphicsTests
 		canvas.GetStringSize("Maui WWW iii", new GraphicsFont(name), 40);
 
 	[Fact]
+	public void NativeFontRegistrationReusesSourceUntilReregistered()
+	{
+		const string alias = "registrar-cache-dokdo";
+		var registrar = new FontRegistrar(new EmbeddedFontLoader());
+		Assert.Null(registrar.GetFont(alias));
+
+		registrar.Register("dokdo_regular.ttf", alias);
+		var source = registrar.GetFont(alias);
+		Assert.NotNull(source);
+		// Native lookup constructs a new URI string after probing the filesystem.
+		Assert.Same(source, registrar.GetFont(alias));
+
+		registrar.Register("LobsterTwo-Regular.ttf", alias);
+		var updatedSource = registrar.GetFont(alias);
+		Assert.NotNull(updatedSource);
+		Assert.EndsWith("/LobsterTwo-Regular.ttf", updatedSource, StringComparison.Ordinal);
+		Assert.Same(updatedSource, registrar.GetFont(alias));
+	}
+
+	[Fact]
 	public Task CanvasResolverNormalizesEachRegisteredFontSourceOnlyOnce() =>
 		InvokeOnMainThreadAsync(() =>
 		{
