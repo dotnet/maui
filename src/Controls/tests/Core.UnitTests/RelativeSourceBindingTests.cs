@@ -636,6 +636,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Page 2 changed", label.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DetachedAncestorBindingIgnoresSourceChangesAndTargetEdits(bool typed)
+		{
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout));
+			var label = new Label();
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (StackLayout stack) => stack.StyleId, BindingMode.TwoWay, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), BindingMode.TwoWay, source: source));
+
+			var host = new Grid { label };
+			var formerAncestor = new StackLayout { StyleId = "former", Children = { host } };
+			Assert.Equal("former", label.Text);
+
+			formerAncestor.Remove(host);
+			formerAncestor.StyleId = "detached";
+			Assert.Null(label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "detached edit");
+			Assert.Equal("detached", formerAncestor.StyleId);
+
+			var newRoot = new Grid { host };
+			formerAncestor.StyleId = "changed";
+			Assert.Equal("detached edit", label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "unmatched edit");
+			Assert.Equal("changed", formerAncestor.StyleId);
+
+			var newAncestor = new StackLayout { StyleId = "new", Children = { newRoot } };
+			Assert.Equal("new", label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "new edit");
+			Assert.Equal("new edit", newAncestor.StyleId);
+		}
+
 		[Fact]
 		public void AncestorBindingWithLevelInTreeBuiltBottomUp()
 		{

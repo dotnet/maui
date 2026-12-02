@@ -488,7 +488,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.Parent == null)
+			if (elem.RealParent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -504,6 +504,8 @@ namespace Microsoft.Maui.Controls.Internals
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
+				_weakSource.SetTarget(null);
+				_version++;
 				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
 			else if (Source is not RelativeBindingSource relativeSource || !_ancestryChain.TryExtend(elem, relativeSource))
