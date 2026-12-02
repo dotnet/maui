@@ -22,6 +22,45 @@ namespace Microsoft.Maui.DeviceTests
 				.LastOrDefault(dialog => dialog.IsShowing);
 
 		[Fact]
+		public async Task DialogBackPopsDetailsBeforeDismissingSheet()
+		{
+			var sheet = new NavigationPage(new ContentPage());
+			BottomSheet.SetIsEnabled(sheet, true);
+			BottomSheet.SetIsDismissible(sheet, false);
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				// Lifecycle back events look up the activity's actual window, not the handler stub.
+				var window = Assert.IsType<Window>(MauiProgram.CurrentContext.GetWindow());
+				var navigation = window.Navigation;
+				try
+				{
+					await navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(sheet.CurrentPage);
+					var dispatcher = RequireSheetDialog(sheet).OnBackPressedDispatcher;
+					await sheet.PushAsync(new ContentPage(), false);
+
+					dispatcher.OnBackPressed();
+					await AssertEventually(() => sheet.Navigation.NavigationStack.Count == 1);
+					Assert.Same(sheet, navigation.ModalStack.Last());
+
+					dispatcher.OnBackPressed();
+					Assert.Same(sheet, navigation.ModalStack.Last());
+					Assert.True(RequireSheetDialog(sheet).IsShowing);
+
+					BottomSheet.SetIsDismissible(sheet, true);
+					dispatcher.OnBackPressed();
+					await AssertEventually(() => !navigation.ModalStack.Contains(sheet) && !IsBottomSheetOnScreen(window));
+				}
+				finally
+				{
+					if (navigation.ModalStack.LastOrDefault() == sheet)
+						await navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SolidBackgroundBrushColorsSheetSurfaceBeforeBackgroundColor()
 		{
 			SetupBuilder();

@@ -162,6 +162,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+#if !ANDROID
 		[Fact]
 		public async Task BackButtonOnlyDismissesDismissibleSheet()
 		{
@@ -186,6 +187,7 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => page.Navigation.ModalStack.Count == 0);
 				});
 		}
+#endif
 #endif
 
 #if WINDOWS
