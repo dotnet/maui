@@ -703,13 +703,11 @@ namespace Microsoft.Maui.Controls.Platform
 				CurrentPage?.SendAppearing();
 			}
 
-#if IOS || MACCATALYST
 			// The modal may have become the window root during its Appearing event.
-			if (_window.Page == modal && !_modalPages.TryGetValue(modal, out _))
+			if (IsModalPromotedToRoot(modal))
 			{
 				return;
 			}
-#endif
 
 			bool isPlatformReady = IsModalReady;
 			if (isPlatformReady && !syncing)
@@ -722,7 +720,15 @@ namespace Microsoft.Maui.Controls.Platform
 				else
 				{
 					await PushModalPlatformAsync(modal, animated);
-					modal.NavigationProxy.Inner = _window.Navigation;
+
+					if (!IsModalPromotedToRoot(modal))
+						modal.NavigationProxy.Inner = _window.Navigation;
+				}
+
+				// The modal may have become the window root while it was being presented.
+				if (IsModalPromotedToRoot(modal))
+				{
+					return;
 				}
 			}
 
@@ -736,6 +742,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!isPlatformReady)
 				SyncModalStackWhenPlatformIsReady();
+		}
+
+		bool IsModalPromotedToRoot(Page modal)
+		{
+#if IOS || MACCATALYST
+			return _window.Page == modal && !_modalPages.TryGetValue(modal, out _);
+#else
+			return false;
+#endif
 		}
 
 		void SettingNewPage()
