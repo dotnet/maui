@@ -444,5 +444,69 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			backButtonBehavior.AccessibilityLabel = "Updated";
 			Assert.Equal("Updated", testShell.Toolbar.BackButtonAccessibilityLabel);
 		}
+
+		[Fact]
+		public async Task ToolbarItemsAreNotReassignedWhenUnchanged()
+		{
+			var page = new ContentPage
+			{
+				ToolbarItems = { new ToolbarItem("Foo", "Foo.png", () => { }) }
+			};
+			var testShell = new TestShell(page);
+			var toolbar = testShell.Toolbar;
+			var toolbarItems = toolbar.ToolbarItems;
+
+			int toolbarItemsChanges = 0;
+			toolbar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Toolbar.ToolbarItems))
+					toolbarItemsChanges++;
+			};
+
+			// Each of these runs ShellToolbar.ApplyChanges without changing the toolbar items.
+			testShell.FlyoutBehavior = FlyoutBehavior.Locked;
+			testShell.FlyoutBehavior = FlyoutBehavior.Flyout;
+			Shell.SetBackButtonBehavior(page, new BackButtonBehavior());
+
+			var pushedPage = new ContentPage();
+			await testShell.Navigation.PushAsync(pushedPage);
+			Assert.Equal(1, toolbarItemsChanges);
+			Assert.Empty(toolbar.ToolbarItems);
+
+			await testShell.Navigation.PopAsync();
+			Assert.Equal(2, toolbarItemsChanges);
+
+			testShell.FlyoutBehavior = FlyoutBehavior.Locked;
+			Assert.Equal(2, toolbarItemsChanges);
+			Assert.Equal(toolbarItems, toolbar.ToolbarItems);
+		}
+
+		[Fact]
+		public void ToolbarItemsUpdateWhenPageToolbarItemsChange()
+		{
+			var item1 = new ToolbarItem("Foo1", "Foo.png", () => { });
+			var item2 = new ToolbarItem("Foo2", "Foo.png", () => { });
+			var page = new ContentPage
+			{
+				ToolbarItems = { item1 }
+			};
+			var testShell = new TestShell(page);
+			var toolbar = testShell.Toolbar;
+
+			int toolbarItemsChanges = 0;
+			toolbar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Toolbar.ToolbarItems))
+					toolbarItemsChanges++;
+			};
+
+			page.ToolbarItems.Add(item2);
+			Assert.Equal(1, toolbarItemsChanges);
+			Assert.Equal(new[] { item1, item2 }, toolbar.ToolbarItems);
+
+			page.ToolbarItems.Remove(item1);
+			Assert.Equal(2, toolbarItemsChanges);
+			Assert.Equal(new[] { item2 }, toolbar.ToolbarItems);
+		}
 	}
 }
