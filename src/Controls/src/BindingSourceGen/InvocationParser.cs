@@ -148,6 +148,15 @@ internal class InvocationParser
 				AnonymousMethodExpressionSyntax { ParameterList.Parameters.Count: 2 } method => method.ParameterList.Parameters[1].Type,
 				_ => null
 			};
+
+			// A typed Action supplies the value-type bound even without a resolved receiver.
+			if (explicitType is null
+				&& semanticModel.GetTypeInfo(UnwrapBindBackArgument(expression), t).Type is INamedTypeSymbol actionType
+				&& SymbolEqualityComparer.Default.Equals(actionType.OriginalDefinition, semanticModel.Compilation.GetTypeByMetadataName("System.Action`2"))
+				&& actionType.TypeArguments[1] is not IErrorTypeSymbol)
+			{
+				return actionType.TypeArguments[1];
+			}
 		}
 
 		return explicitType is not null && semanticModel.GetTypeInfo(explicitType, t).Type is { } valueType && valueType is not IErrorTypeSymbol

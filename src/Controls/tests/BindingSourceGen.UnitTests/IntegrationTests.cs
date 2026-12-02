@@ -2332,6 +2332,7 @@ public class IntegrationTests
 	[Theory]
 	[InlineData("static (Slider s, object value) => s.Value = (double)value")]
 	[InlineData("bindBack: (static (Slider s, object value) => s.Value = (double)value)")]
+	[InlineData("write")]
 	public void GenerateSetBindingWithWiderBindBackOnXamlGeneratedReceiver(string bindBack)
 	{
 		var source = $$"""
@@ -2343,6 +2344,7 @@ public class IntegrationTests
 				{
 					public void CreateBinding()
 					{
+						{{(bindBack == "write" ? "System.Action<Slider, object> write = static (s, value) => s.Value = (double)value;" : "")}}
 						slider.SetBinding(Slider.ValueProperty, static (Slider s) => s.Value, {{bindBack}});
 					}
 				}
