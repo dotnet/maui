@@ -11,8 +11,7 @@ namespace Microsoft.Maui.Benchmarks
 	/// <summary>
 	/// Measures typed bindings by the depth of their path, for the bindings that the binding source generator creates
 	/// (<see cref="BindingBase.Create{TSource, TProperty}"/>, which compiled bindings in C# and XAML use) and for the legacy
-	/// handler-array constructor, which XamlC and earlier versions of both source generators emit and which already
-	/// compiled libraries call.
+	/// handler-array constructor, which earlier versions of the generators emitted and already compiled libraries call.
 	/// </summary>
 	[MemoryDiagnoser]
 	public class TypedBindingDepthBenchmarker
@@ -241,8 +240,7 @@ namespace Microsoft.Maui.Benchmarks
 			_ => throw new ArgumentOutOfRangeException(nameof(depth)),
 		};
 
-		// The handler-array shape that XamlC and earlier versions of the source generators emit: every handler reads its
-		// object from the source.
+		// Earlier generators used this handler-array shape: every handler reads its object from the source.
 		static BindingBase CreateLegacyBinding(int depth) => depth switch
 		{
 			1 => new TypedBinding<Node, string?>(static n => (n.Name, true), null, new Tuple<Func<Node, object?>, string>[]

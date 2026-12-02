@@ -27,7 +27,7 @@ Describe 'Candidate build-task readiness' {
         }
     }
 
-    It 'accepts generator-based tasks without the retired XamlC assembly' {
+    It 'accepts generator-based tasks without the older build-task assembly' {
         Test-MauiBuildTasksReady -BuildTasksPath $buildTasksPath -RepoRoot $repoRoot | Should -BeTrue
     }
 
@@ -44,7 +44,7 @@ Describe 'Candidate build-task readiness' {
         Test-MauiBuildTasksReady -BuildTasksPath $buildTasksPath -RepoRoot $repoRoot | Should -BeFalse
     }
 
-    It 'requires the XamlC task assembly for older targets that use it' {
+    It 'requires the build-task assembly for older targets that use it' {
         Set-Content -LiteralPath $targetsPath -Value 'Microsoft.Maui.Controls.Build.Tasks.dll'
         Test-MauiBuildTasksReady -BuildTasksPath $buildTasksPath -RepoRoot $repoRoot | Should -BeFalse
         New-Item -ItemType File -Path (Join-Path $buildTasksPath 'Microsoft.Maui.Controls.Build.Tasks.dll') | Out-Null

@@ -78,3 +78,4 @@ static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.
 static Microsoft.Maui.Handlers.PickerHandler2.MapPresentationMode(Microsoft.Maui.Handlers.PickerHandler2! handler, Microsoft.Maui.IPicker! picker) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.Dispose(bool disposing) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canvas! canvas) -> void
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void

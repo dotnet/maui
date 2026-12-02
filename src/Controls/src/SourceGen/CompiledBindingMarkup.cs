@@ -24,7 +24,14 @@ internal struct CompiledBindingMarkup
 		_node = node;
 		_path = path;
 		_bindingExtension = bindingExtension;
+		ReferencedBindingContextType = null;
 	}
+
+	/// <summary>
+	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c>, if known. When set, a leading
+	/// <c>BindingContext</c> path part is followed by a cast to this type so the rest of the path can be compiled.
+	/// </summary>
+	public ITypeSymbol? ReferencedBindingContextType { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -503,8 +510,23 @@ internal struct CompiledBindingMarkup
 				previousPartType = currentPropertyType;
 				// A reference type (or nullable value type) can be null at runtime regardless of its
 				// nullable annotation, so treat it as nullable for null-conditional access of the next
-				// part. This keeps generated bindings null-tolerant like runtime/XamlC bindings.
+				// part. This keeps generated bindings null-tolerant like runtime bindings.
 				previousPartIsNullable = currentPropertyType.CanBeNullAtRuntime();
+
+				// {Binding BindingContext.X, Source={x:Reference e}}: BindingContext is typed as object, so cast it
+				// to the referenced element's x:DataType. The `as` cast keeps the getter null-safe if it doesn't match.
+				if (bindingPathParts.Count == 1
+					&& indexArg is null
+					&& p == "BindingContext"
+					&& parts.Length > 1
+					&& ReferencedBindingContextType is ITypeSymbol bindingContextType
+					&& currentPropertyType.SpecialType == SpecialType.System_Object)
+				{
+					bindingPathParts.Add(new Cast(bindingContextType.CreateTypeDescription(enabledNullable)));
+					previousPartType = bindingContextType;
+					previousPartIsNullable = true;
+					isNullable = true;
+				}
 			}
 
 			if (indexArg != null)
@@ -768,7 +790,7 @@ internal struct CompiledBindingMarkup
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
 		// In the latter case the final member is declared non-nullable, but NRT annotations are not
-		// enforced at runtime: runtime and XamlC bindings both write null through to the source, so
+		// enforced at runtime: runtime bindings write null through to the source, so
 		// dropping the assignment here would silently break two-way bindings (e.g. clearing a
 		// selection). Only non-nullable *value* types genuinely cannot be assigned null.
 		if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)

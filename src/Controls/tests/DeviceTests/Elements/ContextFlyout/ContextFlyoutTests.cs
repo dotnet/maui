@@ -21,7 +21,7 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.MenuFlyout)]
 	public partial class ContextFlyoutTests : ControlsHandlerTestBase
 	{
-		void SetupBuilder()
+		void SetupBuilder(Action<IMauiHandlersCollection> configureHandlers = null)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -46,6 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<MenuFlyoutItem, MenuFlyoutItemHandler>();
 					handlers.AddHandler<MenuFlyoutSubItem, MenuFlyoutSubItemHandler>();
 					handlers.AddHandler<MenuFlyoutSeparator, MenuFlyoutSeparatorHandler>();
+					configureHandlers?.Invoke(handlers);
 				});
 			});
 		}

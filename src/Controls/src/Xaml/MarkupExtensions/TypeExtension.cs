@@ -6,7 +6,6 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that returns a <see cref="Type"/> object for a specified type name.
 	/// </summary>
 	[ContentProperty(nameof(TypeName))]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.TypeExtension")]
 	[RequireService([typeof(IXamlTypeResolver), typeof(XamlLineInfo)])]
 	public class TypeExtension : IMarkupExtension<Type>
 	{

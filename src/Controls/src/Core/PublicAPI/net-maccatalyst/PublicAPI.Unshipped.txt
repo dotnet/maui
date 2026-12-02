@@ -427,6 +427,8 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.PresentationModeProperty -> Microsoft.Maui.Controls.BindableProperty
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.get -> System.Type
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.set -> void
 Microsoft.Maui.Controls.Button.HorizontalTextAlignment.get -> Microsoft.Maui.TextAlignment
 Microsoft.Maui.Controls.Button.HorizontalTextAlignment.set -> void
 Microsoft.Maui.Controls.Button.VerticalTextAlignment.get -> Microsoft.Maui.TextAlignment
@@ -435,6 +437,7 @@ Microsoft.Maui.Controls.Button.VerticalTextAlignment.set -> void
 ~static Microsoft.Maui.Controls.Button.MapVerticalTextAlignment(Microsoft.Maui.Handlers.ButtonHandler handler, Microsoft.Maui.Controls.Button button) -> void
 ~static readonly Microsoft.Maui.Controls.Button.HorizontalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.Button.VerticalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
+static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Controls.VisualElement! target) -> void
 ~Microsoft.Maui.Controls.Span.StyleClass.get -> System.Collections.Generic.IList<string>
 ~Microsoft.Maui.Controls.Span.StyleClass.set -> void
 ~Microsoft.Maui.Controls.Span.class.get -> System.Collections.Generic.IList<string>

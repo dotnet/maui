@@ -53,11 +53,12 @@ Each step starts `maui-expert-autopilot` again when it finishes, while the PR ha
 - `review-run-tests-results` when the run finishes,
 - `maui-expert-autopilot`'s own `next_round` after a fix is pushed.
 
+There is no fixed limit on fix rounds. Publishing a fix continues the review -> fix -> tests loop toward
+completion, even after three rounds. The scheduled quota monitor still stops running loops at 50% usage.
+
 The loop stops when:
 
 - the tests pass,
-- **3 fix rounds** have run since this `/review autopilot` without a clean result (conflict merges don't count). A
-  maintainer decides how to continue; another `/review autopilot` allows 3 more,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
 - the PR is closed,
@@ -68,7 +69,9 @@ The loop stops when:
 Whenever a step fails, the loop posts a status comment that pings the maintainer who commented `/review autopilot`,
 links the run, and shows the error lines from the failed jobs in a collapsed **Error** section:
 
-- **Retrying**: a step failed once and is retried.
+- **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
+  a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
+  The agent reports these blockers with `MAUI_AUTOPILOT_INCOMPLETE` and the existing one-retry limit still applies.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 
@@ -83,7 +86,7 @@ the loop moves:
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
-| `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, the fix-round limit was reached, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
+| `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
 
@@ -95,7 +98,8 @@ Stopping the loop, for any reason, removes all `s/autopilot-*` labels, and a new
 The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 
 1. **Propose.** GPT-6.2 Sol, in the main agent, and MAI Code 2, through the in-workflow `autopilot-mai-fixer`
-   agent, each fix the items independently in their own worktree.
+   agent, each fix the items independently in their own worktree. The main agent waits for the helper's completed
+   result; a timed-out wait reporting `Running` is not a finished candidate or a reason to abandon the round.
 2. **Cross-examine.** Each model reviews the other candidate as an adversary (bugs, missed cases, weak tests,
    changes beyond the item), then revises its own candidate. It fixes what the other found and adopts a better idea
    from the other candidate when there is one. There is one critique round.
@@ -104,6 +108,9 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
    the unit tests it can and commits one commit per item.
 
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
+Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
+initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
+An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
 

@@ -24,7 +24,9 @@ namespace Microsoft.Maui.Platform
 			if (mauiContext == null)
 				return;
 
-			var image = menuFlyoutItem.Source.GetPlatformMenuImage(mauiContext);
+			var image = menuFlyoutItem.IsInContextFlyout()
+				? menuFlyoutItem.Source.GetPlatformContextMenuImage(mauiContext)
+				: menuFlyoutItem.Source.GetPlatformMenuImage(mauiContext);
 
 			if (uiMenuElement is UIAction action)
 				action.Image = image;
@@ -187,8 +189,12 @@ namespace Microsoft.Maui.Platform
 			for (int i = 0; i < menuElements.Count; i++)
 			{
 				var item = menuElements[i];
-				var menuElement = (UIMenuElement)item.ToHandler(mauiContext)!.PlatformView!;
-				platformMenuElements[i] = menuElement;
+				var handler = item.ToHandler(mauiContext);
+				if (handler is MenuFlyoutItemHandler itemHandler)
+					itemHandler.RestoreMenuBarPlatformView();
+				else if (handler is MenuFlyoutSubItemHandler submenuHandler)
+					submenuHandler.RestoreMenuBarPlatformView();
+				platformMenuElements[i] = (UIMenuElement)handler.PlatformView!;
 			}
 
 			// This means we are merging into an existing menu
@@ -220,4 +226,3 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 }
-
