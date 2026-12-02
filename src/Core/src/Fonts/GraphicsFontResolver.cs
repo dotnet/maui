@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace Microsoft.Maui
 {
@@ -20,6 +21,72 @@ namespace Microsoft.Maui
 		public static void Install(IFontRegistrar fontRegistrar, Func<IFontManager?> getFontManager) =>
 			InstallPlatformResolver(fontRegistrar, new Lazy<IFontManager?>(getFontManager));
 
-		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager);
+		internal sealed class AppLifetime : IDisposable
+		{
+			internal AppLifetime(IFontRegistrar fontRegistrar, Func<IFontManager?> getFontManager) =>
+				InstallPlatformResolver(fontRegistrar, new Lazy<IFontManager?>(getFontManager), this);
+
+			internal IDisposable? Installation { private get; set; }
+
+			public void Dispose()
+			{
+				Installation?.Dispose();
+				Installation = null;
+			}
+		}
+
+		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager, AppLifetime? lifetime = null);
+
+		static void SetResolver<T>(Func<T?> get, Action<T?> set, T? resolver, AppLifetime? lifetime)
+			where T : Delegate
+		{
+			if (lifetime is null)
+				set(resolver);
+			else
+				lifetime.Installation = new ResolverInstallation<T>(get, set, resolver);
+		}
+
+		sealed class ResolverInstallation<T> : IDisposable where T : Delegate
+		{
+			static readonly LinkedList<ResolverInstallation<T>> Installations = new();
+			readonly Func<T?> _get;
+			readonly Action<T?> _set;
+			readonly T? _resolver;
+			T? _previous;
+			readonly LinkedListNode<ResolverInstallation<T>> _node;
+
+			internal ResolverInstallation(Func<T?> get, Action<T?> set, T? resolver)
+			{
+				_get = get;
+				_set = set;
+				_resolver = resolver;
+				lock (Installations)
+				{
+					_previous = get();
+					_node = Installations.AddLast(this);
+					set(resolver);
+				}
+			}
+
+			public void Dispose()
+			{
+				lock (Installations)
+				{
+					if (_node.List is null)
+						return;
+
+					// Bypass an app disposed before the app that replaced its resolver.
+					if (_node.Next is { Value: var next })
+					{
+						if (ReferenceEquals(next._previous, _resolver))
+							next._previous = _previous;
+					}
+					else if (ReferenceEquals(_get(), _resolver))
+						_set(_previous);
+
+					Installations.Remove(_node);
+				}
+			}
+		}
 	}
 }

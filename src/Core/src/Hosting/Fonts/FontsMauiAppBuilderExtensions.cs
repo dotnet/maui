@@ -44,6 +44,8 @@ namespace Microsoft.Maui.Hosting
 			builder.Services.TryAddSingleton<IEmbeddedFontLoader>(svc => new EmbeddedFontLoader(svc));
 			builder.Services.TryAddSingleton<IFontRegistrar>(svc => new FontRegistrar(svc.GetRequiredService<IEmbeddedFontLoader>(), svc));
 			builder.Services.TryAddSingleton<IFontManager>(svc => new FontManager(svc.GetRequiredService<IFontRegistrar>(), svc));
+			builder.Services.TryAddSingleton(svc => new GraphicsFontResolver.AppLifetime(
+				svc.GetRequiredService<IFontRegistrar>(), () => svc.GetService<IFontManager>()));
 			if (configureDelegate != null)
 			{
 				builder.Services.AddSingleton<FontsRegistration>(new FontsRegistration(configureDelegate));
@@ -101,7 +103,7 @@ namespace Microsoft.Maui.Hosting
 					}
 				}
 
-				GraphicsFontResolver.Install(_fontRegistrar, () => services.GetService<IFontManager>());
+				_ = services.GetRequiredService<GraphicsFontResolver.AppLifetime>();
 			}
 		}
 	}

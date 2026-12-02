@@ -8,16 +8,13 @@ namespace Microsoft.Maui
 	{
 		internal const string UseNativeWindowsFontNamesSwitch = "Microsoft.Maui.Graphics.UseNativeWindowsFontNames";
 
-		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager)
+		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager, AppLifetime? lifetime)
 		{
-			if (AppContext.TryGetSwitch(UseNativeWindowsFontNamesSwitch, out var useNativeNames) && useNativeNames)
-			{
-				Graphics.Platform.FontExtensions.FontFamilyResolver = null;
-				return;
-			}
-
-			Graphics.Platform.FontExtensions.FontFamilyResolver =
-				CreateFontFamilyResolver(fontRegistrar, fontManager, FontImageSourceService.GetWin2DFontSource);
+			var resolver = AppContext.TryGetSwitch(UseNativeWindowsFontNamesSwitch, out var useNativeNames) && useNativeNames
+				? null
+				: CreateFontFamilyResolver(fontRegistrar, fontManager, FontImageSourceService.GetWin2DFontSource);
+			SetResolver(() => Graphics.Platform.FontExtensions.FontFamilyResolver,
+				value => Graphics.Platform.FontExtensions.FontFamilyResolver = value, resolver, lifetime);
 		}
 
 		internal static Func<string, string?> CreateFontFamilyResolver(
