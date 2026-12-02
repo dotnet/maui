@@ -965,12 +965,12 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 		var v1 = MakeFile(Named("private"));
 		var v2 = MakeFile(Named("internal"));
 
-		var baseline = CreateDriver(v1).RunGenerators(compilation);
+		var baseline = CreateDriver(v1).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var baselineUc = FindUCSource(baseline.GetRunResult(), "uc.xsg");
-		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation);
+		var edited = baseline.ReplaceAdditionalText(v1.Text, v2.Text).WithUpdatedAnalyzerConfigOptions(new OptionsProvider([v2])).RunGenerators(compilation, cancellationToken: TestContext.Current.CancellationToken);
 		var structural = FindUCSource(edited.GetRunResult(), "uc.xsg");
-		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs"));
-		var afterCSharpEdit = FindUCSource(edited.RunGenerators(csharpEdited).GetRunResult(), "uc.xsg");
+		var csharpEdited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace TestApp; class Unrelated { }", path: "Unrelated.cs", cancellationToken: TestContext.Current.CancellationToken));
+		var afterCSharpEdit = FindUCSource(edited.RunGenerators(csharpEdited, cancellationToken: TestContext.Current.CancellationToken).GetRunResult(), "uc.xsg");
 
 		Assert.Contains("RequiresReload() => false", baselineUc!, StringComparison.Ordinal);
 		Assert.Contains("RequiresReload() => true", structural!, StringComparison.Ordinal);
