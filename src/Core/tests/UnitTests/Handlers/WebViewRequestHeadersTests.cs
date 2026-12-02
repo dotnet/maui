@@ -182,6 +182,20 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void AppleCommitUsesOnlyTheScopeSuppliedByItsNavigation()
+		{
+			const string url = "https://api.example.com/page";
+			var state = new WebViewRequestHeaders();
+			var scope = state.BeginAppleRequest(url, Headers());
+
+			state.OnCommitted(url, null);
+			Assert.Null(state.GetReloadHeaders(url));
+
+			state.OnCommitted(url, scope);
+			Assert.Same(scope.Headers, state.GetReloadHeaders(url));
+		}
+
+		[Fact]
 		public void OldScopesAreForgottenAfterSixteenRequests()
 		{
 			var state = new WebViewRequestHeaders();

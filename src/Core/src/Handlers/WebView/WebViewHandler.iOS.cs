@@ -25,7 +25,9 @@ namespace Microsoft.Maui.Handlers
 
 		private protected override void OnDisconnecting()
 		{
-			(PlatformView as MauiWKWebView)?.InvalidatePendingLoad();
+			if (PlatformView is MauiWKWebView view)
+				view.DisconnectRequestLoads();
+			RequestHeaders.OnCommitted(null, null);
 			base.OnDisconnecting();
 		}
 
@@ -186,18 +188,17 @@ namespace Microsoft.Maui.Handlers
 		// so that Reload() behaves the same on every platform. Loading the current URL again replaces its history entry.
 		bool ReloadWithRequestHeaders()
 		{
-			if (PlatformView is not { } webView || webView.Url is not { } nsUrl)
+			if (PlatformView is not MauiWKWebView webView || webView.Url is not { } nsUrl)
 				return false;
 
 			var url = nsUrl.AbsoluteString;
 			if (RequestHeaders.GetReloadHeaders(url) is not { } headers)
 				return false;
 
-			RequestHeaders.BeginRequest(url, headers);
 			if (webView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 				mauiDelegate.ReloadingWithRequestHeaders = true;
 
-			webView.LoadRequest(MauiWKWebView.CreateRequest(nsUrl, headers));
+			webView.LoadRequestWithHeaders(this, MauiWKWebView.CreateRequest(nsUrl, headers), headers);
 			return true;
 		}
 
@@ -296,9 +297,9 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		/// <summary>A new top-level document was committed, after any redirect.</summary>
-		internal void OnRequestHeadersCommitted(string? url)
+		internal void OnRequestHeadersCommitted(string? url, WebViewRequestHeaderScope? scope)
 		{
-			RequestHeaders.OnCommitted(url);
+			RequestHeaders.OnCommitted(url, scope);
 			_headerRetryInterruptPending = false;
 		}
 

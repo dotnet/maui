@@ -81,6 +81,8 @@ namespace Microsoft.Maui.Platform
 			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
+			(webView as MauiWKWebView)?.TakeHeaderScope(navigation);
+
 			// The request cancelled in DecidePolicy to remove leaked request headers: it was replaced, not failed.
 			if (handler is WebViewHandler webViewHandler && webViewHandler.IsInterruptedByHeaderRetry(error))
 				return;
@@ -214,7 +216,7 @@ namespace Microsoft.Maui.Platform
 		void DidCommitNavigation(WKWebView webView, WKNavigation navigation)
 		{
 			if (Handler is WebViewHandler handler && handler.IsConnected() && handler.PlatformView == webView)
-				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString);
+				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString, (webView as MauiWKWebView)?.TakeHeaderScope(navigation));
 		}
 
 		// Implementing this turns off WebKit's own reload, which leaves HTML sources blank; UpdateReload restores them.

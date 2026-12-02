@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Platform
 		string? _pendingUrl;
 		int _loadVersion;
 		int? _pendingUrlLoadVersion;
+		readonly List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)> _headerNavigations = new();
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -149,6 +150,12 @@ namespace Microsoft.Maui.Platform
 
 		internal void InvalidatePendingLoad() => BeginLoad();
 
+		internal void DisconnectRequestLoads()
+		{
+			InvalidatePendingLoad();
+			_headerNavigations.Clear();
+		}
+
 		internal int BeginLoad() => ++_loadVersion;
 
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
@@ -181,13 +188,10 @@ namespace Microsoft.Maui.Platform
 				if (!IsCurrentLoad(handler, view, version))
 					return;
 
-				// WebKit removes Authorization on a redirect to another origin, but keeps the other headers.
 				if (headerSnapshot is not null)
-					handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headerSnapshot);
+					LoadRequestWithHeaders(handler, request, headerSnapshot);
 				else
-					handler.RequestHeaders.BeginOtherNavigation();
-
-				LoadRequest(request);
+					LoadRequest(request);
 			}
 			catch (UriFormatException formatException)
 			{
@@ -212,6 +216,38 @@ namespace Microsoft.Maui.Platform
 				if (_pendingUrlLoadVersion == version)
 					_pendingUrlLoadVersion = null;
 			}
+		}
+
+		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)
+		{
+			var scope = handler.RequestHeaders.BeginAppleRequest(request.Url?.AbsoluteString, headers);
+			if (LoadRequest(request) is not { } navigation)
+				return;
+
+			// A policy cancellation may not deliver a failure callback. Keep at most as many
+			// native navigation tokens as the header state keeps for request history.
+			if (_headerNavigations.Count == WebViewRequestHeaders.MaxScopes)
+				_headerNavigations.RemoveAt(0);
+
+			_headerNavigations.Add((navigation, scope));
+		}
+
+		internal WebViewRequestHeaderScope? TakeHeaderScope(WKNavigation? navigation)
+		{
+			if (navigation is null)
+				return null;
+
+			for (int i = 0; i < _headerNavigations.Count; i++)
+			{
+				var pending = _headerNavigations[i];
+				if (pending.Navigation.Handle != navigation.Handle)
+					continue;
+
+				_headerNavigations.RemoveAt(i);
+				return pending.Scope;
+			}
+
+			return null;
 		}
 
 		public void LoadUrl(string? url)

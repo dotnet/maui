@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Handlers
 	/// </summary>
 	internal sealed class WebViewRequestHeaders
 	{
-		const int MaxScopes = 16;
+		internal const int MaxScopes = 16;
 
 		readonly List<WebViewRequestHeaderScope> _scopes = new();
 		WebViewRequestHeaderScope? _pending;
@@ -79,12 +79,22 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			_pending = RememberScope(url, headers);
+		}
+
+		// WebKit reports a navigation identity at commit. Keep its header scope separate from
+		// the origin-only pending state used by the other platforms.
+		public WebViewRequestHeaderScope BeginAppleRequest(string? url, IReadOnlyDictionary<string, string> headers) =>
+			RememberScope(url, headers);
+
+		WebViewRequestHeaderScope RememberScope(string? url, IReadOnlyDictionary<string, string> headers)
+		{
 			var scope = new WebViewRequestHeaderScope(url, headers);
 			_scopes.Add(scope);
 			if (_scopes.Count > MaxScopes)
 				_scopes.RemoveAt(0);
 
-			_pending = scope;
+			return scope;
 		}
 
 		/// <summary>A navigation not started by LoadUrl, reload or back (a link, a script, a plain Source): its redirects are not ours.</summary>
@@ -97,10 +107,13 @@ namespace Microsoft.Maui.Handlers
 		/// <summary>A new top-level document was committed (after any redirect).</summary>
 		public void OnCommitted(string? url)
 		{
-			_current = _pending is { } scope && scope.IsAllowed(url) ? scope : null;
+			OnCommitted(url, _pending);
 			_pending = null;
 			_otherNavigation = false;
 		}
+
+		public void OnCommitted(string? url, WebViewRequestHeaderScope? scope) =>
+			_current = scope is not null && scope.IsAllowed(url) ? scope : null;
 
 		/// <summary>
 		/// The headers to add to a top-level document request for <paramref name="url"/> while the LoadUrl navigation is
