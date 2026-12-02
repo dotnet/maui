@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Layouts
 	public class GridLayoutManager : LayoutManager
 	{
 		GridStructure? _gridStructure;
+		GridStructure? _spareGridStructure;
 
 		public GridLayoutManager(IGridLayout layout) : base(layout)
 		{
@@ -21,17 +22,36 @@ namespace Microsoft.Maui.Layouts
 
 		public override Size Measure(double widthConstraint, double heightConstraint)
 		{
-			_gridStructure = new GridStructure(Grid, widthConstraint, heightConstraint);
+			// Measure into a spare structure, never the current one: if a child's Measure throws, the last
+			// complete structure stays in use and the partially initialized one is discarded; a reentrant
+			// Measure finds no spare (it was taken here) and allocates its own.
+			var gridStructure = _spareGridStructure ?? new GridStructure(Grid);
+			_spareGridStructure = null;
 
-			var measuredWidth = _gridStructure.MeasuredGridWidth();
-			var measuredHeight = _gridStructure.MeasuredGridHeight();
+			gridStructure.Initialize(widthConstraint, heightConstraint);
+
+			var previous = _gridStructure;
+			_gridStructure = gridStructure;
+			if (previous is not null)
+			{
+				previous.ReleaseChildren();
+				_spareGridStructure = previous;
+			}
+
+			var measuredWidth = gridStructure.MeasuredGridWidth();
+			var measuredHeight = gridStructure.MeasuredGridHeight();
 
 			return new Size(measuredWidth, measuredHeight);
 		}
 
 		public override Size ArrangeChildren(Rect bounds)
 		{
-			_gridStructure ??= new GridStructure(Grid, bounds.Width, bounds.Height);
+			if (_gridStructure is null)
+			{
+				var gridStructure = new GridStructure(Grid);
+				gridStructure.Initialize(bounds.Width, bounds.Height);
+				_gridStructure = gridStructure;
+			}
 
 			_gridStructure.PrepareForArrange(bounds.Size);
 
@@ -55,37 +75,46 @@ namespace Microsoft.Maui.Layouts
 		class GridStructure
 		{
 			readonly IGridLayout _grid;
-			readonly double _gridWidthConstraint;
-			readonly double _gridHeightConstraint;
+			double _gridWidthConstraint;
+			double _gridHeightConstraint;
 
-			readonly double _explicitGridHeight;
-			readonly double _explicitGridWidth;
-			readonly double _gridMaxHeight;
-			readonly double _gridMinHeight;
-			readonly double _gridMaxWidth;
-			readonly double _gridMinWidth;
+			double _explicitGridHeight;
+			double _explicitGridWidth;
+			double _gridMaxHeight;
+			double _gridMinHeight;
+			double _gridMaxWidth;
+			double _gridMinWidth;
 
-			readonly bool _isStarWidthPrecomputable;
-			readonly bool _isStarHeightPrecomputable;
+			bool _isStarWidthPrecomputable;
+			bool _isStarHeightPrecomputable;
 
-			readonly double _rowStarCount;
-			readonly double _columnStarCount;
+			double _rowStarCount;
+			double _columnStarCount;
 
-			Definition[] _rows { get; }
-			Definition[] _columns { get; }
+			Definition[] _rows = Array.Empty<Definition>();
+			Definition[] _columns = Array.Empty<Definition>();
 
-			readonly IView[] _childrenToLayOut;
-			Cell[] _cells { get; }
+			IView[] _childrenToLayOut = Array.Empty<IView>();
+			Cell[] _cells = Array.Empty<Cell>();
 
-			readonly Thickness _padding;
-			readonly double _rowSpacing;
-			readonly double _columnSpacing;
+			Thickness _padding;
+			double _rowSpacing;
+			double _columnSpacing;
 
 			Dictionary<SpanKey, double>? _spans;
 
-			public GridStructure(IGridLayout grid, double widthConstraint, double heightConstraint)
+			public GridStructure(IGridLayout grid)
 			{
 				_grid = grid;
+			}
+
+			// Drops view references held by a structure that is no longer current; Initialize overwrites every element.
+			public void ReleaseChildren() => Array.Clear(_childrenToLayOut, 0, _childrenToLayOut.Length);
+
+			public void Initialize(double widthConstraint, double heightConstraint)
+			{
+				var grid = _grid;
+				_spans?.Clear();
 
 				_explicitGridHeight = _grid.Height;
 				_explicitGridWidth = _grid.Width;
@@ -104,8 +133,8 @@ namespace Microsoft.Maui.Layouts
 				_columnSpacing = grid.ColumnSpacing;
 				_rowSpacing = grid.RowSpacing;
 
-				_rows = GridStructure.InitializeRows(grid.RowDefinitions);
-				_columns = GridStructure.InitializeColumns(grid.ColumnDefinitions);
+				_rows = GridStructure.InitializeRows(grid.RowDefinitions, _rows);
+				_columns = GridStructure.InitializeColumns(grid.ColumnDefinitions, _columns);
 
 				_rowStarCount = CountStars(_rows);
 				_columnStarCount = CountStars(_columns);
@@ -123,51 +152,61 @@ namespace Microsoft.Maui.Layouts
 					throw new OverflowException("The grid child count cannot be negative.");
 				}
 
-				IView[]? childrenToLayOut = null;
-				int currentChild = 0;
+				int visibleChildCount = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
 					if (_grid[n].Visibility != Visibility.Collapsed)
 					{
-						childrenToLayOut ??= new IView[gridChildCount];
-						childrenToLayOut[currentChild] = _grid[n];
+						visibleChildCount += 1;
+					}
+				}
+
+				// Reuse the previous exact-size buffers; every element is overwritten below.
+				if (_childrenToLayOut.Length != visibleChildCount)
+				{
+					_childrenToLayOut = visibleChildCount == 0 ? Array.Empty<IView>() : new IView[visibleChildCount];
+				}
+
+				int currentChild = 0;
+				for (int n = 0; n < gridChildCount && currentChild < visibleChildCount; n++)
+				{
+					var child = _grid[n];
+					if (child.Visibility != Visibility.Collapsed)
+					{
+						_childrenToLayOut[currentChild] = child;
 						currentChild += 1;
 					}
 				}
 
-				_childrenToLayOut = childrenToLayOut ?? Array.Empty<IView>();
-				if (currentChild < _childrenToLayOut.Length)
-				{
-					Array.Resize(ref _childrenToLayOut, currentChild);
-				}
-
 				// We'll ignore any collapsed child views during layout
-				_cells = _childrenToLayOut.Length == 0 ? Array.Empty<Cell>() : new Cell[_childrenToLayOut.Length];
+				if (_cells.Length != visibleChildCount)
+				{
+					_cells = visibleChildCount == 0 ? Array.Empty<Cell>() : new Cell[visibleChildCount];
+				}
 
 				InitializeCells();
 
 				MeasureCells();
 			}
 
-			static Definition[] Implied()
+			static Definition[] Implied(Definition[] existing)
 			{
-				return
-				[
-					new Definition(GridLength.Star)
-				];
+				var definitions = existing.Length == 1 ? existing : new Definition[1];
+				definitions[0] = new Definition(GridLength.Star);
+				return definitions;
 			}
 
-			static Definition[] InitializeRows(IReadOnlyList<IGridRowDefinition> rowDefinitions)
+			static Definition[] InitializeRows(IReadOnlyList<IGridRowDefinition> rowDefinitions, Definition[] existing)
 			{
 				int count = rowDefinitions.Count;
 
 				if (count == 0)
 				{
 					// Since no rows are specified, we'll create an implied row 0 
-					return Implied();
+					return Implied(existing);
 				}
 
-				var rows = new Definition[count];
+				var rows = existing.Length == count ? existing : new Definition[count];
 
 				for (int n = 0; n < count; n++)
 				{
@@ -178,17 +217,17 @@ namespace Microsoft.Maui.Layouts
 				return rows;
 			}
 
-			static Definition[] InitializeColumns(IReadOnlyList<IGridColumnDefinition> columnDefinitions)
+			static Definition[] InitializeColumns(IReadOnlyList<IGridColumnDefinition> columnDefinitions, Definition[] existing)
 			{
 				int count = columnDefinitions.Count;
 
 				if (count == 0)
 				{
 					// Since no columns are specified, we'll create an implied column 0 
-					return Implied();
+					return Implied(existing);
 				}
 
-				var definitions = new Definition[count];
+				var definitions = existing.Length == count ? existing : new Definition[count];
 
 				for (int n = 0; n < count; n++)
 				{

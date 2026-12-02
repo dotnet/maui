@@ -11,6 +11,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	/// </summary>
 	public static class Page
 	{
+#if !IOS && !MACCATALYST
+		static Page()
+		{
+#pragma warning disable CS0618 // Type or member is obsolete
+			FormsElement.UsingSafeArea = GetUseSafeArea;
+#pragma warning restore CS0618 // Type or member is obsolete
+		}
+#endif
+
 		/// <summary>
 		/// Sets a value that controls whether it is preferred that the status bar is shown, hidden, or relies on the system default.
 		/// </summary>

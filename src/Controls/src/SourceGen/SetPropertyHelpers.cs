@@ -293,6 +293,30 @@ static class SetPropertyHelpers
 			// stopOnResourceDictionary=true prevents infinite recursion if there are nested RDs
 			node.Accept(new SetPropertiesVisitor(lambdaContext, stopOnResourceDictionary: true), null);
 
+			// Hot reload patches realized lazy resources like template components: a factory can run
+			// after InitializeComponent, and more than once when the resource is not shared.
+			if (context.ProjectItem.EnableIncrementalHotReload)
+			{
+				var registrations = new List<(string NodeId, ILocalValue Value)>();
+				foreach (var entry in lambdaContext.Variables)
+				{
+					// Skip values a markup extension provided in place of the node (e.g. the Color from
+					// x:Static): patches cast registrations to the node's XAML type.
+					if (entry.Key is ElementNode element
+						&& context.TryGetNodeId(element, out var nodeId)
+						&& !string.IsNullOrEmpty(nodeId)
+						&& element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var nodeType)
+						&& nodeType is not null
+						&& entry.Value.Type is { } valueType
+						&& (valueType.InheritsFrom(nodeType, context) || valueType.Implements(nodeType)))
+						registrations.Add((nodeId, entry.Value));
+				}
+				registrations.Sort((left, right) => StringComparer.Ordinal.Compare(left.NodeId, right.NodeId));
+				// Lazy values can be null (e.g. x:Null or x:Static), which the registry rejects.
+				foreach (var registration in registrations)
+					writer.WriteLine($"if ((object){registration.Value.ValueAccessor} != null) global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterTemplateComponent(this, \"{CSharpExpressionHelpers.EscapeForString(registration.NodeId)}\", {registration.Value.ValueAccessor});");
+			}
+
 			// Return the created object
 			if (lambdaContext.Variables.TryGetValue(node, out var nodeVar))
 			{

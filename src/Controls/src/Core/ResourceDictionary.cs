@@ -503,6 +503,39 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// Adds the keys in the same order as MergedResourcesKeys without allocating iterators.
+		internal void AddMergedResourceKeysTo(HashSet<string> keys)
+		{
+			if (_mergedDictionaries != null)
+			{
+				for (int i = _mergedDictionaries.Count - 1; i >= 0; i--)
+					_mergedDictionaries[i].AddMergedResourceKeysTo(keys);
+			}
+
+			_mergedInstance?.AddMergedResourceKeysTo(keys);
+
+			AddKeysTo(keys);
+		}
+
+		// Adds the same keys as GetEnumerator without resolving values or allocating an iterator.
+		internal void AddKeysTo(HashSet<string> keys)
+		{
+			foreach (var key in _innerDictionary.Keys)
+				keys.Add(key);
+		}
+
+		internal int GetMergedResourceKeyCountEstimate()
+		{
+			int count = Count;
+			if (_mergedDictionaries != null)
+			{
+				for (int i = 0; i < _mergedDictionaries.Count; i++)
+					count += _mergedDictionaries[i].GetMergedResourceKeyCountEstimate();
+			}
+
+			return count;
+		}
+
 		/// <summary>Attempts to get the value associated with the specified key.</summary>
 		/// <param name="key">The key to search for.</param>
 		/// <param name="value">When this method returns, contains the value if found; otherwise, <see langword="null"/>.</param>
@@ -569,7 +602,7 @@ namespace Microsoft.Maui.Controls
 		public void Add(Style style)
 		{
 			if (string.IsNullOrEmpty(style.Class))
-				Add(style.TargetType.FullName, style);
+				Add(style.TargetTypeFullName, style);
 			else
 			{
 				IList<Style> classes;

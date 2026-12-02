@@ -88,7 +88,13 @@ namespace Microsoft.Maui.Controls
 			_pauseCollectionChanged = false;
 
 			// process the added items first and then remove
-			var pendingEvents = _notifyCollectionChangedEventArgs.OrderBy(x => x.NewItems != null ? 0 : 1).ToList();
+			var pendingEvents = new List<NotifyCollectionChangedEventArgs>(_notifyCollectionChangedEventArgs.Count);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems != null)
+					pendingEvents.Add(args);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems == null)
+					pendingEvents.Add(args);
 			_notifyCollectionChangedEventArgs.Clear();
 
 			foreach (var args in pendingEvents)
