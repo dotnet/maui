@@ -270,17 +270,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		static async Task<object> CompleteLoadAndGetLoad(CancellationToken cancellationToken)
 		{
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			var imageSource = new StreamImageSource
 			{
 				Stream = async token =>
 				{
-					await Task.Yield();
+					await release.Task;
 					return new MemoryStream();
 				}
 			};
 
 			var load = ((IStreamImageSource)imageSource).GetStreamAsync(cancellationToken);
 			var imageSourceLoad = GetImageSourceLoad(imageSource);
+			Assert.NotNull(imageSourceLoad);
+			release.SetResult();
 			(await load).Dispose();
 
 			return imageSourceLoad;
