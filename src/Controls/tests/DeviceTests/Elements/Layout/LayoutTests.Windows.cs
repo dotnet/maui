@@ -108,6 +108,7 @@ namespace Microsoft.Maui.DeviceTests
 			var stack = new StackLayout
 			{
 				HeightRequest = 80,
+				IsClippedToBounds = false,
 				BackgroundColor = Colors.LightPink,
 				// Keep the sibling's background from hiding leaked text.
 				ZIndex = 1,
