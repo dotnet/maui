@@ -258,6 +258,9 @@ namespace Test
 	}
 
 	[Theory]
+	[InlineData("Items[0].Name", "Items[0] = replacement;")]
+	[InlineData("Custom[0].Name", "Custom.Replace(replacement);")]
+	[InlineData("Custom?[0].Name", "Custom.Replace(replacement);")]
 	[InlineData("First?.Children[0].Name", "First!.ReplaceChildren(replacement);")]
 	[InlineData("First?.ReadItem().Name", "First!.ReplaceItem(replacement);")]
 	public void ArgumentOwnerNotificationRewiresTheLeaf(string path, string replace)

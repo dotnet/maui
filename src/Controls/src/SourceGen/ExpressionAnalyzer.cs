@@ -18,11 +18,13 @@ internal readonly struct BindingHandler
 
 	/// <summary>The property name to subscribe to (e.g., "Name").</summary>
 	public string PropertyName { get; }
+	public string? IndexerAccess { get; }
 
-	public BindingHandler(string parentExpression, string propertyName)
+	public BindingHandler(string parentExpression, string propertyName, string? indexerAccess = null)
 	{
 		ParentExpression = parentExpression;
 		PropertyName = propertyName;
+		IndexerAccess = indexerAccess;
 	}
 }
 
@@ -383,7 +385,10 @@ internal static class ExpressionAnalyzer
 			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, compilation);
 			handlers = handlers.Select(handler => new BindingHandler(
 				TransformRootIdentifiers(handler.ParentExpression, sourceParameterName, dataType, seenCaptures, compilation),
-				handler.PropertyName)).ToList();
+				handler.PropertyName,
+				handler.IndexerAccess is { } access
+					? TransformRootIdentifiers(access, sourceParameterName, dataType, seenCaptures, compilation)
+					: null)).ToList();
 		}
 
 		// Determine if this is a simple settable property chain (no captures, just member access)
@@ -815,8 +820,7 @@ internal static class ExpressionAnalyzer
 				var indexName = index is null ? segment : "[" + string.Join(",",
 					index.ArgumentList.Arguments.Select(static argument => argument.Expression is LiteralExpressionSyntax literal
 						? literal.Token.ValueText : argument.Expression.ToString())) + "]";
-				handlers.Add(new BindingHandler(parentPath, "Item"));
-				handlers.Add(new BindingHandler(parentPath, "Item" + indexName));
+				handlers.Add(new BindingHandler(parentPath, indexName, parentPath + segment));
 				parentPath += segment;
 				continue;
 			}
@@ -835,12 +839,12 @@ internal static class ExpressionAnalyzer
 	/// </summary>
 	private static List<BindingHandler> DeduplicateHandlers(List<BindingHandler> handlers)
 	{
-		var seen = new HashSet<string>();
+		var seen = new HashSet<(string Parent, string Name, string? Indexer)>();
 		var result = new List<BindingHandler>();
 
 		foreach (var handler in handlers)
 		{
-			var key = handler.ParentExpression + "|" + handler.PropertyName;
+			var key = (handler.ParentExpression, handler.PropertyName, handler.IndexerAccess);
 			if (seen.Add(key))
 			{
 				result.Add(handler);
