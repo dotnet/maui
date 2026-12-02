@@ -464,13 +464,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CollectionView.ReloadData();
 			CollectionView.CollectionViewLayout.InvalidateLayout();
 
-			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
+			// UIKit does not reset ContentOffset during ReloadData. Automatic insets move the start below the safe area.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			var startOffset = MauiCollectionView.GetStartContentOffset(CollectionView);
+			if (CollectionView.ContentOffset != startOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
-				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
+				CollectionView.ContentOffset = startOffset;
 			}
 
 			(ItemsView as IView)?.InvalidateMeasure();
