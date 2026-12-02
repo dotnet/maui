@@ -24,6 +24,64 @@ public class AsyncTypedBindingTests : IDisposable
 
 	static void Listen(Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Value));
 
+	[Theory]
+	[InlineData(BindingMode.OneTime, null)]
+	[InlineData(BindingMode.Default, null)]
+	[InlineData(BindingMode.OneTime, BindingMode.OneWay)]
+	[InlineData(BindingMode.OneWay, BindingMode.OneTime)]
+	public void OneTimeMultiBindingRejectsPendingChildWithoutReplacingExistingBinding(BindingMode mode, BindingMode? nestedMode)
+	{
+		var completion = new TaskCompletionSource<string>();
+		var getterCalled = false;
+		BindingBase child = new TypedBinding<Model, string>(asyncGetter: (_, _) =>
+		{
+			getterCalled = true;
+			return completion.Task;
+		}, 0, null)
+		{
+			Mode = BindingMode.OneTime,
+			FallbackValue = "pending",
+		};
+		if (nestedMode is { } childMode)
+			child = new MultiBinding { Mode = childMode, Bindings = [child], StringFormat = "{0}" };
+
+		var property = BindableProperty.Create("OneTimeValue", typeof(string), typeof(BindableObject), "default", BindingMode.OneTime);
+		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };
+		target.SetBinding(property, new TypedBinding<Model, string>(source => (source.Name, true), null, 0, null));
+		var binding = new MultiBinding
+		{
+			Mode = mode,
+			Bindings = [child],
+			StringFormat = "{0}",
+		};
+
+		Assert.Throws<InvalidOperationException>(() => target.SetBinding(property, binding));
+		Assert.Equal("initial", target.GetValue(property));
+		target.BindingContext = new Model { Name = "replacement" };
+		Assert.Equal("replacement", target.GetValue(property));
+		Assert.False(getterCalled);
+	}
+
+	[Fact]
+	public void OneTimeMultiBindingIgnoresUpdatesFromExplicitOneWayChild()
+	{
+		var source = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = source };
+		target.SetBinding(ValueProperty, new MultiBinding
+		{
+			Mode = BindingMode.OneTime,
+			Bindings = [new TypedBinding<Model, string>(model => (model.Name, true), null, 1,
+				static (Model model, ref TypedBindingListeners listeners) => listeners.Listen(model, nameof(Model.Name))) { Mode = BindingMode.OneWay }],
+			StringFormat = "{0}",
+		});
+
+		Assert.Equal("initial", target.GetValue(ValueProperty));
+		source.Name = "changed";
+		source.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("initial", target.GetValue(ValueProperty));
+	}
+
 	[Fact]
 	public async Task TaskCompletionIsDispatchedAndSupersededWaitIsCancelled()
 	{
@@ -383,6 +441,7 @@ public class AsyncTypedBindingTests : IDisposable
 
 	sealed class Model : INotifyPropertyChanged
 	{
+		public string Name { get; set; }
 		public Task<string> Value { get; set; }
 		public IObservable<string> Stream { get; set; }
 		public event PropertyChangedEventHandler PropertyChanged;

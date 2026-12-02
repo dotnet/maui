@@ -322,6 +322,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (binding is MultiBinding multiBinding)
+				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
+
 			var context = GetOrCreateContext(targetProperty);
 
 			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.

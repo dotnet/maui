@@ -317,6 +317,8 @@ namespace Microsoft.Maui.Controls.Internals
 		// write the source are in TypedBinding<TSource, TProperty>, which calls the methods below for the rest.
 		internal abstract void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, bool skipWalk = false);
 
+		internal virtual bool IsAsync => false;
+
 		internal virtual void CancelPendingValue() { }
 
 		// The part of an apply before the path is read. Returns the mode of the binding, or BindingMode.Default when the apply
@@ -771,6 +773,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 		private protected override Type SourceType => typeof(TSource);
 
+		internal override bool IsAsync => _asyncGetter != null || _observableGetter != null;
+
 		internal override void CancelPendingValue()
 		{
 			var pending = _pendingValue;
@@ -824,7 +828,7 @@ namespace Microsoft.Maui.Controls.Internals
 				isTSource = false;
 			}
 
-			var asyncValue = _asyncGetter != null || _observableGetter != null;
+			var asyncValue = IsAsync;
 			var mode = BeginApply(sourceObject, isTSource, property, fromTarget, version, out var pathException, oneWayDefault: asyncValue);
 			if (mode == BindingMode.Default)
 				return;
