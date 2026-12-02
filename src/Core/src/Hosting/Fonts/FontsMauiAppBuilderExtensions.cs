@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Hosting
 				_fontRegistrar = fontRegistrar;
 			}
 
-			public void Initialize(IServiceProvider __)
+			public void Initialize(IServiceProvider services)
 			{
 				if (_fontsRegistrations != null)
 				{
@@ -87,6 +87,8 @@ namespace Microsoft.Maui.Hosting
 							_fontRegistrar.Register(font.Filename, font.Alias, font.Assembly);
 					}
 				}
+
+				GraphicsFontResolver.Install(_fontRegistrar, () => services.GetService<IFontManager>());
 			}
 		}
 	}

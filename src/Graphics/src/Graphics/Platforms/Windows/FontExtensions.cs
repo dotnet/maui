@@ -15,6 +15,10 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	internal static class FontExtensions
 	{
+		// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		// Maps a font name to a font family Win2D can load, such as "ms-appx:///Fonts/MyFont.ttf#My Font".
+		internal static Func<string, string> FontFamilyResolver { get; set; }
+
 		public static FontStyle ToFontStyle(this FontStyleType fontStyleType)
 			=> fontStyleType switch
 			{
@@ -27,11 +31,16 @@ namespace Microsoft.Maui.Graphics.Platform
 		public static CanvasTextFormat ToCanvasTextFormat(this IFont font, float size)
 			=> new CanvasTextFormat
 			{
-				FontFamily = font?.Name ?? FontFamily.XamlAutoFontFamily.Source,
+				FontFamily = ResolveFontFamily(font?.Name) ?? FontFamily.XamlAutoFontFamily.Source,
 				FontSize = size,
 				// Ensure font weight stays within the valid range (1–999) to avoid runtime errors
 				FontWeight = new FontWeight { Weight = (ushort)Math.Clamp(font?.Weight ?? FontWeights.Regular, 1, 999) },
 				FontStyle = (font?.StyleType ?? FontStyleType.Normal).ToFontStyle()
 			};
+
+		static string ResolveFontFamily(string name)
+			=> string.IsNullOrEmpty(name)
+				? name
+				: FontFamilyResolver?.Invoke(name) ?? name;
 	}
 }

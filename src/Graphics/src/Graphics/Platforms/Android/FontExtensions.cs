@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public static class FontExtensions
 	{
+		// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		internal static Func<IFont, Typeface> TypefaceResolver { get; set; }
+
 		public static Typeface ToTypeface(this IFont font)
 		{
 
@@ -28,6 +31,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			if (string.IsNullOrEmpty(font.Name))
 				return Typeface.DefaultFromStyle(GetStyle(font));
+
+			if (TypefaceResolver?.Invoke(font) is Typeface resolved)
+				return resolved;
 
 			var context = AApplication.Context;
 			Typeface typeface = null;

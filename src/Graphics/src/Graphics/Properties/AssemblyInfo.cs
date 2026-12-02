@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Microsoft.Maui.Controls.Compatibility.Maps.Android")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.Controls.Compatibility.iOS")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.Controls.Compatibility.Windows")]
+[assembly: InternalsVisibleTo("Microsoft.Maui.Core.DeviceTests")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.DeviceTests.Shared")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.Devices.Sensors")]
 [assembly: InternalsVisibleTo("Microsoft.Maui.Essentials")]

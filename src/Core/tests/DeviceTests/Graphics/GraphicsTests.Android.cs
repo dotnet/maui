@@ -2,9 +2,11 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Java.Interop;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
+using Microsoft.Maui.Hosting;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -168,6 +170,79 @@ public partial class GraphicsTests : TestBase
 		}
 
 		return peers;
+	}
+
+	[Fact]
+	public async Task CanvasFontResolvesRegisteredEmbeddedFont()
+	{
+		// https://github.com/dotnet/maui/issues/9252
+		var registrar = new FontRegistrar(new EmbeddedFontLoader());
+		registrar.Register("dokdo_regular.ttf", "graphics-dokdo", GetType().Assembly);
+		var manager = new FontManager(registrar);
+		var previous = FontExtensions.TypefaceResolver;
+
+		try
+		{
+			GraphicsFontResolver.Install(registrar, manager);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var font = new Microsoft.Maui.Graphics.Font("graphics-dokdo");
+				var expected = manager.GetTypeface(GraphicsFontResolver.ToFont(font));
+
+				Assert.NotEqual(global::Android.Graphics.Typeface.Default, expected);
+				Assert.True(expected.Equals(font.ToTypeface()));
+
+				// The typeface must reach the text the canvas actually draws, not just the lookup.
+				using var withFont = DrawText(font);
+				using var withDefault = DrawText(Microsoft.Maui.Graphics.Font.Default);
+
+				Assert.False(withFont.SameAs(withDefault));
+			});
+		}
+		finally
+		{
+			FontExtensions.TypefaceResolver = previous;
+		}
+
+		static global::Android.Graphics.Bitmap DrawText(IFont font)
+		{
+			var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(200, 80, global::Android.Graphics.Bitmap.Config.Argb8888!)!;
+			using var nativeCanvas = new global::Android.Graphics.Canvas(bitmap);
+			using var canvas = new PlatformCanvas { Canvas = nativeCanvas, Font = font, FontSize = 40, FontColor = Colors.Black };
+
+			canvas.DrawString("Maui", 0, 0, 200, 80, HorizontalAlignment.Left, VerticalAlignment.Top);
+
+			return bitmap;
+		}
+	}
+
+	[Fact]
+	public void ConfigureFontsMakesRegisteredFontsAvailableToCanvas()
+	{
+		var builder = MauiApp.CreateBuilder(useDefaults: false);
+		builder.ConfigureFonts(fonts => fonts.AddEmbeddedResourceFont(GetType().Assembly, "dokdo_regular.ttf", "configured-dokdo"));
+		using var app = builder.Build();
+		var previous = FontExtensions.TypefaceResolver;
+
+		try
+		{
+			foreach (var service in app.Services.GetServices<IMauiInitializeService>())
+			{
+				if (service is FontsMauiAppBuilderExtensions.FontInitializer)
+					service.Initialize(app.Services);
+			}
+
+			var expected = app.Services.GetRequiredService<IFontManager>().GetTypeface(Font.OfSize("configured-dokdo", 0, enableScaling: false));
+			var actual = new Microsoft.Maui.Graphics.Font("configured-dokdo").ToTypeface();
+
+			Assert.NotEqual(global::Android.Graphics.Typeface.Default, expected);
+			Assert.True(expected.Equals(actual));
+		}
+		finally
+		{
+			FontExtensions.TypefaceResolver = previous;
+		}
 	}
 
 	[Fact]
