@@ -4088,7 +4088,15 @@ static class CSharpExpressionHelpers
 	/// <summary>Resolves an async method/property leaf without guessing between different return types.</summary>
 	internal static ITypeSymbol? ResolveAsyncExpressionType(string expression, string transformedExpression, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
 	{
-		var segments = SplitTopLevelDotSegments(expression.Trim().TrimStart('.').Replace("?.", "."));
+		var candidate = expression.Trim();
+		if (candidate.StartsWith("(", StringComparison.Ordinal))
+		{
+			var syntax = SyntaxFactory.ParseExpression(candidate);
+			while (syntax is ParenthesizedExpressionSyntax parenthesized)
+				syntax = parenthesized.Expression;
+			candidate = syntax.ToString();
+		}
+		var segments = SplitTopLevelDotSegments(candidate.TrimStart('.').Replace("?.", "."));
 		if (segments.Count == 0 || !TryResolveChainFromRoots(segments, dataType, rootType, compilation, out var types))
 			return null;
 		types = DeduplicateTypes(types);
