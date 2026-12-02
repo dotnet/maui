@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Platform
 		public static ColorStateList CreateSwitch(int disabled, int on, int normal) =>
 			PlatformInterop.GetSwitchColorStateList(disabled, on, normal);
 
-		public static ColorStateList CreateMaterialSwitchThumb(int fullColor, int disabledUnchecked) =>
-			PlatformInterop.GetMaterialSwitchThumbColorStateList(fullColor, disabledUnchecked);
+		public static ColorStateList CreateMaterialSwitchThumb(int customThumbColor, int disabledUncheckedThumbColor) =>
+			PlatformInterop.GetMaterialSwitchThumbColorStateList(customThumbColor, disabledUncheckedThumbColor);
 
 		public static ColorStateList CreateButton(int all) =>
 			CreateButton(all, all, all, all);

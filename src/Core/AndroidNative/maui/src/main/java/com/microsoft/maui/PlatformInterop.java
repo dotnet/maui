@@ -486,9 +486,9 @@ public class PlatformInterop {
     }
 
     @NonNull
-    public static ColorStateList getMaterialSwitchThumbColorStateList(int fullColor, int disabledUnchecked)
+    public static ColorStateList getMaterialSwitchThumbColorStateList(int customThumbColor, int disabledUncheckedThumbColor)
     {
-        return new ColorStateList(ColorStates.MATERIAL_SWITCH_THUMB, new int[] { disabledUnchecked, fullColor });
+        return new ColorStateList(ColorStates.MATERIAL_SWITCH_THUMB, new int[] { disabledUncheckedThumbColor, customThumbColor });
     }
 
     @NonNull

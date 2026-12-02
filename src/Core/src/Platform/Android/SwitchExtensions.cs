@@ -9,6 +9,9 @@ namespace Microsoft.Maui.Platform
 {
 	public static class SwitchExtensions
 	{
+		const float MaterialSwitchDisabledTrackOpacity = 0.12f;
+		const float MaterialSwitchDisabledUncheckedThumbOpacity = 0.38f;
+
 		// Store the original theme tint per MaterialSwitch instance to support:
 		// Per-Activity theming (different Activities can have different themes)
 		// Theme switching at runtime (dark mode toggle)
@@ -60,9 +63,9 @@ namespace Microsoft.Maui.Platform
 
 			if (trackColor is not null)
 			{
-				var enabledColor = trackColor.ToPlatform();
-				var disabledColor = trackColor.WithAlpha(trackColor.Alpha * 0.12f).ToPlatform();
-				materialSwitch.TrackTintList = ColorStateListExtensions.CreateSwitch(disabledColor, enabledColor, enabledColor);
+				var enabledTrackColor = trackColor.ToPlatform();
+				var disabledTrackColor = trackColor.WithAlpha(trackColor.Alpha * MaterialSwitchDisabledTrackOpacity).ToPlatform();
+				materialSwitch.TrackTintList = ColorStateListExtensions.CreateSwitch(disabledTrackColor, enabledTrackColor, enabledTrackColor);
 			}
 			else
 			{
@@ -87,9 +90,9 @@ namespace Microsoft.Maui.Platform
 			var thumbColor = view.ThumbColor;
 			if (thumbColor is not null)
 			{
-				var fullColor = thumbColor.ToPlatform();
-				var disabledUncheckedColor = thumbColor.WithAlpha(thumbColor.Alpha * 0.38f).ToPlatform();
-				materialSwitch.ThumbTintList = ColorStateListExtensions.CreateMaterialSwitchThumb(fullColor, disabledUncheckedColor);
+				var customThumbColor = thumbColor.ToPlatform();
+				var disabledUncheckedThumbColor = thumbColor.WithAlpha(thumbColor.Alpha * MaterialSwitchDisabledUncheckedThumbOpacity).ToPlatform();
+				materialSwitch.ThumbTintList = ColorStateListExtensions.CreateMaterialSwitchThumb(customThumbColor, disabledUncheckedThumbColor);
 			}
 			else
 			{
