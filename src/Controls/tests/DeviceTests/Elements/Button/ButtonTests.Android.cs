@@ -51,6 +51,12 @@ namespace Microsoft.Maui.DeviceTests
 						HorizontalOptions = LayoutOptions.Center,
 					};
 					stack.Children.Add(nestStarGrid ? new Grid { Children = { button } } : button);
+					if (nestStarGrid)
+					{
+						// Create the nested Grid's handler and give it the stack as its native parent.
+						CreateHandler<LayoutHandler>(stack);
+					}
+
 					layoutManager = new VerticalStackLayoutManager(stack);
 				}
 
