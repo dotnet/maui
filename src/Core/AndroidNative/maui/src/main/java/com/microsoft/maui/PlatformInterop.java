@@ -486,6 +486,12 @@ public class PlatformInterop {
     }
 
     @NonNull
+    public static ColorStateList getMaterialSwitchThumbColorStateList(int fullColor, int disabledUnchecked)
+    {
+        return new ColorStateList(ColorStates.MATERIAL_SWITCH_THUMB, new int[] { disabledUnchecked, fullColor });
+    }
+
+    @NonNull
     public static ColorStateList getButtonColorStateList(int enabled, int disabled, int off, int pressed)
     {
         return new ColorStateList(ColorStates.getButtonState(), new int[] { enabled, disabled, off, pressed });
@@ -600,6 +606,10 @@ public class PlatformInterop {
     {
         static final int[] EMPTY = new int[] { };
         static final int[][] DEFAULT = new int[][] { EMPTY };
+        static final int[][] MATERIAL_SWITCH_THUMB = {
+            new int[] { -android.R.attr.state_enabled, -android.R.attr.state_checked },
+            EMPTY,
+        };
 
         private static int[][] editTextState, checkBoxState, switchState, buttonState;
 

@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
 using AndroidX.Core.Content;
-using Microsoft.Maui.Graphics;
 using ASwitch = AndroidX.AppCompat.Widget.SwitchCompat;
 using MSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
 
@@ -61,7 +60,9 @@ namespace Microsoft.Maui.Platform
 
 			if (trackColor is not null)
 			{
-				materialSwitch.TrackTintList = CreateMaterialSwitchTint(trackColor, 0.12f);
+				var enabledColor = trackColor.ToPlatform();
+				var disabledColor = trackColor.WithAlpha(trackColor.Alpha * 0.12f).ToPlatform();
+				materialSwitch.TrackTintList = ColorStateListExtensions.CreateSwitch(disabledColor, enabledColor, enabledColor);
 			}
 			else
 			{
@@ -86,19 +87,14 @@ namespace Microsoft.Maui.Platform
 			var thumbColor = view.ThumbColor;
 			if (thumbColor is not null)
 			{
-				materialSwitch.ThumbTintList = CreateMaterialSwitchTint(thumbColor, 0.38f);
+				var fullColor = thumbColor.ToPlatform();
+				var disabledUncheckedColor = thumbColor.WithAlpha(thumbColor.Alpha * 0.38f).ToPlatform();
+				materialSwitch.ThumbTintList = ColorStateListExtensions.CreateMaterialSwitchThumb(fullColor, disabledUncheckedColor);
 			}
 			else
 			{
 				materialSwitch.ThumbTintList = defaultThumbTintList;
 			}
-		}
-
-		static ColorStateList CreateMaterialSwitchTint(Color color, float disabledOpacity)
-		{
-			var enabledColor = color.ToPlatform();
-			var disabledColor = color.WithAlpha(color.Alpha * disabledOpacity).ToPlatform();
-			return ColorStateListExtensions.CreateSwitch(disabledColor, enabledColor, enabledColor);
 		}
 
 		public static void UpdateThumbColor(this ASwitch aSwitch, ISwitch view)

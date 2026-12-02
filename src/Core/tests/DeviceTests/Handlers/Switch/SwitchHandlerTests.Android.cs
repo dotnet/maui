@@ -14,9 +14,9 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SwitchHandlerTests
 	{
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task MaterialSwitchCustomTintsRespectDisabledState(bool isOn)
+		[InlineData(true, 0.5f)]
+		[InlineData(false, 0.19f)]
+		public async Task MaterialSwitchCustomTintsRespectDisabledState(bool isOn, float expectedThumbAlpha)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -45,7 +45,8 @@ namespace Microsoft.Maui.DeviceTests
 					handler.UpdateValue(nameof(IView.IsEnabled));
 					var disabledState = platformSwitch.GetDrawableState();
 					Assert.Equal(Color.FromRgba(1f, 0f, 0f, 0.06f).ToPlatform().ToArgb(), trackTint.GetColorForState(disabledState, new AColor(trackTint.DefaultColor)));
-					Assert.Equal(Color.FromRgba(0f, 0f, 1f, 0.19f).ToPlatform().ToArgb(), thumbTint.GetColorForState(disabledState, new AColor(thumbTint.DefaultColor)));
+					var expectedDisabledThumbColor = Color.FromRgba(0f, 0f, 1f, expectedThumbAlpha);
+					Assert.Equal(expectedDisabledThumbColor.ToPlatform().ToArgb(), thumbTint.GetColorForState(disabledState, new AColor(thumbTint.DefaultColor)));
 
 					switchStub.TrackColor = null;
 					switchStub.ThumbColor = null;
