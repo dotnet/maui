@@ -135,11 +135,22 @@ internal class InvocationParser
 			return false;
 		}
 
-		var expression = arguments[bindBackIndex].Expression;
+		return IsBindBackDelegate(arguments[bindBackIndex].Expression, t);
+	}
+
+	private bool IsBindBackDelegate(ExpressionSyntax expression, CancellationToken t)
+	{
+		while (expression is ParenthesizedExpressionSyntax parenthesized)
+			expression = parenthesized.Expression;
+
 		if (expression is AnonymousFunctionExpressionSyntax)
 		{
 			return true;
 		}
+
+		// In the absence of a target type the branches may not have a type of their own.
+		if (expression is ConditionalExpressionSyntax conditional)
+			return IsBindBackDelegate(conditional.WhenTrue, t) || IsBindBackDelegate(conditional.WhenFalse, t);
 
 		var symbolInfo = _context.SemanticModel.GetSymbolInfo(expression, t);
 		return (expression is not InvocationExpressionSyntax && (symbolInfo.Symbol is IMethodSymbol || symbolInfo.CandidateSymbols.Any(s => s is IMethodSymbol)))
