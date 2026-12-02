@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -1216,7 +1217,7 @@ static class SetPropertyHelpers
 	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation)
 	{
 		var statements = GetExpressionListeners(handlers, dataType, context, compilation);
-		writer.WriteLine($"{handlers.Count},");
+		writer.WriteLine($"{handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3)},");
 		if (statements.Count == 0)
 		{
 			writer.WriteLine("null));");
@@ -1238,14 +1239,14 @@ static class SetPropertyHelpers
 	{
 		const string source = "__source";
 		var statements = new List<string>();
+		var indexerNames = ResolveIndexerNames(handlers, dataType, context?.RootType, compilation ?? context?.Compilation);
 		var parts = 0;
 		foreach (var handler in handlers)
 		{
-			var propertyName = CSharpExpressionHelpers.EscapeForString(handler.PropertyName);
 			if (handler.ParentExpression == source)
 			{
 				if (dataType.MayNotifyPropertyChanged())
-					statements.Add($"__listeners.Listen({source}, \"{propertyName}\");");
+					AddListeners(source, handler);
 				continue;
 			}
 
@@ -1264,7 +1265,7 @@ static class SetPropertyHelpers
 				var part = $"__part{++parts}";
 				statements.Add($"object? {part};");
 				statements.Add($"try {{ {part} = {expression}; }} catch (global::System.Exception) {{ {part} = null; }}");
-				statements.Add($"__listeners.Listen({part}, \"{propertyName}\");");
+				AddListeners(part, handler);
 			}
 			else
 			{
@@ -1273,6 +1274,54 @@ static class SetPropertyHelpers
 		}
 
 		return statements;
+
+		void AddListeners(string owner, BindingHandler handler)
+		{
+			if (handler.IndexerAccess is { } access)
+			{
+				var indexerName = indexerNames.TryGetValue(access, out var name) ? name : "Item";
+				AddListener(indexerName);
+				AddListener(indexerName + "[]");
+				AddListener(indexerName + handler.PropertyName);
+			}
+			else
+			{
+				AddListener(handler.PropertyName);
+			}
+
+			void AddListener(string propertyName) =>
+				statements.Add($"__listeners.Listen({owner}, \"{CSharpExpressionHelpers.EscapeForString(propertyName)}\");");
+		}
+	}
+
+	static Dictionary<string, string> ResolveIndexerNames(List<BindingHandler> handlers, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation? compilation)
+	{
+		var names = new Dictionary<string, string>(StringComparer.Ordinal);
+		var accesses = handlers.Select(static handler => handler.IndexerAccess).OfType<string>().Distinct().ToArray();
+		if (compilation is null || accesses.Length == 0)
+			return names;
+
+		var sourceTypeName = dataType.ToFQDisplayString();
+		var ns = MemberResolver.GetContainingNamespace(rootType ?? dataType);
+		var methods = string.Join("\n", accesses.Select((access, i) => $"static object? Read{i}({sourceTypeName} __source) => {access};"));
+		var probe = $"#nullable enable\nstatic class __MauiExpressionIndexerProbe {{\n{methods}\n}}";
+		if (!string.IsNullOrEmpty(ns))
+			probe = $"namespace {ns} {{\n{probe}\n}}";
+		var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
+		var tree = CSharpSyntaxTree.ParseText(probe, options);
+		var model = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+		foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+		{
+			if (method.ExpressionBody?.Expression is ElementAccessExpressionSyntax access
+				&& model.GetSymbolInfo(access).Symbol is IPropertySymbol { IsIndexer: true } indexer
+				&& method.Identifier.ValueText.StartsWith("Read", StringComparison.Ordinal)
+				&& int.TryParse(method.Identifier.ValueText.Substring("Read".Length), out var i)
+				&& (uint)i < (uint)accesses.Length)
+			{
+				names[accesses[i]] = indexer.MetadataName;
+			}
+		}
+		return names;
 	}
 
 	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,

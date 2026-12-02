@@ -98,7 +98,7 @@ namespace Microsoft.Maui.Controls
 		///      Debug.WriteLine(label.Text); // prints "Jane Doe"
 		///  ]]></code>
 		///   </example>
-		///   <para>The expression must be a path of property, field, indexer, cast, or accessible parameterless instance method accesses. The following are examples of valid and invalid expressions:</para>
+		///   <para>The expression must be a path of property, field, indexer, cast, or accessible instance method accesses. The following are examples of valid and invalid expressions:</para>
 		///   <example>
 		///     <code lang="csharp lang-csharp"><![CDATA[
 		///      // Valid: Property access
@@ -118,18 +118,22 @@ namespace Microsoft.Maui.Controls
 		///      static (PersonViewModel vm) => vm.GetService<AddressService>().Current;
 		///      static (PersonViewModel vm) => vm.Address?.ToString();
 		///      static (PersonViewModel vm) => vm.GetAddress().Street;
+		///      static (PersonViewModel vm) => vm.Format(vm.Name, "Hello");
 		///      
 		///      // Invalid: Complex expressions
 		///      static (PersonViewModel vm) => vm.Address?.Street + " " + vm.Address?.City;
 		///      static (PersonViewModel vm) => $"Name: {vm.Name}";
 		///  ]]></code>
 		///   </example>
-		///   <para>Method dependencies are not inferred. Properties along the path are observed as usual, and a
+		///   <para>Method-internal dependencies are not inferred. Properties along the path are observed as usual, and a
 		///   <c>PropertyChanged</c> notification on a method's receiver whose property name is the method name
 		///   (for example <c>OnPropertyChanged(nameof(GetAddress))</c>), null, or empty refreshes its result. Methods may be evaluated multiple times while subscribing, reading, or writing the path,
 		///   so they should be side-effect-free and return stable objects. TwoWay bindings can write a writable
 		///   property on a returned reference object, but cannot assign a method result or modify a returned
-		///   value-type copy. Async lambdas and calls with arguments are not supported.</para>
+		///   value-type copy. Arguments may be constants or accessible binding paths rooted at the lambda parameter.
+		///   Each argument path is observed independently, so changing an argument or replacing an intermediate object
+		///   re-evaluates the method. Async lambdas, named arguments, omitted optional arguments, params parameters,
+		///   ref arguments, casts of argument paths, and computed argument expressions are not supported.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every

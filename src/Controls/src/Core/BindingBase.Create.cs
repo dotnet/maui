@@ -8,13 +8,16 @@ namespace Microsoft.Maui.Controls
 		/// This factory method was added to simplify creating TypedBindingBase instances from lambda getters.
 		/// </summary>
 		/// <remarks>
-		///   <para>Binding paths support accessible, parameterless instance methods, for example
+		///   <para>Binding paths support accessible instance methods, for example
 		///   <c>static (MyViewModel vm) =&gt; vm.ReadName().FirstName</c>. Generic methods are supported when their
 		///   type arguments are explicit, accessible, closed types such as <c>vm.Read&lt;Person&gt;()</c>. Methods should be side-effect-free and
 		///   return stable objects because the binding may call them multiple times. Their internal dependencies
 		///   are not inferred: a <c>PropertyChanged</c> notification on the receiver whose property name is the
 		///   method name (for example <c>"ReadName"</c>), null, or empty refreshes the method result. TwoWay bindings can write properties of returned reference objects, but cannot assign
-		///   method results or modify returned value-type copies. Async lambdas and calls with arguments are not supported.</para>
+		///   method results or modify returned value-type copies. Arguments may be constants or accessible binding paths rooted at the lambda parameter,
+		///   for example <c>vm.Format(vm.Person.Name, vm.Settings.Culture)</c>. Each argument path is observed independently and
+		///   changes re-evaluate the method, including replacement of intermediate objects. Async lambdas, named arguments,
+		///   omitted optional arguments, params parameters, ref arguments, casts of argument paths, and computed argument expressions are not supported.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (MyViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every

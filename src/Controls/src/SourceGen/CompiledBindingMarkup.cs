@@ -6,6 +6,8 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -418,7 +420,7 @@ internal struct CompiledBindingMarkup
 
 		var isNullable = false;
 		var path = _path.Trim('.', ' ');
-		var parts = path.Split(['.'], StringSplitOptions.RemoveEmptyEntries);
+		var parts = SplitPath(path);
 		var bindingPathParts = new List<IPathPart>();
 
 		var previousPartType = sourceType;
@@ -426,11 +428,11 @@ internal struct CompiledBindingMarkup
 
 		foreach (var part in parts)
 		{
-			var p = part;
+			var p = part.Trim().TrimEnd('?');
 			string? indexArg = null;
 			object? index = null;
 
-			var lbIndex = part.IndexOf('[');
+			var lbIndex = FindTopLevelIndexer(p);
 			if (lbIndex != -1)
 			{
 				var rbIndex = p.IndexOf(']', lbIndex);
@@ -453,20 +455,30 @@ internal struct CompiledBindingMarkup
 				p = p.Trim();
 			}
 
-			if (p.EndsWith("()", StringComparison.Ordinal))
+			if (p.EndsWith(")", StringComparison.Ordinal))
 			{
-				var methodName = p.Substring(0, p.Length - 2).Trim();
-				var method = FindBindableMethod(previousPartType, methodName);
-				if (method is null)
+				MethodCall? parsedMethod;
+				ITypeSymbol? resultType;
+				if (p.EndsWith("()", StringComparison.Ordinal) && p.IndexOf('<') < 0)
+				{
+					var methodName = p.Substring(0, p.Length - 2).Trim();
+					var method = FindBindableMethod(previousPartType, methodName);
+					resultType = method?.ReturnType;
+					parsedMethod = resultType is null ? null : new MethodCall(methodName, resultType.CreateTypeDescription(enabledNullable: true));
+				}
+				else
+				{
+					parsedMethod = ParseMethodWithArguments(p, sourceType, previousPartType, out resultType);
+				}
+				if (parsedMethod is null || resultType is null)
 				{
 					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
 					return false;
 				}
 
-				var resultType = method.ReturnType;
 				isNullable |= resultType.IsTypeNullable(enabledNullable: true);
 
-				IPathPart methodCall = new MethodCall(methodName, resultType.CreateTypeDescription(enabledNullable: true));
+				IPathPart methodCall = parsedMethod;
 				if (previousPartIsNullable)
 				{
 					methodCall = new ConditionalAccess(methodCall);
@@ -742,8 +754,122 @@ internal struct CompiledBindingMarkup
 		return true;
 	}
 
-	// Same rules as method calls in compiled SetBinding/Binding.Create lambdas: an accessible,
-	// ordinary, non-generic, parameterless instance method returning a value.
+	// Dots inside C# arguments, generic type names and literal index keys are not path separators.
+	static List<string> SplitPath(string path)
+	{
+		var parts = new List<string>();
+		var start = 0;
+		var offset = 0;
+		while (offset < path.Length)
+		{
+			var nextOffset = path.Length;
+			foreach (var token in GetTopLevelPathSeparators(path.Substring(offset)))
+			{
+				if (token.IsKind(SyntaxKind.OpenBracketToken))
+				{
+					// Legacy binding indexers consume raw text up to the first ']'. Lex again
+					// after it so even a C# quote or comment opener in the key stays literal.
+					var close = path.IndexOf(']', offset + token.Span.End);
+					if (close >= 0)
+						nextOffset = close + 1;
+					break;
+				}
+				var end = offset + token.SpanStart;
+				if (end > start)
+					parts.Add(path.Substring(start, end - start));
+				start = offset + token.Span.End;
+			}
+			offset = nextOffset;
+		}
+		if (start < path.Length)
+			parts.Add(path.Substring(start));
+		return parts;
+	}
+
+	static int FindTopLevelIndexer(string part)
+	{
+		foreach (var token in GetTopLevelPathSeparators(part))
+			if (token.IsKind(SyntaxKind.OpenBracketToken))
+				return token.SpanStart;
+		return -1;
+	}
+
+	static IEnumerable<SyntaxToken> GetTopLevelPathSeparators(string part)
+	{
+		var parenDepth = 0;
+		var genericDepth = 0;
+		foreach (var token in SyntaxFactory.ParseTokens(part))
+		{
+			switch (token.Kind())
+			{
+				case SyntaxKind.OpenParenToken:
+					parenDepth++;
+					break;
+				case SyntaxKind.CloseParenToken:
+					parenDepth--;
+					break;
+				case SyntaxKind.LessThanToken when parenDepth == 0:
+					genericDepth++;
+					break;
+				case SyntaxKind.GreaterThanToken or SyntaxKind.GreaterThanGreaterThanToken
+					or SyntaxKind.GreaterThanGreaterThanGreaterThanToken when parenDepth == 0:
+					genericDepth -= token.Span.Length;
+					break;
+				case SyntaxKind.DotToken or SyntaxKind.OpenBracketToken when parenDepth == 0 && genericDepth == 0:
+					yield return token;
+					break;
+			}
+		}
+	}
+
+	MethodCall? ParseMethodWithArguments(string text, ITypeSymbol sourceType, ITypeSymbol receiverType, out ITypeSymbol? resultType)
+	{
+		resultType = null;
+		if (SyntaxFactory.ParseExpression(text) is not InvocationExpressionSyntax { Expression: SimpleNameSyntax } invocation)
+			return null;
+
+		var sourceCompilation = _context.Compilation;
+		// Let C# resolve overloads, conversions and closed generic arguments, then reuse the
+		// lambda path parser instead of maintaining different method rules for XAML paths.
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.WithExpression(
+			SyntaxFactory.ParseExpression(ExpressionAnalyzer.TransformRootIdentifiers(argument.Expression.ToString(),
+				"source", sourceType, new HashSet<string>(), sourceCompilation))));
+		var call = $"receiver.{invocation.Expression}{invocation.ArgumentList.WithArguments(SyntaxFactory.SeparatedList(arguments))}";
+		var sourceName = sourceType.ToFQDisplayString();
+		var receiverName = receiverType.ToFQDisplayString();
+		var ns = sourceType.ContainingNamespace.IsGlobalNamespace ? "" : $"namespace {MemberResolver.GetContainingNamespace(sourceType)} {{";
+		var closeNamespace = sourceType.ContainingNamespace.IsGlobalNamespace ? "" : "}";
+		var code = $$"""
+			#nullable enable
+			{{ns}}
+			internal static class __MauiBindingArgumentProbe
+			{
+				static global::System.Func<{{sourceName}}, {{receiverName}}, object?> Getter =
+					static ({{sourceName}} source, {{receiverName}} receiver) => {{call}};
+			}
+			{{closeNamespace}}
+			""";
+		var options = sourceCompilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
+		var tree = CSharpSyntaxTree.ParseText(code, options);
+		var compilation = sourceCompilation.AddSyntaxTrees(tree);
+		var model = compilation.GetSemanticModel(tree);
+		var getter = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>()
+			.SelectMany(static field => field.Declaration.Variables)
+			.FirstOrDefault(static variable => variable.Identifier.ValueText == "Getter");
+		if (getter?.Initializer?.Value is not LambdaExpressionSyntax { ExpressionBody: InvocationExpressionSyntax expression })
+			return null;
+		if (model.GetSymbolInfo(expression).Symbol is not IMethodSymbol method)
+			return null;
+
+		var parsed = PathParser.ParseInvocation(model, expression);
+		if (parsed.HasDiagnostics)
+			return null;
+
+		resultType = method.ReturnType;
+		return parsed.Value;
+	}
+
+	// Parameterless non-generic calls do not need a semantic probe.
 	IMethodSymbol? FindBindableMethod(ITypeSymbol type, string name)
 	{
 		var compilation = _context.Compilation;
