@@ -29,9 +29,12 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AActivity = Android.App.Activity;
 using AActivityAttribute = Android.App.ActivityAttribute;
 using ABundle = Android.OS.Bundle;
+using AFrameLayout = Android.Widget.FrameLayout;
 using AIntent = Android.Content.Intent;
 using AView = Android.Views.View;
 using ShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
+using ShellItemHandler = Microsoft.Maui.Controls.Handlers.ShellItemHandler;
+using ShellSectionHandler = Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -43,41 +46,54 @@ namespace Microsoft.Maui.DeviceTests
 		static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(15);
 
 		[Fact]
-		public Task FirstPageLoadsWhenShellAttachesWhileActivityIsStopped()
+		public Task FirstPageLoadsWhenShellAttachesWithFragmentStateSaved()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				SetupShellHandlers(handlers);
 				handlers.AddHandler<Shell, ShellHandler>();
+				handlers.AddHandler<ShellItem, ShellItemHandler>();
+				handlers.AddHandler<ShellSection, ShellSectionHandler>();
+				// The default test stub never calls SetContentView on the test activity.
+				handlers.AddHandler<Controls.Window, WindowHandler>();
 			}));
 
 			return InvokeOnMainThreadAsync(async () =>
 			{
 				var activity = await ShellStoppedStartupActivity.LaunchAsync(MauiContext.Context.GetActivity());
 				ShellStoppedStartupActivity cover = null;
-				Window window = null;
+				Controls.Window window = null;
 				IServiceScope scope = null;
 				try
 				{
+					await WaitForStartupStepAsync(activity.ContentHostAttached.Task, "The test activity's content host did not attach.");
 					var manager = activity.SupportFragmentManager;
 					Assert.Empty(manager.Fragments);
 
 					var label = new Label { Text = "Shell content" };
 					var page = new ContentPage { Content = label };
 					var shell = new Shell { Items = { page } };
-					window = new Window(shell);
+					window = new Controls.Window(shell);
 					var context = MauiContext.MakeWindowScope(activity, out scope);
 					activity.SetWindowHandler(window, context);
 
+					Assert.Same(activity, Assert.IsType<WindowHandler>(window.Handler).PlatformView);
 					var handler = Assert.IsType<ShellHandler>(shell.Handler);
 					Assert.Empty(manager.Fragments);
 					Assert.False(handler.PlatformView.IsAttachedToWindow);
 
+					using var savedState = new ABundle();
+					activity.SaveStateForTest(savedState);
+					Assert.True(manager.IsStateSaved);
+					activity.AttachHeldContent();
+					Assert.True(handler.PlatformView.IsAttachedToWindow);
+					Assert.True(manager.IsStateSaved);
+					Assert.Empty(manager.Fragments);
+
 					cover = await ShellStoppedStartupActivity.LaunchAsync(activity);
-					Assert.True(await activity.ContentAttachedWhileStateSaved.Task.WaitAsync(StartupTimeout));
 					cover.Finish();
 
-					await activity.ResumedAgain.Task.WaitAsync(StartupTimeout);
+					await WaitForStartupStepAsync(activity.ResumedAgain.Task, "The test activity did not resume after closing the covering activity.");
 					Assert.False(manager.IsStateSaved);
 					await OnLoadedAsync(label, StartupTimeout);
 					Assert.True(((AView)label.Handler.PlatformView).IsAttachedToWindow);
@@ -92,16 +108,29 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		static async Task WaitForStartupStepAsync(Task step, string message)
+		{
+			try
+			{
+				await step.WaitAsync(StartupTimeout);
+			}
+			catch (TimeoutException ex)
+			{
+				throw new TimeoutException(message, ex);
+			}
+		}
 	}
 
 	[AActivityAttribute(Theme = "@style/Maui.MainTheme.NoActionBar", Exported = false)]
 	public class ShellStoppedStartupActivity : AppCompatActivity
 	{
 		static TaskCompletionSource<ShellStoppedStartupActivity> _launch;
+		AFrameLayout _contentHost;
 		AView _heldContent;
 		bool _hasResumed;
 
-		internal TaskCompletionSource<bool> ContentAttachedWhileStateSaved { get; } =
+		internal TaskCompletionSource ContentHostAttached { get; } =
 			new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		internal TaskCompletionSource ResumedAgain { get; } =
@@ -126,8 +155,9 @@ namespace Microsoft.Maui.DeviceTests
 		protected override void OnCreate(ABundle savedInstanceState)
 		{
 			base.OnCreate(savedInstanceState);
-			// Give the activity a window hierarchy while the MAUI root is held back.
-			base.SetContentView(new AView(this));
+			_contentHost = new AFrameLayout(this);
+			_contentHost.OnLoaded(() => ContentHostAttached.TrySetResult());
+			base.SetContentView(_contentHost);
 		}
 
 		protected override void OnPostResume()
@@ -146,22 +176,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		public override void SetContentView(AView view) => _heldContent = view;
 
-		protected override void OnStop()
-		{
-			base.OnStop();
+		// Save real AndroidX fragment state without depending on a covered window staying attached.
+		internal void SaveStateForTest(ABundle state) => base.OnSaveInstanceState(state);
 
+		internal void AttachHeldContent()
+		{
 			if (_heldContent is not { } view)
-				return;
+				throw new InvalidOperationException("The test activity did not receive a MAUI root view.");
 
 			_heldContent = null;
-			view.ViewAttachedToWindow += OnContentAttached;
-			base.SetContentView(view);
-
-			void OnContentAttached(object sender, AView.ViewAttachedToWindowEventArgs args)
-			{
-				view.ViewAttachedToWindow -= OnContentAttached;
-				ContentAttachedWhileStateSaved.TrySetResult(SupportFragmentManager.IsStateSaved);
-			}
+			_contentHost.AddView(view);
 		}
 	}
 
