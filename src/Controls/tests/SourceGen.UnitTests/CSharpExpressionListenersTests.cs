@@ -38,6 +38,7 @@ namespace Test
 		public string Name { get; set; } = "";
 		public dynamic? Dynamic { get; set; }
 		public string Format(string? first, string? second) => first + second;
+		public Item Pick(string? first, string? second) => Second;
 		public Item ReadItem() => Second;
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
@@ -120,7 +121,7 @@ namespace Test
 	[Fact]
 	public void MethodArgumentsObserveIndependentPaths()
 	{
-		AssertSubscriber("{= Format(First.Name, Second.Name)}", 4,
+		AssertSubscriber("{= Format(First.Name, Second.Name)}", 5,
 			"__listeners.Listen(__source, \"First\");",
 			"object? __part1;",
 			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
@@ -128,7 +129,8 @@ namespace Test
 			"__listeners.Listen(__source, \"Second\");",
 			"object? __part2;",
 			"try { __part2 = __source.Second; } catch (global::System.Exception) { __part2 = null; }",
-			"__listeners.Listen(__part2, \"Name\");");
+			"__listeners.Listen(__part2, \"Name\");",
+			"__listeners.Listen(__source, \"Format\");");
 	}
 
 	[Theory]
@@ -137,7 +139,7 @@ namespace Test
 	public void ConditionalMethodArgumentsObserveReceiversAndLeaves(string expression)
 	{
 		// Name also exists on ViewModel, but the leaves belong to the arguments, not to the root.
-		AssertSubscriber(expression, 4,
+		AssertSubscriber(expression, 5,
 			"__listeners.Listen(__source, \"First\");",
 			"object? __part1;",
 			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
@@ -145,11 +147,21 @@ namespace Test
 			"__listeners.Listen(__source, \"Second\");",
 			"object? __part2;",
 			"try { __part2 = __source.Second; } catch (global::System.Exception) { __part2 = null; }",
-			"__listeners.Listen(__part2, \"Name\");");
+			"__listeners.Listen(__part2, \"Name\");",
+			"__listeners.Listen(__source, \"Format\");");
 	}
 
 	[Theory]
 	[InlineData("{= Format(First?.Name, Second?.Name)}")]
+	[InlineData("{Binding Path='Format(First?.Name, Second?.Name)'}")]
+	[InlineData("{= Pick(First?.Name, Second?.Name).Name}")]
+	[InlineData("{Binding Path='Pick(First?.Name, Second?.Name).Name'}")]
+	[InlineData("{= Second.Pick(First?.Name, Second?.Name).Name}")]
+	[InlineData("{Binding Path='Second.Pick(First?.Name, Second?.Name).Name'}")]
+	[InlineData("{= Pick&lt;int&gt;(First?.Name, Second?.Name).Name}")]
+	[InlineData("{Binding Path='Pick&lt;int&gt;(First?.Name, Second?.Name).Name'}")]
+	[InlineData("{= Pick(Items[0]?.Name, Second?.Name).Name}")]
+	[InlineData("{Binding Path='Pick(Items[0]?.Name, Second?.Name).Name'}")]
 	public void ArgumentChangesRefreshAndRewireGeneratedBinding(string expression)
 	{
 		var xaml = $$"""
@@ -169,10 +181,18 @@ namespace Test
 			{
 				public Model? First { get; set; }
 				public Model? Second { get; set; }
+				public Model?[] Items => new[] { First };
 				public string Name { get; set; } = "";
 				public string Format(string? first, string? second) => first + ":" + second;
+				public Model Pick(string? first, string? second) => new Model { Name = Format(first, second) };
+				public Model Pick<T>(string? first, string? second) => Pick(first, second);
 				public event PropertyChangedEventHandler? PropertyChanged;
-				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+				public void Raise(string property)
+				{
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+					if (property == "First")
+						PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Items"));
+				}
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -227,6 +247,24 @@ namespace Test
 		public bool Dispatch(Action action) { action(); return true; }
 		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+	}
+
+	[Fact]
+	public void MethodArgumentsAndReturnedPropertiesAreObservedTogether()
+	{
+		AssertSubscriber("{= Pick(First.Name, Second.Name).Name}", 6,
+			"__listeners.Listen(__source, \"Pick\");",
+			"object? __part1;",
+			"try { __part1 = __source.Pick(__source.First.Name, __source.Second.Name); } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Name\");",
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part2;",
+			"try { __part2 = __source.First; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");",
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part3;",
+			"try { __part3 = __source.Second; } catch (global::System.Exception) { __part3 = null; }",
+			"__listeners.Listen(__part3, \"Name\");");
 	}
 
 	[Fact]

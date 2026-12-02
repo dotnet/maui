@@ -310,6 +310,7 @@ Arguments that read the binding source are observed independently. For example:
 ```xml
 <Label Text="{= Format(Person.Name, Settings.Culture)}" />
 <Label Text="{= Format(Person?.Name, Settings?.Culture)}" />
+<Label Text="{Binding Path='Format(Person?.Name, Settings?.Culture)'}" />
 ```
 
 Changing either leaf property or replacing `Person` or `Settings` re-evaluates
@@ -322,6 +323,13 @@ The same argument dependencies are supported by compiled
 `SetBinding`/`Binding.Create` lambdas, for example
 `static (ViewModel vm) => vm.Format(vm.Person?.Name, vm.Settings?.Culture)`.
 Method-internal dependencies are not inferred.
+
+For compiled `{Binding}` paths, quote the entire `Path` when arguments contain
+commas. Arguments may be constants or paths rooted at the binding source;
+closed, accessible generic method arguments are supported. Named/ref arguments,
+omitted optional arguments, params parameters, casts of argument paths, and computed argument expressions
+are rejected, matching compiled `SetBinding`/`Binding.Create` lambdas. C# expressions
+retain their existing support for general C# computations.
 
 ## Two-Way Binding
 
@@ -338,7 +346,7 @@ Complex expressions (operators, method calls) cannot generate a setter and are o
 
 ## Method Call Change Notification
 
-Like [WinUI x:Bind function bindings](https://learn.microsoft.com/windows/apps/develop/data-binding/function-bindings), a method call is re-evaluated when its receiver raises `PropertyChanged` with the method's name (or a null/empty name). Members of a parameterless method's result are observed on the result:
+Like [WinUI x:Bind function bindings](https://learn.microsoft.com/windows/apps/develop/data-binding/function-bindings), a method call is re-evaluated when its receiver raises `PropertyChanged` with the method's name (or a null/empty name). Members of a method's result are observed on the result:
 
 | Expression | Listens to |
 |------------|------------|
@@ -346,7 +354,7 @@ Like [WinUI x:Bind function bindings](https://learn.microsoft.com/windows/apps/d
 | `{= User.GetName()}` | `User` on the source, `GetName` on `User` |
 | `{= ReadUser().Name}` | `ReadUser` on the source, `Name` on the result of `ReadUser()` |
 
-Compiled `{Binding}` paths and compiled `SetBinding`/`Binding.Create` lambdas behave the same way. A `{Binding}` path segment can call an accessible, non-generic, parameterless instance method that returns a value, e.g. `{Binding ReadUser().Name}`. Other calls report MAUIG2045 and fall back to a runtime binding. A method result is not writable, but a writable member of a returned reference type is.
+Compiled `{Binding}` paths and compiled `SetBinding`/`Binding.Create` lambdas behave the same way. A `{Binding}` path segment can call an accessible instance method that returns a value, e.g. `{Binding ReadUser().Name}` or `{Binding Path='FindUser(Name).Name'}`. Unsupported calls report MAUIG2045 and fall back to a runtime binding. A method result is not writable, but a writable member of a returned reference type is.
 
 ## Diagnostics
 

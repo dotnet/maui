@@ -371,11 +371,8 @@ internal static class ExpressionAnalyzer
 					return true;
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
-				var dotIdx = afterSource.IndexOf('.');
-				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
-				if (rootIdent.EndsWith("()", StringComparison.Ordinal))
-					return MemberResolver.HasMember(dataType, rootIdent.Substring(0, rootIdent.Length - 2), includeMethods: true, compilation);
-				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
+				var rootIdent = SyntaxFactory.ParseTokens(afterSource).FirstOrDefault().ValueText;
+				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: true, compilation);
 			}).ToList();
 		}
 
@@ -384,6 +381,9 @@ internal static class ExpressionAnalyzer
 		if (dataType != null)
 		{
 			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, compilation);
+			handlers = handlers.Select(handler => new BindingHandler(
+				TransformRootIdentifiers(handler.ParentExpression, sourceParameterName, dataType, seenCaptures, compilation),
+				handler.PropertyName)).ToList();
 		}
 
 		// Determine if this is a simple settable property chain (no captures, just member access)
@@ -499,7 +499,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Transforms root identifiers that are on the DataType to use the source parameter prefix.
 	/// </summary>
-	private static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, Compilation? compilation)
+	internal static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, Compilation? compilation)
 	{
 		// Parse as an expression and walk the syntax tree
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
@@ -510,6 +510,14 @@ internal static class ExpressionAnalyzer
 
 		foreach (var node in root.DescendantNodes())
 		{
+			if (node is GenericNameSyntax generic
+				&& generic.Parent is InvocationExpressionSyntax invocationWithTypeArguments
+				&& invocationWithTypeArguments.Expression == generic
+				&& MemberResolver.HasMember(dataType, generic.Identifier.Text, includeMethods: true, compilation))
+			{
+				identifiersToTransform.Add((generic.Identifier.SpanStart, generic.Identifier.Span.Length,
+					$"{sourceParameterName}.{generic.Identifier.Text}"));
+			}
 			if (node is IdentifierNameSyntax identifier)
 			{
 				var identifierName = identifier.Identifier.Text;
@@ -527,6 +535,9 @@ internal static class ExpressionAnalyzer
 					continue;
 
 				if (identifier.Parent is MemberBindingExpressionSyntax)
+					continue;
+
+				if (identifier.Ancestors().Any(static ancestor => ancestor is TypeArgumentListSyntax))
 					continue;
 
 				// Skip if it's part of a global:: alias-qualified name
@@ -608,8 +619,7 @@ internal static class ExpressionAnalyzer
 		// receivers and leaves independently, just as for non-conditional argument paths.
 		foreach (var conditional in root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>())
 		{
-			if (conditional.Ancestors().Any(static node => node is ArgumentSyntax)
-				&& TryBuildArgumentChain(conditional, out var chain))
+			if (TryBuildArgumentChain(conditional, out var chain))
 			{
 				AddHandlersForChain(handlers, chain, sourceParameterName);
 			}
@@ -633,6 +643,12 @@ internal static class ExpressionAnalyzer
 
 			// This is a standalone identifier - add handler for it
 			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.Text));
+		}
+
+		foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+		{
+			if (invocation.Expression is GenericNameSyntax method)
+				handlers.Add(new BindingHandler(sourceParameterName, method.Identifier.Text));
 		}
 
 		// If no handlers were found but expression is non-empty, add a "." handler
@@ -666,6 +682,15 @@ internal static class ExpressionAnalyzer
 				return true;
 			case ParenthesizedExpressionSyntax parenthesized:
 				return TryBuildArgumentChain(parenthesized.Expression, out chain);
+			case InvocationExpressionSyntax invocation:
+				chain = BuildPropertyChain(invocation);
+				return chain.Count > 0;
+			case ElementAccessExpressionSyntax element:
+				chain = BuildPropertyChain(element);
+				return chain.Count > 0;
+			case ElementBindingExpressionSyntax element:
+				chain.Add(element.ArgumentList.ToString());
+				return true;
 			default:
 				return false;
 		}
@@ -697,10 +722,10 @@ internal static class ExpressionAnalyzer
 	/// Builds a property chain from a member access expression.
 	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]).
 	/// </summary>
-	private static List<string> BuildPropertyChain(MemberAccessExpressionSyntax memberAccess)
+	private static List<string> BuildPropertyChain(ExpressionSyntax expression)
 	{
 		var chain = new List<string>();
-		ExpressionSyntax current = memberAccess;
+		ExpressionSyntax current = expression;
 
 		while (true)
 		{
@@ -715,25 +740,25 @@ internal static class ExpressionAnalyzer
 			}
 			else if (current is InvocationExpressionSyntax invocation)
 			{
-				// Listen through the result of a parameterless method call, e.g. "ReadName().FirstName".
-				// Other invocation results are not part of a listenable chain.
-				if (invocation.ArgumentList.Arguments.Count != 0)
-					return new List<string>();
-
 				if (invocation.Expression is MemberAccessExpressionSyntax { Name: SimpleNameSyntax methodName } methodAccess)
 				{
-					chain.Insert(0, methodName.Identifier.Text + "()");
+					chain.Insert(0, methodName + invocation.ArgumentList.ToString());
 					current = methodAccess.Expression;
 				}
-				else if (invocation.Expression is IdentifierNameSyntax methodIdentifier)
+				else if (invocation.Expression is SimpleNameSyntax methodIdentifier)
 				{
-					chain.Insert(0, methodIdentifier.Identifier.Text + "()");
+					chain.Insert(0, methodIdentifier + invocation.ArgumentList.ToString());
 					return chain;
 				}
 				else
 				{
 					return new List<string>();
 				}
+			}
+			else if (current is ElementAccessExpressionSyntax element)
+			{
+				chain.Insert(0, element.ArgumentList.ToString());
+				current = element.Expression;
 			}
 			else
 			{
@@ -749,6 +774,10 @@ internal static class ExpressionAnalyzer
 		else if (current is AliasQualifiedNameSyntax aliasQualified)
 		{
 			chain.Insert(0, aliasQualified.ToString());
+		}
+		else
+		{
+			return new List<string>();
 		}
 
 		return chain;
@@ -773,7 +802,20 @@ internal static class ExpressionAnalyzer
 		for (int i = 0; i < chain.Count; i++)
 		{
 			var segment = chain[i];
-			var propertyName = segment.EndsWith("()", StringComparison.Ordinal) ? segment.Substring(0, segment.Length - 2) : segment;
+			if (segment.StartsWith("[", StringComparison.Ordinal))
+			{
+				var index = SyntaxFactory.ParseExpression("source" + segment) as ElementAccessExpressionSyntax;
+				var indexName = index is null ? segment : "[" + string.Join(",",
+					index.ArgumentList.Arguments.Select(static argument => argument.Expression is LiteralExpressionSyntax literal
+						? literal.Token.ValueText : argument.Expression.ToString())) + "]";
+				handlers.Add(new BindingHandler(parentPath, "Item"));
+				handlers.Add(new BindingHandler(parentPath, "Item" + indexName));
+				parentPath += segment;
+				continue;
+			}
+			var propertyName = SyntaxFactory.ParseExpression(segment) is InvocationExpressionSyntax { Expression: SimpleNameSyntax method }
+				? method.Identifier.Text
+				: segment;
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level

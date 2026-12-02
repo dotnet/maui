@@ -133,7 +133,7 @@ namespace Microsoft.Maui.Controls
 		///   value-type copy. Arguments may be constants or accessible binding paths rooted at the lambda parameter.
 		///   Each argument path is observed independently, so changing an argument or replacing an intermediate object
 		///   re-evaluates the method. Async lambdas, named arguments, omitted optional arguments, params parameters,
-		///   ref arguments, and computed argument expressions are not supported.</para>
+		///   ref arguments, casts of argument paths, and computed argument expressions are not supported.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every

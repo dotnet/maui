@@ -79,6 +79,7 @@ public class MethodCallTests
 	[InlineData("vm.ReadName(1 + vm.Value)", "public int Value; public string ReadName(int value) => \"\";")]
 	[InlineData("vm.ReadName(value: 1)", "public string ReadName(int value) => \"\";")]
 	[InlineData("vm.ReadName(ref vm.Value)", "public int Value; public string ReadName(ref int value) => \"\";")]
+	[InlineData("vm.ReadName((int?)vm.Value)", "public int Value; public string ReadName(int? value) => \"\";")]
 	[InlineData("vm.ReadName(1)", "public string ReadName(params int[] values) => \"\";")]
 	[InlineData("vm.ReadName()", "public string ReadName(int value = 0) => \"\";")]
 	[InlineData("vm.ReadName()", "public string ReadName(params int[] values) => \"\";")]
@@ -174,7 +175,6 @@ public class MethodCallTests
 				public Person Pick(string name, int value, int offset, string prefix, System.DayOfWeek day) => this;
 			}
 			""");
-		Assert.True(result.GeneratedCodeCompilationDiagnostics.IsEmpty, SourceGenHelpers.GetGeneratedBindingSource(result));
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.True(result.Binding!.SetterOptions.IsWritable);
 		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
@@ -280,6 +280,40 @@ public class MethodCallTests
 			}
 			""");
 		Assert.Equal([null, "Prefix:B", "Prefix:B"], values);
+	}
+
+	[Fact]
+	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
+	{
+		var values = RunScenario("""
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node Child { get; set; } = null!;
+				public Node Result { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Node Pick(string first, string second) => Result;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var vm = new Node { Result = new Node { Name = "Before" } };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.Child.Name, p.Result.Name).Name,
+						BindingMode.OneWay, fallbackValue: "Fallback");
+					var initial = label.Text;
+					vm.Child = new Node();
+					vm.Result.Name = "After";
+					vm.Result.Raise("Name");
+					return new[] { initial, label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["Fallback", "After"], values);
 	}
 
 	[Theory]

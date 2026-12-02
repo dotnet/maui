@@ -1219,7 +1219,13 @@ namespace Test;
 public partial class TestPage : ContentPage
 {
 	public Item Item { get; set; } = new Item();
+	public Item[] Items { get; set; } = [];
+	public System.Collections.Generic.List<System.Collections.Generic.List<Item>> NestedItems { get; set; } = [];
+	public int Count { get; set; }
 	public Item ReadItem() => Item;
+	public Item Select(string? name, int count) => Item;
+	public Item Select(string? name, int? count) => Item;
+	public Item Select<T>(T value) => Item;
 	public int ReadCount() => 0;
 	public Point ReadPoint() => default;
 	public string Format(string value) => value;
@@ -1280,9 +1286,32 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("Select(Item.Name, Count).Name")]
+	[InlineData("Select(Item?.Name, Count).Name")]
+	[InlineData("Select(Items[0].Name, ReadCount()).Name")]
+	[InlineData("Select(Select(Item.Name, Count).Name, Count).Name")]
+	[InlineData("Select&lt;string&gt;(Item.Name).Name")]
+	[InlineData("Select&lt;Test.Item[]&gt;(Items).Name")]
+	[InlineData("Select&lt;System.Collections.Generic.List&lt;System.Collections.Generic.List&lt;Test.Item&gt;&gt;&gt;(NestedItems).Name")]
+	[InlineData("Select&lt;object&gt;(1f).Name")]
+	[InlineData("Select&lt;double&gt;(double.NaN).Name")]
+	[InlineData("Select(&quot;A.B,C&quot;, Count).Name")]
+	public void MethodArgumentPathsUseSharedBindingGeneration(string path)
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml($"{{Binding Path='{path}', Mode=TwoWay}}"), MethodCallCode);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("p0.Name = value!;", generated, StringComparison.Ordinal);
+		Assert.Contains("listeners.Listen(source, \"Select\");", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("{Binding Format()}")]
 	[InlineData("{Binding Reset()}")]
 	[InlineData("{Binding Missing()}")]
+	[InlineData("{Binding Path='Select(Count + 1)'}")]
+	[InlineData("{Binding Path='Select(value: Count)'}")]
+	[InlineData("{Binding Path='Select(receiver.Count).Name'}")]
 	public void UnsupportedMethodCallInPathIsNotCompiled(string binding)
 	{
 		var (result, _) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
