@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
 			var platformView = handler?.PlatformView;
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
 			var platformView = handler?.PlatformView;
@@ -78,7 +78,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
 			// The request cancelled in DecidePolicy to remove leaked request headers: it was replaced, not failed.
@@ -104,7 +104,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 			{
 				decisionHandler.Invoke(WKNavigationActionPolicy.Cancel);
 				return;
@@ -163,6 +163,12 @@ namespace Microsoft.Maui.Platform
 			_lastEvent = navEvent;
 
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
+			if (!handler.IsConnected() || handler.PlatformView != webView || handler.VirtualView != virtualView)
+			{
+				decisionHandler(WKNavigationActionPolicy.Cancel);
+				return;
+			}
+
 			platformView.UpdateCanGoBackForward(virtualView);
 
 			// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
@@ -196,8 +202,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			decisionHandler(WKNavigationActionPolicy.Cancel);
-			if (check.Retry is { } clean)
-				webView?.LoadRequest(clean);
+			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView)
+				webView.LoadRequest(clean);
 		}
 
 		/// <summary>Set by WebViewHandler.MapReload when it loads the current URL again with its request headers.</summary>
@@ -207,7 +213,7 @@ namespace Microsoft.Maui.Platform
 		[Export("webView:didCommitNavigation:")]
 		void DidCommitNavigation(WKWebView webView, WKNavigation navigation)
 		{
-			if (Handler is WebViewHandler handler && handler.IsConnected())
+			if (Handler is WebViewHandler handler && handler.IsConnected() && handler.PlatformView == webView)
 				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString);
 		}
 
