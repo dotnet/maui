@@ -159,10 +159,12 @@ $"""
 		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output!, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void Expression_WithBindBack_PreservesTargetTypedInterpolation()
+	[Theory]
+	[InlineData("{$'Hello {Name}', BindBack=SetFormatted}")]
+	[InlineData("{IsActive ? $'Hello {Name}' : $'Goodbye {Name}', BindBack=SetFormatted}")]
+	public void Expression_WithBindBack_PreservesTargetTypedInterpolation(string markup)
 	{
-		var (_, output) = RunGenerator(Page("<Entry Text=\"{$'Hello {Name}', BindBack=SetFormatted}\" />"), CodeBehind);
+		var (_, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
 		Assert.Contains("TypedBinding<global::TestApp.PersonViewModel, global::System.FormattableString>", output!, StringComparison.Ordinal);
 	}

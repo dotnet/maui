@@ -218,6 +218,7 @@ public partial class TestPage : ContentPage
 	[InlineData("{IsActive ? Count + 1 : LastName, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{$'Hello {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
+	[InlineData("{IsActive ? $'Hello {LastName}' : $'Goodbye {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
 	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType, string explicitType = "object")
 	{
 		const string xaml =

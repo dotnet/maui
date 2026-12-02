@@ -1113,7 +1113,7 @@ static class SetPropertyHelpers
 		WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 		writer.Indent++;
 
-		var getterExpression = analysis.TransformedExpression;
+		var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, compilation);
 		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
 		WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression);
@@ -1204,7 +1204,7 @@ static class SetPropertyHelpers
 			writer.Indent++;
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
-			var getterExpression = analysis.TransformedExpression;
+			var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
 			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
 			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression);
@@ -1257,15 +1257,8 @@ static class SetPropertyHelpers
 			return false;
 
 		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
-		if (syntax is InterpolatedStringExpressionSyntax)
-		{
-			// These conversions apply to the interpolation itself, not to its natural string type.
-			var handlerAttribute = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute");
-			return !SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.FormattableString"))
-				&& !SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.IFormattable"))
-				&& (handlerAttribute is null || !setterType.GetAttributes().Any(attribute =>
-					SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, handlerAttribute)));
-		}
+		if (HasInterpolationResult(syntax) && CanContextuallyTypeInterpolationResult(syntax))
+			return !HasContextualInterpolationConversion(setterType, compilation);
 
 		if (syntax.Kind() is SyntaxKind.UnaryPlusExpression or SyntaxKind.UnaryMinusExpression
 			or SyntaxKind.BitwiseNotExpression or SyntaxKind.CastExpression)
@@ -1284,6 +1277,56 @@ static class SetPropertyHelpers
 			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
 			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
 	}
+
+	static bool HasContextualInterpolationConversion(ITypeSymbol setterType, Compilation compilation)
+	{
+		// These conversions apply to the interpolation itself, not to its natural string type.
+		var handlerAttribute = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute");
+		return SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.FormattableString"))
+			|| SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.IFormattable"))
+			|| (handlerAttribute is not null && setterType.GetAttributes().Any(attribute =>
+				SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, handlerAttribute)));
+	}
+
+	static bool HasInterpolationResult(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax => true,
+		ConditionalExpressionSyntax conditional => HasInterpolationResult(conditional.WhenTrue) || HasInterpolationResult(conditional.WhenFalse),
+		_ => false
+	};
+
+	static string GetBindBackGetterExpression(string expression, ITypeSymbol? setterType, Compilation compilation)
+	{
+		if (!expression.Contains("?") || setterType is null || !HasContextualInterpolationConversion(setterType, compilation))
+			return expression;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		var conditional = UnwrapBindBackGetter(syntax);
+		if (conditional is not ConditionalExpressionSyntax || !HasInterpolationResult(conditional)
+			|| !CanContextuallyTypeInterpolationResult(conditional))
+			return expression;
+
+		// Two interpolated arms otherwise give the conditional a natural type of string,
+		// even inside a getter explicitly returning FormattableString.
+		var targetType = SyntaxFactory.ParseTypeName(setterType.ToFQDisplayString());
+		return syntax.ReplaceNodes(GetResultInterpolations(conditional), (original, _) =>
+			(ExpressionSyntax)SyntaxFactory.CastExpression(targetType, original.WithoutTrivia()).WithTriviaFrom(original)).ToFullString();
+	}
+
+	static IEnumerable<ExpressionSyntax> GetResultInterpolations(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax interpolation => [interpolation],
+		ConditionalExpressionSyntax conditional => GetResultInterpolations(conditional.WhenTrue).Concat(GetResultInterpolations(conditional.WhenFalse)),
+		_ => []
+	};
+
+	static bool CanContextuallyTypeInterpolationResult(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax or ThrowExpressionSyntax => true,
+		ConditionalExpressionSyntax conditional => CanContextuallyTypeInterpolationResult(conditional.WhenTrue)
+			&& CanContextuallyTypeInterpolationResult(conditional.WhenFalse),
+		var leaf => leaf.Kind() is SyntaxKind.DefaultLiteralExpression or SyntaxKind.NullLiteralExpression
+	};
 
 	static bool HasConditionalNaturalType(ConditionalExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation)
 	{
