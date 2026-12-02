@@ -400,26 +400,17 @@ static class CSharpExpressionHelpers
 			return false;
 
 		int depth = 0;
-		char quote = '\0';
 		int lastTopLevelComma = -1;
 		for (int i = 1; i < trimmed.Length - 1; i++)
 		{
-			var c = trimmed[i];
-			if (quote != '\0')
+			if (TryMatchStringStart(trimmed, i, out _, out _, out _, out _))
 			{
-				if (c == '\\')
-					i++;
-				else if (c == quote)
-					quote = '\0';
+				i = SkipQuotedLiteral(trimmed, i) - 1;
 				continue;
 			}
 
-			switch (c)
+			switch (trimmed[i])
 			{
-				case '\'':
-				case '"':
-					quote = c;
-					break;
 				case '(':
 				case '[':
 				case '{':
