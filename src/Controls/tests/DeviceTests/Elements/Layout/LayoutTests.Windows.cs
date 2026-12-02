@@ -37,12 +37,58 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler<Button, ButtonHandler>();
 					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
 					handlers.AddHandler<HorizontalStackLayout, LayoutHandler>();
 					handlers.AddHandler<AbsoluteLayout, LayoutHandler>();
 					handlers.AddHandler<FlexLayout, LayoutHandler>();
 					handlers.AddHandler<StackLayout, LayoutHandler>();
 				});
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80
+			};
+			var label = new Label
+			{
+				Text = "Stack child",
+				HeightRequest = vertical ? 120 : -1,
+				WidthRequest = vertical ? -1 : 120
+			};
+			stack.Add(label);
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 160 : 80, vertical ? 80 : 160);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(80d, vertical ? clip.Rect.Height : clip.Rect.Width);
+
+				if (vertical)
+					label.HeightRequest = 40;
+				else
+					label.WidthRequest = 40;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Null(panel.Clip);
 			});
 		}
 
