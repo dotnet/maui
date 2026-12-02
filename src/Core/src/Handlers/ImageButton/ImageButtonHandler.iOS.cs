@@ -1,5 +1,4 @@
 ﻿using System;
-using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -23,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIButton CreatePlatformView()
 		{
-			var platformView = new UIButton(UIButtonType.System)
+			var platformView = new MauiImageButton
 			{
 				ClipsToBounds = true
 			};
@@ -83,9 +82,27 @@ namespace Microsoft.Maui.Handlers
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 
+		/// <summary>Maps the corner radius and updates the ImageButton's padding.</summary>
+		/// <remarks>
+		/// A standalone call sets the native radius without enabling automatic clamping.
+		/// The registered corner radius mapping, invoked through <see cref="IElementHandler.UpdateValue"/>,
+		/// manages clamping as the button resizes.
+		/// Invoking a mapping returned by a custom <see cref="PropertyMapper.GetProperty"/> override
+		/// directly preserves native assignment behavior so the override can customize the radius.
+		/// Set the <c>Microsoft.Maui.ImageButton.KeepMappedGradientRadius</c> AppContext switch before creating
+		/// the button to keep a gradient's mapped radius when only the button's radius changes.
+		/// The gradient still clamps to fit its bounds.
+		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
-			handler.PlatformView?.UpdateCornerRadius(buttonStroke);
+			if (handler.PlatformView is MauiImageButton imageButton)
+			{
+				PropertyMapper.EnlistCornerRadiusMapping(handler, imageButton);
+				imageButton.SetCornerRadius(buttonStroke.CornerRadius);
+			}
+			else
+				handler.PlatformView?.UpdateCornerRadius(buttonStroke);
+
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 

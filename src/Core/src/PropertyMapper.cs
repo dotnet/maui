@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+#if IOS || MACCATALYST
+using System.Runtime.CompilerServices;
+#endif
 #if HANDLER_INSTRUMENTATION
 using Microsoft.Maui.Diagnostics;
 #endif
@@ -321,16 +324,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 					if (!HandlerInstrumentation.HasListeners)
 					{
-						action(viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView);
 						return true;
 					}
 
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 					{
-						action(viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView);
 					}
 #else
-					action(viewHandler, virtualView);
+					InvokeMapping(action, viewHandler, virtualView);
 #endif
 
 					return true;
@@ -342,6 +345,10 @@ namespace Microsoft.Maui
 			// CachedMappers initially contains only the UpdateProperties keys which may not contain the key we are looking for.
 			// This should never happen, but there's a chance someone may have customized `GetKeys` to return a subset of the actual registered mapper keys.
 			var mapper = GetPropertyDirect(key);
+#if IOS || MACCATALYST
+			if (mapper is not null)
+				mapper = WrapPlatformMapping(key, mapper);
+#endif
 			cachedMappers[key] = mapper;
 
 			if (mapper is not null)
@@ -349,16 +356,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					mapper(viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView);
 					return true;
 				}
 
 				using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 				{
-					mapper(viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView);
 				}
 #else
-				mapper(viewHandler, virtualView);
+				InvokeMapping(mapper, viewHandler, virtualView);
 #endif
 
 				return true;
@@ -396,6 +403,37 @@ namespace Microsoft.Maui
 		}
 
 		public virtual Action<IElementHandler, IElement>? GetProperty(string key)
+		{
+			var mapping = GetPropertyCore(key);
+#if IOS || MACCATALYST
+			if (t_directResolution == 0 && mapping is not null &&
+				(key == nameof(IButtonStroke.CornerRadius) || (key == nameof(IView.Background) && MayMapImageButton)))
+			{
+				// A direct call through an override may run app code after this base mapping
+				// returns. Only handler dispatch can scope the complete override delegate.
+				if (OverridesGetProperty)
+				{
+					if (key == nameof(IButtonStroke.CornerRadius))
+						return mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)
+							? scoped.Inner : mapping;
+
+					return s_nativeBackgroundMappings.GetValue(mapping, static action => new NativeBackgroundMapping(action).Mapping);
+				}
+
+				return WrapPlatformMapping(key, mapping);
+			}
+#endif
+			return mapping;
+		}
+
+#if IOS || MACCATALYST
+		bool? _overridesGetProperty;
+
+		bool OverridesGetProperty =>
+			_overridesGetProperty ??= ((Func<string, Action<IElementHandler, IElement>?>)GetProperty).Method.DeclaringType != typeof(PropertyMapper);
+#endif
+
+		Action<IElementHandler, IElement>? GetPropertyCore(string key)
 		{
 			// A customized key holds the registration that includes the app customizations recorded so far. Later
 			// customizations register new mappings, so a caller can wrap the returned one without recursion.
@@ -470,7 +508,7 @@ namespace Microsoft.Maui
 					for (int i = 0; i < mappers.Count; i++)
 					{
 						pass.CurrentKeyIndex = i;
-						mappers[i](viewHandler, virtualView);
+						InvokeMapping(mappers[i], viewHandler, virtualView);
 					}
 
 					return;
@@ -481,14 +519,14 @@ namespace Microsoft.Maui
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
 					{
-						mappers[i](viewHandler, virtualView);
+						InvokeMapping(mappers[i], viewHandler, virtualView);
 					}
 				}
 #else
 				for (int i = 0; i < mappers.Count; i++)
 				{
 					pass.CurrentKeyIndex = i;
-					mappers[i](viewHandler, virtualView);
+					InvokeMapping(mappers[i], viewHandler, virtualView);
 				}
 #endif
 			}
@@ -548,8 +586,12 @@ namespace Microsoft.Maui
 
 			foreach (var key in keys)
 			{
-				var mapper = GetPropertyDirect(key)!;
-				mappers.Add(mapper);
+				var mapper = GetPropertyDirect(key);
+#if IOS || MACCATALYST
+				if (mapper is not null)
+					mapper = WrapPlatformMapping(key, mapper);
+#endif
+				mappers.Add(mapper!);
 				cachedMappers[key] = mapper;
 			}
 
@@ -558,6 +600,277 @@ namespace Microsoft.Maui
 
 			return merged;
 		}
+
+		static void InvokeMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
+		{
+#if IOS || MACCATALYST
+			// A dispatched alias can invoke a captured mapping even on its first registration,
+			// before it has a MappingCustomization of its own.
+			var button = (handler as Handlers.IImageButtonHandler)?.PlatformView as Platform.MauiImageButton;
+			var isRadiusMapping = button is not null && mapping.Target is CornerRadiusMapping scoped
+				&& ReferenceEquals(mapping, scoped.Mapping);
+			var isBackgroundMapping = button is not null && mapping.Target is BackgroundMapping background
+				&& ReferenceEquals(mapping, background.Mapping);
+			// A nested property update is independent of delegates invoked inline by a customization.
+			if (button is not null || t_mappingComposition.RadiusHandler is not null || t_mappingComposition.BackgroundHandler is not null
+				|| t_nativeBackgroundHandler is not null)
+			{
+				var previous = t_mappingComposition;
+				var previousNativeBackground = t_nativeBackgroundHandler;
+				t_nativeBackgroundHandler = null;
+				var outer = button?.SuspendRadiusMappings() ?? default;
+				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
+					button is not null && !isBackgroundMapping ? handler : null, null, null);
+				try
+				{
+					mapping(handler, view);
+				}
+				finally
+				{
+					try
+					{
+						EndMappingComposition(default);
+					}
+					finally
+					{
+						button?.RestoreRadiusMappings(outer);
+						t_mappingComposition = previous;
+						t_nativeBackgroundHandler = previousNativeBackground;
+					}
+				}
+				return;
+			}
+#endif
+			mapping(handler, view);
+		}
+
+#if IOS || MACCATALYST
+		[ThreadStatic]
+		static (IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) t_mappingComposition;
+
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
+		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_nativeBackgroundMappings = new();
+
+		// The handler whose Background mapping is invoked directly through a GetProperty override.
+		[ThreadStatic]
+		static IElementHandler? t_nativeBackgroundHandler;
+
+		internal static void EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
+		{
+			if (ReferenceEquals(t_mappingComposition.RadiusHandler, handler) && t_mappingComposition.RadiusButton is null)
+			{
+				button.BeginCornerRadiusMapping();
+				t_mappingComposition.RadiusButton = button;
+			}
+		}
+
+		internal static void EnlistBackgroundMapping(Platform.MauiImageButton button)
+		{
+			if (t_nativeBackgroundHandler is Handlers.IImageButtonHandler native && ReferenceEquals(native.PlatformView, button))
+				return;
+
+			if (t_mappingComposition.BackgroundButton is null &&
+				t_mappingComposition.BackgroundHandler is Handlers.IImageButtonHandler handler &&
+				ReferenceEquals(handler.PlatformView, button))
+			{
+				button.BeginBackgroundMapping();
+				t_mappingComposition.BackgroundButton = button;
+			}
+		}
+
+		private protected static void InvokeMappingComposition(Action<IElementHandler, IElement>? mapping, IElementHandler handler, IElement view)
+		{
+			if (handler is not Handlers.IImageButtonHandler ||
+				ReferenceEquals(t_mappingComposition.RadiusHandler, handler) ||
+				ReferenceEquals(t_mappingComposition.BackgroundHandler, handler))
+			{
+				mapping?.Invoke(handler, view);
+				return;
+			}
+
+			var previous = t_mappingComposition;
+			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler, null, null);
+			try
+			{
+				mapping?.Invoke(handler, view);
+			}
+			finally
+			{
+				EndMappingComposition(previous);
+			}
+		}
+
+		static void EndMappingComposition((IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) previous)
+		{
+			var composition = t_mappingComposition;
+			t_mappingComposition = previous;
+			try
+			{
+				composition.RadiusButton?.EndCornerRadiusMapping();
+			}
+			finally
+			{
+				composition.BackgroundButton?.EndBackgroundMapping();
+			}
+		}
+
+		private protected virtual bool MayMapImageButton => true;
+
+		private protected Action<IElementHandler, IElement> WrapPlatformMapping(string key, Action<IElementHandler, IElement> mapping)
+		{
+			if (key == nameof(IView.Background) && MayMapImageButton)
+			{
+				if (mapping.Target is BackgroundMapping background && ReferenceEquals(mapping, background.Mapping))
+					return mapping;
+
+				return s_backgroundMappings.GetValue(mapping, static action => new BackgroundMapping(action).Mapping);
+			}
+
+			if (key != nameof(IButtonStroke.CornerRadius) ||
+				(mapping.Target is CornerRadiusMapping scoped && ReferenceEquals(mapping, scoped.Mapping)))
+				return mapping;
+
+			return s_cornerRadiusMappings.GetValue(mapping, static action => new CornerRadiusMapping(action).Mapping);
+		}
+
+		sealed class BackgroundMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public BackgroundMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
+			void Invoke(IElementHandler handler, IElement view)
+			{
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button }
+					|| ReferenceEquals(t_nativeBackgroundHandler, handler))
+				{
+					_mapping(handler, view);
+					return;
+				}
+
+				// Keep the gradient's stock radius visible to the callback that invoked this mapping.
+				if (ReferenceEquals(t_mappingComposition.BackgroundHandler, handler))
+					EnlistBackgroundMapping(button);
+
+				button.BeginBackgroundMapping();
+				try
+				{
+					_mapping(handler, view);
+				}
+				finally
+				{
+					button.EndBackgroundMapping();
+				}
+			}
+		}
+
+		/// <summary>
+		/// A Background mapping returned by a <see cref="GetProperty"/> override for direct invocation. The override
+		/// can customize the gradient after this mapping returns, so the gradient radius stays under native control,
+		/// as after a standalone background update.
+		/// </summary>
+		sealed class NativeBackgroundMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public NativeBackgroundMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
+			void Invoke(IElementHandler handler, IElement view)
+			{
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton })
+				{
+					_mapping(handler, view);
+					return;
+				}
+
+				var previous = t_nativeBackgroundHandler;
+				t_nativeBackgroundHandler = handler;
+				try
+				{
+					_mapping(handler, view);
+				}
+				finally
+				{
+					t_nativeBackgroundHandler = previous;
+				}
+			}
+		}
+
+		sealed class CornerRadiusMapping
+		{
+			readonly Action<IElementHandler, IElement> _mapping;
+
+			public CornerRadiusMapping(Action<IElementHandler, IElement> mapping)
+			{
+				_mapping = mapping;
+				Mapping = Invoke;
+			}
+
+			public Action<IElementHandler, IElement> Mapping { get; }
+
+			public Action<IElementHandler, IElement> Inner => _mapping;
+
+			// Scope the effective mapping, not the stock delegate inside an app's customization.
+			void Invoke(IElementHandler handler, IElement view)
+			{
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton button })
+				{
+					_mapping(handler, view);
+					return;
+				}
+
+				EnlistCornerRadiusMapping(handler, button);
+
+				// Direct invocations do not get a Background scope from InvokeMapping.
+				var ownsBackground = !ReferenceEquals(t_mappingComposition.BackgroundHandler, handler);
+				var previousBackgroundHandler = t_mappingComposition.BackgroundHandler;
+				var previousBackgroundButton = t_mappingComposition.BackgroundButton;
+				if (ownsBackground)
+				{
+					t_mappingComposition.BackgroundHandler = handler;
+					t_mappingComposition.BackgroundButton = null;
+				}
+
+				button.BeginCornerRadiusMapping();
+				try
+				{
+					_mapping(handler, view);
+				}
+				finally
+				{
+					try
+					{
+						button.EndCornerRadiusMapping();
+					}
+					finally
+					{
+						if (ownsBackground)
+						{
+							var enlisted = t_mappingComposition.BackgroundButton;
+							t_mappingComposition.BackgroundHandler = previousBackgroundHandler;
+							t_mappingComposition.BackgroundButton = previousBackgroundButton;
+							enlisted?.EndBackgroundMapping();
+						}
+					}
+				}
+			}
+		}
+#endif
 
 		/// <summary>
 		/// A built-in framework mapping of a sealed mapper, changed in place by lazy framework remaps.
@@ -652,7 +965,13 @@ namespace Microsoft.Maui
 			public void Register(bool transformed = false)
 			{
 				var index = _customizations.Count;
-				Action<IElementHandler, IElement> mapping = (handler, view) => GetMappingAt(index)?.Invoke(handler, view);
+				Action<IElementHandler, IElement> mapping =
+#if IOS || MACCATALYST
+					index > 0 && _key != nameof(IButtonStroke.CornerRadius)
+						? (handler, view) => InvokeMappingComposition(GetMappingAt(index), handler, view)
+						:
+#endif
+					(handler, view) => GetMappingAt(index)?.Invoke(handler, view);
 				if (transformed)
 					_owner.StoreMapping(_key, mapping);
 				else
@@ -993,6 +1312,14 @@ namespace Microsoft.Maui
 		where TVirtualView : IElement
 		where TViewHandler : IElementHandler
 	{
+#if IOS || MACCATALYST
+		// Subclasses of nonsealed base types can implement IImageButton even if the base type does not.
+		static readonly bool s_mayMapImageButton =
+			!typeof(TVirtualView).IsSealed || typeof(IImageButton).IsAssignableFrom(typeof(TVirtualView));
+
+		private protected override bool MayMapImageButton => s_mayMapImageButton;
+#endif
+
 		public PropertyMapper()
 		{
 		}
@@ -1023,13 +1350,21 @@ namespace Microsoft.Maui
 				// replacement that wraps the returned mapping then still includes framework remaps that run lazily
 				// later, as they would have when the remaps ran at startup.
 				var sequence = MappingCustomizationSequence.Current;
+#if IOS || MACCATALYST
+				if (key == nameof(IButtonStroke.CornerRadius) || (key == nameof(IView.Background) && MayMapImageButton))
+				{
+					var scoped = WrapPlatformMapping(key, (h, v) => GetPropertyAsOf(key, sequence)?.Invoke(h, v));
+					return (h, v) => scoped(h, v);
+				}
+#endif
 				return new Action<TViewHandler, TVirtualView>((h, v) => GetPropertyAsOf(key, sequence)?.Invoke(h, v));
 			}
 			set => Add(key, value);
 		}
 
-		public void Add(string key, Action<TViewHandler, TVirtualView> action) =>
-			SetPropertyCore(key, (h, v) =>
+		public void Add(string key, Action<TViewHandler, TVirtualView> action)
+		{
+			Action<IElementHandler, IElement> mapping = (h, v) =>
 			{
 				if (v is TVirtualView vv)
 				{
@@ -1039,7 +1374,15 @@ namespace Microsoft.Maui
 				{
 					UpdateChainedProperty(key, h, v);
 				}
-			});
+			};
+#if IOS || MACCATALYST
+			// Base-typed mappers can also register aliases for ImageButton.
+			if (key != nameof(IButtonStroke.CornerRadius) && s_mayMapImageButton)
+				SetPropertyCore(key, (h, v) => InvokeMappingComposition(mapping, h, v));
+			else
+#endif
+				SetPropertyCore(key, mapping);
+		}
 	}
 
 	public class PropertyMapper<TVirtualView> : PropertyMapper<TVirtualView, IElementHandler>
