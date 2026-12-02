@@ -1070,7 +1070,7 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation)
-			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(expression, analysis.TransformedExpression, dataTypeSymbol, rootType, compilation);
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
 
@@ -1143,7 +1143,7 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context)
-			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(expression, analysis.TransformedExpression, dataTypeSymbol, context.RootType, context.Compilation);
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
 

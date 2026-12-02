@@ -22,6 +22,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("IObservable<string>", "new Values()", "{Binding Value}", "observableGetter:")]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Value}", "asyncGetter:")]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= ((Value))}", "asyncGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Flag ? Value : Read()}", "asyncGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= this.Cached ?? Value}", "asyncGetter:")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Value}", ".AsTask()")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= (Value)}", ".AsTask()")]
 	[InlineData("IObservable<string>", "new Values()", "{= Value}", "observableGetter:")]
@@ -42,6 +44,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			namespace Test;
 			public class VM : INotifyPropertyChanged
 			{
+				public bool Flag => true;
 				public {{type}} Value => {{value}};
 				public {{type}} Read() => Value;
 				public event PropertyChangedEventHandler? PropertyChanged;
@@ -53,6 +56,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public partial class TestPage : ContentPage
 			{
+				{{type}}? Cached => default;
 				public TestPage() => InitializeComponent();
 			}
 			""";
@@ -172,6 +176,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var (result, output) = RunGenerator(xaml, code);
 		Assert.Empty(result.Diagnostics);
 		Assert.DoesNotContain("asyncGetter:", output!, StringComparison.Ordinal);
+
+		using var buffer = new StringWriter();
+		using var writer = new IndentedTextWriter(buffer);
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncHotReload_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		SetPropertyHelpers.SetExpressionBindingForUC(writer, "label", "global::Microsoft.Maui.Controls.Label.IsVisibleProperty",
+			"Read() is null", compilation.GetTypeByMetadataName("Test.VM")!,
+			compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
+		Assert.Contains("__source.Read() is null", buffer.ToString(), StringComparison.Ordinal);
+		Assert.DoesNotContain("asyncGetter:", buffer.ToString(), StringComparison.Ordinal);
 	}
 
 	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
