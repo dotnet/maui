@@ -1087,9 +1087,12 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
-		if (!inferGetterType && expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
-			expressionType = bindBackMethod!.Parameters[0].Type;
+		ITypeSymbol? setterType = null;
+		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+			setterType = bindBackMethod!.Parameters[0].Type;
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
+		if (!inferGetterType)
+			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
@@ -1170,9 +1173,10 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
+		var setterType = bindBackMethod?.Parameters[0].Type;
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
-			expressionType ??= bindBackMethod?.Parameters[0].Type;
+			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
@@ -1247,17 +1251,45 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static bool ShouldInferBindBackGetterType(string? bindBack, string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	static bool ShouldInferBindBackGetterType(ITypeSymbol? setterType, string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
-		if (bindBack is null)
+		if (setterType is null)
 			return false;
 
 		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(expression));
+		if (syntax is InterpolatedStringExpressionSyntax)
+		{
+			// These conversions apply to the interpolation itself, not to its natural string type.
+			var handlerAttribute = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute");
+			return !SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.FormattableString"))
+				&& !SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.IFormattable"))
+				&& (handlerAttribute is null || !setterType.GetAttributes().Any(attribute =>
+					SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, handlerAttribute)));
+		}
+
+		if (syntax.Kind() is SyntaxKind.UnaryPlusExpression or SyntaxKind.UnaryMinusExpression)
+		{
+			// A forced, source-independent binding can still rely on a constant-expression conversion.
+			return !CanUseNumericConstantConversion(setterType)
+				|| syntax.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "__source");
+		}
+
 		return syntax is InvocationExpressionSyntax
 			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
 			or BinaryExpressionSyntax
 			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
 			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
+	}
+
+	static bool CanUseNumericConstantConversion(ITypeSymbol type)
+	{
+		if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+			type = nullable.TypeArguments[0];
+
+		return type.TypeKind == TypeKind.Enum
+			|| type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte
+				or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_UInt32
+				or SpecialType.System_UInt64 or SpecialType.System_UIntPtr;
 	}
 
 	static ITypeSymbol? GetBindBackNaturalType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)

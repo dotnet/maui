@@ -32,6 +32,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	public void SetCount(int value) { }
 	public void SetActive(string value) => throw new System.InvalidOperationException();
 	public void SetActive(bool value) { }
+	public void SetFormatted(System.FormattableString value) { }
 	public void SetAlternateName(string? value) => _name = value ?? "";
 	public void SetObject(object value) { }
 	public static void SetStatic(string value) { }
@@ -73,6 +74,7 @@ $"""
 	[InlineData("{(GetName())!, BindBack=SetName}")]
 	[InlineData("{= GetName(), BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
+	[InlineData("{$'Hello {Name}', BindBack=SetName}")]
 	[InlineData("{Name ?? 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? Name : 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? GetName() : 'Unknown', BindBack=SetName}")]
@@ -111,10 +113,13 @@ $"""
 			Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
 	}
 
-	[Fact]
-	public void Expression_WithBindBack_InfersNumericConditionalGetter()
+	[Theory]
+	[InlineData("{Name == 'John' ? (Count) : 0, BindBack=SetCount}")]
+	[InlineData("{= -Count, BindBack=SetCount}")]
+	[InlineData("{= +Count, BindBack=SetCount}")]
+	public void Expression_WithBindBack_InfersNumericGetter(string markup)
 	{
-		var (_, output) = RunGenerator(Page("<Entry Text=\"{Name == 'John' ? (Count) : 0, BindBack=SetCount}\" />"), CodeBehind);
+		var (_, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
 		Assert.Contains("__CreateBinding(", output!, StringComparison.Ordinal);
 		Assert.Contains("(__source, __value) => __source.SetCount(__value)", output!, StringComparison.Ordinal);
@@ -131,6 +136,14 @@ $"""
 
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
 		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Expression_WithBindBack_PreservesTargetTypedInterpolation()
+	{
+		var (_, output) = RunGenerator(Page("<Entry Text=\"{$'Hello {Name}', BindBack=SetFormatted}\" />"), CodeBehind);
+
+		Assert.Contains("TypedBinding<global::TestApp.PersonViewModel, global::System.FormattableString>", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]

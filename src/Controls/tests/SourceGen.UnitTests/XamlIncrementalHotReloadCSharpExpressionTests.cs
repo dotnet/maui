@@ -49,6 +49,9 @@ public class TestViewModel : INotifyPropertyChanged
 	public void SetText(string value) { }
 	public void SetActive(string value) { }
 	public void SetActive(bool value) { }
+	public void SetCount(string value) { }
+	public void SetCount(int value) { }
+	public void SetFormatted(FormattableString value) { }
 	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -186,12 +189,16 @@ public partial class TestPage : ContentPage
 	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName.Substring(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{= !IsActive, BindBack=SetActive}", "SetActive", true)]
+	[InlineData("{$'Hello {LastName}', BindBack=SetText}", "SetText", true)]
+	[InlineData("{= -Count, BindBack=SetCount}", "SetCount", true)]
+	[InlineData("{= +Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? GetText() : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? LastName.Substring(0) : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
-	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType)
+	[InlineData("{$'Hello {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
+	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType, string explicitType = "object")
 	{
 		const string xaml =
 """
@@ -214,7 +221,7 @@ public partial class TestPage : ContentPage
 		if (inferGetterType)
 			Assert.Contains("__CreateBinding(", ucSource, StringComparison.Ordinal);
 		else
-			Assert.Contains("TypedBinding<global::TestApp.TestViewModel, object>", ucSource, StringComparison.Ordinal);
+			Assert.Contains($"TypedBinding<global::TestApp.TestViewModel, {explicitType}>", ucSource, StringComparison.Ordinal);
 		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 	}
