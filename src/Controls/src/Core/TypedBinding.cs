@@ -751,14 +751,7 @@ namespace Microsoft.Maui.Controls.Internals
 			var version = _version;
 			TSource source;
 			bool isTSource;
-			if (!typeof(TSource).IsValueType && sourceObject is not null && sourceObject.GetType() == typeof(TSource))
-			{
-				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
-				// code calls.
-				source = Unsafe.As<object, TSource>(ref sourceObject);
-				isTSource = true;
-			}
-			else if (sourceObject is TSource typedSource)
+			if (sourceObject is TSource typedSource)
 			{
 				source = typedSource;
 				isTSource = true;
@@ -847,7 +840,6 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// Typed counterpart of the getter and UpdateTarget. The getter runs once: when it fails, the default value is
 		// applied through the object path, as it would be without this shortcut.
-		[UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "The BindableProperty<TProperty> instance exists, so its annotated T was satisfied when it was created.")]
 		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, Exception pathException)
 		{
 			// The default is snapshotted on the first apply, before the getter runs, as the object path does.
@@ -888,7 +880,6 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
-		[UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "The BindableProperty<TProperty> instance exists, so its annotated T was satisfied when it was created.")]
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{

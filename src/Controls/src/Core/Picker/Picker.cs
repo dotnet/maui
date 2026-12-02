@@ -111,8 +111,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets a value that indicates whether the font for the searchbar text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the picker text. This is a bindable property.</summary>
@@ -128,16 +128,16 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether font auto-scaling is enabled. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if font auto-scaling is enabled; otherwise, <see langword="false"/>.</value>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		TextTransform ITextElement.TextTransform

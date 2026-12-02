@@ -31,10 +31,12 @@ static partial class ITypeSymbolExtensions
 	// BindableProperty<T> fields are BindableProperty fields too.
 	static bool IsBindablePropertyType(ITypeSymbol? type, INamedTypeSymbol? bindablePropertyType)
 	{
-		for (; type is not null; type = type.BaseType)
+		while (type is not null)
 		{
 			if (type.Equals(bindablePropertyType, SymbolEqualityComparer.Default))
 				return true;
+
+			type = type.BaseType;
 		}
 		return false;
 	}

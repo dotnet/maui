@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			public event PropertyChangedEventHandler PropertyChanged;
 		}
 
-		// What XamlC/SourceGen emit for {Binding Number} with x:DataType.
+		// What SourceGen emits for {Binding Number} with x:DataType.
 		internal static TypedBinding<NumberSource, double> CompiledNumberBinding() =>
 			new(s => (s.Number, true), (s, v) => s.Number = v, new[] { new Tuple<Func<NumberSource, object>, string>(s => s, nameof(NumberSource.Number)) });
 

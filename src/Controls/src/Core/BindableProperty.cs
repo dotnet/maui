@@ -184,9 +184,19 @@ namespace Microsoft.Maui.Controls
 		private static int _nextInternalId = int.MinValue;
 		internal readonly int InternalId;
 
-		private protected BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
+		BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
 								 ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 								 CoerceValueDelegate coerceValue = null, BindablePropertyBindingChanging bindingChanging = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
+			: this(propertyName, returnType, declaringType, DefaultValueOrInstance(returnType, defaultValue), defaultBindingMode, validateValue, propertyChanged, propertyChanging,
+				coerceValue, bindingChanging, isReadOnly, defaultValueCreator, isStrict: false)
+		{
+		}
+
+		// The default value must already be an instance of a value-type returnType: this constructor never creates one,
+		// so returnType needs no trimming annotation.
+		private protected BindableProperty(string propertyName, Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode,
+								 ValidateValueDelegate validateValue, BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging,
+								 CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging, bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator, bool isStrict)
 		{
 			if (propertyName == null)
 				throw new ArgumentNullException(nameof(propertyName));
@@ -202,7 +212,7 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Not a valid type of BindingMode. Property: {returnType} {declaringType.Name}.{propertyName}. Default binding mode: {defaultBindingMode}", nameof(defaultBindingMode));
 
 			if (defaultValue == null && Nullable.GetUnderlyingType(returnType) == null && returnType.IsValueType)
-				defaultValue = Activator.CreateInstance(returnType);
+				throw new ArgumentNullException(nameof(defaultValue));
 
 			if (defaultValue != null && !returnType.IsInstanceOfType(defaultValue))
 				throw new ArgumentException($"Default value did not match return type. Property: {returnType} {declaringType.Name}.{propertyName} Default value type: {defaultValue.GetType().Name}, ", nameof(defaultValue));
@@ -222,7 +232,13 @@ namespace Microsoft.Maui.Controls
 			BindingChanging = bindingChanging;
 			IsReadOnly = isReadOnly;
 			DefaultValueCreator = defaultValueCreator;
+			IsStrict = isStrict;
 		}
+
+		static object DefaultValueOrInstance([DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, object defaultValue)
+			=> defaultValue == null && returnType is not null && returnType.IsValueType && Nullable.GetUnderlyingType(returnType) == null
+				? Activator.CreateInstance(returnType)
+				: defaultValue;
 
 		/// <summary>Gets the type declaring the BindableProperty</summary>
 		/// <remarks>Unused</remarks>
@@ -242,7 +258,6 @@ namespace Microsoft.Maui.Controls
 		public string PropertyName { get; }
 
 		/// <summary>Gets the type of the BindableProperty.</summary>
-		[DynamicallyAccessedMembers(ReturnTypeMembers)]
 		public Type ReturnType { get; }
 
 		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
@@ -432,6 +447,10 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator: defaultValueCreator);
 		}
 
+		// Same ReturnType and DefaultValue as template: its default is already an instance of a value-type ReturnType.
+		internal static BindableProperty CreateAttached(string propertyName, BindableProperty template, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType)
+			=> new BindableProperty(propertyName, template.ReturnType, declaringType, template.DefaultValue, BindingMode.OneWay, null, null, null, null, null, false, null, isStrict: false);
+
 		internal static BindableProperty CreateAttached(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode, ValidateValueDelegate validateValue,
 														BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging, CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging,
 														bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator = null)
@@ -441,7 +460,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
-		private protected bool IsStrict;
+		private protected readonly bool IsStrict;
 
 		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
 
@@ -464,6 +483,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Stores a value that was already converted, validated and coerced by the object pipeline.</summary>
 		internal virtual void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 			=> bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+
+		// Only typed contexts get here: BindableProperty<T> clears its unboxed values.
+		internal virtual void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
+			=> throw new InvalidOperationException();
 
 		internal object GetDefaultValue(BindableObject bindable)
 		{

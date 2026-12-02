@@ -116,8 +116,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the font attributes for the span. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontElement.FontAttributesProperty); }
-			set { SetValue(FontElement.FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the span. This is a bindable property.</summary>
@@ -131,14 +131,14 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontElement.FontSizeProperty); }
-			set { SetValue(FontElement.FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontElement.FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontElement.FontSizeProperty, value); }
 		}
 
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the text decorations for the span. This is a bindable property.</summary>

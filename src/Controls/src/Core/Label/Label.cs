@@ -245,8 +245,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets a value that indicates whether the font for the label is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return GetValue(FontElement.TypedFontAttributesProperty); }
-			set { SetValue(FontElement.TypedFontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the <see cref="Microsoft.Maui.TextDecorations"/> applied to <see cref="Microsoft.Maui.Controls.Label.Text"/>.</summary>
@@ -268,14 +268,14 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return GetValue(FontElement.TypedFontSizeProperty); }
-			set { SetValue(FontElement.TypedFontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontElement.FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontElement.FontSizeProperty, value); }
 		}
 
 		public bool FontAutoScalingEnabled
 		{
-			get => GetValue(FontElement.TypedFontAutoScalingEnabledProperty);
-			set => SetValue(FontElement.TypedFontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the multiplier to apply to the default line height when displaying text. This is a bindable property.</summary>
@@ -306,8 +306,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Thickness"/> structure that represents the padding around the label content.</value>
 		public Thickness Padding
 		{
-			get { return GetValue(PaddingElement.TypedPaddingProperty); }
-			set { SetValue(PaddingElement.TypedPaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 		/// <summary>Determines whether the Label should display plain text or HTML text. This is a bindable property.</summary>

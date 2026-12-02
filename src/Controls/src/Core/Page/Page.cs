@@ -139,8 +139,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get { return GetValue(PaddingElement.TypedPaddingProperty); }
-			set { SetValue(PaddingElement.TypedPaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 

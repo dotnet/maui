@@ -69,3 +69,5 @@ static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImag
 *REMOVED*override Microsoft.Maui.Platform.MauiCheckBox.Enabled.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
+Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
+Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool

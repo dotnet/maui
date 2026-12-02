@@ -418,8 +418,8 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc cref="IPaddingElement.Padding"/>
 		public new Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingProperty);
-			set => SetValue(PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default(Thickness);

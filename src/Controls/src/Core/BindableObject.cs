@@ -136,6 +136,12 @@ namespace Microsoft.Maui.Controls
 			if (bpcontext == null)
 				return;
 
+			if (bpcontext.IsTyped)
+			{
+				property.ClearTypedValue(this, bpcontext, specificity);
+				return;
+			}
+
 			var original = bpcontext.Values.GetSpecificityAndValue();
 			if (original.Key == SetterSpecificity.FromHandler)
 			{
@@ -342,8 +348,7 @@ namespace Microsoft.Maui.Controls
 
 			if (currentSpecificity > SetterSpecificity.FromBinding && specificity >= SetterSpecificity.FromBinding)
 			{
-				var currentValue = context.Values.GetValue(currentSpecificity);
-
+				context.Values.CopyValue(currentSpecificity, SetterSpecificity.FromBinding);
 				context.Values.Remove(currentSpecificity);
 				// Also remove any ManualValueSetter entries that might interfere with binding value comparison.
 				// This fixes issue #29459 where switching bindings didn't trigger propertyChanged.
@@ -357,7 +362,6 @@ namespace Microsoft.Maui.Controls
 				{
 					context.Values.Remove(SetterSpecificity.ManualValueSetter);
 				}
-				context.Values.SetValue(SetterSpecificity.FromBinding, currentValue);
 			}
 
 			BindingBase oldBinding = null;
@@ -937,7 +941,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed counterpart: same order, the typed callback receives the unboxed values.
-		void OnBindablePropertySet<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T original, T value)
+		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
 		{
 			if (!_tracksPropertySets)
 			{
@@ -1222,22 +1226,28 @@ namespace Microsoft.Maui.Controls
 
 		readonly struct ObjectValuesStore : IValueStore
 		{
-			readonly BindablePropertyContext _c;
-			public ObjectValuesStore(BindablePropertyContext context) => _c = context;
-			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _c.ObjectValues.GetSpecificityAndValue();
-			public SetterSpecificity GetSpecificity() => _c.ObjectValues.GetSpecificity();
-			public void SetValue(SetterSpecificity specificity, object value) => _c.ObjectValues.SetValue(specificity, value);
-			public void Remove(SetterSpecificity specificity) => _c.ObjectValues.Remove(specificity);
+			readonly BindablePropertyContext _context;
+			public ObjectValuesStore(BindablePropertyContext context) => _context = context;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _context.ObjectValues.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _context.ObjectValues.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value)
+			{
+				if (specificity == SetterSpecificity.Animation)
+					_context.AnimationVersion++;
+				_context.ObjectValues.SetValue(specificity, value);
+			}
+
+			public void Remove(SetterSpecificity specificity) => _context.ObjectValues.Remove(specificity);
 		}
 
 		readonly struct ValuesViewStore : IValueStore
 		{
-			readonly BindablePropertyContext.ValuesView _v;
-			public ValuesViewStore(BindablePropertyContext.ValuesView values) => _v = values;
-			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _v.GetSpecificityAndValue();
-			public SetterSpecificity GetSpecificity() => _v.GetSpecificity();
-			public void SetValue(SetterSpecificity specificity, object value) => _v.SetValue(specificity, value);
-			public void Remove(SetterSpecificity specificity) => _v.Remove(specificity);
+			readonly BindablePropertyContext.ValuesView _values;
+			public ValuesViewStore(BindablePropertyContext.ValuesView values) => _values = values;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _values.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _values.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value) => _values.SetValue(specificity, value);
+			public void Remove(SetterSpecificity specificity) => _values.Remove(specificity);
 		}
 
 		[Flags]
@@ -1264,11 +1274,7 @@ namespace Microsoft.Maui.Controls
 			public ref SetterSpecificityList<object> ObjectValues
 			{
 				[MethodImpl(MethodImplOptions.AggressiveInlining)]
-				get
-				{
-					System.Diagnostics.Debug.Assert(!IsTyped);
-					return ref Unsafe.As<ObjectBindablePropertyContext>(this).Store;
-				}
+				get => ref ((ObjectBindablePropertyContext)this).Store;
 			}
 
 			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
@@ -1276,55 +1282,91 @@ namespace Microsoft.Maui.Controls
 
 			private protected BindablePropertyContext(bool isTyped) => IsTyped = isTyped;
 
-			// Fixed by the concrete type: ObjectValues reinterprets this as ObjectBindablePropertyContext when false.
+			// Fixed by the concrete type: ObjectValues casts this to ObjectBindablePropertyContext when false.
 			// Untyped contexts use ObjectValues directly, so the legacy path pays a predictable branch instead of a
 			// virtual call.
 			public readonly bool IsTyped;
 
+			// The minimal per-T surface of a typed context: ValuesView builds the whole object view on top of it once, so
+			// each instantiation only carries these, all made of SetterSpecificityList<T> members the typed paths already use.
+			// Only callers that don't know T use them (object APIs, the animation layer and the rare writes the typed path
+			// hands to the object pipeline); typed code paths use TypedValues and never box.
 			private protected virtual int TypedValueCount => 0;
 			private protected virtual SetterSpecificity TypedGetSpecificity() => default;
 			private protected virtual SetterSpecificity TypedGetClearedSpecificity() => default;
-			private protected virtual object TypedGetValue() => null;
-			private protected virtual object TypedGetValue(SetterSpecificity specificity) => null;
-			private protected virtual object TypedGetClearedValue() => null;
-			private protected virtual object TypedGetClearedValue(SetterSpecificity specificity) => null;
-			private protected virtual KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue() => default;
-			private protected virtual void TypedSetValue(SetterSpecificity specificity, object value) { }
+			// present: false returns default(T), like a missing entry.
+			private protected virtual object GetBoxedValue(bool present, SetterSpecificity specificity) => null;
+			private protected virtual void SetBoxedValue(SetterSpecificity specificity, object value) { }
 			private protected virtual void TypedRemove(SetterSpecificity specificity) { }
+			private protected virtual void TypedCopyValue(SetterSpecificity from, SetterSpecificity to) { }
 
 			internal readonly struct ValuesView
 			{
-				readonly BindablePropertyContext _c;
-				public ValuesView(BindablePropertyContext context) => _c = context;
+				readonly BindablePropertyContext _context;
+				public ValuesView(BindablePropertyContext context) => _context = context;
 
-				public int Count => _c.IsTyped ? _c.TypedValueCount : _c.ObjectValues.Count;
-				public SetterSpecificity GetSpecificity() => _c.IsTyped ? _c.TypedGetSpecificity() : _c.ObjectValues.GetSpecificity();
-				public SetterSpecificity GetClearedSpecificity() => _c.IsTyped ? _c.TypedGetClearedSpecificity() : _c.ObjectValues.GetClearedSpecificity();
-				public object GetValue() => _c.IsTyped ? _c.TypedGetValue() : _c.ObjectValues.GetValue();
-				public object GetValue(SetterSpecificity specificity) => _c.IsTyped ? _c.TypedGetValue(specificity) : _c.ObjectValues.GetValue(specificity);
-				public object GetClearedValue() => _c.IsTyped ? _c.TypedGetClearedValue() : _c.ObjectValues.GetClearedValue();
-				public object GetClearedValue(SetterSpecificity specificity) => _c.IsTyped ? _c.TypedGetClearedValue(specificity) : _c.ObjectValues.GetClearedValue(specificity);
-				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _c.IsTyped ? _c.TypedGetSpecificityAndValue() : _c.ObjectValues.GetSpecificityAndValue();
+				public int Count => _context.IsTyped ? _context.TypedValueCount : _context.ObjectValues.Count;
+				public SetterSpecificity GetSpecificity() => _context.IsTyped ? _context.TypedGetSpecificity() : _context.ObjectValues.GetSpecificity();
+				public SetterSpecificity GetClearedSpecificity() => _context.IsTyped ? _context.TypedGetClearedSpecificity() : _context.ObjectValues.GetClearedSpecificity();
+				public object GetValue() => _context.IsTyped ? TypedGetValue() : _context.ObjectValues.GetValue();
+				public object GetValue(SetterSpecificity specificity) => _context.IsTyped ? _context.GetBoxedValue(true, specificity) : _context.ObjectValues.GetValue(specificity);
+				public object GetClearedValue() => _context.IsTyped ? TypedGetClearedValue() : _context.ObjectValues.GetClearedValue();
+				public object GetClearedValue(SetterSpecificity specificity) => _context.IsTyped ? TypedGetClearedValue(specificity) : _context.ObjectValues.GetClearedValue(specificity);
+				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _context.IsTyped ? TypedGetSpecificityAndValue() : _context.ObjectValues.GetSpecificityAndValue();
+
+				// The typed object view, once for every T. Kept out of line so untyped callers don't inline it.
+				[MethodImpl(MethodImplOptions.NoInlining)]
+				object TypedGetValue() => _context.GetBoxedValue(_context.TypedValueCount >= 1, _context.TypedGetSpecificity());
+
+				[MethodImpl(MethodImplOptions.NoInlining)]
+				object TypedGetClearedValue() => _context.GetBoxedValue(_context.TypedValueCount >= 2, _context.TypedGetClearedSpecificity());
+
+				// Removing a lower or absent specificity leaves the effective value unchanged.
+				[MethodImpl(MethodImplOptions.NoInlining)]
+				object TypedGetClearedValue(SetterSpecificity specificity)
+					=> _context.TypedValueCount == 0 || specificity == _context.TypedGetSpecificity() ? TypedGetClearedValue() : TypedGetValue();
+
+				[MethodImpl(MethodImplOptions.NoInlining)]
+				KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue()
+					=> new KeyValuePair<SetterSpecificity, object>(_context.TypedGetSpecificity(), TypedGetValue());
 
 				public void SetValue(SetterSpecificity specificity, object value)
 				{
-					if (_c.IsTyped)
-						_c.TypedSetValue(specificity, value);
+					if (specificity == SetterSpecificity.Animation)
+						_context.AnimationVersion++;
+					if (_context.IsTyped)
+						_context.SetBoxedValue(specificity, value);
 					else
-						_c.ObjectValues.SetValue(specificity, value);
+						_context.ObjectValues.SetValue(specificity, value);
+				}
+
+				// Stores the value at one specificity at another one too, without going through the object view.
+				public void CopyValue(SetterSpecificity from, SetterSpecificity to)
+				{
+					if (to == SetterSpecificity.Animation)
+						_context.AnimationVersion++;
+					if (_context.IsTyped)
+						_context.TypedCopyValue(from, to);
+					else
+						_context.ObjectValues.SetValue(to, _context.ObjectValues.GetValue(from));
 				}
 
 				public void Remove(SetterSpecificity specificity)
 				{
-					if (_c.IsTyped)
-						_c.TypedRemove(specificity);
+					if (_context.IsTyped)
+						_context.TypedRemove(specificity);
 					else
-						_c.ObjectValues.Remove(specificity);
+						_context.ObjectValues.Remove(specificity);
 				}
 			}
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+
+			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
+			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
+			// object read, so box identity can't tell.
+			public int AnimationVersion;
 		}
 
 		[InlineArray(SmallStackedPropertyContexts)]

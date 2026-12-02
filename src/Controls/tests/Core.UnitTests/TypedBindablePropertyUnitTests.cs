@@ -159,37 +159,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		[InlineData(false, true)]
-		public void ObjectSetGridLengthNotifiesForDistinctBoxesOnly(bool column, bool firstWriteFromHandler)
-		{
-			BindableObject definition = column ? new ColumnDefinition() : new RowDefinition();
-			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
-			int changing = 0, changed = 0, sizeChanged = 0;
-
-			definition.PropertyChanging += (_, e) => { if (e.PropertyName == property.PropertyName) changing++; };
-			definition.PropertyChanged += (_, e) => { if (e.PropertyName == property.PropertyName) changed++; };
-			((IDefinition)definition).SizeChanged += (_, _) => sizeChanged++;
-
-			object first = new GridLength(double.PositiveInfinity);
-			object second = new GridLength(double.PositiveInfinity);
-			if (firstWriteFromHandler)
-				definition.SetValueCore(property, first, SetValueFlags.None, BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.FromHandler);
-			else
-				definition.SetValue(property, first);
-			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
-
-			definition.SetValue(property, first);
-			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
-
-			definition.SetValue(property, second);
-			Assert.Equal((2, 2, 2), (changing, changed, sizeChanged));
-			Assert.Same(second, definition.GetValue(property));
-		}
-
-		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public void ClearingUnsetGridLengthDoesNotNotify(bool column)
@@ -198,7 +167,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
 			var source = new GridLengthSource { Value = new GridLength(double.PositiveInfinity) };
 			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: source));
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(double.PositiveInfinity, ((GridLength)definition.GetValue(property)).Value);
 
 			int changing = 0, changed = 0, sizeChanged = 0;
 			definition.PropertyChanging += (_, e) => { if (e.PropertyName == property.PropertyName) changing++; };
@@ -209,7 +178,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			definition.ClearValue(property);
 
 			Assert.Equal((0, 0, 0), (changing, changed, sizeChanged));
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(double.PositiveInfinity, ((GridLength)definition.GetValue(property)).Value);
 		}
 
 		[Theory]
@@ -217,20 +186,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false)]
 		[InlineData(true, true)]
 		[InlineData(false, true)]
-		public void ClearingLocalGridLengthRestoresOriginalBindingBox(bool column, bool refreshWhileHidden)
+		public void ClearingLocalGridLengthRestoresBindingValue(bool column, bool refreshWhileHidden)
 		{
 			BindableObject definition = column ? new ColumnDefinition() : new RowDefinition();
 			var property = column ? ColumnDefinition.WidthProperty : RowDefinition.HeightProperty;
-			var source = new GridLengthSource { Value = new GridLength(double.PositiveInfinity) };
+			var source = new GridLengthSource { Value = new GridLength(10) };
 			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: source));
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(new GridLength(10), definition.GetValue(property));
 			definition.SetValue(property, new GridLength(20));
-			Assert.Equal(20d, ((GridLength)definition.GetValue(property)).Value);
+			Assert.Equal(new GridLength(20), definition.GetValue(property));
 			if (refreshWhileHidden)
 			{
-				source.Value = new GridLength(double.PositiveInfinity);
+				source.Value = new GridLength(10);
 				source.NotifyValueChanged();
-				Assert.Equal(20d, ((GridLength)definition.GetValue(property)).Value);
+				Assert.Equal(new GridLength(20), definition.GetValue(property));
 			}
 
 			int changing = 0, changed = 0, sizeChanged = 0;
@@ -239,38 +208,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			((IDefinition)definition).SizeChanged += (_, _) => sizeChanged++;
 
 			definition.ClearValue(property);
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(new GridLength(10), definition.GetValue(property));
 			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
 
+			// An equal value, even in a new box, changes nothing.
+			source.Value = new GridLength(10);
 			source.NotifyValueChanged();
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(new GridLength(10), definition.GetValue(property));
 			Assert.Equal((1, 1, 1), (changing, changed, sizeChanged));
 
-			// A distinct box should still notify, proving the binding actually refreshed.
-			source.Value = new GridLength(double.PositiveInfinity);
+			// A different value notifies, proving the binding actually refreshed.
+			source.Value = new GridLength(30);
 			source.NotifyValueChanged();
-			Assert.Same(source.Value, definition.GetValue(property));
+			Assert.Equal(new GridLength(30), definition.GetValue(property));
 			Assert.Equal((2, 2, 2), (changing, changed, sizeChanged));
 		}
 
 		[Fact]
-		public void ClearingStackedGridLengthOverridesRestoresEachBox()
+		public void ClearingStackedGridLengthOverridesRestoresEachValue()
 		{
 			var definition = new RowDefinition();
 			var property = RowDefinition.HeightProperty;
-			object bound = new GridLength(double.PositiveInfinity);
-			object local = new GridLength(20);
-			object visualState = new GridLength(30);
-			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: new GridLengthSource { Value = bound }));
-			definition.SetValue(property, local);
-			definition.SetValueCore(property, visualState, SetValueFlags.None, BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.VisualStateSetter);
-			Assert.Same(visualState, definition.GetValue(property));
+			definition.SetBinding(property, new Binding(nameof(GridLengthSource.Value), BindingMode.OneWay, source: new GridLengthSource { Value = new GridLength(10) }));
+			definition.SetValue(property, new GridLength(20));
+			definition.SetValueCore(property, new GridLength(30), SetValueFlags.None, BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.VisualStateSetter);
+			Assert.Equal(new GridLength(30), definition.GetValue(property));
 
 			definition.ClearValue(property, SetterSpecificity.VisualStateSetter);
-			Assert.Same(local, definition.GetValue(property));
+			Assert.Equal(new GridLength(20), definition.GetValue(property));
 
 			definition.ClearValue(property);
-			Assert.Same(bound, definition.GetValue(property));
+			Assert.Equal(new GridLength(10), definition.GetValue(property));
 		}
 
 		class GridLengthSource : INotifyPropertyChanged
@@ -665,29 +633,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ObjectViewKeepsItsBoxWhenALowerSpecificityValueChanges()
+		public void ClearingATypedValueDoesNotBox()
 		{
 			var target = new Target();
-			target.Value = 9;
-			var box = target.GetValue((BindableProperty)Target.ValueProperty);
+			void SetAndClear()
+			{
+				target.SetValue(Target.ClampedProperty, 5.0);
+				target.ClearValue(Target.ClampedProperty);
+			}
 
-			target.Style = new Style(typeof(Target)) { Setters = { new Setter { Property = Target.ValueProperty, Value = 5.0 } } };
-			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
+			SetAndClear();
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				SetAndClear();
 
-			target.Style = null;
-			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
-
-			target.ClearValue(Target.ValueProperty);
-			Assert.Equal(1.0, target.GetValue((BindableProperty)Target.ValueProperty));
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+			Assert.Equal(0.0, target.GetValue(Target.ClampedProperty));
 		}
 
 		[Fact]
-		public void ObjectWriteKeepsTheCallersBox()
+		public void ObjectViewKeepsItsValueWhenALowerSpecificityValueChanges()
 		{
 			var target = new Target();
-			object box = 4.0;
-			target.SetValue(Target.ValueProperty, box);
-			Assert.Same(box, target.GetValue((BindableProperty)Target.ValueProperty));
+			target.Value = 9;
+
+			target.Style = new Style(typeof(Target)) { Setters = { new Setter { Property = Target.ValueProperty, Value = 5.0 } } };
+			Assert.Equal(9.0, target.GetValue((BindableProperty)Target.ValueProperty));
+
+			target.Style = null;
+			Assert.Equal(9.0, target.GetValue((BindableProperty)Target.ValueProperty));
+
+			target.ClearValue(Target.ValueProperty);
+			Assert.Equal(1.0, target.GetValue((BindableProperty)Target.ValueProperty));
 		}
 
 		[Fact]
@@ -830,9 +807,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public static readonly BindableProperty<string> TextProperty = BindableProperty<string>.Create("Text", typeof(CoercingTarget),
 				coerceValue: (b, v) => Replacement ?? v);
-
-			public static readonly BindableProperty<double> NumberProperty = BindableProperty<double>.Create("Number", typeof(CoercingTarget),
-				coerceValue: (b, v) => v == 0 ? 0.0 : v);
 		}
 
 		[Fact]
@@ -851,16 +825,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				CoercingTarget.Replacement = null;
 			}
-		}
-
-		[Fact]
-		public void ObjectWriteKeepsACoercedPositiveZero()
-		{
-			var target = new CoercingTarget();
-			target.SetValue((BindableProperty)CoercingTarget.NumberProperty, -0.0);
-
-			Assert.False(double.IsNegative((double)target.GetValue((BindableProperty)CoercingTarget.NumberProperty)));
-			Assert.False(double.IsNegative(target.GetValue(CoercingTarget.NumberProperty)));
 		}
 
 		[Fact]

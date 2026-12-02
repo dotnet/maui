@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -21,7 +20,7 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="BindableObject.GetValue(BindableProperty)"/>) keeps working against the same storage.
 	/// </remarks>
 	[DebuggerDisplay("{PropertyName}")]
-	public sealed class BindableProperty<[DynamicallyAccessedMembers(ReturnTypeMembers)] T> : BindableProperty
+	public sealed class BindableProperty<T> : BindableProperty
 	{
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue, BindingMode defaultBindingMode,
 			ValidateValueDelegate<T> validateValue, BindingPropertyChangedDelegate<T> propertyChanged, BindingPropertyChangingDelegate<T> propertyChanging,
@@ -41,9 +40,9 @@ namespace Microsoft.Maui.Controls
 				},
 				bindingChanging: null,
 				isReadOnly,
-				defaultValueCreator is null ? null : bindable => defaultValueCreator(bindable))
+				defaultValueCreator is null ? null : bindable => defaultValueCreator(bindable),
+				isStrict)
 		{
-			IsStrict = isStrict;
 			TypedDefaultValue = defaultValue;
 			TypedValidateValue = validateValue;
 			TypedPropertyChanged = propertyChanged;
@@ -53,17 +52,15 @@ namespace Microsoft.Maui.Controls
 			IsPlainTypedSet = !isReadOnly && validateValue is null && coerceValue is null;
 		}
 
+		// Coercion may return an equal but distinct instance: only the same instance (or an equal value) lets the object
+		// path hand back the caller's box.
 		static bool IsIdentical(T x, T y)
 		{
 			if (!typeof(T).IsValueType)
 				return ReferenceEquals(x, y);
 
-			// Bitwise for plain structs; a struct holding references is reboxed.
-			if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
-				return false;
-
-			return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref x), Unsafe.SizeOf<T>())
-				.SequenceEqual(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref y), Unsafe.SizeOf<T>()));
+			// Value types count only when they define value equality; anything else is reboxed.
+			return (typeof(T).IsEnum || x is IEquatable<T>) && EqualityComparer<T>.Default.Equals(x, y);
 		}
 
 		// SetValue<T> can skip validation, coercion and the read-only check.
@@ -105,8 +102,8 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
-		// Object writes (XamlC, styles, bindings, legacy SetValue) already converted, validated and coerced the value:
-		// unbox it once and run the typed algorithm, keeping the caller's box as the cached object view.
+		// Object writes (XAML, styles, bindings, legacy SetValue) already converted, validated and coerced the value:
+		// unbox it once and run the typed algorithm.
 		internal override void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			T typed;
@@ -116,18 +113,21 @@ namespace Microsoft.Maui.Controls
 				typed = default;
 			else
 			{
-				bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+				bindable.SetValueTypedFallback(this, context, value, attributes, privateAttributes, specificity);
 				return;
 			}
 
 			if ((privateAttributes & BindableObject.SetValuePrivateFlags.Silent) != 0 || (attributes & Internals.SetValueFlags.RaiseOnEqual) != 0)
 			{
-				bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+				bindable.SetValueTypedFallback(this, context, value, attributes, privateAttributes, specificity);
 				return;
 			}
 
-			bindable.SetValueTypedAfterCoerce(this, Unsafe.As<BindableObject.BindablePropertyContext<T>>(context), typed, value, attributes, specificity);
+			bindable.SetValueTypedAfterCoerce(this, (BindableObject.BindablePropertyContext<T>)context, typed, attributes, specificity);
 		}
+
+		internal override void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
+			=> bindable.ClearValueTyped(this, (BindableObject.BindablePropertyContext<T>)context, specificity);
 
 		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
 		{
@@ -149,7 +149,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property for which to get the value.</param>
 		/// <returns>The value that is contained in the <see cref="BindableProperty{T}"/>.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public T GetValue<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property)
+		public T GetValue<T>(BindableProperty<T> property)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -158,8 +158,7 @@ namespace Microsoft.Maui.Controls
 			if (context is null)
 				return property.TypedDefaultValue;
 
-			Debug.Assert(context is BindablePropertyContext<T>);
-			return Unsafe.As<BindablePropertyContext<T>>(context).TypedValues.GetValue();
+			return ((BindablePropertyContext<T>)context).TypedValues.GetValue();
 		}
 
 		/// <summary>Sets the value of <paramref name="property"/> without boxing or converting it.</summary>
@@ -167,7 +166,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property on which to assign a value.</param>
 		/// <param name="value">The value to set.</param>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public void SetValue<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value)
+		public void SetValue<T>(BindableProperty<T> property, T value)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -176,13 +175,13 @@ namespace Microsoft.Maui.Controls
 			// handler), no binding argument and no set in progress. Everything else goes to SetValueTypedSlow.
 			if (property.IsPlainTypedSet && (typeof(T).IsValueType || value is not BindingBase))
 			{
-				var context = Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property));
+				var context = (BindablePropertyContext<T>)GetOrCreateContext(property);
 				var originalSpecificity = context.TypedValues.GetSpecificity();
 				if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) == 0
 					&& context.AnimationOwner is null
 					&& originalSpecificity <= SetterSpecificity.ManualValueSetter)
 				{
-					SetValueTypedGuarded(property, context, value, null, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter, originalSpecificity);
+					SetValueTypedGuarded(property, context, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter, originalSpecificity);
 					return;
 				}
 			}
@@ -191,7 +190,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetValueTypedSlow<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value)
+		void SetValueTypedSlow<T>(BindableProperty<T> property, T value)
 		{
 			if (!typeof(T).IsValueType && value is BindingBase binding && !typeof(T).IsAssignableFrom(typeof(BindingBase)))
 			{
@@ -201,14 +200,22 @@ namespace Microsoft.Maui.Controls
 
 			if (property.IsReadOnly)
 			{
-				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+				LogReadOnlyProperty(property);
 				return;
 			}
 
 			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
 		}
 
-		internal void SetValueTyped<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindablePropertyKey propertyKey, T value)
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void LogReadOnlyProperty(BindableProperty property)
+			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void LogInvalidTypedValue(BindableProperty property)
+			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+
+		internal void SetValueTyped<T>(BindablePropertyKey propertyKey, T value)
 		{
 			if (propertyKey == null)
 				throw new ArgumentNullException(nameof(propertyKey));
@@ -219,24 +226,24 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueTyped<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
+		// Keep one body per T rather than inlining validation/coercion into every caller.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
-				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+				LogInvalidTypedValue(property);
 				return;
 			}
 
 			if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
-			SetValueTypedAfterCoerce(property, Unsafe.As<BindablePropertyContext<T>>(GetOrCreateContext(property)), value, null, flags, specificity);
+			SetValueTypedAfterCoerce(property, (BindablePropertyContext<T>)GetOrCreateContext(property), value, flags, specificity);
 		}
 
-		// box: the object the value came in as, if any. It is reused as the object view instead of boxing again.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueTypedAfterCoerce<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity)
+		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity)
 		{
 			var originalSpecificity = context.TypedValues.GetSpecificity();
 
@@ -249,34 +256,61 @@ namespace Microsoft.Maui.Controls
 				|| specificity == SetterSpecificity.DynamicResourceSetter
 				|| originalSpecificity == SetterSpecificity.Animation)
 			{
-				SetValueCoreAfterCoerce(property, context, box ?? BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
+				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
 				return;
 			}
 
-			SetValueTypedGuarded(property, context, value, box, flags, specificity, originalSpecificity);
+			SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
+		}
+
+		// Share the object fallback across typed instantiations without changing inlining on the legacy path.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+
+		// Typed mirror of ClearValueCore: same order of removal, comparison, callbacks and notifications, without boxing.
+		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
+		{
+			T original = context.TypedValues.GetValue();
+			if (context.TypedValues.GetSpecificity() == SetterSpecificity.FromHandler)
+				context.TypedValues.Remove(SetterSpecificity.FromHandler);
+
+			// Removing a lower or absent specificity leaves the effective value unchanged.
+			T newValue = context.TypedValues.Count == 0 || specificity == context.TypedValues.GetSpecificity()
+				? context.TypedValues.GetClearedValue()
+				: context.TypedValues.GetValue();
+			bool changed = !IsSameValue(property, newValue, original);
+			if (changed)
+			{
+				property.TypedPropertyChanging?.Invoke(this, original, newValue);
+				NotifyPropertyChanging(property);
+			}
+
+			context.TypedValues.Remove(specificity);
+
+			// There's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here.
+			property.TypedCoerceValue?.Invoke(this, newValue);
+
+			if (changed)
+				OnBindablePropertySet(property, original, newValue);
+			else if (_tracksPropertySets)
+				OnBindablePropertySetCompleted(property, false);
 		}
 
 		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
-		void SetValueTypedGuarded<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, box, currentlyApplying, flags, specificity, originalSpecificity);
+				SetValueActual(property, context, value, currentlyApplying, flags, specificity, originalSpecificity);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
-				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
-					}
-				}
+					ApplyDelayedSetters(delayQueue);
 			}
 			finally
 			{
@@ -286,34 +320,42 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void ApplyDelayedSetters(Queue<SetValueArgs> delayQueue)
+		{
+			while (delayQueue.Count > 0)
+			{
+				SetValueArgs s = delayQueue.Dequeue();
+				if (s != null)
+					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+			}
+		}
+
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<[DynamicallyAccessedMembers(BindableProperty.ReturnTypeMembers)] T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, object box, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 		{
 			T original = context.TypedValues.GetValue();
-			// Like object.Equals, honor reference identity before comparing values.
-			// Capture it before removing a handler value can clear the original box.
-			bool sameBox = typeof(T).IsValueType && context.IsSameBox(box);
 
 			if (originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.RemoveTypedValue(SetterSpecificity.FromHandler);
+				context.TypedValues.Remove(SetterSpecificity.FromHandler);
 				originalSpecificity = context.TypedValues.GetSpecificity();
 			}
 
 			if (specificity < originalSpecificity)
 			{
-				context.SetHiddenTypedValue(specificity, value, box);
+				context.TypedValues.SetValue(specificity, value);
 				return;
 			}
 
-			bool sameValue = sameBox || IsSameValue(property, value, original);
+			bool sameValue = IsSameValue(property, value, original);
 			if (!sameValue)
 			{
 				property.TypedPropertyChanging?.Invoke(this, original, value);
 				NotifyPropertyChanging(property);
 			}
 
-			context.SetEffectiveTypedValue(specificity, value, box);
+			context.TypedValues.SetValue(specificity, value);
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
 			// A PropertyChanging handler may have registered a dynamic resource: clear it as the object path does.
@@ -343,21 +385,14 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)
 		{
-			// These layout structs expose value equality through operators but don't implement IEquatable<T>.
-			// EqualityComparer<T>.Default would box them; the closed generic type checks fold away for other T.
-			if (typeof(T) == typeof(Thickness))
-				return Unsafe.As<T, Thickness>(ref value) == Unsafe.As<T, Thickness>(ref original);
-			if (typeof(T) == typeof(GridLength))
-				return Unsafe.As<T, GridLength>(ref value) == Unsafe.As<T, GridLength>(ref original);
-
 			return typeof(T).IsValueType
 				? EqualityComparer<T>.Default.Equals(value, original)
 				: IsSameValue(property, (object)value, (object)original);
 		}
 
 		/// <summary>
-		/// Unboxed storage for a <see cref="BindableProperty{T}"/>. The object view boxes on demand and caches the
-		/// box of the effective value, so repeated legacy reads don't allocate.
+		/// Unboxed storage for a <see cref="BindableProperty{T}"/>. Only values of <typeparamref name="T"/> are stored: the
+		/// object view unboxes writes and boxes reads on demand.
 		/// </summary>
 		internal sealed class BindablePropertyContext<T> : BindablePropertyContext
 		{
@@ -365,122 +400,22 @@ namespace Microsoft.Maui.Controls
 
 			public BindablePropertyContext() : base(isTyped: true) { }
 
-			// Keep the effective box inline; allocate storage for hidden boxes only when needed.
-			object _boxedValue;
-			Dictionary<SetterSpecificity, object> _hiddenBoxes;
-
-			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			internal bool IsSameBox(object box) => box is not null && ReferenceEquals(box, _boxedValue);
-
-			public void SetTypedValue(SetterSpecificity specificity, T value, object box)
-			{
-				if (typeof(T).IsValueType && TypedValues.Count != 0 && specificity < TypedValues.GetSpecificity())
-					SetHiddenTypedValue(specificity, value, box);
-				else
-					SetEffectiveTypedValue(specificity, value, box);
-			}
-
-			public void SetHiddenTypedValue(SetterSpecificity specificity, T value, object box)
-			{
-				TypedValues.SetValue(specificity, value);
-				if (typeof(T).IsValueType)
-					SetHiddenBox(specificity, box);
-			}
-
-			// For a write already known to be at or above the effective specificity: skips the comparison.
-			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			public void SetEffectiveTypedValue(SetterSpecificity specificity, T value, object box)
-			{
-				if (typeof(T).IsValueType)
-				{
-					if (_boxedValue is not null && TypedValues.Count != 0)
-					{
-						var previousSpecificity = TypedValues.GetSpecificity();
-						if (specificity > previousSpecificity)
-							SetHiddenBox(previousSpecificity, _boxedValue);
-					}
-					_boxedValue = box;
-				}
-				TypedValues.SetValue(specificity, value);
-			}
-
-			void SetHiddenBox(SetterSpecificity specificity, object box)
-			{
-				if (box is null)
-					_hiddenBoxes?.Remove(specificity);
-				else
-					(_hiddenBoxes ??= new())[specificity] = box;
-			}
-
-			public void RemoveTypedValue(SetterSpecificity specificity)
-			{
-				bool effective = TypedValues.GetSpecificity() == specificity;
-				TypedValues.Remove(specificity);
-				if (!typeof(T).IsValueType)
-					return;
-
-				if (effective)
-				{
-					_boxedValue = null;
-					if (TypedValues.Count != 0)
-						_hiddenBoxes?.Remove(TypedValues.GetSpecificity(), out _boxedValue);
-				}
-				else
-				{
-					_hiddenBoxes?.Remove(specificity);
-				}
-			}
-
-			static T Unbox(object value) => value is null ? default : (T)value;
-
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal static object Box(T value)
-				=> typeof(T) == typeof(bool) ? BooleanBoxes.Box(Unsafe.As<T, bool>(ref value)) : value;
+				=> typeof(T) == typeof(bool) && value is bool b ? BooleanBoxes.Box(b) : value;
 
 			private protected override int TypedValueCount => TypedValues.Count;
 			private protected override SetterSpecificity TypedGetSpecificity() => TypedValues.GetSpecificity();
 			private protected override SetterSpecificity TypedGetClearedSpecificity() => TypedValues.GetClearedSpecificity();
+			private protected override object GetBoxedValue(bool present, SetterSpecificity specificity) => Box(present ? TypedValues.GetValue(specificity) : default);
 
-			private protected override object TypedGetValue()
-			{
-				if (!typeof(T).IsValueType)
-					return TypedValues.GetValue();
+			private protected override void SetBoxedValue(SetterSpecificity specificity, object value)
+				=> TypedValues.SetValue(specificity, value is null ? default : (T)value);
 
-				return _boxedValue ??= Box(TypedValues.GetValue());
-			}
+			private protected override void TypedRemove(SetterSpecificity specificity) => TypedValues.Remove(specificity);
 
-			private protected override object TypedGetValue(SetterSpecificity specificity)
-			{
-				if (TypedValues.Count != 0 && specificity == TypedValues.GetSpecificity())
-					return TypedGetValue();
-				if (_hiddenBoxes is not null && _hiddenBoxes.TryGetValue(specificity, out var box))
-					return box;
-				return TypedValues.GetValue(specificity);
-			}
-
-			private protected override object TypedGetClearedValue()
-			{
-				if (TypedValues.Count >= 2 && _hiddenBoxes is not null
-					&& _hiddenBoxes.TryGetValue(TypedValues.GetClearedSpecificity(), out var box))
-					return box;
-				return TypedValues.GetClearedValue();
-			}
-
-			// Removing a lower or absent specificity leaves the effective entry (and its box) unchanged.
-			private protected override object TypedGetClearedValue(SetterSpecificity specificity)
-				=> TypedValues.Count == 0 || specificity == TypedValues.GetSpecificity()
-					? TypedGetClearedValue()
-					: TypedGetValue();
-
-			private protected override KeyValuePair<SetterSpecificity, object> TypedGetSpecificityAndValue()
-			{
-				var specificity = TypedValues.GetSpecificity();
-				return new KeyValuePair<SetterSpecificity, object>(specificity, TypedGetValue());
-			}
-
-			private protected override void TypedSetValue(SetterSpecificity specificity, object value) => SetTypedValue(specificity, Unbox(value), value);
-
-			private protected override void TypedRemove(SetterSpecificity specificity) => RemoveTypedValue(specificity);
+			private protected override void TypedCopyValue(SetterSpecificity from, SetterSpecificity to)
+				=> TypedValues.SetValue(to, TypedValues.GetValue(from));
 		}
 	}
 }

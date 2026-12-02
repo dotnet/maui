@@ -328,16 +328,16 @@ namespace Microsoft.Maui.Controls.Compatibility
 			item.Shrink = (float)view.GetValue(ShrinkProperty);
 			item.Basis = ((FlexBasis)view.GetValue(BasisProperty)).ToFlexBasis();
 			item.AlignSelf = (Flex.AlignSelf)(FlexAlignSelf)view.GetValue(AlignSelfProperty);
-			var (mleft, mtop, mright, mbottom) = (Thickness)view.GetValue(MarginProperty);
+			var (mleft, mtop, mright, mbottom) = view.GetValue((BindableProperty<Thickness>)MarginProperty);
 			item.MarginLeft = (float)mleft;
 			item.MarginTop = (float)mtop;
 			item.MarginRight = (float)mright;
 			item.MarginBottom = (float)mbottom;
-			var width = (double)view.GetValue(WidthRequestProperty);
+			var width = view.GetValue((BindableProperty<double>)WidthRequestProperty);
 			item.Width = width < 0 ? float.NaN : (float)width;
-			var height = (double)view.GetValue(HeightRequestProperty);
+			var height = view.GetValue((BindableProperty<double>)HeightRequestProperty);
 			item.Height = height < 0 ? float.NaN : (float)height;
-			item.IsVisible = (bool)view.GetValue(IsVisibleProperty);
+			item.IsVisible = view.GetValue((BindableProperty<bool>)IsVisibleProperty);
 			if (view is FlexLayout)
 			{
 				var (pleft, ptop, pright, pbottom) = (Thickness)view.GetValue(PaddingProperty);
@@ -376,7 +376,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				var item = (sender as FlexLayout)?._root ?? GetFlexItem((BindableObject)sender);
 				if (item == null)
 					return;
-				var margin = (Thickness)((View)sender).GetValue(MarginProperty);
+				var margin = ((View)sender).GetValue((BindableProperty<Thickness>)MarginProperty);
 				item.MarginLeft = (float)margin.Left;
 				item.MarginTop = (float)margin.Top;
 				item.MarginRight = (float)margin.Right;
@@ -404,7 +404,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				var item = (sender as FlexLayout)?._root ?? GetFlexItem((BindableObject)sender);
 				if (item == null)
 					return;
-				item.IsVisible = (bool)((View)sender).GetValue(IsVisibleProperty);
+				item.IsVisible = ((View)sender).GetValue((BindableProperty<bool>)IsVisibleProperty);
 				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 				return;
 			}

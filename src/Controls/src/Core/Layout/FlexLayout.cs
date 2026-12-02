@@ -425,7 +425,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (Thickness)bo.GetValue(MarginProperty),
+				BindableObject bo => bo.GetValue((BindableProperty<Thickness>)MarginProperty),
 				_ => view.Margin
 			};
 		}
@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (double)bo.GetValue(WidthRequestProperty),
+				BindableObject bo => bo.GetValue((BindableProperty<double>)WidthRequestProperty),
 				_ => view.Width
 			};
 		}
@@ -443,7 +443,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (double)bo.GetValue(HeightRequestProperty),
+				BindableObject bo => bo.GetValue((BindableProperty<double>)HeightRequestProperty),
 				_ => view.Height
 			};
 		}
@@ -452,7 +452,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (bool)bo.GetValue(IsVisibleProperty),
+				BindableObject bo => bo.GetValue((BindableProperty<bool>)IsVisibleProperty),
 				_ => view.Visibility != Visibility.Collapsed
 			};
 		}
