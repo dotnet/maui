@@ -1087,7 +1087,7 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression);
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
 		if (!inferGetterType && expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
 			expressionType = bindBackMethod!.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
@@ -1170,7 +1170,7 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression);
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
 			expressionType ??= bindBackMethod?.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
@@ -1247,12 +1247,81 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static bool ShouldInferBindBackGetterType(string? bindBack, string expression)
+	static bool ShouldInferBindBackGetterType(string? bindBack, string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
 		if (bindBack is null)
 			return false;
 
-		var syntax = SyntaxFactory.ParseExpression(expression);
+		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(expression));
+		return syntax is InvocationExpressionSyntax
+			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
+			or BinaryExpressionSyntax
+			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
+	}
+
+	static ITypeSymbol? GetBindBackNaturalType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		syntax = UnwrapBindBackGetter(syntax);
+		if (syntax is ConditionalExpressionSyntax conditional)
+		{
+			// Incompatible arms can still convert to the setter's parameter type.
+			var whenTrue = UnwrapBindBackGetter(conditional.WhenTrue);
+			var whenFalse = UnwrapBindBackGetter(conditional.WhenFalse);
+			var trueType = GetBindBackNaturalType(whenTrue, dataType, context, compilation);
+			var falseType = GetBindBackNaturalType(whenFalse, dataType, context, compilation);
+			if (trueType is not null && falseType is not null)
+			{
+				if (SymbolEqualityComparer.Default.Equals(trueType, falseType))
+					return trueType;
+				var trueToFalse = compilation.ClassifyCommonConversion(trueType, falseType).IsImplicit;
+				var falseToTrue = compilation.ClassifyCommonConversion(falseType, trueType).IsImplicit;
+				return trueToFalse == falseToTrue ? null : trueToFalse ? falseType : trueType;
+			}
+
+			if (trueType is not null && HasContextualLiteralConversion(whenFalse, trueType))
+				return trueType;
+			if (falseType is not null && HasContextualLiteralConversion(whenTrue, falseType))
+				return falseType;
+			return null;
+		}
+
+		if (syntax is LiteralExpressionSyntax literal)
+		{
+			var specialType = literal.Token.Value switch
+			{
+				string when literal.IsKind(SyntaxKind.StringLiteralExpression) => SpecialType.System_String,
+				bool => SpecialType.System_Boolean,
+				char => SpecialType.System_Char,
+				int => SpecialType.System_Int32,
+				uint => SpecialType.System_UInt32,
+				long => SpecialType.System_Int64,
+				ulong => SpecialType.System_UInt64,
+				float => SpecialType.System_Single,
+				double => SpecialType.System_Double,
+				decimal => SpecialType.System_Decimal,
+				_ => SpecialType.None
+			};
+			if (specialType != SpecialType.None)
+				return compilation.GetSpecialType(specialType);
+		}
+
+		if (syntax is MemberAccessExpressionSyntax)
+		{
+			const string sourcePrefix = "__source.";
+			var path = syntax.ToString();
+			if (path.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				return ResolveExpressionType(path.Substring(sourcePrefix.Length), dataType, context, compilation);
+		}
+
+		return null;
+	}
+
+	static bool HasContextualLiteralConversion(ExpressionSyntax syntax, ITypeSymbol type)
+		=> syntax.IsKind(SyntaxKind.DefaultLiteralExpression)
+			|| (syntax.IsKind(SyntaxKind.NullLiteralExpression) && (type.IsReferenceType || IsNullableValueType(type)));
+
+	static ExpressionSyntax UnwrapBindBackGetter(ExpressionSyntax syntax)
+	{
 		while (true)
 		{
 			if (syntax is ParenthesizedExpressionSyntax parenthesized)
@@ -1260,14 +1329,8 @@ static class SetPropertyHelpers
 			else if (syntax is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
 				syntax = suppression.Operand;
 			else
-				break;
+				return syntax;
 		}
-
-		// Binary operators have a result type without a target type. Keep the existing
-		// contextual typing for forms such as target-typed conditional expressions.
-		return syntax is InvocationExpressionSyntax
-			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
-			or BinaryExpressionSyntax;
 	}
 
 	// Infer TProperty from the getter before C# binds the setter lambda, so declaration order

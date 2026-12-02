@@ -47,6 +47,7 @@ public class TestViewModel : INotifyPropertyChanged
 	public string GetDisplayName() => $"{FirstName} {LastName}";
 	public void SetText(int value) { }
 	public void SetText(string value) { }
+	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -177,9 +178,13 @@ public partial class TestPage : ContentPage
 	}
 
 	[Theory]
-	[InlineData("{GetText(), BindBack=SetText}")]
-	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}")]
-	public void CSharpExpression_BindBackChange_UsesGetterType(string markup)
+	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
+	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
+	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
+	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
+	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
+	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
+	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType)
 	{
 		const string xaml =
 """
@@ -199,8 +204,11 @@ public partial class TestPage : ContentPage
 
 		var ucSource = GetUCSource(result);
 		Assert.NotNull(ucSource);
-		Assert.Contains("__CreateBinding(", ucSource, StringComparison.Ordinal);
-		Assert.Contains("(__source, __value) => __source.SetText(__value)", ucSource, StringComparison.Ordinal);
+		if (inferGetterType)
+			Assert.Contains("__CreateBinding(", ucSource, StringComparison.Ordinal);
+		else
+			Assert.Contains("TypedBinding<global::TestApp.TestViewModel, object>", ucSource, StringComparison.Ordinal);
+		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 	}
 

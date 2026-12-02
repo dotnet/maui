@@ -19,11 +19,15 @@ public class PersonViewModel : INotifyPropertyChanged
 {
 	string _name = "John";
 	public string Name => _name;
+	public int Count => _name.Length;
 	public string GetName() => _name;
 	public void SetName(int value) => throw new System.InvalidOperationException();
 	public void SetName(string value) => _name = value;
 	public void SetName(int value, int other) { }
+	public void SetCount(string value) => throw new System.InvalidOperationException();
+	public void SetCount(int value) { }
 	public void SetAlternateName(string? value) => _name = value ?? "";
+	public void SetObject(object value) { }
 	public static void SetStatic(string value) { }
 	void SetPrivate(string value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -59,6 +63,9 @@ $"""
 	[InlineData("{= GetName(), BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
 	[InlineData("{Name ?? 'Unknown', BindBack=SetName}")]
+	[InlineData("{Name == 'John' ? Name : 'Unknown', BindBack=SetName}")]
+	[InlineData("{Name == 'John' ? default : Name, BindBack=SetName}")]
+	[InlineData("{(Name), BindBack=SetName}")]
 	public void Expression_WithBindBack_GeneratesSetterCallingMethod(string markup)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
@@ -68,12 +75,23 @@ $"""
 	}
 
 	[Fact]
-	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter()
+	public void Expression_WithBindBack_InfersNumericConditionalGetter()
 	{
-		var (result, output) = RunGenerator(Page("<Entry Text=\"{Name == 'John' ? default : default, BindBack=SetAlternateName}\" />"), CodeBehind);
+		var (_, output) = RunGenerator(Page("<Entry Text=\"{Name == 'John' ? (Count) : 0, BindBack=SetCount}\" />"), CodeBehind);
+
+		Assert.Contains("__CreateBinding(", output!, StringComparison.Ordinal);
+		Assert.Contains("(__source, __value) => __source.SetCount(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{Name == 'John' ? default : default, BindBack=SetAlternateName}", "SetAlternateName")]
+	[InlineData("{Name == 'John' ? Name : Count, BindBack=SetObject}", "SetObject")]
+	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter(string markup, string setter)
+	{
+		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
-		Assert.Contains("(__source, __value) => __source.SetAlternateName(__value)", output!, StringComparison.Ordinal);
+		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]
