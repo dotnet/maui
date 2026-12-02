@@ -20,6 +20,7 @@ public static class AccessExpressionBuilder
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",
+			MethodCall method => $"{previousExpression}.{method.MethodName}{method.TypeArguments}()",
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};
 

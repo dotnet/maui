@@ -123,17 +123,18 @@ internal class PathParser
 	// A generated setter assigns into the receiver of the last part. Value-type receivers are mutated in place
 	// (fields and array elements through a ref, properties and indexers through copy-back), so the mutation
 	// propagates outwards until it reaches a reference-type container. If it reaches a read-only field, the
-	// setter would write to read-only memory through an UnsafeAccessor ref (or fail with CS1648).
-	internal bool SetterMutatesReadOnlyField(IReadOnlyList<IPathPart> path)
+	// setter would write to read-only memory through an UnsafeAccessor ref (or fail with CS1648). A method's
+	// value-type result is a temporary and cannot be written back.
+	internal bool SetterMutatesTemporaryOrReadOnlyField(IReadOnlyList<IPathPart> path)
 	{
-		if (_readOnlyValueTypeFields.Count == 0)
-		{
-			return false;
-		}
-
 		for (int i = path.Count - 2; i >= 0; i--)
 		{
 			var part = Unwrap(path[i]);
+			if (part is MethodCall { ResultType.IsValueType: true })
+			{
+				return true;
+			}
+
 			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
 			{
 				return false;
@@ -164,12 +165,86 @@ internal class PathParser
 			ElementBindingExpressionSyntax elementBinding => HandleElementBindingExpression(elementBinding),
 			ConditionalAccessExpressionSyntax conditionalAccess => HandleConditionalAccessExpression(conditionalAccess),
 			MemberBindingExpressionSyntax memberBinding => HandleMemberBindingExpression(memberBinding),
+			InvocationExpressionSyntax invocation => HandleInvocationExpression(invocation),
 			ParenthesizedExpressionSyntax parenthesized => ParsePath(parenthesized.Expression),
 			UnsafeExpressionSyntax unsafeExpression => ParsePath(unsafeExpression.Expression),
 			BinaryExpressionSyntax asExpression when asExpression.Kind() == SyntaxKind.AsExpression => HandleBinaryExpression(asExpression),
 			CastExpressionSyntax castExpression => HandleCastExpression(castExpression),
 			_ => HandleDefaultCase(),
 		};
+	}
+
+	private Result<List<IPathPart>> HandleInvocationExpression(InvocationExpressionSyntax invocation)
+	{
+		if (invocation.ArgumentList.Arguments.Count != 0
+			|| _context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol
+			{
+				MethodKind: MethodKind.Ordinary,
+				IsStatic: false,
+				Parameters.Length: 0,
+				ReturnsVoid: false,
+				ReturnsByRef: false,
+				ReturnsByRefReadonly: false,
+			} method)
+		{
+			return HandleDefaultCase();
+		}
+
+		var result = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax member => ParsePath(member.Expression),
+			MemberBindingExpressionSyntax => Result<List<IPathPart>>.Success(new List<IPathPart>()),
+			_ => HandleDefaultCase(),
+		};
+		if (result.HasDiagnostics)
+		{
+			return result;
+		}
+
+		if (!method.IsAccessible() || !method.TypeArguments.All(IsClosedAndNameable))
+		{
+			return HandleDefaultCase();
+		}
+
+		var name = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax member => member.Name.Identifier.Text,
+			MemberBindingExpressionSyntax member => member.Name.Identifier.Text,
+			_ => throw new InvalidOperationException(),
+		};
+		var typeArguments = method.IsGenericMethod
+			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>"
+			: string.Empty;
+		var part = new MethodCall(
+			name,
+			method.ReturnType.CreateTypeDescription(_enabledNullable),
+			typeArguments);
+		TrackUnsafeMember(method, part, invocation);
+		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
+		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	// Generated code lives outside the user's type, so type arguments must not reference
+	// type parameters, anonymous types, or types that are only accessible in the user's scope.
+	private static bool IsClosedAndNameable(ITypeSymbol type) => type switch
+	{
+		IArrayTypeSymbol array => IsClosedAndNameable(array.ElementType),
+		INamedTypeSymbol { IsAnonymousType: false, TypeKind: not TypeKind.Error } named =>
+			IsAccessibleWithContainingTypes(named) && named.TypeArguments.All(IsClosedAndNameable),
+		_ => false,
+	};
+
+	private static bool IsAccessibleWithContainingTypes(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			if (!current.IsAccessible())
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	private Result<List<IPathPart>> HandleMemberAccessExpression(MemberAccessExpressionSyntax memberAccess)

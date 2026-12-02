@@ -253,7 +253,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesReadOnlyField(pathParseResult.Value))
+		if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}

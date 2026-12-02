@@ -212,7 +212,7 @@ public static class BindingCodeWriter
 				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen));
 			}
 
-			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess ? new ConditionalAccess(part) : part;
+			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess or MethodCall ? new ConditionalAccess(part) : part;
 			expression = AccessExpressionBuilder.ExtendExpression(expression, nextPart);
 			forceConditionalAccess = part is Cast;
 			(type, kind, lifted) = GetResult(nextPart, lifted);
@@ -229,6 +229,7 @@ public static class BindingCodeWriter
 		MemberAccess { Kind: not null, IsGetterAccessible: false } member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted: false), false),
 		MemberAccess member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted), lifted),
 		IndexAccess index => (index.ResultType, GetValueKind(index.ResultType, index.IsValueType, lifted), lifted),
+		MethodCall method => (method.ResultType, GetValueKind(method.ResultType, method.ResultType.IsValueType, lifted), lifted),
 		_ => (null, ValueKind.Unknown, lifted),
 	};
 
