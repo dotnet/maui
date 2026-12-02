@@ -13,21 +13,9 @@ namespace Microsoft.Maui.Handlers
 		bool _usedForProgrammaticPresentation;
 		string? _createdContextTitle;
 
-		bool IsInContextFlyout()
-		{
-			IElement? current = VirtualView;
-			while (current != null)
-			{
-				if (current is Microsoft.Maui.IMenuFlyout)
-					return true;
-				current = current.Parent;
-			}
-			return false;
-		}
-
 		internal bool TryRefreshContextPlatformView()
 		{
-			if (PlatformView is not UICommand || !IsInContextFlyout() ||
+			if (PlatformView is not UICommand || !VirtualView.IsInContextFlyout() ||
 				CreatePlatformElement() is not UIAction action)
 				return false;
 
@@ -41,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 		internal void RestoreMenuBarPlatformView()
 		{
 			// A move back into the menu bar before the next rebuild must restore shortcuts.
-			if (!_createdContextAction || PlatformView is not UIAction || IsInContextFlyout() ||
+			if (!_createdContextAction || PlatformView is not UIAction || VirtualView.IsInContextFlyout() ||
 				CreatePlatformElement() is not UICommand command)
 				return;
 
@@ -57,12 +45,16 @@ namespace Microsoft.Maui.Handlers
 			// https://github.com/dotnet/maui/issues/9332
 			// The menu code needs to be converted over to using `UIAction`
 			// so that all of this can be the same
-			if (IsInContextFlyout())
+			if (VirtualView.IsInContextFlyout())
 			{
-				UIImage? contextUiImage = VirtualView.Source.GetPlatformMenuImage(MauiContext!);
 				var owner = new WeakReference<MenuFlyoutItemHandler>(this);
+				UIImage? contextUiImage = VirtualView.Source.GetPlatformContextMenuImage(MauiContext!);
 
-				_createdContextTitle = VirtualView.Text;
+				// Menus are rebuilt every time they're requested, which disconnects this handler, while UIKit can
+				// still show (and invoke) a menu it got before. The action keeps working with the item itself.
+				var item = new WeakReference<IMenuFlyoutItem>(VirtualView);
+
+				_createdContextTitle = VirtualView.Text ?? string.Empty;
 				var uiAction = UIAction.Create(
 					title: _createdContextTitle,
 					image: contextUiImage,
@@ -70,8 +62,17 @@ namespace Microsoft.Maui.Handlers
 					handler: (_) =>
 					{
 						if (owner.TryGetTarget(out var handler) &&
-							((IElementHandler)handler).VirtualView is IMenuFlyoutItem item)
-							item.Clicked();
+							handler._usedForProgrammaticPresentation &&
+							((IElementHandler)handler).VirtualView is IMenuFlyoutItem current)
+						{
+							if (current.IsEnabled)
+								current.Clicked();
+							return;
+						}
+
+						// A menu shown before can outlive changes: MenuItem.Clicked is raised even when disabled
+						if (item.TryGetTarget(out var menuItem) && menuItem.IsEnabled)
+							menuItem.Clicked();
 					});
 
 				_createdContextAction = true;

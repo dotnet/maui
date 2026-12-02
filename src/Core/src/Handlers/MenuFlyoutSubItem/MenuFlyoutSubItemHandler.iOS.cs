@@ -123,10 +123,9 @@ namespace Microsoft.Maui.Handlers
 			_contextMenu = IsInContextFlyout();
 			if (_contextMenu)
 			{
-				using var contents = VirtualView.ToPlatformMenu(MauiContext!);
-				var contextMenu = UIMenu.Create(VirtualView.Text,
-					VirtualView.Source.GetPlatformMenuImage(MauiContext!),
-					UIMenuIdentifier.None, UIMenuOptions.SingleSelection, contents.Children);
+				var contextMenu = UIMenu.Create(VirtualView.Text ?? string.Empty,
+					VirtualView.Source.GetPlatformContextMenuImage(MauiContext!),
+					UIMenuIdentifier.None, 0, VirtualView.ToPlatformContextMenuElements(MauiContext!));
 				_contextText = VirtualView.Text;
 				_contextHasSource = VirtualView.Source is not null;
 				SetContextChildrenSource(VirtualView);
