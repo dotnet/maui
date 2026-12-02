@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
@@ -215,6 +216,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
 		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
 		/// <exception cref="ArgumentNullException"><paramref name="bindBack"/> is <see langword="null"/>.</exception>
+		[OverloadResolutionPriority(-1)] // Keep positional default literals bound to the existing BindingMode overload.
 		public static void SetBinding<TSource, TProperty>(
 			this BindableObject self,
 			BindableProperty targetProperty,

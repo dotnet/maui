@@ -280,13 +280,16 @@ public class MethodCallTests
 		Assert.DoesNotContain("source.Name = value", code, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void BindingsWithoutBindBackAreUnchanged()
+	[Theory]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), default);")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), default));")]
+	public void BindingsWithoutBindBackAreUnchanged(string call)
 	{
-		var result = SourceGenHelpers.Run("""
+		var result = SourceGenHelpers.Run($$"""
 			using Microsoft.Maui.Controls;
 			var label = new Label();
-			label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), BindingMode.TwoWay);
+			{{call}}
 
 			public class Person
 			{
