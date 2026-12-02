@@ -531,9 +531,17 @@ namespace Microsoft.Maui.Controls.Internals
 			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
 			{
 				var propertyName = e.PropertyName;
-				if (string.IsNullOrEmpty(propertyName) || string.Equals(propertyName, PropertyName, StringComparison.Ordinal))
+				if (string.IsNullOrEmpty(propertyName) || string.Equals(propertyName, PropertyName, StringComparison.Ordinal)
+					|| IsIndexerNotification(propertyName))
 					OnChanged(sender);
 			}
+
+			bool IsIndexerNotification(string propertyName) =>
+				PropertyName is string observed
+				&& propertyName.EndsWith("[]", StringComparison.Ordinal)
+				&& observed.EndsWith("]", StringComparison.Ordinal)
+				&& observed.Length >= propertyName.Length
+				&& string.CompareOrdinal(propertyName, 0, observed, 0, propertyName.Length - 1) == 0;
 
 			void OnBindingContextChanged(object? sender, EventArgs e) => OnChanged(sender);
 

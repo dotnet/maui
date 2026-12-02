@@ -60,3 +60,9 @@ static Microsoft.Maui.Handlers.ImageHandler.MapReload(Microsoft.Maui.Handlers.II
 static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImageLoading(this Microsoft.Maui.Hosting.MauiAppBuilder! builder, System.Action<Microsoft.Maui.ImageLoadingOptions!>! configureDelegate) -> Microsoft.Maui.Hosting.MauiAppBuilder!
 Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
 Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
+Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
+static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void

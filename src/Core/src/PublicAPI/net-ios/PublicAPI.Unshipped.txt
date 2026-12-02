@@ -11,6 +11,8 @@ override Microsoft.Maui.Handlers.ContentButtonHandler.CreatePlatformView() -> UI
 override Microsoft.Maui.Handlers.ContentButtonHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.ConnectHandler(UIKit.UIButton! platformView) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.DisconnectHandler(UIKit.UIButton! platformView) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.SetVirtualView(Microsoft.Maui.IElement! view) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.UpdateValue(string! property) -> void
 static Microsoft.Maui.Handlers.ContentButtonHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
 static Microsoft.Maui.Handlers.ContentButtonHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
 static Microsoft.Maui.Handlers.ContentButtonHandler.MapBackground(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
@@ -71,3 +73,11 @@ override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
 Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
 Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
+Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
+static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void

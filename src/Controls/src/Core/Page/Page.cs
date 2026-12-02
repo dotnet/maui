@@ -210,10 +210,18 @@ namespace Microsoft.Maui.Controls
 		// TODO: Mark this obsolete and fix everywhere that references this property to use the more correct add/remove logical children
 		public ObservableCollection<Element> InternalChildren { get; } = new ObservableCollection<Element>();
 
+#if IOS || MACCATALYST
 		/// <inheritdoc/>
 #pragma warning disable CS0618 // Type or member is obsolete
 		bool ISafeAreaView.IgnoreSafeArea => !On<PlatformConfiguration.iOS>().UsingSafeArea();
 #pragma warning restore CS0618 // Type or member is obsolete
+#else
+		// Installed only when an app uses the iOS platform-specific API.
+		internal static Func<Page, bool> UsingSafeArea { get; set; }
+
+		/// <inheritdoc/>
+		bool ISafeAreaView.IgnoreSafeArea => !(UsingSafeArea?.Invoke(this) ?? false);
+#endif
 
 		bool IConstrainedView.HasFixedConstraints => true;
 

@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
 using AndroidUri = Android.Net.Uri;
 
@@ -39,6 +40,37 @@ internal static class MediaPickerRecoveryManager
 	// Lets waiters detect an empty recovery outcome that happened before they could be registered.
 	static long RecoveryReconciliationGeneration;
 
+	internal sealed class ActivityResultHandler : IMediaPickerActivityResultHandler
+	{
+		public bool RecordSinglePickCallbackResult(AndroidUri? uri)
+			=> MediaPickerRecoveryManager.RecordSinglePickCallbackResult(uri);
+
+		public void RecoverOrphanedSinglePickResult(AndroidUri? uri)
+			=> MediaPickerRecoveryManager.RecoverOrphanedSinglePickResult(uri);
+
+		public bool RecordMultiplePickCallbackResult(IReadOnlyList<AndroidUri> uris)
+			=> MediaPickerRecoveryManager.RecordMultiplePickCallbackResult(uris);
+
+		public void RecoverOrphanedMultiplePickResult(IReadOnlyList<AndroidUri> uris)
+			=> MediaPickerRecoveryManager.RecoverOrphanedMultiplePickResult(uris);
+
+		public bool RecordCaptureCallbackResult(RecoveredMediaPickerResultKind kind, bool success)
+			=> MediaPickerRecoveryManager.RecordCaptureCallbackResult(kind, success);
+
+		public void RecoverOrphanedCaptureResult(RecoveredMediaPickerResultKind kind, bool success)
+			=> MediaPickerRecoveryManager.RecoverOrphanedCaptureResult(kind, success);
+	}
+
+	/// <summary>
+	/// Makes sure AndroidX results for the operation being started reach this recovery implementation.
+	/// </summary>
+	/// <remarks>
+	/// Activity startup normally installs the handler through the type map entry of <see cref="MediaPickerRecoveryHook"/>.
+	/// Referencing the hook here is what keeps that entry when MediaPicker is used.
+	/// </remarks>
+	internal static void EnsureActivityResultHandlerInstalled()
+		=> MediaPickerActivityResults.EnsureHandlerInstalled(typeof(MediaPickerRecoveryHook));
+
 	internal static PendingMediaPickerOperation BeginOperation(
 		RecoveredMediaPickerResultKind kind,
 		IReadOnlyList<string> filePaths,
@@ -65,6 +97,7 @@ internal static class MediaPickerRecoveryManager
 		PersistedPhotoProcessingOptions photoProcessingOptions)
 	{
 		ValidateBeginOperationArguments(kind, filePaths);
+		EnsureActivityResultHandlerInstalled();
 
 		await RecoveryPromotionSemaphore.WaitAsync().ConfigureAwait(false);
 
@@ -127,6 +160,7 @@ internal static class MediaPickerRecoveryManager
 
 	internal static async Task<IReadOnlyList<RecoveredMediaPickerResult>> GetRecoveredResultsAsync()
 	{
+		EnsureActivityResultHandlerInstalled();
 		var reconciliation = await RecoverOperationIfAvailableCoreAsync().ConfigureAwait(false);
 		return reconciliation.Results;
 	}
@@ -134,6 +168,7 @@ internal static class MediaPickerRecoveryManager
 	internal static async Task<IReadOnlyList<RecoveredMediaPickerResult>> WaitForRecoveredResultsAsync(CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
+		EnsureActivityResultHandlerInstalled();
 		if (!cancellationToken.CanBeCanceled)
 		{
 			throw new ArgumentException(

@@ -238,6 +238,10 @@
     <value>Associação: propriedade "{0}" não encontrada em "{1}". A associação usará uma associação mais lenta baseada em reflexão em runtime. Se essa propriedade for gerada por outro gerador de origem, considere relatar isso em https://github.com/dotnet/maui/issues nos ajude a melhorar a interoperabilidade do gerador de origem.</value>
     <comment>0 is property name, 1 is type name</comment>
   </data>
+  <data name="BindingSourceNotWritable" xml:space="preserve">
+    <value>Binding: "{0}" on "{1}" has no public set accessor usable after initialization, so the {2} binding cannot update the source. Set Mode=OneWay, or provide a public set accessor (not an init accessor).</value>
+    <comment>0 is binding path, 1 is source type name, 2 is the binding mode, e.g. "TwoWay" or "TwoWay (default for Editor.Text)"</comment>
+  </data>
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>A associação pode ser compilada incorretamente, pois a anotação x:DataType vem de um escopo externo. Certifique-se de anotar todos os elementos XAML do DataTemplate com o x:DataType correto. Confira https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings para obter mais informações.</value>
   </data>
@@ -268,6 +272,13 @@
   <data name="ObsoleteFontSizeMessage" xml:space="preserve">
     <value>"{0}" is obsolete: Named font sizes are obsolete; use a numeric FontSize value instead.</value>
     <comment>0 is the NamedSize member name (e.g., "NamedSize.Large")</comment>
+  </data>
+  <data name="ReadOnlyBindablePropertyTitle" xml:space="preserve">
+    <value>Read-only bindable property cannot be set</value>
+  </data>
+  <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
+    <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
   </data>
   <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
     <value>Style TargetType is not compatible with the element</value>

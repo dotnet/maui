@@ -13,6 +13,67 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task MenuItemsRefreshPreservesInitialOpenAndAllowsDisconnect(bool material, bool disconnectOnClose) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" }, IsOpen = true };
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				await ((Android.Views.View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					if (disconnectOnClose)
+						picker.Closed += (_, _) => handler.DisconnectHandler();
+
+					picker.ItemsSource = new[] { "Three" };
+					Assert.False(picker.IsOpen);
+					if (disconnectOnClose)
+						Assert.Null(handler.PlatformView);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuCanUnfocusFromOpened(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			bool? focusedWhenOpened = null;
+			picker.Opened += (_, _) =>
+			{
+				focusedWhenOpened = picker.IsFocused;
+				picker.Unfocus();
+			};
+
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var platform = (Android.Views.View)handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
+					Assert.True(anchor.CallOnClick());
+					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+					Assert.True(focusedWhenOpened == true);
+					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		protected Task<string> GetPlatformControlText(MauiPicker platformView)
 		{
 			return InvokeOnMainThreadAsync(() => platformView.Text);

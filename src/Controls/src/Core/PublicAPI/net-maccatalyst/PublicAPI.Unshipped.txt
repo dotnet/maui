@@ -427,3 +427,16 @@ Microsoft.Maui.Controls.BindableProperty<T>
 ~Microsoft.Maui.Controls.BindableObject.GetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property) -> T
 ~Microsoft.Maui.Controls.BindableObject.SetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property, T value) -> void
 ~static Microsoft.Maui.Controls.BindableProperty<T>.Create(string propertyName, System.Type declaringType, T defaultValue = default(T), Microsoft.Maui.Controls.BindingMode defaultBindingMode = Microsoft.Maui.Controls.BindingMode.OneWay, Microsoft.Maui.Controls.BindableProperty.ValidateValueDelegate<T> validateValue = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangedDelegate<T> propertyChanged = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangingDelegate<T> propertyChanging = null, Microsoft.Maui.Controls.BindableProperty.CoerceValueDelegate<T> coerceValue = null, Microsoft.Maui.Controls.BindableProperty.CreateDefaultValueDelegate<Microsoft.Maui.Controls.BindableObject, T> defaultValueCreator = null) -> Microsoft.Maui.Controls.BindableProperty<T>
+~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
+Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
+~static readonly Microsoft.Maui.Controls.Picker.PresentationModeProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.Button.HorizontalTextAlignment.get -> Microsoft.Maui.TextAlignment
+Microsoft.Maui.Controls.Button.HorizontalTextAlignment.set -> void
+Microsoft.Maui.Controls.Button.VerticalTextAlignment.get -> Microsoft.Maui.TextAlignment
+Microsoft.Maui.Controls.Button.VerticalTextAlignment.set -> void
+~static Microsoft.Maui.Controls.Button.MapHorizontalTextAlignment(Microsoft.Maui.Handlers.ButtonHandler handler, Microsoft.Maui.Controls.Button button) -> void
+~static Microsoft.Maui.Controls.Button.MapVerticalTextAlignment(Microsoft.Maui.Handlers.ButtonHandler handler, Microsoft.Maui.Controls.Button button) -> void
+~static readonly Microsoft.Maui.Controls.Button.HorizontalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.Button.VerticalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
+static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Controls.VisualElement! target) -> void

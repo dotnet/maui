@@ -41,6 +41,7 @@ When performing a code review on PRs that change functional code, run the pr-fin
   - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
+- **XAML** - On `main`, the XAML source generator (XSG) compiles XAML to C# at build time; runtime inflation remains available when selected.
 - **Testing frameworks**:
   - **xUnit** - Unit tests (`*.UnitTests.csproj`)
   - **NUnit** - UI tests (`TestCases.Shared.Tests`)
@@ -52,6 +53,11 @@ This guidance assumes:
 - Repository is already cloned and tools are restored (`dotnet tool restore` completed)
 - Build tasks are compiled (`Microsoft.Maui.BuildTasks.slnf` built successfully)
 - Correct .NET SDK version installed (verify with `dotnet --version` against `global.json`)
+
+In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
+errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
+before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
+and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
 
@@ -96,10 +102,17 @@ Platform-specific files use naming conventions to control compilation:
 - Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
 - When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
 
+### Memory Safety and Unsafe Code
+
+- Preserve `MauiUpdatedMemorySafetyRules`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
+- Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
+- Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
+- Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
+
 ### Sample Projects
 
-- `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
-- `src/Controls/samples/Maui.Controls.Sample.Sandbox` - Empty project for testing/reproduction
+- `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
+- `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
 - `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
@@ -219,6 +232,14 @@ When working with public API changes:
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
 
+### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
+
+MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
+
+- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
+- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
+- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
+
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
 - Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
@@ -262,7 +283,17 @@ git add .
 git commit -m "Fix: Description of the change"
 ```
 1. **STOP and ask the user** before pushing: "Changes are committed locally. Would you like me to push these changes to the PR?"
-2. Exception: If the user's instructions explicitly include pushing, proceed without asking.
+2. Exception: If the user's instructions explicitly include pushing (for example "push and open a PR"), proceed without asking; this overrides every ask-before-pushing rule in this section.
+
+**Stacked branches:** before debugging a failure on a branch stacked on another PR, merge the latest base branch. The fix may already be there; do not re-fix it independently.
+
+**PR assessment:** after pushing new commits, refresh the Agent assessment's `Assessed revision` to the new head SHA (and reassess) rather than leaving a stale revision.
+
+### Agent tool tips
+
+- Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
+- The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
+- `write_agent`/`read_agent` work only with background agents; sync task results are final.
 
 ### Documentation
 - Update XML documentation for public APIs
@@ -393,7 +424,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
-   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XamlC behavior", "reproduce XAML parsing bug"
+   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
 
 9. **verify-tests-fail-without-fix** (`.github/skills/verify-tests-fail-without-fix/SKILL.md`)

@@ -187,8 +187,9 @@ static class NodeSGExtensions
 	/// <param name="node">The element node to check.</param>
 	/// <param name="parentNode">The parent node.</param>
 	/// <param name="context">The source generation context.</param>
+	/// <param name="includeEagerVariants">Whether to include resources that a previous edit could have made lazy.</param>
 	/// <returns>True if the node should be a lazy resource; false otherwise.</returns>
-	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context)
+	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context, bool includeEagerVariants = false)
 	{
 		// Feature flag must be enabled
 		if (!context.ProjectItem.LazyRD)
@@ -205,7 +206,7 @@ static class NodeSGExtensions
 
 		// Styles with Class attribute need special handling - can't be lazy
 		// The Add method processes the Class property to add to class styles list
-		if (node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
+		if (!includeEagerVariants && node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
 			return false;
 
 		// Must have x:Key OR be an implicit style to be considered lazy
@@ -213,7 +214,7 @@ static class NodeSGExtensions
 			return false;
 
 		// Items with x:Name need a variable for field assignment - can't be lazy
-		if (node.Properties.ContainsKey(XmlName.xName))
+		if (!includeEagerVariants && node.Properties.ContainsKey(XmlName.xName))
 			return false;
 
 		// ResourceDictionary elements themselves are containers, not resources
@@ -505,7 +506,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (int.TryParse(valueString, NumberStyles.Number, CultureInfo.InvariantCulture, out var intValue))
-				return SymbolDisplay.FormatPrimitive(intValue, true, false);
+				return SymbolDisplay.FormatPrimitive(intValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -579,7 +580,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (bool.TryParse(valueString, out var boolValue))
-				return SymbolDisplay.FormatPrimitive(boolValue, true, false);
+				return SymbolDisplay.FormatPrimitive(boolValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -588,7 +589,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (char.TryParse(valueString, out var charValue))
-				return SymbolDisplay.FormatPrimitive(charValue, true, false);
+				return SymbolDisplay.FormatPrimitive(charValue, true, false)!;
 			else
 				reportDiagnostic();
 		}

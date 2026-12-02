@@ -6,7 +6,6 @@
 using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.Internals;
@@ -120,8 +119,7 @@ internal struct Lru64ColorVector<TValue, TLinks>
 			return Lru64Constants.None;
 		}
 
-		ref var first = ref _keys[0];
-		var keys = MemoryMarshal.CreateReadOnlySpan(ref first, count);
+		ReadOnlySpan<uint> keys = ((ReadOnlySpan<uint>)_keys).Slice(0, count);
 		var target = new Vector<uint>(key);
 		var vectorWidth = Vector<uint>.Count;
 		var index = 0;

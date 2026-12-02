@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 
 namespace Microsoft.Maui.Controls.Hosting;
@@ -36,20 +38,27 @@ public static partial class AppHostBuilderExtensions
 	}
 
 	/// <summary>
-	/// Returns the handlers collection unchanged. Built-in .NET MAUI Controls handlers are resolved automatically.
+	/// Registers the default handlers for <see cref="IContentButton"/> and <see cref="IContentView"/>.
 	/// </summary>
 	/// <remarks>
-	/// This method is retained for compatibility and can be left in existing registration code.
-	/// It does not enable the Controls defaults policy; that policy is configured by <c>UseMauiApp</c>.
-	/// Use <c>AddHandler</c> to override a built-in handler or register a custom handler.
+	/// Existing registrations are preserved. Other built-in Controls handlers are resolved automatically.
+	/// Calling this method does not enable the Controls defaults policy; that policy is configured by <c>UseMauiApp</c>.
 	/// </remarks>
-	/// <param name="handlersCollection">The handlers collection to return.</param>
+	/// <param name="handlersCollection">The handlers collection to register handlers with.</param>
 	/// <returns>The handlers collection for chaining.</returns>
-	public static IMauiHandlersCollection AddMauiControlsHandlers(this IMauiHandlersCollection handlersCollection) =>
-		handlersCollection;
+	public static IMauiHandlersCollection AddMauiControlsHandlers(this IMauiHandlersCollection handlersCollection)
+	{
+		handlersCollection.TryAddHandler<IContentButton, ContentButtonHandler>();
+		handlersCollection.TryAddHandler<IContentView, ContentViewHandler>();
+		return handlersCollection;
+	}
 
 	static MauiAppBuilder SetupXamlDefaults(this MauiAppBuilder builder)
 	{
+		// Run interface defaults before app callbacks, including callbacks added before UseMauiApp.
+		builder.Services.Insert(0, ServiceDescriptor.Singleton(new HandlerMauiAppBuilderExtensions.HandlerRegistration(
+			static handlers => handlers.AddMauiControlsHandlers())));
+
 #if WINDOWS || ANDROID || IOS || MACCATALYST
 		DependencyService.Register<Xaml.ValueConverterProvider>();
 #endif

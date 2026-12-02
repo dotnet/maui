@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
@@ -12,7 +13,6 @@
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <DisableMSBuildAssemblyCopyCheck>true</DisableMSBuildAssemblyCopyCheck>
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
     <!-- Required for MetadataUpdater.IsSupported to be true even in Release builds -->
     <MetadataUpdaterSupport>true</MetadataUpdaterSupport>
   </PropertyGroup>
@@ -25,9 +25,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis" Version="4.12.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="4.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis" Version="5.13.0-1.26523.103" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0-1.26523.103" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="5.13.0-1.26523.103" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="$(XunitPackageVersion)" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage">
       <IncludeAssets>compile; runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -41,6 +41,7 @@
     <ProjectReference Include="..\..\..\Graphics\src\Graphics\Graphics.csproj" />
     <ProjectReference Include="..\..\src\Core\Controls.Core.csproj" />
     <ProjectReference Include="..\..\src\SourceGen\Controls.SourceGen.csproj" />
+    <ProjectReference Include="..\..\src\SourceGen.CodeFixes\Controls.SourceGen.CodeFixes.csproj" />
     <ProjectReference Include="..\..\src\Xaml\Controls.Xaml.csproj" />
     <ProjectReference Include="..\..\..\Core\src\HybridWebViewSourceGen\Core.HybridWebViewSourceGen.csproj" />
     <ProjectReference Include="..\..\..\..\src\BlazorWebView\src\Maui\Microsoft.AspNetCore.Components.WebView.Maui.csproj" />

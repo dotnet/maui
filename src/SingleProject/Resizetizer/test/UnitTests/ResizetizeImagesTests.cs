@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -405,6 +405,60 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 			protected override string GetPlatformCopyOutputFileName(string file) =>
 				$"drawable/{file}";
+
+			[Fact]
+			public void LosslessWebPReplacesRasterizedPng()
+			{
+				var items = new[]
+				{
+					new TaskItem("images/camera_color.svg"),
+					new TaskItem("images/loginbg.png", new Dictionary<string, string> { ["Resize"] = "false" }),
+				};
+
+				var task = GetNewTask(items);
+				task.UseLosslessWebP = true;
+				var success = task.Execute();
+				Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
+
+				AssertFileSize("drawable-mdpi/camera_color.webp", 256, 256);
+				AssertFileSize("drawable-xxxhdpi/camera_color.webp", 1024, 1024);
+				AssertFileNotExists("drawable-mdpi/camera_color.png");
+				AssertFileNotExists("drawable-xxxhdpi/camera_color.png");
+				using (var codec = SKCodec.Create(Path.Combine(DestinationDirectory, "drawable-mdpi/camera_color.webp")))
+					Assert.Equal(SKEncodedImageFormat.Webp, codec.EncodedFormat);
+
+				// Raster images that are only copied keep their original format.
+				AssertFileExists("drawable/loginbg.png");
+				AssertFileNotExists("drawable/loginbg.webp");
+			}
+
+			[Fact]
+			public void LosslessWebPHasSamePixelsAsPng()
+			{
+				var items = new[]
+				{
+					new TaskItem("images/camera_color.svg"),
+				};
+
+				var pngTask = GetNewTask(items);
+				Assert.True(pngTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				var pngPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.png");
+
+				var webpTask = GetNewTask(items);
+				webpTask.UseLosslessWebP = true;
+				Assert.True(webpTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+				var webpPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.webp");
+
+				Assert.Equal(pngPixels, webpPixels);
+			}
+
+			SKColor[] ReadUnpremultipliedPixels(string file)
+			{
+				using var codec = SKCodec.Create(Path.Combine(DestinationDirectory, file));
+				using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+				Assert.Equal(SKCodecResult.Success, codec.GetPixels(bitmap.Info, bitmap.GetPixels()));
+				return bitmap.Pixels;
+			}
 
 			[Fact]
 			public void NoItemsSucceed()
@@ -1432,6 +1486,18 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				$"Resources/{file}";
 
 			[Fact]
+			public void LosslessWebPIsOnlyUsedForAndroid()
+			{
+				var task = GetNewTask(new TaskItem("images/camera_color.svg"));
+				task.UseLosslessWebP = true;
+				var success = task.Execute();
+				Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
+
+				AssertFileSize("camera_color.png", 256, 256);
+				AssertFileNotExists("camera_color.webp");
+			}
+
+			[Fact]
 			public void NoItemsSucceed()
 			{
 				var task = GetNewTask();
@@ -2129,7 +2195,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				{
 					item.SetMetadata("BaseSize", baseSize);
 				}
-				var size = ResizeImageInfo.Parse(item);
+				var size = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
 				Assert.Equal(resize, size.Resize);
 			}
 		}

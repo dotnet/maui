@@ -87,8 +87,7 @@ namespace Microsoft.Maui.Controls.Xaml
 			return TypedBinding;
 
 			[UnconditionalSuppressMessage("TrimAnalysis", "IL2026",
-				Justification = "If this method is invoked, we have already produced warnings in XamlC " +
-					"when the compilation of this binding failed or was skipped.")]
+				Justification = "String-path bindings use reflection and require the bound members to be preserved.")]
 			BindingBase CreateBinding()
 			{
 				Type bindingXDataType = null;
@@ -103,7 +102,7 @@ namespace Microsoft.Maui.Controls.Xaml
 				}
 				// Runtime inflation still creates a string-path Binding. This path is intentionally
 				// not trim-safe for AOT (it is reflection-based and carries trim warnings).
-				// SourceGen/XamlC TypedBinding generation is the trim-safe path.
+				// SourceGen TypedBinding generation is the trim-safe path.
 				return new Binding(Path, Mode, Converter, ConverterParameter, StringFormat, Source)
 				{
 					ConverterCulture = ConverterCulture,
@@ -114,8 +113,7 @@ namespace Microsoft.Maui.Controls.Xaml
 					// IXamlDataTypeProvider may reflect the DataTemplate item type (inherited from an
 					// ancestor DataTemplate) rather than the explicit source type. Assigning that
 					// mismatched DataType causes BindingExpression.Apply to null-out the binding
-					// source when IsXamlCBindingWithSourceCompilationEnabled is true (.NET 10 default
-					// for AOT/trimmed builds).
+					// source.
 					//
 					// - Source=null           → DataType applies (BindingContext IS described by x:DataType)
 					// - Source={x:Reference}  → DataType must be null (see https://github.com/dotnet/maui/issues/33291)

@@ -229,7 +229,8 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			var descriptorPath = $"/proc/self/fd/{handle.DangerousGetHandle().ToInt64()}";
 			var buffer = new byte[4096];
-			var length = LinuxReadLink(descriptorPath, buffer, new UIntPtr((uint)buffer.Length)).ToInt64();
+			// SAFETY: readlink writes at most the supplied array's byte length and does not retain it.
+			var length = unsafe (LinuxReadLink(descriptorPath, buffer, new UIntPtr((uint)buffer.Length)).ToInt64());
 
 			if (length < 0)
 			{
@@ -467,17 +468,19 @@ namespace Microsoft.Maui.Resizetizer
 				(Device, Inode).GetHashCode();
 		}
 
+		// These nonoverlapping fields match Darwin's 64-bit stat ABI; the full size
+		// reserves space for the remaining fields written by fstat.
 		[StructLayout(LayoutKind.Explicit, Size = 144)]
 		struct DarwinStat
 		{
 			[FieldOffset(0)]
-			public int Device;
+			public safe int Device;
 
 			[FieldOffset(4)]
-			public ushort Mode;
+			public safe ushort Mode;
 
 			[FieldOffset(8)]
-			public ulong Inode;
+			public safe ulong Inode;
 		}
 
 		sealed class SafeUnixHandle : SafeHandleMinusOneIsInvalid
@@ -492,26 +495,27 @@ namespace Microsoft.Maui.Resizetizer
 		}
 
 		[DllImport("libc", EntryPoint = "open", SetLastError = true)]
-		static extern SafeUnixHandle Open(
+		static safe extern SafeUnixHandle Open(
 			[MarshalAs(UnmanagedType.LPStr)] string path,
 			int flags,
 			int mode);
 
 		[DllImport("libc", EntryPoint = "openat", SetLastError = true)]
-		static extern SafeUnixHandle OpenAt(
+		static safe extern SafeUnixHandle OpenAt(
 			SafeUnixHandle directory,
 			[MarshalAs(UnmanagedType.LPStr)] string path,
 			int flags,
 			int mode);
 
 		[DllImport("libc", EntryPoint = "dup", SetLastError = true)]
-		static extern SafeUnixHandle UnixDuplicate(SafeUnixHandle handle);
+		static safe extern SafeUnixHandle UnixDuplicate(SafeUnixHandle handle);
 
 		[DllImport("libc", EntryPoint = "close", SetLastError = true)]
-		static extern int UnixClose(IntPtr handle);
+		// The handle is an integer file descriptor, not a memory address.
+		static safe extern int UnixClose(IntPtr handle);
 
 		[DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
-		static extern int UnixMakeDirectoryAt(
+		static safe extern int UnixMakeDirectoryAt(
 			SafeUnixHandle directory,
 			[MarshalAs(UnmanagedType.LPStr)] string path,
 			int mode);
@@ -522,31 +526,35 @@ namespace Microsoft.Maui.Resizetizer
 				: MacFStatDefault(handle, out status);
 
 		[DllImport("libSystem.B.dylib", EntryPoint = "fstat", SetLastError = true)]
-		static extern int MacFStatDefault(
+		static safe extern int MacFStatDefault(
 			SafeUnixHandle handle,
 			out DarwinStat status);
 
 		[DllImport("libSystem.B.dylib", EntryPoint = "fstat$INODE64", SetLastError = true)]
-		static extern int MacFStatInode64(
+		static safe extern int MacFStatInode64(
 			SafeUnixHandle handle,
 			out DarwinStat status);
 
 		[DllImport("libSystem.B.dylib", EntryPoint = "renameatx_np", SetLastError = true)]
-		static extern int MacRenameAt(
+		static safe extern int MacRenameAt(
 			SafeUnixHandle sourceDirectory,
 			[MarshalAs(UnmanagedType.LPStr)] string source,
 			SafeUnixHandle destinationDirectory,
 			[MarshalAs(UnmanagedType.LPStr)] string destination,
 			uint flags);
 
+		/// <safety>
+		/// <paramref name="bufferSize"/> must not exceed the byte length of <paramref name="buffer"/>.
+		/// The native call writes synchronously and does not retain the buffer.
+		/// </safety>
 		[DllImport("libc", EntryPoint = "readlink", SetLastError = true)]
-		static extern IntPtr LinuxReadLink(
+		static unsafe extern IntPtr LinuxReadLink(
 			[MarshalAs(UnmanagedType.LPStr)] string path,
 			[Out] byte[] buffer,
 			UIntPtr bufferSize);
 
 		[DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
-		static extern int LinuxRenameAt(
+		static safe extern int LinuxRenameAt(
 			SafeUnixHandle sourceDirectory,
 			[MarshalAs(UnmanagedType.LPStr)] string source,
 			SafeUnixHandle destinationDirectory,

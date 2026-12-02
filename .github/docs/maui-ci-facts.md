@@ -455,6 +455,28 @@ otherwise production-release validation reports missing signing certificates
 on these analysis-only copies. This classification does not disable `APIScan@2`
 or change signing and validation of the actual release artifacts.
 
+### CodeQL for the compiled languages
+
+The official pipeline scans C# and Java in the `CodeQL` stage (job `CodeQL
+Windows`). The stage runs after `Pack`, in the scheduled and manual builds of
+`main`. Its job builds the shipping projects (`/p:BuildPackageProjects=true`)
+between explicit `CodeQL3000Init@0` and `CodeQL3000Finalize@0` tasks.
+`ci-official.yml` turns off the compiled scan that the 1ES template injects
+into every job; the SDL Sources job still scans the interpreted languages.
+
+- CodeQL scans each repository, branch, language and `BuildIdentifier` at most
+  every 72 hours, and a failed scan still blocks the next one. A green job does
+  not mean that a scan happened. Read the `|Language|Status|Message|` table in
+  the log of the `CodeQL Initialize` step: `skipped` with
+  `Last csharp database from ...` means that no scan was due.
+- If any step in the job has failed before `CodeQL Finalize` runs, CodeQL drops
+  the database of each compiled language ("Pipeline failed or was canceled;
+  cannot create database for compiled language"). Keep the build the only step
+  between the two tasks, and start CodeQL after the provisioning.
+- The tasks read `Codeql.<Name>` variables, and a task input with the same name
+  overrides the variable. `variables.yml` sets `Codeql.Enabled` to `false`, so
+  `CodeQL Initialize` passes `Enabled: true`.
+
 ## Test count deduplication
 
 **Never sum raw failed counts across test runs.** MAUI UI/device tests repeat the
@@ -561,7 +583,7 @@ error XAGRDL0000: Could not GET '...pkgs.dev.azure.com/.../maven/v1/...'
 | `error : ... Failed to load assembly` | `maui-pr` `Build <platform>` leg | **crossgen2 / ReadyToRun (R2R)** break — a failed **build job**, not a test, with no test name. Common after an SDK/runtime (`dotnet/dotnet`) bump on a flow PR. Job-level baseline diff: red on PR vs green on base ⇒ PR-caused. |
 | `error IL####` / `ILC####` / NativeAOT publish fail | `maui-pr` AOT legs, `Run Integration Tests – AOT` | **NativeAOT / ILC** trim-analysis break. May be pre-existing (e.g. HybridWebView `IL2026`) — confirm with a job- AND test-level baseline diff before attributing to the PR. |
 | `error NETSDK1144` | `maui-pr` TrimFull legs | Optimizing assemblies for size failed (often an ILLink warning promoted to error). Check whether the same leg is red on the base branch. |
-| `XamlC` | `maui-pr` | XAML compiler — usually missing type or bad binding |
+| `MAUIX####` / `MAUIG####` | `maui-pr` | XAML source-generator diagnostics — inspect the error and affected XAML or bindings |
 | `WMC0612` / XBF `0x09C4` / `Property Not Found` after adding native Windows `x:DataType` | `maui-pr` Windows build/pack | The native XBF generator rejects the annotations introduced by #38735 on classic `{Binding}` templates. Restore the prior metadata without replacing bindings or converters. XML/source-only checks cannot validate XBF compilation; require an actual Windows build. |
 | `WMC9999` on overloaded table collections, `WMC0821` on open generic types, or invalid generated `XamlTypeInfo.g.cs` after adding native `[Bindable]` | `maui-pr` Windows build/pack | These were successive failures from #38735's new metadata in the Windows investigation on #39608. Restore the pre-cleanup native metadata baseline rather than changing public collection APIs, generic types, or generated code. Preserve existing runtime binding behavior and validate with the native Windows compiler. |
 | Native exit `57005` / `0xDEAD`, with `CTitleBar::InitializeComposition` returning `E_OUTOFMEMORY` and growing composition/section handle counts | Windows device tests | Compare the native dump with [microsoft/microsoft-ui-xaml#12210](https://github.com/microsoft/microsoft-ui-xaml/issues/12210): extended title bars retain native resources after window closure, including on the pinned Windows App SDK 2.5.1. Fixture ownership corrections did not resolve the observed Controls crash. The exit code and aggregate handle counts do not exclude an in-repository owner leak: verify actual HWND destruction before attributing this solely to the SDK. Preserve real window closure and title-bar assertions; the reported reset workaround needs explicit approval and native validation, and a newer SDK report also describes reset-induced crashes. |

@@ -7,6 +7,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
 
@@ -92,8 +93,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		SetterSpecificity _specificity;
 		BindableProperty _targetProperty;
-		List<WeakReference<Element>> _ancestryChain;
-		bool _isBindingContextRelativeSource;
+		RelativeSourceAncestryChain _ancestryChain;
 		BindingMode _cachedMode;
 		Type _lastReportedSourceType;
 		private protected object _cachedDefaultValue; // cached default value
@@ -192,18 +192,45 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
+		void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
+		{
+			Task pending;
+			try
+			{
+				if (ancestryAlreadyUpdated)
+				{
+					_hasDefaultValue = false;
+					_cachedDefaultValue = null;
+					_skipConvert = false;
+					ApplyToResolvedSource(null, targetObject, targetProperty, false, specificity);
+					return;
+				}
+
+				pending = relativeSource.Apply(this, relativeSourceTarget, targetObject, targetProperty, specificity);
+			}
+			catch (Exception ex)
+			{
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				return;
+			}
+
+			if (pending is not null)
+				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
+		}
+
 #pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void ApplyRelativeSourceBinding(
-			RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
 #pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
 		{
 			try
 			{
-				await relativeSource.Apply(this, relativeSourceTarget, targetObject, targetProperty, specificity);
+				await pending;
 			}
 			catch (Exception ex)
 			{
-				BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
 			}
 		}
 
@@ -293,7 +320,10 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// The binding is unapplied even when an event accessor threw. The next unapply or walk retries the removal.
 				if (exception != null)
-					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
+				{
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
+				}
 				else if (!fromBindingContextChanged)
 					_subscriptions?.Release();
 			}
@@ -385,7 +415,8 @@ namespace Microsoft.Maui.Controls.Internals
 			// Skip TryConvert when types match and no converter
 			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 			{
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 				return;
 			}
 
@@ -408,7 +439,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (!BindingExpressionHelper.TryConvert(ref value, property, sourcePropertyType, false))
 			{
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, sourcePropertyType);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, sourcePropertyType);
 				return false;
 			}
 
@@ -422,57 +454,17 @@ namespace Microsoft.Maui.Controls.Internals
 		// re-applications especially during visual tree building.
 		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
-			ClearAncestryChangeSubscriptions();
-			if (chain == null)
-				return;
-			_isBindingContextRelativeSource = includeBindingContext;
-			_ancestryChain = new List<WeakReference<Element>>();
-			for (int i = 0; i < chain.Count; i++)
-			{
-				var elem = chain[i];
-				if (i != chain.Count - 1 || !rootIsSource)
-					// don't care about a successfully resolved source's parents
-					elem.ParentSet += OnElementParentSet;
-				if (_isBindingContextRelativeSource)
-					elem.BindingContextChanged += OnElementBindingContextChanged;
-				_ancestryChain.Add(new WeakReference<Element>(elem));
-			}
+			_ancestryChain ??= new RelativeSourceAncestryChain(OnElementParentSet, OnElementBindingContextChanged);
+			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
 		}
 
 		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-		{
-			if (_ancestryChain == null || _ancestryChain.Count == 0)
-				return;
-			int count = _ancestryChain.Count;
-			for (int i = beginningWith; i < count; i++)
-			{
-				Element elem;
-				var weakElement = _ancestryChain.Last();
-				if (weakElement.TryGetTarget(out elem))
-				{
-					elem.ParentSet -= OnElementParentSet;
-					if (_isBindingContextRelativeSource)
-						elem.BindingContextChanged -= OnElementBindingContextChanged;
-				}
-				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
-			}
-		}
+			=> _ancestryChain?.Clear(beginningWith);
 
 		// Returns -1 if the member is not in the chain or the
 		// chain is no longer valid.
 		int FindAncestryIndex(Element elem)
-		{
-			for (int i = 0; i < _ancestryChain.Count; i++)
-			{
-				WeakReference<Element> weak = _ancestryChain[i];
-				Element chainMember = null;
-				if (!weak.TryGetTarget(out chainMember))
-					return -1;
-				else if (object.Equals(elem, chainMember))
-					return i;
-			}
-			return -1;
-		}
+			=> _ancestryChain?.IndexOf(elem) ?? -1;
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -506,7 +498,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.Parent == null)
+			if (elem.RealParent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -522,7 +514,13 @@ namespace Microsoft.Maui.Controls.Internals
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
+				_weakSource.SetTarget(null);
+				_version++;
 				ApplyCore(null, target, _targetProperty, false, _specificity);
+			}
+			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
 			}
 			else
 			{
@@ -561,7 +559,8 @@ namespace Microsoft.Maui.Controls.Internals
 				subscriptions.ReportingNotSettled = true;
 				try
 				{
-					BindingDiagnostics.SendBindingFailure(this, "Binding", notSettled.Message);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, "Binding", notSettled.Message);
 				}
 				finally
 				{
@@ -579,13 +578,16 @@ namespace Microsoft.Maui.Controls.Internals
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
-			if (!IsPathException(ex))
+			if (RuntimeFeature.EnableMauiDiagnostics && !IsPathException(ex))
 				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property) =>
-			BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void ReportSourceTypeMismatch(object sourceObject)
@@ -594,7 +596,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_lastReportedSourceType != sourceType)
 			{
 				_lastReportedSourceType = sourceType;
-				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({SourceType}) and the current binding context ({sourceType}).");
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Mismatch between the specified x:DataType ({SourceType}) and the current binding context ({sourceType}).");
 			}
 		}
 
@@ -751,7 +754,16 @@ namespace Microsoft.Maui.Controls.Internals
 			var version = _version;
 			TSource source;
 			bool isTSource;
-			if (sourceObject is TSource typedSource)
+			if (!typeof(TSource).IsValueType && sourceObject is not null && sourceObject.GetType() == typeof(TSource))
+			{
+				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
+				// code calls.
+				// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
+				// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
+				source = unsafe (Unsafe.As<object, TSource>(ref sourceObject));
+				isTSource = true;
+			}
+			else if (sourceObject is TSource typedSource)
 			{
 				source = typedSource;
 				isTSource = true;

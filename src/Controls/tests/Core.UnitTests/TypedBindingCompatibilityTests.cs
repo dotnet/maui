@@ -215,6 +215,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(target);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GeneratedIndexerBindingsObserveAllIndicesNotification(bool setBinding)
+		{
+			var source = new Items("first");
+			MockBindable target;
+			if (setBinding)
+			{
+				target = new MockBindable();
+				target.SetBinding(TextProperty, static (Items items) => items[0]);
+				target.BindingContext = source;
+			}
+			else
+			{
+				target = Bind(BindingBase.Create(static (Items items) => items[0]), source);
+			}
+			Assert.Equal("first", target.GetValue(TextProperty));
+
+			source.SetSilently(0, "changed");
+			source.Raise("Item[]");
+
+			Assert.Equal("changed", target.GetValue(TextProperty));
+		}
+
 		[Fact]
 		public void LegacyConstructorPreservesItsHandlerArray()
 		{
@@ -863,9 +888,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			items[3] = "via Item[3]";
 			Assert.Equal("via Item[3]", bindable.GetValue(TextProperty));
 
+			items.SetSilently(3, "via Item[]");
+			items.Raise("Item[]");
+			Assert.Equal("via Item[]", bindable.GetValue(TextProperty));
+
 			gets = 0;
 			items[4] = "unrelated";
+			items.Raise("Other[]");
+			items.Raise("Items[]");
 			Assert.Equal(0, gets);
+		}
+
+		[Theory]
+		[InlineData("Entry[]", "Entry[key]", true)]
+		[InlineData("Entry[]", "Entry[0]", true)]
+		[InlineData("Entry[]", "Other[0]", false)]
+		[InlineData("Entry[]", "Entry", false)]
+		[InlineData("Entry[]", "EntrySuffix[0]", false)]
+		[InlineData("Entry[1]", "Entry[0]", false)]
+		public void GeneralIndexerNotificationMatchesOnlyItsIndexer(string notification, string observed, bool updates)
+		{
+			var source = new Items("initial");
+			var binding = Create<Items, string>(Shape.Subscriber, items => (items[0], true), null, new PathPart<Items>(items => items, observed));
+			var target = Bind(binding, source);
+
+			source.SetSilently(0, "changed");
+			source.Raise(notification);
+
+			Assert.Equal(updates ? "changed" : "initial", target.GetValue(TextProperty));
 		}
 
 		[Theory, MemberData(nameof(Shapes))]
@@ -2251,7 +2301,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					bindable.RemoveBinding(TextProperty);
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += onFailure;
 
 			try
@@ -2265,7 +2315,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= onFailure;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 		}
 
@@ -2291,7 +2341,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					bindable.RemoveBinding(TypedTextProperty);
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += onFailure;
 
 			try
@@ -2305,7 +2355,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= onFailure;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 		}
 
@@ -2548,7 +2598,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += handler;
 			try
 			{
@@ -2557,7 +2607,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= handler;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 
 			return failures;
@@ -2688,7 +2738,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					bindable.BindingContext = vm;
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += onFailure;
 
 			try
@@ -2702,7 +2752,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= onFailure;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 		}
 
@@ -2725,7 +2775,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					failures.Add(e.Message);
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += onFailure;
 
 			try
@@ -2740,7 +2790,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= onFailure;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 		}
 
@@ -2821,7 +2871,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					failures.Add(e.Message);
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += onFailure;
 
 			try
@@ -2839,7 +2889,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= onFailure;
-				RuntimeFeature.EnableMauiDiagnostics = diagnostics;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 
 			Node Read(Node node) => throwing ? throw new InvalidOperationException("path failed") : node.Child!;
