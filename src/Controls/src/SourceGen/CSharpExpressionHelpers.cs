@@ -4085,6 +4085,39 @@ static class CSharpExpressionHelpers
 		return results;
 	}
 
+	/// <summary>Resolves an async method/property leaf without guessing between different return types.</summary>
+	internal static ITypeSymbol? ResolveAsyncExpressionType(string expression, string transformedExpression, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
+	{
+		var segments = SplitTopLevelDotSegments(expression.Trim().TrimStart('.').Replace("?.", "."));
+		if (segments.Count == 0 || !TryResolveChainFromRoots(segments, dataType, rootType, compilation, out var types))
+			return null;
+		types = DeduplicateTypes(types);
+		if (!types.Any(type => BindingSourceGen.AsyncBindingType.Get(type).Kind is not null))
+			return null;
+
+		// The chain walker is a candidate filter, not an expression type checker: e.g. ReadAsync() is null is bool.
+		// Bind the actual expression to handle operators, overloads and closed generic return types precisely.
+		var rootSyntax = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax().SyntaxTree.GetRoot();
+		var usings = rootSyntax is CompilationUnitSyntax unit ? string.Join("\n", unit.Usings) : string.Empty;
+		var namespaceName = MemberResolver.GetContainingNamespace(rootType);
+		var namespaceStart = namespaceName is null ? string.Empty : $"namespace {namespaceName} {{";
+		var namespaceEnd = namespaceName is null ? string.Empty : "}";
+		var source = $$"""
+			#nullable enable
+			{{usings}}
+			{{namespaceStart}}
+			internal static class __MauiAsyncExpressionType
+			{
+				static object? Read({{dataType.ToFQDisplayString()}} __source) => {{transformedExpression}};
+			}
+			{{namespaceEnd}}
+			""";
+		var tree = CSharpSyntaxTree.ParseText(source, rootSyntax?.SyntaxTree.Options as CSharpParseOptions);
+		var body = tree.GetRoot().DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Single().Expression;
+		var result = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree).GetTypeInfo(body).Type;
+		return BindingSourceGen.AsyncBindingType.Get(result).Kind is not null ? result : null;
+	}
+
 	static bool TryResolveChainFromRoots(
 		List<string> segments,
 		ITypeSymbol? dataTypeSymbol,

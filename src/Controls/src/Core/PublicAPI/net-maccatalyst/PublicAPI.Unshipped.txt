@@ -1,4 +1,6 @@
 #nullable enable
+~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.Task<TProperty>> asyncGetter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
+~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, System.IObservable<TProperty>> observableGetter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.End = 2 -> Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.Start = 1 -> Microsoft.Maui.Controls.ScrollAnchorMode

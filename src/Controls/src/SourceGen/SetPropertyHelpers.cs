@@ -1069,8 +1069,10 @@ static class SetPropertyHelpers
 		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(expression, analysis.TransformedExpression, dataTypeSymbol, rootType, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
+		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
 
 		bool hasCaptures = analysis.Captures.Count > 0;
 		if (hasCaptures)
@@ -1085,24 +1087,27 @@ static class SetPropertyHelpers
 
 		writer.WriteLine($"{targetAccessor}.SetBinding({bpFieldFqn},");
 		writer.Indent++;
-		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultType?.ToFQDisplayString() ?? propertyTypeName}>(");
 		writer.Indent++;
 
 		var getterExpression = analysis.TransformedExpression;
 		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		writer.WriteLine($"__source => ({getterExpression}, true),");
+		WriteExpressionGetter(writer, getterExpression, asyncKind);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
-		var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
-		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
-			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
-		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
-		else
-			writer.WriteLine("null,");
+		if (asyncKind is null)
+		{
+			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
+			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
+				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+			else
+				writer.WriteLine("null,");
+		}
 
 		AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context: null, compilation);
 		writer.Indent -= 2;
@@ -1137,8 +1142,10 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(expression, analysis.TransformedExpression, dataTypeSymbol, context.RootType, context.Compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
+		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
 		// when multiple expressions capture the same local member
@@ -1159,39 +1166,42 @@ static class SetPropertyHelpers
 		{
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
 			writer.Indent++;
-			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultType?.ToFQDisplayString() ?? propertyTypeName}>(");
 			writer.Indent++;
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = analysis.TransformedExpression;
 			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			writer.WriteLine($"__source => ({getterExpression}, true),");
+			WriteExpressionGetter(writer, getterExpression, asyncKind);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
-			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
-			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+			if (asyncKind is null)
 			{
-				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
-			}
-			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			{
-				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
-			}
-			else
-			{
-				writer.WriteLine($"null,");
-				// Emit diagnostics when binding a complex expression to a TwoWay property
-				if (bpFieldSymbol != null && IsTwoWayByDefault(bpFieldSymbol))
+				var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
+				if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 				{
-					var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
-					context.ReportDiagnostic(Diagnostic.Create(
-						writeInfo.Kind == ExpressionWriteKind.StructIntermediateNotSettable
-							? Descriptors.StructIntermediateNotSettable
-							: Descriptors.ExpressionNotSettable,
-						location,
-						expression,
-						bpFieldSymbol.Name));
+					writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+				}
+				else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
+				{
+					WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+				}
+				else
+				{
+					writer.WriteLine($"null,");
+					// Emit diagnostics when binding a complex expression to a TwoWay property
+					if (bpFieldSymbol != null && IsTwoWayByDefault(bpFieldSymbol))
+					{
+						var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
+						context.ReportDiagnostic(Diagnostic.Create(
+							writeInfo.Kind == ExpressionWriteKind.StructIntermediateNotSettable
+								? Descriptors.StructIntermediateNotSettable
+								: Descriptors.ExpressionNotSettable,
+							location,
+							expression,
+							bpFieldSymbol.Name));
+					}
 				}
 			}
 
@@ -1204,6 +1214,17 @@ static class SetPropertyHelpers
 			writer.Indent--;
 			writer.WriteLine("}");
 		}
+	}
+
+	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, string? asyncKind)
+	{
+		writer.WriteLine(asyncKind switch
+		{
+			"Observable" => $"observableGetter: __source => {expression},",
+			"ValueTask" => $"asyncGetter: (__source, __cancellationToken) => ({expression}).AsTask(),",
+			"Task" => $"asyncGetter: (__source, __cancellationToken) => {expression},",
+			_ => $"__source => ({expression}, true),",
+		});
 	}
 
 	/// <summary>

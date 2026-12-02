@@ -34,6 +34,16 @@ However, there's no way to directly invoke C# code (methods, properties, express
 
 ## Expression Resolution
 
+### Async leaf values (prototype)
+
+Compiled `{Binding ...}`, C# expressions such as `{= NameTask}` or
+`{= LoadNameAsync()}`, and compiled C# `SetBinding`/`Binding.Create` lambdas
+unwrap `Task<T>`, `ValueTask<T>`, and `IObservable<T>` leaves using the same
+runtime. They default to one-way delivery, use fallback while pending, and
+discard results after refresh or removal. This is a prototype, not finalized
+syntax or compatibility policy; see [Async compiled bindings](../design/AsyncBindings.md)
+for cancellation ownership, lifecycle semantics, and open questions.
+
 When the source generator encounters a `{...}` value, it applies the following rules.
 
 ### Simple Expressions

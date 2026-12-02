@@ -36,6 +36,8 @@ internal struct CompiledBindingMarkup
 		var trimmedPath = _path.Trim('.', ' ');
 		if (binding.SetterOptions.IsWritable || trimmedPath.Length == 0)
 			return;
+		if (binding.AsyncKind is not null && mode is null or "Default")
+			return;
 
 		string modeDescription;
 		if (mode is "TwoWay" or "OneWayToSource")
@@ -186,6 +188,15 @@ internal struct CompiledBindingMarkup
 			IsPublic: false,
 			RequiresAllUnsafeGetters: true);
 
+		var (asyncKind, asyncResultType) = AsyncBindingType.Get(propertyType);
+		if (asyncResultType is not null)
+			binding = binding with
+			{
+				AsyncKind = asyncKind,
+				AsyncResultType = asyncResultType.CreateTypeDescription(enabledNullable: true),
+				SetterOptions = new SetterOptions(false),
+			};
+
 		ILocalValue extVariable;
 		if (!_context.Variables.TryGetValue(_node, out extVariable))
 		{
@@ -275,51 +286,71 @@ internal struct CompiledBindingMarkup
 			ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
-		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
-		if (generateSetter)
+		if (asyncKind is null)
 		{
-			if (generateShouldUseSetter)
+			code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
+			if (generateSetter)
 			{
-				code.WriteLine("null;");
-				code.WriteLine("if (ShouldUseSetter(extension.Mode))");
-				code.WriteLine("{");
-				code.Indent++;
-				code.Write("setter = ");
-			}
+				if (generateShouldUseSetter)
+				{
+					code.WriteLine("null;");
+					code.WriteLine("if (ShouldUseSetter(extension.Mode))");
+					code.WriteLine("{");
+					code.Indent++;
+					code.Write("setter = ");
+				}
 
-			if (binding.SetterOptions.IsWritable)
-			{
-				AppendSetterLambda(code, binding);
+				if (binding.SetterOptions.IsWritable)
+				{
+					AppendSetterLambda(code, binding);
+				}
+				else
+				{
+					code.WriteLine("static (source, value) =>");
+					code.WriteLine("{");
+					code.Indent++;
+					code.WriteLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+					code.Indent--;
+					code.WriteLine("};");
+				}
+
+				if (generateShouldUseSetter)
+				{
+					code.Indent--;
+					code.WriteLine("}");
+				}
+
+				code.WriteLine();
 			}
 			else
 			{
-				code.WriteLine("static (source, value) =>");
-				code.WriteLine("{");
-				code.Indent++;
-				code.WriteLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
-				code.Indent--;
-				code.WriteLine("};");
+				code.WriteLine("null;");
 			}
-
-			if (generateShouldUseSetter)
-			{
-				code.Indent--;
-				code.WriteLine("}");
-			}
-
-			code.WriteLine();
 		}
 		else
 		{
-			code.WriteLine("null;");
+			generateShouldUseSetter = false;
 		}
 
 		// TypedBinding creation
-		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
+		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.AsyncResultType ?? binding.PropertyType}>(");
 		code.Indent++;
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
-		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
-		code.WriteLine("setter,");
+		if (asyncKind is null)
+		{
+			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+			code.WriteLine("setter,");
+		}
+		else
+		{
+			var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
+			code.WriteLine(asyncKind switch
+			{
+				"Observable" => $"observableGetter: source => {getterExpression},",
+				"ValueTask" => $"asyncGetter: (source, cancellationToken) => ({getterExpression}).AsTask(),",
+				_ => $"asyncGetter: (source, cancellationToken) => {getterExpression},",
+			});
+		}
 		if (isOneTime)
 		{
 			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
@@ -341,7 +372,9 @@ internal struct CompiledBindingMarkup
 			code.Indent++;
 
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Mode))
-				code.WriteLine("Mode = extension.Mode,");
+				code.WriteLine(asyncKind is null
+					? "Mode = extension.Mode,"
+					: "Mode = extension.Mode == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : extension.Mode,");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Converter))
 				code.WriteLine("Converter = extension.Converter,");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.ConverterParameter))

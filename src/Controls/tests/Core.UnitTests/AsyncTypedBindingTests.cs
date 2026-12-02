@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
+using Microsoft.Maui.Dispatching;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests;
+
+public class AsyncTypedBindingTests : IDisposable
+{
+	readonly IDispatcherProvider _previousDispatcher = DispatcherProvider.Current;
+	readonly QueueDispatcher _dispatcher = new();
+	static readonly BindableProperty ValueProperty = BindableProperty.Create("Value", typeof(string), typeof(BindableObject), "default", BindingMode.TwoWay);
+
+	public AsyncTypedBindingTests() => DispatcherProvider.SetCurrent(_dispatcher);
+	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
+
+	static void Listen(Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Value));
+
+	[Fact]
+	public async Task TaskCompletionIsDispatchedAndSupersededWaitIsCancelled()
+	{
+		var first = new TaskCompletionSource<string>();
+		var second = new TaskCompletionSource<string>();
+		var model = new Model { Value = first.Task };
+		CancellationToken firstToken = default;
+		var binding = new TypedBinding<Model, string>(
+			asyncGetter: (source, token) =>
+			{
+				if (source.Value == first.Task)
+					firstToken = token;
+				return source.Value;
+			}, 1, Listen)
+		{ FallbackValue = "pending" };
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal("pending", target.GetValue(ValueProperty));
+		model.Value = second.Task;
+		model.Raise();
+		_dispatcher.Drain();
+		Assert.True(firstToken.IsCancellationRequested);
+
+		await Task.Run(() => second.SetResult("latest"), TestContext.Current.CancellationToken);
+		await _dispatcher.WaitForDelivery();
+		Assert.Equal("pending", target.GetValue(ValueProperty));
+		_dispatcher.Drain();
+		Assert.Equal("latest", target.GetValue(ValueProperty));
+
+		first.SetResult("stale");
+		_dispatcher.Drain();
+		Assert.Equal("latest", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
+	public async Task QueuedCompletionCannotResurrectAnUnappliedBinding()
+	{
+		var task = new TaskCompletionSource<string>();
+		CancellationToken token = default;
+		var binding = new TypedBinding<Model, string>(
+			asyncGetter: (_, cancellationToken) => { token = cancellationToken; return task.Task; }, 0, null);
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, binding);
+		task.SetResult("queued");
+		await _dispatcher.WaitForDelivery();
+		target.RemoveBinding(ValueProperty);
+		Assert.True(token.IsCancellationRequested);
+		target.SetValue(ValueProperty, "manual");
+		_dispatcher.Drain();
+		Assert.Equal("manual", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
+	public void ObservableRebindDisposesAndRejectsLateAndQueuedValues()
+	{
+		var old = new Values();
+		var current = new Values();
+		var model = new Model { Stream = old };
+		var binding = new TypedBinding<Model, string>(observableGetter: source => source.Stream, 1, Listen);
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(ValueProperty, binding);
+		old.Next("queued");
+		target.BindingContext = new Model { Stream = current };
+		Assert.Equal(1, old.Disposals);
+		old.Next("late");
+		current.Next("current");
+		Assert.Equal("default", target.GetValue(ValueProperty));
+		_dispatcher.Drain();
+		Assert.Equal("current", target.GetValue(ValueProperty));
+		target.RemoveBinding(ValueProperty);
+		Assert.Equal(1, current.Disposals);
+		current.Next("removed");
+		_dispatcher.Drain();
+		Assert.Equal("current", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
+	public void OneTimeDisposesEvenWhenSubscribePublishesSynchronously()
+	{
+		var values = new Values { Initial = "first" };
+		var binding = new TypedBinding<Model, string>(observableGetter: _ => values, 0, null) { Mode = BindingMode.OneTime };
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal(1, values.Disposals);
+		values.Next("second");
+		_dispatcher.Drain();
+		Assert.Equal("first", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
+	public void CompletedStreamKeepsLastValueAndIgnoresLaterNotifications()
+	{
+		var values = new Values();
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null));
+		values.Next("last");
+		values.Observer.OnCompleted();
+		values.Next("invalid");
+		_dispatcher.Drain();
+		Assert.Equal("last", target.GetValue(ValueProperty));
+		Assert.Equal(1, values.Disposals);
+	}
+
+	[Theory]
+	[InlineData("result", "[converted result]")]
+	[InlineData(null, "(none)")]
+	public void CompletedValuesUseConverterFormattingAndTargetNullValue(string result, string expected)
+	{
+		var converter = new Converter();
+		var binding = new TypedBinding<Model, string>(asyncGetter: (_, _) => Task.FromResult(result), 0, null)
+		{
+			Mode = BindingMode.Default,
+			Converter = converter,
+			StringFormat = "[{0}]",
+			TargetNullValue = "(none)",
+		};
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal(0, converter.Calls);
+		_dispatcher.Drain();
+		Assert.Equal(expected, target.GetValue(ValueProperty));
+		Assert.Equal(1, converter.Calls);
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void MissingPathsUseFallbackWhileAsyncFailuresReportDiagnostics(bool observable, bool missingPath)
+	{
+		var values = new Values();
+		var error = new NullReferenceException("async failure");
+		var binding = observable
+			? new TypedBinding<Model, string>(observableGetter: _ => missingPath ? throw error : values, 0, null)
+			: new TypedBinding<Model, string>(asyncGetter: (_, _) => missingPath ? throw error : Task.FromException<string>(error), 0, null);
+		binding.FallbackValue = "fallback";
+		string message = null;
+		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) =>
+		{
+			if (ReferenceEquals(args.Binding, binding))
+				message = args.Message;
+		};
+		var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+		AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+		BindingDiagnostics.BindingFailed += onFailure;
+		try
+		{
+			var target = new MockBindable { BindingContext = new Model() };
+			target.SetBinding(ValueProperty, binding);
+			if (observable && !missingPath)
+				values.Observer.OnError(error);
+			_dispatcher.Drain();
+			Assert.Equal("fallback", target.GetValue(ValueProperty));
+			Assert.Equal(missingPath ? null : "Exception thrown from asynchronous binding: async failure", message);
+			if (observable && !missingPath)
+				Assert.Equal(1, values.Disposals);
+		}
+		finally
+		{
+			BindingDiagnostics.BindingFailed -= onFailure;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+		}
+	}
+
+	[Fact]
+	public void ClonesHaveIndependentSubscriptions()
+	{
+		var first = new Values();
+		var second = new Values();
+		var binding = new TypedBinding<Model, string>(observableGetter: model => model.Stream, 0, null);
+		var clone = binding.Clone();
+		var left = new MockBindable { BindingContext = new Model { Stream = first } };
+		var right = new MockBindable { BindingContext = new Model { Stream = second } };
+		left.SetBinding(ValueProperty, binding);
+		right.SetBinding(ValueProperty, clone);
+		left.RemoveBinding(ValueProperty);
+		second.Next("second");
+		_dispatcher.Drain();
+		Assert.Equal(1, first.Disposals);
+		Assert.Equal(0, second.Disposals);
+		Assert.Equal("second", right.GetValue(ValueProperty));
+		right.RemoveBinding(ValueProperty);
+		Assert.Equal(1, second.Disposals);
+	}
+
+	[Fact]
+	public void PendingTaskDoesNotRetainBindingOrTarget()
+	{
+		var completion = new TaskCompletionSource<string>();
+		var (binding, target) = CreatePendingBinding(completion.Task);
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+		Assert.False(binding.IsAlive);
+		Assert.False(target.IsAlive);
+		GC.KeepAlive(completion);
+		completion.SetResult("unused");
+		_dispatcher.Drain();
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Binding, WeakReference Target) CreatePendingBinding(Task<string> task)
+	{
+		var binding = new TypedBinding<Model, string>(asyncGetter: (_, _) => task, 0, null);
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, binding);
+		return (new WeakReference(binding), new WeakReference(target));
+	}
+
+	[Theory]
+	[InlineData(BindingMode.TwoWay)]
+	[InlineData(BindingMode.OneWayToSource)]
+	public void AsyncBindingsRejectSourceUpdates(BindingMode mode)
+	{
+		var binding = new TypedBinding<Model, string>(asyncGetter: (_, _) => Task.FromResult("value"), 0, null) { Mode = mode };
+		var target = new MockBindable { BindingContext = new Model() };
+		Assert.Throws<InvalidOperationException>(() => target.SetBinding(ValueProperty, binding));
+	}
+
+	sealed class Model : INotifyPropertyChanged
+	{
+		public Task<string> Value { get; set; }
+		public IObservable<string> Stream { get; set; }
+		public event PropertyChangedEventHandler PropertyChanged;
+		public void Raise() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+	}
+
+	sealed class Values : IObservable<string>, IDisposable
+	{
+		public IObserver<string> Observer;
+		public int Disposals;
+		public string Initial;
+		public IDisposable Subscribe(IObserver<string> observer)
+		{
+			Observer = observer;
+			if (Initial != null)
+				observer.OnNext(Initial);
+			return this;
+		}
+		public void Next(string value) => Observer.OnNext(value);
+		public void Dispose() => Disposals++;
+	}
+
+	sealed class Converter : IValueConverter
+	{
+		public int Calls;
+		public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+		{
+			Calls++;
+			return value == null ? null : $"converted {value}";
+		}
+		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+	}
+
+	sealed class QueueDispatcher : IDispatcherProvider, IDispatcher
+	{
+		readonly ConcurrentQueue<Action> _queue = new();
+		readonly SemaphoreSlim _delivery = new(0);
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => true;
+		public bool Dispatch(Action action) { _queue.Enqueue(action); _delivery.Release(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+		public async Task WaitForDelivery() => Assert.True(await _delivery.WaitAsync(TimeSpan.FromSeconds(10)));
+		public void Drain()
+		{
+			while (_queue.TryDequeue(out var action))
+			{
+				_delivery.Wait(0);
+				action();
+			}
+		}
+	}
+}

@@ -320,43 +320,63 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
-			// Initialize setter
-			AppendLines($$"""
+			if (binding.AsyncKind is null)
+			{
+				// Initialize setter
+				AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
 
-			Indent();
-			Indent();
-
-			Append("setter = ");
-			if (binding.SetterOptions.IsWritable)
-			{
-				AppendSetterLambda(binding);
-			}
-			else
-			{
-				AppendLine("static (source, value) =>");
-				AppendLine('{');
 				Indent();
-				AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+				Indent();
+
+				Append("setter = ");
+				if (binding.SetterOptions.IsWritable)
+				{
+					AppendSetterLambda(binding);
+				}
+				else
+				{
+					AppendLine("static (source, value) =>");
+					AppendLine('{');
+					Indent();
+					AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+					Unindent();
+					AppendLine("};");
+				}
+
 				Unindent();
-				AppendLine("};");
-			}
+				Unindent();
 
-			Unindent();
-			Unindent();
+				AppendLine('}');
+				AppendBlankLine();
 
-			AppendLine('}');
-			AppendBlankLine();
-
-			// Create instance of TypedBinding
-			AppendLines($$"""
+				// Create instance of TypedBinding
+				AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
 					getter: source => (getter(source), true),
 					setter,
 				""");
+			}
+			else
+			{
+				var getter = binding.AsyncKind switch
+				{
+					"Observable" => "observableGetter: getter",
+					"ValueTask" => "asyncGetter: (source, cancellationToken) => getter(source).AsTask()",
+					_ => "asyncGetter: (source, cancellationToken) => getter(source)",
+				};
+				AppendLines($$"""
+					if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)
+						throw new global::System.InvalidOperationException("Asynchronous bindings support only OneWay and OneTime modes.");
+					if (mode == global::Microsoft.Maui.Controls.BindingMode.Default)
+						mode = global::Microsoft.Maui.Controls.BindingMode.OneWay;
+					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
+						{{getter}},
+					""");
+			}
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
 			Append(")");

@@ -1,0 +1,128 @@
+using System;
+using System.CodeDom.Compiler;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
+using Microsoft.Maui.Dispatching;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
+
+public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisposable
+{
+	readonly IDispatcherProvider _previousDispatcher = DispatcherProvider.Current;
+	public AsyncBindingTests() => DispatcherProvider.SetCurrent(new ImmediateDispatcher());
+	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
+
+	[Theory]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{Binding Value}", "asyncGetter:")]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{Binding Value}", ".AsTask()")]
+	[InlineData("IObservable<string>", "new Values()", "{Binding Value}", "observableGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Value}", "asyncGetter:")]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Value}", ".AsTask()")]
+	[InlineData("IObservable<string>", "new Values()", "{= Value}", "observableGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Read()}", "asyncGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{Binding Read()}", "asyncGetter:")]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{Binding Read()}", ".AsTask()")]
+	[InlineData("IObservable<string>", "new Values()", "{Binding Read()}", "observableGetter:")]
+	public void AllXamlSyntaxesUnwrapAsyncLeaves(string type, string value, string expression, string expected)
+	{
+		var code = $$"""
+			#nullable enable
+			using System;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+			namespace Test;
+			public class VM : INotifyPropertyChanged
+			{
+				public {{type}} Value => {{value}};
+				public {{type}} Read() => Value;
+				public event PropertyChangedEventHandler? PropertyChanged;
+			}
+			public sealed class Values : IObservable<string>, IDisposable
+			{
+				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
+				public void Dispose() { }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+			}
+			""";
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage" x:DataType="test:VM">
+				<Entry Text="{{expression}}" />
+			</ContentPage>
+			""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
+		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.VM, string>", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.VM, global::System.Threading.Tasks.", output, StringComparison.Ordinal);
+
+		using var image = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		var assembly = Assembly.Load(image.ToArray());
+		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
+		page.BindingContext = Activator.CreateInstance(assembly.GetType("Test.VM")!);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", entry.Text);
+
+		using var buffer = new StringWriter();
+		using var writer = new IndentedTextWriter(buffer);
+		var path = expression.StartsWith("{Binding ", StringComparison.Ordinal)
+			? expression.Substring("{Binding ".Length).TrimEnd('}')
+			: expression.Substring("{= ".Length).TrimEnd('}');
+		SetPropertyHelpers.SetExpressionBindingForUC(writer, "entry", "global::Microsoft.Maui.Controls.Entry.TextProperty",
+			path.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal),
+			compilation.GetTypeByMetadataName("Test.VM")!, compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
+		Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TaskUsedInsideASynchronousExpressionIsNotUnwrapped()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage" x:DataType="test:VM">
+				<Label IsVisible="{= Read() is null}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class VM { public Task<string> Read() => Task.FromResult("ready"); }
+			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
+			""";
+		var (result, output) = RunGenerator(xaml, code);
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain("asyncGetter:", output!, StringComparison.Ordinal);
+	}
+
+	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
+	{
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => false;
+		public bool Dispatch(Action action) { action(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+	}
+}

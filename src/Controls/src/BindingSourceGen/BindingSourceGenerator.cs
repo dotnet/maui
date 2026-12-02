@@ -270,6 +270,17 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
 
+		var (asyncKind, asyncResultType) = AsyncBindingType.Get(lambdaReturnTypeResult.Value);
+		if (asyncResultType is not null)
+		{
+			binding = binding with
+			{
+				AsyncKind = asyncKind,
+				AsyncResultType = asyncResultType.CreateTypeDescription(enabledNullable),
+				SetterOptions = new SetterOptions(false),
+			};
+		}
+
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
 			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
