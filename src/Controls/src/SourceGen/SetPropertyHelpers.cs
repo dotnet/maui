@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
+using SRM = System.Reflection.Metadata;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
@@ -623,7 +624,7 @@ static class SetPropertyHelpers
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
 
-		if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, parentVar.Type, localName, context))
+		if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, context))
 		{
 			var location = LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, localName);
 			context.ReportDiagnostic(Diagnostic.Create(Descriptors.ReadOnlyBindableProperty, location, localName, parentVar.Type.Name));
@@ -679,7 +680,7 @@ static class SetPropertyHelpers
 	/// Determines whether a bindable property was created with <c>BindableProperty.CreateReadOnly</c>
 	/// (or <c>CreateAttachedReadOnly</c>). <c>BindableObject.SetValue</c> ignores values for such properties.
 	/// </summary>
-	static bool IsReadOnlyBindableProperty(IFieldSymbol bpFieldSymbol, ITypeSymbol parentType, string localName, SourceGenContext context)
+	static bool IsReadOnlyBindableProperty(IFieldSymbol bpFieldSymbol, SourceGenContext context)
 	{
 		var bindablePropertyKeyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyKey");
 		if (bindablePropertyKeyType == null)
@@ -699,20 +700,94 @@ static class SetPropertyHelpers
 			return false;
 		}
 
+		// Metadata: by convention, the key of a read-only FooProperty is a FooPropertyKey field declared next to it.
+		// An inaccessible CLR setter is not proof: writable BPs can have non-public setters (e.g. LongPressGestureRecognizer.State).
 		if (!bpFieldSymbol.Name.EndsWith("Property", StringComparison.Ordinal))
 			return false;
 
 		var keyName = bpFieldSymbol.Name + "Key";
-		if (bpFieldSymbol.ContainingType.GetAllFields(keyName, context).Any(f => SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyKeyType)))
+		var declaringType = bpFieldSymbol.ContainingType;
+		if (declaringType.GetMembers(keyName).OfType<IFieldSymbol>().Any(f => SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyKeyType)))
 			return true;
 
-		// Metadata: BindablePropertyKey fields are usually not public, so fall back to the CLR
-		// wrapper property: a read-only BP is exposed without an accessible setter.
-		var property = parentType.GetAllProperties(localName, context).FirstOrDefault(p => !p.IsStatic);
-		if (property == null || !SymbolEqualityComparer.Default.Equals(property.ContainingType, bpFieldSymbol.ContainingType))
+		// Key fields are usually private, and Roslyn doesn't import private members from metadata, so read the PE metadata directly.
+		// If it isn't available, don't warn.
+		return HasBindablePropertyKeyFieldInMetadata(declaringType, keyName, bindablePropertyKeyType, context);
+	}
+
+	static bool HasBindablePropertyKeyFieldInMetadata(INamedTypeSymbol declaringType, string keyName, INamedTypeSymbol bindablePropertyKeyType, SourceGenContext context)
+	{
+		if (context.Compilation.GetMetadataReference(declaringType.ContainingAssembly) is not PortableExecutableReference peReference)
 			return false;
 
-		return property.SetMethod == null || !context.Compilation.IsSymbolAccessibleWithin(property.SetMethod, context.RootType);
+		AssemblyMetadata? assemblyMetadata;
+		try
+		{
+			assemblyMetadata = peReference.GetMetadata() as AssemblyMetadata;
+		}
+		catch (Exception e) when (e is BadImageFormatException or System.IO.IOException)
+		{
+			return false;
+		}
+		if (assemblyMetadata == null)
+			return false;
+
+		var keyTypeNamespace = GetMetadataNamespace(bindablePropertyKeyType);
+		foreach (var module in assemblyMetadata.GetModules())
+		{
+			var reader = module.GetMetadataReader();
+			foreach (var typeHandle in reader.TypeDefinitions)
+			{
+				var typeDefinition = reader.GetTypeDefinition(typeHandle);
+				if (!IsTypeDefinitionOf(reader, typeDefinition, declaringType))
+					continue;
+
+				foreach (var fieldHandle in typeDefinition.GetFields())
+				{
+					var field = reader.GetFieldDefinition(fieldHandle);
+					if (!reader.StringComparer.Equals(field.Name, keyName))
+						continue;
+
+					var signature = reader.GetBlobReader(field.Signature);
+					if (signature.ReadSignatureHeader().Kind != SRM.SignatureKind.Field
+						|| signature.ReadSignatureTypeCode() != SRM.SignatureTypeCode.TypeHandle)
+						return false;
+
+					var fieldType = signature.ReadTypeHandle();
+					return fieldType.Kind switch
+					{
+						SRM.HandleKind.TypeReference => IsNamed(reader, reader.GetTypeReference((SRM.TypeReferenceHandle)fieldType).Name, reader.GetTypeReference((SRM.TypeReferenceHandle)fieldType).Namespace),
+						SRM.HandleKind.TypeDefinition => IsNamed(reader, reader.GetTypeDefinition((SRM.TypeDefinitionHandle)fieldType).Name, reader.GetTypeDefinition((SRM.TypeDefinitionHandle)fieldType).Namespace),
+						_ => false,
+					};
+				}
+				return false;
+			}
+		}
+		return false;
+
+		bool IsNamed(SRM.MetadataReader reader, SRM.StringHandle name, SRM.StringHandle @namespace)
+			=> reader.StringComparer.Equals(name, bindablePropertyKeyType.MetadataName) && reader.StringComparer.Equals(@namespace, keyTypeNamespace);
+	}
+
+	static bool IsTypeDefinitionOf(SRM.MetadataReader reader, SRM.TypeDefinition typeDefinition, INamedTypeSymbol type)
+	{
+		if (!reader.StringComparer.Equals(typeDefinition.Name, type.MetadataName))
+			return false;
+
+		var declaringTypeHandle = typeDefinition.GetDeclaringType();
+		if (type.ContainingType is INamedTypeSymbol containingType)
+			return !declaringTypeHandle.IsNil && IsTypeDefinitionOf(reader, reader.GetTypeDefinition(declaringTypeHandle), containingType);
+
+		return declaringTypeHandle.IsNil && reader.StringComparer.Equals(typeDefinition.Namespace, GetMetadataNamespace(type));
+	}
+
+	static string GetMetadataNamespace(INamedTypeSymbol type)
+	{
+		var parts = new List<string>();
+		for (var ns = type.ContainingNamespace; ns != null && !ns.IsGlobalNamespace; ns = ns.ContainingNamespace)
+			parts.Insert(0, ns.Name);
+		return string.Join(".", parts);
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)

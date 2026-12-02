@@ -1,7 +1,11 @@
 using System;
+using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
+
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
@@ -55,6 +59,63 @@ public class MyControl : View
 	public int Level => (int)GetValue(LevelProperty);
 }
 """;
+
+	const string LibraryCode =
+"""
+using Microsoft.Maui.Controls;
+
+namespace TestLibrary;
+
+public class LibraryControl : View
+{
+	static readonly BindablePropertyKey StatusPropertyKey = BindableProperty.CreateReadOnly(nameof(Status), typeof(string), typeof(LibraryControl), null);
+	public static readonly BindableProperty StatusProperty = StatusPropertyKey.BindableProperty;
+	public string Status => (string)GetValue(StatusProperty);
+
+	public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(int), typeof(LibraryControl), 0);
+	public int Level => (int)GetValue(LevelProperty);
+
+	public static readonly BindableProperty ModeProperty = BindableProperty.Create(nameof(Mode), typeof(int), typeof(LibraryControl), 0);
+	public int Mode
+	{
+		get => (int)GetValue(ModeProperty);
+		internal set => SetValue(ModeProperty, value);
+	}
+
+	public static readonly BindableProperty CountProperty = BindableProperty.CreateReadOnly(nameof(Count), typeof(int), typeof(LibraryControl), 0).BindableProperty;
+	public int Count => (int)GetValue(CountProperty);
+
+	public class Nested : View
+	{
+		static readonly BindablePropertyKey StatusPropertyKey = BindableProperty.CreateReadOnly(nameof(Status), typeof(string), typeof(Nested), null);
+		public static readonly BindableProperty StatusProperty = StatusPropertyKey.BindableProperty;
+		public string Status => (string)GetValue(StatusProperty);
+	}
+}
+
+public class DerivedFromNested : LibraryControl.Nested
+{
+}
+""";
+
+	static readonly Lazy<MetadataReference> LibraryReference = new(() =>
+	{
+		var library = CreateMauiCompilation("TestLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText(LibraryCode));
+		using var stream = new MemoryStream();
+		var emitResult = library.Emit(stream);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	});
+
+	static GeneratorDriverRunResult RunGeneratorWithLibrary(string content)
+	{
+		var compilation = CreateMauiCompilation()
+			.AddReferences(LibraryReference.Value)
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(DefaultCodeBehind));
+		var xaml = Page(content).Replace("xmlns:local=\"clr-namespace:Test\"", "xmlns:lib=\"clr-namespace:TestLibrary;assembly=TestLibrary\"", StringComparison.Ordinal);
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml, RelativePath: "Test.xaml", ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml");
+		return RunGenerator<XamlGenerator>(compilation, xamlFile);
+	}
 
 	static string Page(string content) =>
 $$"""
@@ -124,6 +185,61 @@ $$"""
 		var (result, _) = RunGenerator(Page("""<local:MyControl Level="3" />"""), CustomControlsCodeBehind);
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+
+	[Theory]
+	[InlineData("""<lib:LibraryControl Status="busy" />""", "LibraryControl")]
+	[InlineData("""<lib:DerivedFromNested Status="busy" />""", "DerivedFromNested")] // BP declared on a nested base type
+	public void SettingReadOnlyPropertyOfReferencedControl_EmitsWarning(string element, string type)
+	{
+		var result = RunGeneratorWithLibrary(element);
+
+		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Contains("\"Status\"", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(type, warning.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("""<lib:LibraryControl Level="3" />""")] // writable BP, get-only CLR property
+	[InlineData("""<lib:LibraryControl Mode="3" />""")] // writable BP, internal CLR setter
+	[InlineData("""<lib:LibraryControl Count="3" />""")] // read-only, but without a key field it can't be proven from metadata
+	public void SettingPropertyOfReferencedControlNotProvablyReadOnly_DoesNotEmitWarning(string element)
+	{
+		var result = RunGeneratorWithLibrary(element);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+
+	[Fact]
+	public void SettingWritablePropertyWithInternalClrSetter_DoesNotEmitWarning()
+	{
+		// LongPressGestureRecognizer.State has an internal CLR setter, but StateProperty is writable
+		var (result, _) = RunGenerator(Page("""<Label><Label.GestureRecognizers><LongPressGestureRecognizer State="Started" /></Label.GestureRecognizers></Label>"""), DefaultCodeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2026");
+	}
+
+	[Fact]
+	public void FrameworkReadOnlyBindableProperties_FollowKeyFieldConvention()
+	{
+		// The metadata check relies on read-only FooProperty fields being declared next to a FooPropertyKey field
+		var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+		var properties = typeof(BindableObject).Assembly.GetTypes()
+			.Where(t => !t.ContainsGenericParameters)
+			.SelectMany(t => t.GetFields(flags))
+			.Where(f => f.IsPublic && f.FieldType == typeof(BindableProperty) && f.Name.EndsWith("Property", StringComparison.Ordinal))
+			.Select(f => (field: f, bp: (BindableProperty)f.GetValue(null)!))
+			// Skip aliases of BPs declared on another type (e.g. VisualElement.NavigationProperty); those are not diagnosed
+			.Where(p => p.bp.DeclaringType == p.field.DeclaringType)
+			.ToList();
+		var mismatches = properties
+			.Where(p => p.bp.IsReadOnly != (p.field.DeclaringType!.GetField(p.field.Name + "Key", flags)?.FieldType == typeof(BindablePropertyKey)))
+			.Select(p => $"{p.field.DeclaringType!.FullName}.{p.field.Name}")
+			.ToList();
+
+		Assert.Contains(properties, p => p.bp == VisualElement.HeightProperty);
+		Assert.True(properties.Count(p => p.bp.IsReadOnly) > 10);
+		Assert.Empty(mismatches);
 	}
 
 	[Theory]
