@@ -1097,6 +1097,9 @@ static class SetPropertyHelpers
 		if (parentElement == null)
 			return false;
 
+		if (TryHandleNamedElementExpression(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, context, vn, parentElement))
+			return true;
+
 		// Try to get x:DataType from the element tree
 		if (!XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 		{
@@ -1256,10 +1259,153 @@ static class SetPropertyHelpers
 		}
 	}
 
+	static bool TryHandleNamedElementExpression(
+		IndentedTextWriter writer,
+		ILocalValue parentVar,
+		IFieldSymbol? bpFieldSymbol,
+		string localName,
+		string? explicitPropertyName,
+		string expression,
+		SourceGenContext context,
+		ValueNode valueNode,
+		ElementNode parentElement)
+	{
+		if (!TryParseNamedElementMemberPath(expression, out var elementName, out var memberPath))
+			return false;
+
+		ILocalValue? source = null;
+		ElementNode? node = parentElement;
+		var currentContext = context;
+		while (currentContext is not null && node is not null)
+		{
+			while (currentContext is not null && !currentContext.Scopes.ContainsKey(node))
+				currentContext = currentContext.ParentContext;
+			if (currentContext is null)
+				break;
+			if (currentContext.Scopes[node].namesInScope.TryGetValue(elementName, out source))
+				break;
+			node = GetParentElement(node);
+		}
+		if (source is null)
+			return false;
+
+		if (memberPath.StartsWith("BindingContext.", StringComparison.Ordinal)
+			|| XDataTypeResolver.GetScope(parentElement, context).Kind == XDataTypeScopeKind.ExplicitNull)
+		{
+			var bpName = bpFieldSymbol != null
+				? bpFieldSymbol.ToFQDisplayString()
+				: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
+			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({SymbolDisplay.FormatLiteral(memberPath, true)}, source: {source.ValueAccessor}));");
+			return true;
+		}
+
+		var expressionType = ResolveExpressionType(memberPath, source.Type, context);
+		if (expressionType is null)
+			return false;
+
+		SetExpressionBinding(
+			writer,
+			parentVar,
+			bpFieldSymbol,
+			localName,
+			explicitPropertyName,
+			memberPath,
+			source.Type,
+			context,
+			valueNode,
+			source.ValueAccessor,
+			expressionType);
+		return true;
+	}
+
+	static bool TryParseNamedElementMemberPath(string expression, out string elementName, out string memberPath)
+	{
+		elementName = string.Empty;
+		memberPath = string.Empty;
+
+		var parsedExpression = SyntaxFactory.ParseExpression(expression);
+		if (parsedExpression.ContainsDiagnostics)
+			return false;
+
+		var members = new List<string>();
+		while (parsedExpression is MemberAccessExpressionSyntax memberAccess
+			&& memberAccess.Name is IdentifierNameSyntax memberName)
+		{
+			members.Insert(0, memberName.Identifier.Text);
+			parsedExpression = memberAccess.Expression;
+		}
+
+		if (parsedExpression is not IdentifierNameSyntax rootName || members.Count == 0)
+			return false;
+
+		elementName = rootName.Identifier.Text;
+		memberPath = string.Join(".", members);
+		return true;
+	}
+
+	internal static ElementNode? FindNamedElementInEnclosingScopes(ElementNode node, string name)
+	{
+		for (ElementNode? current = node; current is not null; current = GetParentElement(current))
+		{
+			var scopeRoot = current;
+			while (scopeRoot.XmlType.Name is not ("DataTemplate" or "ControlTemplate")
+				&& GetParentElement(scopeRoot) is ElementNode parent)
+			{
+				scopeRoot = parent;
+			}
+
+			if (FindNamedElement(scopeRoot, name) is ElementNode found)
+				return found;
+		}
+
+		return null;
+	}
+
+	static ElementNode? FindNamedElement(ElementNode scopeNode, string name)
+	{
+		var stack = new Stack<ElementNode>();
+		stack.Push(scopeNode);
+		while (stack.Count > 0)
+		{
+			var current = stack.Pop();
+			if (current.Properties.TryGetValue(XmlName.xName, out var nameNode)
+				&& nameNode is ValueNode { Value: string elementName }
+				&& elementName == name)
+				return current;
+
+			foreach (var child in current.Properties.Values.Concat(current.CollectionItems))
+				PushElements(child, stack);
+		}
+
+		return null;
+
+		static void PushElements(INode child, Stack<ElementNode> stack)
+		{
+			if (child is ListNode list)
+			{
+				foreach (var item in list.CollectionItems)
+					PushElements(item, stack);
+			}
+			else if (child is ElementNode element
+				&& element.XmlType.Name is not ("DataTemplate" or "ControlTemplate"))
+			{
+				stack.Push(element);
+			}
+		}
+	}
+
+	static ElementNode? GetParentElement(INode node)
+	{
+		INode? parent = node.Parent;
+		while (parent is ListNode listNode)
+			parent = listNode.Parent;
+		return parent as ElementNode;
+	}
+
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, string? sourceExpression = null, ITypeSymbol? expressionTypeOverride = null)
 	{
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
@@ -1279,7 +1425,7 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
@@ -1337,7 +1483,7 @@ static class SetPropertyHelpers
 				}
 			}
 
-			AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation);
+			AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation, sourceExpression);
 			writer.Indent -= 2;
 		}
 
@@ -1365,13 +1511,15 @@ static class SetPropertyHelpers
 	/// the expression doesn't stop the binding from observing the other chains. Objects whose type can't notify property
 	/// changes aren't observed.
 	/// </summary>
-	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation)
+	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation, string? sourceExpression = null)
 	{
 		var statements = GetExpressionListeners(handlers, dataType, context, compilation);
 		writer.WriteLine($"{handlers.Count},");
 		if (statements.Count == 0)
 		{
-			writer.WriteLine("null));");
+			writer.WriteLine(sourceExpression is null
+				? "null));"
+				: $"null) {{ Source = {sourceExpression} }});");
 			return;
 		}
 
@@ -1383,7 +1531,9 @@ static class SetPropertyHelpers
 		foreach (var statement in statements)
 			writer.WriteLine(statement);
 		writer.Indent--;
-		writer.WriteLine("}));");
+		writer.WriteLine(sourceExpression is null
+			? "}));"
+			: $"}}) {{ Source = {sourceExpression} }});");
 	}
 
 	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)

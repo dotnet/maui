@@ -309,8 +309,35 @@ public sealed class RequiredOwner : ContentView
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.ItemViewModel,", generated, StringComparison.Ordinal);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DataTriggerBindingInheritsEnclosingDataType()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Test"
+             x:Class="Test.TestPage"
+             x:DataType="local:RootViewModel">
+	<Label>
+		<Label.Triggers>
+			<DataTrigger TargetType="Label" Binding="{Binding Name}" Value="Root">
+				<Setter Property="Text" Value="Matched" />
+			</DataTrigger>
+		</Label.Triggers>
+	</Label>
+</ContentPage>
+""";
+
+		var (result, generated) = RunGenerator(xaml, Code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.RootViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
