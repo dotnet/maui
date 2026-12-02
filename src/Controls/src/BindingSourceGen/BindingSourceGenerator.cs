@@ -239,7 +239,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaParamTypeResult.Diagnostics);
 		}
 
-		var lambdaReturnTypeResult = GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
+		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
+		var lambdaReturnTypeResult = hasBindBack
+			&& context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol { TypeArguments.Length: 2 } bindingMethod
+			&& bindingMethod.TypeArguments[1] is not IErrorTypeSymbol
+			? Result<ITypeSymbol>.Success(bindingMethod.TypeArguments[1])
+			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
@@ -252,7 +257,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
-		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
 		if (hasBindBack)
 		{

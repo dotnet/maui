@@ -307,6 +307,8 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0});")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0}));")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0});")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0}));")]
 	public void BindBackWritesTargetValuesThroughSetter(string call)
 	{
 		var values = RunScenario($$"""
