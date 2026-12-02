@@ -37,6 +37,8 @@ namespace Microsoft.Maui.Platform
 				_backgroundLayer.Arrange(new WRect(0, 0, finalSize.Width, finalSize.Height));
 			}
 
+			// Border shape clipping is applied to ContentPanel's stationary clip host.
+			// This rectangular clip only represents the Layout's own IsClippedToBounds setting.
 			if (ClipsToBounds || HasConstrainedStackOverflow(finalSize))
 			{
 				_boundsClip ??= new RectangleGeometry();
