@@ -435,7 +435,16 @@ namespace Microsoft.Maui.Graphics.Tests
 		[InlineData(null)]
 		[InlineData("")]
 		[InlineData("default")]
+		[InlineData("DEFAULT")]
+		[InlineData("DeFaUlT")]
 		[InlineData("notAColor")]
+		[InlineData("alic")]
+		[InlineData("alicebluex")]
+		[InlineData("yellowgreenx")]
+		[InlineData(" red")]
+		[InlineData("red ")]
+		[InlineData("r\u00e9d")]
+		[InlineData("red\0")]
 		[InlineData("#ZZZ")]
 		[InlineData("#12g")]
 		[InlineData("#1g3")]
@@ -450,6 +459,7 @@ namespace Microsoft.Maui.Graphics.Tests
 		public void TestParseBad(string badValue)
 		{
 			Assert.False(Color.TryParse(badValue, out Color actual));
+			Assert.Null(actual);
 			Assert.Throws<InvalidOperationException>(() => Color.Parse(badValue));
 		}
 
@@ -461,12 +471,39 @@ namespace Microsoft.Maui.Graphics.Tests
 
 			foreach (FieldInfo field in fields)
 			{
-				string colorName = field.Name;
-				Color actual = Color.Parse(colorName);
 				Color expected = (Color)field.GetValue(null);
+				string lowerName = field.Name.ToLowerInvariant();
+				string upperName = field.Name.ToUpperInvariant();
+				var characters = lowerName.ToCharArray();
+				for (int casing = 0; casing < (1 << characters.Length); casing++)
+				{
+					for (int i = 0; i < characters.Length; i++)
+						characters[i] = (casing & (1 << i)) == 0 ? lowerName[i] : upperName[i];
 
-				Assert.Equal(expected, actual);
+					string colorName = new string(characters);
+					Assert.True(Color.TryParse(colorName, out Color actual), colorName);
+					Assert.Same(expected, actual);
+					Assert.Same(expected, Color.Parse(colorName));
+				}
 			}
+		}
+
+		[Theory]
+		[InlineData("\u212ahaki")]
+		[InlineData("\u212aHAKI")]
+		public void TestParseKelvinSign(string value)
+		{
+			Assert.True(Color.TryParse(value, out Color actual));
+			Assert.Same(Colors.Khaki, actual);
+			Assert.Same(Colors.Khaki, Color.Parse(value));
+		}
+
+		[Fact]
+		public void TestParseLongUnknownColor()
+		{
+			string value = new string('a', 1024);
+			Assert.False(Color.TryParse(value, out Color actual));
+			Assert.Null(actual);
 		}
 
 		[Fact]

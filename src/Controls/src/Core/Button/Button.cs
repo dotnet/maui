@@ -606,7 +606,7 @@ namespace Microsoft.Maui.Controls
 
 				if (positionIndex > -1)
 				{
-					position = (ButtonContentLayout.ImagePosition)Enum.Parse(typeof(ButtonContentLayout.ImagePosition), parts[positionIndex], true);
+					position = Enum.Parse<ButtonContentLayout.ImagePosition>(parts[positionIndex], true);
 				}
 
 				return new ButtonContentLayout(position, spacing);

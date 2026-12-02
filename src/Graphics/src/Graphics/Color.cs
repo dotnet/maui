@@ -466,165 +466,98 @@ namespace Microsoft.Maui.Graphics
 
 		static Color? GetNamedColor(ReadOnlySpan<char> value)
 		{
-			// the longest built-in Color's name is much lower than this check, so we should not allocate here in a typical usage
-			Span<char> loweredValue = value.Length <= 128 ? stackalloc char[value.Length] : new char[value.Length];
-
-			int charsWritten = value.ToLowerInvariant(loweredValue);
-			Debug.Assert(charsWritten == value.Length);
-
-			return loweredValue switch
+			int low = 0;
+			int high = NamedColorOffsets.Length - 2;
+			while (low <= high)
 			{
-				"default" => default,
-				"aliceblue" => Colors.AliceBlue,
-				"antiquewhite" => Colors.AntiqueWhite,
-				"aqua" => Colors.Aqua,
-				"aquamarine" => Colors.Aquamarine,
-				"azure" => Colors.Azure,
-				"beige" => Colors.Beige,
-				"bisque" => Colors.Bisque,
-				"black" => Colors.Black,
-				"blanchedalmond" => Colors.BlanchedAlmond,
-				"blue" => Colors.Blue,
-				"blueviolet" => Colors.BlueViolet,
-				"brown" => Colors.Brown,
-				"burlywood" => Colors.BurlyWood,
-				"cadetblue" => Colors.CadetBlue,
-				"chartreuse" => Colors.Chartreuse,
-				"chocolate" => Colors.Chocolate,
-				"coral" => Colors.Coral,
-				"cornflowerblue" => Colors.CornflowerBlue,
-				"cornsilk" => Colors.Cornsilk,
-				"crimson" => Colors.Crimson,
-				"cyan" => Colors.Cyan,
-				"darkblue" => Colors.DarkBlue,
-				"darkcyan" => Colors.DarkCyan,
-				"darkgoldenrod" => Colors.DarkGoldenrod,
-				"darkgray" => Colors.DarkGray,
-				"darkgreen" => Colors.DarkGreen,
-				"darkgrey" => Colors.DarkGrey,
-				"darkkhaki" => Colors.DarkKhaki,
-				"darkmagenta" => Colors.DarkMagenta,
-				"darkolivegreen" => Colors.DarkOliveGreen,
-				"darkorange" => Colors.DarkOrange,
-				"darkorchid" => Colors.DarkOrchid,
-				"darkred" => Colors.DarkRed,
-				"darksalmon" => Colors.DarkSalmon,
-				"darkseagreen" => Colors.DarkSeaGreen,
-				"darkslateblue" => Colors.DarkSlateBlue,
-				"darkslategray" => Colors.DarkSlateGray,
-				"darkslategrey" => Colors.DarkSlateGrey,
-				"darkturquoise" => Colors.DarkTurquoise,
-				"darkviolet" => Colors.DarkViolet,
-				"deeppink" => Colors.DeepPink,
-				"deepskyblue" => Colors.DeepSkyBlue,
-				"dimgray" => Colors.DimGray,
-				"dimgrey" => Colors.DimGrey,
-				"dodgerblue" => Colors.DodgerBlue,
-				"firebrick" => Colors.Firebrick,
-				"floralwhite" => Colors.FloralWhite,
-				"forestgreen" => Colors.ForestGreen,
-				"fuchsia" => Colors.Fuchsia,
-				"gainsboro" => Colors.Gainsboro,
-				"ghostwhite" => Colors.GhostWhite,
-				"gold" => Colors.Gold,
-				"goldenrod" => Colors.Goldenrod,
-				"gray" => Colors.Gray,
-				"green" => Colors.Green,
-				"grey" => Colors.Grey,
-				"greenyellow" => Colors.GreenYellow,
-				"honeydew" => Colors.Honeydew,
-				"hotpink" => Colors.HotPink,
-				"indianred" => Colors.IndianRed,
-				"indigo" => Colors.Indigo,
-				"ivory" => Colors.Ivory,
-				"khaki" => Colors.Khaki,
-				"lavender" => Colors.Lavender,
-				"lavenderblush" => Colors.LavenderBlush,
-				"lawngreen" => Colors.LawnGreen,
-				"lemonchiffon" => Colors.LemonChiffon,
-				"lightblue" => Colors.LightBlue,
-				"lightcoral" => Colors.LightCoral,
-				"lightcyan" => Colors.LightCyan,
-				"lightgoldenrodyellow" => Colors.LightGoldenrodYellow,
-				"lightgrey" => Colors.LightGrey,
-				"lightgray" => Colors.LightGray,
-				"lightgreen" => Colors.LightGreen,
-				"lightpink" => Colors.LightPink,
-				"lightsalmon" => Colors.LightSalmon,
-				"lightseagreen" => Colors.LightSeaGreen,
-				"lightskyblue" => Colors.LightSkyBlue,
-				"lightslategray" => Colors.LightSlateGray,
-				"lightslategrey" => Colors.LightSlateGrey,
-				"lightsteelblue" => Colors.LightSteelBlue,
-				"lightyellow" => Colors.LightYellow,
-				"lime" => Colors.Lime,
-				"limegreen" => Colors.LimeGreen,
-				"linen" => Colors.Linen,
-				"magenta" => Colors.Magenta,
-				"maroon" => Colors.Maroon,
-				"mediumaquamarine" => Colors.MediumAquamarine,
-				"mediumblue" => Colors.MediumBlue,
-				"mediumorchid" => Colors.MediumOrchid,
-				"mediumpurple" => Colors.MediumPurple,
-				"mediumseagreen" => Colors.MediumSeaGreen,
-				"mediumslateblue" => Colors.MediumSlateBlue,
-				"mediumspringgreen" => Colors.MediumSpringGreen,
-				"mediumturquoise" => Colors.MediumTurquoise,
-				"mediumvioletred" => Colors.MediumVioletRed,
-				"midnightblue" => Colors.MidnightBlue,
-				"mintcream" => Colors.MintCream,
-				"mistyrose" => Colors.MistyRose,
-				"moccasin" => Colors.Moccasin,
-				"navajowhite" => Colors.NavajoWhite,
-				"navy" => Colors.Navy,
-				"oldlace" => Colors.OldLace,
-				"olive" => Colors.Olive,
-				"olivedrab" => Colors.OliveDrab,
-				"orange" => Colors.Orange,
-				"orangered" => Colors.OrangeRed,
-				"orchid" => Colors.Orchid,
-				"palegoldenrod" => Colors.PaleGoldenrod,
-				"palegreen" => Colors.PaleGreen,
-				"paleturquoise" => Colors.PaleTurquoise,
-				"palevioletred" => Colors.PaleVioletRed,
-				"papayawhip" => Colors.PapayaWhip,
-				"peachpuff" => Colors.PeachPuff,
-				"peru" => Colors.Peru,
-				"pink" => Colors.Pink,
-				"plum" => Colors.Plum,
-				"powderblue" => Colors.PowderBlue,
-				"purple" => Colors.Purple,
-				"red" => Colors.Red,
-				"rosybrown" => Colors.RosyBrown,
-				"royalblue" => Colors.RoyalBlue,
-				"saddlebrown" => Colors.SaddleBrown,
-				"salmon" => Colors.Salmon,
-				"sandybrown" => Colors.SandyBrown,
-				"seagreen" => Colors.SeaGreen,
-				"seashell" => Colors.SeaShell,
-				"sienna" => Colors.Sienna,
-				"silver" => Colors.Silver,
-				"skyblue" => Colors.SkyBlue,
-				"slateblue" => Colors.SlateBlue,
-				"slategray" => Colors.SlateGray,
-				"slategrey" => Colors.SlateGrey,
-				"snow" => Colors.Snow,
-				"springgreen" => Colors.SpringGreen,
-				"steelblue" => Colors.SteelBlue,
-				"tan" => Colors.Tan,
-				"teal" => Colors.Teal,
-				"thistle" => Colors.Thistle,
-				"tomato" => Colors.Tomato,
-				"transparent" => Colors.Transparent,
-				"turquoise" => Colors.Turquoise,
-				"violet" => Colors.Violet,
-				"wheat" => Colors.Wheat,
-				"white" => Colors.White,
-				"whitesmoke" => Colors.WhiteSmoke,
-				"yellow" => Colors.Yellow,
-				"yellowgreen" => Colors.YellowGreen,
-				_ => null
-			};
+				int middle = (low + high) / 2;
+				int start = NamedColorOffsets[middle];
+				var name = NamedColorNames.Slice(start, NamedColorOffsets[middle + 1] - start);
+				int comparison = CompareColorName(value, name);
+				if (comparison == 0)
+					return NamedColors.Values[middle];
+
+				if (comparison < 0)
+					high = middle - 1;
+				else
+					low = middle + 1;
+			}
+
+			// "default", like any unrecognized name, represents a null color.
+			return null;
+		}
+
+		static int CompareColorName(ReadOnlySpan<char> value, ReadOnlySpan<byte> name)
+		{
+			int length = Math.Min(value.Length, name.Length);
+			for (int i = 0; i < length; i++)
+			{
+				int character = value[i];
+				if ((uint)(character - 'A') <= 'Z' - 'A')
+					character |= 0x20;
+				else if (character >= 0x80)
+					character = char.ToLowerInvariant((char)character);
+
+				int difference = character - name[i];
+				if (difference != 0)
+					return difference;
+			}
+
+			return value.Length - name.Length;
+		}
+
+		// Sorted names, offsets (including the end offset), and Values must stay in the same order.
+		static ReadOnlySpan<byte> NamedColorNames =>
+			"aliceblueantiquewhiteaquaaquamarineazurebeigebisqueblackblanchedalmondbluebluevioletbrownburlywoodcadetbluechartreusechocolatecoralcornflowerbluecornsilkcrimsoncyandarkbluedarkcyandarkgoldenroddarkgraydarkgreendarkgreydarkkhakidarkmagentadarkolivegreendarkorangedarkorchiddarkreddarksalmondarkseagreendarkslatebluedarkslategraydarkslategreydarkturquoisedarkvioletdeeppinkdeepskybluedimgraydimgreydodgerbluefirebrickfloralwhiteforestgreenfuchsiagainsboroghostwhitegoldgoldenrodgraygreengreenyellowgreyhoneydewhotpinkindianredindigoivorykhakilavenderlavenderblushlawngreenlemonchiffonlightbluelightcorallightcyanlightgoldenrodyellowlightgraylightgreenlightgreylightpinklightsalmonlightseagreenlightskybluelightslategraylightslategreylightsteelbluelightyellowlimelimegreenlinenmagentamaroonmediumaquamarinemediumbluemediumorchidmediumpurplemediumseagreenmediumslatebluemediumspringgreenmediumturquoisemediumvioletredmidnightbluemintcreammistyrosemoccasinnavajowhitenavyoldlaceoliveolivedraborangeorangeredorchidpalegoldenrodpalegreenpaleturquoisepalevioletredpapayawhippeachpuffperupinkplumpowderbluepurpleredrosybrownroyalbluesaddlebrownsalmonsandybrownseagreenseashellsiennasilverskyblueslateblueslategrayslategreysnowspringgreensteelbluetantealthistletomatotransparentturquoisevioletwheatwhitewhitesmokeyellowyellowgreen"u8;
+
+		static ReadOnlySpan<ushort> NamedColorOffsets =>
+		[
+			0, 9, 21, 25, 35, 40, 45, 51, 56, 70, 74, 84, 89, 98, 107, 117, 126, 131, 145, 153,
+			160, 164, 172, 180, 193, 201, 210, 218, 227, 238, 252, 262, 272, 279, 289, 301, 314, 327, 340, 353,
+			363, 371, 382, 389, 396, 406, 415, 426, 437, 444, 453, 463, 467, 476, 480, 485, 496, 500, 508, 515,
+			524, 530, 535, 540, 548, 561, 570, 582, 591, 601, 610, 630, 639, 649, 658, 667, 678, 691, 703, 717,
+			731, 745, 756, 760, 769, 774, 781, 787, 803, 813, 825, 837, 851, 866, 883, 898, 913, 925, 934, 943,
+			951, 962, 966, 973, 978, 987, 993, 1002, 1008, 1021, 1030, 1043, 1056, 1066, 1075, 1079, 1083, 1087, 1097, 1103,
+			1106, 1115, 1124, 1135, 1141, 1151, 1159, 1167, 1173, 1179, 1186, 1195, 1204, 1213, 1217, 1228, 1237, 1240, 1244, 1251,
+			1257, 1268, 1277, 1283, 1288, 1293, 1303, 1309, 1320
+		];
+
+		static class NamedColors
+		{
+			// A separate type initializes the table only when a named color is found.
+			internal static readonly Color[] Values =
+			[
+				Colors.AliceBlue, Colors.AntiqueWhite, Colors.Aqua, Colors.Aquamarine, Colors.Azure,
+				Colors.Beige, Colors.Bisque, Colors.Black, Colors.BlanchedAlmond, Colors.Blue,
+				Colors.BlueViolet, Colors.Brown, Colors.BurlyWood, Colors.CadetBlue, Colors.Chartreuse,
+				Colors.Chocolate, Colors.Coral, Colors.CornflowerBlue, Colors.Cornsilk, Colors.Crimson,
+				Colors.Cyan, Colors.DarkBlue, Colors.DarkCyan, Colors.DarkGoldenrod, Colors.DarkGray,
+				Colors.DarkGreen, Colors.DarkGrey, Colors.DarkKhaki, Colors.DarkMagenta, Colors.DarkOliveGreen,
+				Colors.DarkOrange, Colors.DarkOrchid, Colors.DarkRed, Colors.DarkSalmon, Colors.DarkSeaGreen,
+				Colors.DarkSlateBlue, Colors.DarkSlateGray, Colors.DarkSlateGrey, Colors.DarkTurquoise, Colors.DarkViolet,
+				Colors.DeepPink, Colors.DeepSkyBlue, Colors.DimGray, Colors.DimGrey, Colors.DodgerBlue,
+				Colors.Firebrick, Colors.FloralWhite, Colors.ForestGreen, Colors.Fuchsia, Colors.Gainsboro,
+				Colors.GhostWhite, Colors.Gold, Colors.Goldenrod, Colors.Gray, Colors.Green,
+				Colors.GreenYellow, Colors.Grey, Colors.Honeydew, Colors.HotPink, Colors.IndianRed,
+				Colors.Indigo, Colors.Ivory, Colors.Khaki, Colors.Lavender, Colors.LavenderBlush,
+				Colors.LawnGreen, Colors.LemonChiffon, Colors.LightBlue, Colors.LightCoral, Colors.LightCyan,
+				Colors.LightGoldenrodYellow, Colors.LightGray, Colors.LightGreen, Colors.LightGrey, Colors.LightPink,
+				Colors.LightSalmon, Colors.LightSeaGreen, Colors.LightSkyBlue, Colors.LightSlateGray, Colors.LightSlateGrey,
+				Colors.LightSteelBlue, Colors.LightYellow, Colors.Lime, Colors.LimeGreen, Colors.Linen,
+				Colors.Magenta, Colors.Maroon, Colors.MediumAquamarine, Colors.MediumBlue, Colors.MediumOrchid,
+				Colors.MediumPurple, Colors.MediumSeaGreen, Colors.MediumSlateBlue, Colors.MediumSpringGreen, Colors.MediumTurquoise,
+				Colors.MediumVioletRed, Colors.MidnightBlue, Colors.MintCream, Colors.MistyRose, Colors.Moccasin,
+				Colors.NavajoWhite, Colors.Navy, Colors.OldLace, Colors.Olive, Colors.OliveDrab,
+				Colors.Orange, Colors.OrangeRed, Colors.Orchid, Colors.PaleGoldenrod, Colors.PaleGreen,
+				Colors.PaleTurquoise, Colors.PaleVioletRed, Colors.PapayaWhip, Colors.PeachPuff, Colors.Peru,
+				Colors.Pink, Colors.Plum, Colors.PowderBlue, Colors.Purple, Colors.Red,
+				Colors.RosyBrown, Colors.RoyalBlue, Colors.SaddleBrown, Colors.Salmon, Colors.SandyBrown,
+				Colors.SeaGreen, Colors.SeaShell, Colors.Sienna, Colors.Silver, Colors.SkyBlue,
+				Colors.SlateBlue, Colors.SlateGray, Colors.SlateGrey, Colors.Snow, Colors.SpringGreen,
+				Colors.SteelBlue, Colors.Tan, Colors.Teal, Colors.Thistle, Colors.Tomato,
+				Colors.Transparent, Colors.Turquoise, Colors.Violet, Colors.Wheat, Colors.White,
+				Colors.WhiteSmoke, Colors.Yellow, Colors.YellowGreen
+			];
 		}
 
 		public static implicit operator Color(Vector4 color) => new Color(color);
