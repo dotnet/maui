@@ -690,13 +690,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("outer", label.Text);
 		}
 
-		[Fact]
-		public void AncestorBindingContextBindingInTreeBuiltBottomUp()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorBindingContextBindingInTreeBuiltBottomUp(bool typed)
 		{
-			var label = new Label();
-			label.SetBinding(Label.TextProperty, new Binding(nameof(PersonViewModel.Name), source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PersonViewModel))));
+			var unrelatedContext = new object();
+			var label = new Label { BindingContext = unrelatedContext };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PersonViewModel));
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (PersonViewModel person) => person.Name, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(PersonViewModel.Name), source: source));
 
-			var grid = new Grid { new Grid { label } };
+			// Block context propagation so only the stack's own notification can reapply the binding.
+			var grid = new Grid { BindingContext = unrelatedContext, Children = { new Grid { label } } };
 			var stack = new StackLayout { grid };
 			Assert.Null(label.Text);
 
