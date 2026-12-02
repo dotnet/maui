@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -1070,7 +1071,8 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation)
-			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation);
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation)
+			?? ResolveParenthesizedAsyncMemberType(analysis, dataTypeSymbol, context: null, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
 		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
@@ -1144,7 +1146,8 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context)
-			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation);
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation)
+			?? ResolveParenthesizedAsyncMemberType(analysis, dataTypeSymbol, context, context.Compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
 		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
@@ -1361,6 +1364,29 @@ static class SetPropertyHelpers
 		}
 
 		return currentType;
+	}
+
+	static ITypeSymbol? ResolveParenthesizedAsyncMemberType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		var expression = analysis.TransformedExpression;
+		if (!expression.TrimStart().StartsWith("(", StringComparison.Ordinal))
+			return null;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		if (syntax.ContainsDiagnostics || syntax is not ParenthesizedExpressionSyntax)
+			return null;
+
+		while (syntax is ParenthesizedExpressionSyntax parenthesized)
+			syntax = parenthesized.Expression;
+
+		const string sourcePrefix = "__source.";
+		var chain = syntax.ToString();
+		if (!chain.StartsWith(sourcePrefix, StringComparison.Ordinal))
+			return null;
+
+		// The semantic probe cannot see observable properties emitted by sibling generators.
+		var type = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
+		return CSharpExpressionHelpers.GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
 	}
 
 	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts)

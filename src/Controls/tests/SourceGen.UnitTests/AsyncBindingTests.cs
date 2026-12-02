@@ -204,6 +204,58 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void ParenthesizedSiblingGeneratedPropertyUnwrapsDuringInitializationAndHotReload()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage" x:DataType="test:VM">
+				<Label Text="{= ((NameTask))}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			namespace CommunityToolkit.Mvvm.ComponentModel
+			{
+				[System.AttributeUsage(System.AttributeTargets.Field)]
+				public sealed class ObservablePropertyAttribute : System.Attribute { }
+			}
+			namespace Test
+			{
+				public partial class VM
+				{
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private Task<string> _nameTask = Task.FromResult("ready");
+				}
+				public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
+			}
+			""";
+		const string siblingOutput = """
+
+			namespace Test
+			{
+				public partial class VM
+				{
+					public Task<string> NameTask => _nameTask;
+				}
+			}
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(ParenthesizedSiblingGeneratedPropertyUnwrapsDuringInitializationAndHotReload),
+			"Test.TestPage", code);
+		var generation = harness.GenerateAllowingDiagnostics(xaml, xaml.Replace("((NameTask))", "(NameTask)", StringComparison.Ordinal));
+
+		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[0].InitializeComponentSource!, StringComparison.Ordinal);
+		Assert.Contains("asyncGetter:", generation[0].InitializeComponentSource!, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		Assert.Contains("asyncGetter:", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		// Sibling output is present in the final compilation, not in XamlGenerator's input.
+		harness.Compile(generation[0] with { PageSource = code + siblingOutput });
+		harness.Compile(generation[1] with { PageSource = code + siblingOutput });
+	}
+
+	[Fact]
 	public void TaskUsedInsideASynchronousExpressionIsNotUnwrapped()
 	{
 		const string xaml = """
