@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 			shell.HandlerChanged += (_, __) => ApplyChanges();
 
 			ApplyChanges();
-			_toolbarTracker.CollectionChanged += (_, __) => ToolbarItems = _toolbarTracker.ToolbarItems;
+			_toolbarTracker.CollectionChanged += (_, __) => UpdateToolbarItems();
 #if WINDOWS
 			_menuBarTracker.CollectionChanged += (_, __) => ApplyChanges();
 #endif
@@ -102,7 +102,7 @@ namespace Microsoft.Maui.Controls
 			BackButtonVisible = backButtonVisible && stack.Count > 1;
 			BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
 			BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
-			ToolbarItems = _toolbarTracker.ToolbarItems;
+			UpdateToolbarItems();
 
 			// Notified after BackButtonVisible (which takes precedence in the navigation slot) so that
 			// platform backends observe a fully consistent toolbar state.
@@ -136,6 +136,22 @@ namespace Microsoft.Maui.Controls
 
 			if (currentPage != null)
 				DynamicOverflowEnabled = PlatformConfiguration.WindowsSpecific.Page.GetToolbarDynamicOverflowEnabled(currentPage);
+		}
+
+		void UpdateToolbarItems()
+		{
+			var items = _toolbarTracker.ToolbarItems;
+			if (ToolbarItems is IList<ToolbarItem> currentItems && currentItems.Count == items.Count)
+			{
+				int index = 0;
+				while (index < items.Count && ReferenceEquals(currentItems[index], items[index]))
+					index++;
+
+				if (index == items.Count)
+					return;
+			}
+
+			ToolbarItems = items;
 		}
 
 		void UpdateBackbuttonBehavior()
