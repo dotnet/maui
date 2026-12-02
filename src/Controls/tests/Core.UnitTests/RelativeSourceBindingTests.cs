@@ -747,27 +747,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), mode, source: RelativeBindingSource.TemplatedParent));
 		}
 
-		[Fact]
-		public void TemplatedParentBindingsInNestedTemplatesResolveToTheirTemplatedViews()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TemplatedParentBindingsInNestedTemplatesResolveToTheirTemplatedViews(bool typed)
 		{
 			Label inOuterTemplate = null, presentedByInner = null, inInnerTemplate = null;
 			var innerTemplate = new ControlTemplate(() =>
 			{
 				inInnerTemplate = new Label();
-				inInnerTemplate.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
+				BindTemplatedParentStyleId(inInnerTemplate, typed);
 				return new VerticalStackLayout { inInnerTemplate, new ContentPresenter() };
 			});
 			var outerTemplate = new ControlTemplate(() =>
 			{
 				inOuterTemplate = new Label();
-				inOuterTemplate.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
+				BindTemplatedParentStyleId(inOuterTemplate, typed);
 				presentedByInner = new Label();
-				presentedByInner.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), source: RelativeBindingSource.TemplatedParent));
-				var inner = new ContentView { StyleId = "inner", ControlTemplate = innerTemplate, Content = new Grid { presentedByInner } };
+				var inner = new ContentView { StyleId = "inner", ControlTemplate = innerTemplate, Content = presentedByInner };
 				return new Grid { new VerticalStackLayout { inOuterTemplate, inner } };
 			});
 
 			var outer = new ContentView { StyleId = "outer", ControlTemplate = outerTemplate };
+
+			// Bind after attachment so the synchronous walk sees and skips the inner presenter owner.
+			Assert.IsType<ContentPresenter>(presentedByInner.RealParent);
+			BindTemplatedParentStyleId(presentedByInner, typed);
 
 			Assert.Equal("outer", inOuterTemplate.Text);
 			Assert.Equal("outer", presentedByInner.Text);
