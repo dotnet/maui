@@ -1323,19 +1323,34 @@ static class SetPropertyHelpers
 
 		// Other generators have not run yet. Model recognized ObservableProperty reads with typed
 		// parameters in the probe only, keeping nonconstant semantics for overload resolution.
-		var generatedReads = new Dictionary<MemberAccessExpressionSyntax, IdentifierNameSyntax>();
+		var generatedReads = new Dictionary<ExpressionSyntax, IdentifierNameSyntax>();
 		var names = new HashSet<string>(probeMethod.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
 			.Select(token => token.ValueText), StringComparer.Ordinal);
 		while (true)
 		{
 			var parameters = probeMethod.ParameterList.Parameters;
-			foreach (var access in probeMethod.Body!.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+			foreach (var expression in probeMethod.Body!.DescendantNodes().OfType<ExpressionSyntax>())
 			{
+				var (access, receiverExpression, member) = expression switch
+				{
+					MemberAccessExpressionSyntax direct => ((ExpressionSyntax?)direct, direct.Expression, direct.Name),
+					ConditionalAccessExpressionSyntax { WhenNotNull: MemberBindingExpressionSyntax binding } conditional
+						=> (binding, conditional.Expression, binding.Name),
+					_ => (null, null, null)
+				};
+				if (access is null)
+					continue;
+
 				if (model.GetSymbolInfo(access) is not { Symbol: null, CandidateReason: CandidateReason.None }
-					|| model.GetTypeInfo(access.Expression).Type is not { TypeKind: not TypeKind.Error } receiver
-					|| !receiver.TryGetObservablePropertyType(access.Name.Identifier.ValueText, probeCompilation, out var propertyType)
+					|| model.GetTypeInfo(receiverExpression!).Type is not { TypeKind: not TypeKind.Error } receiver
+					|| !receiver.TryGetObservablePropertyType(member!.Identifier.ValueText, probeCompilation, out var propertyType)
 					|| propertyType is not { TypeKind: not TypeKind.Error })
 					continue;
+
+				// Replace the conditional read as a whole; preserve the result's nullable lifting.
+				if (expression is ConditionalAccessExpressionSyntax && propertyType.IsValueType
+					&& propertyType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+					propertyType = probeCompilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(propertyType);
 
 				var name = "__mauiBindBackProperty";
 				while (!names.Add(name))
@@ -1343,7 +1358,7 @@ static class SetPropertyHelpers
 
 				parameters = parameters.Add(SyntaxFactory.Parameter(SyntaxFactory.Identifier(name))
 					.WithType(SyntaxFactory.ParseTypeName(propertyType.ToFQDisplayString())));
-				generatedReads.Add(access, SyntaxFactory.IdentifierName(name));
+				generatedReads.Add(expression, SyntaxFactory.IdentifierName(name));
 			}
 
 			if (generatedReads.Count == 0)

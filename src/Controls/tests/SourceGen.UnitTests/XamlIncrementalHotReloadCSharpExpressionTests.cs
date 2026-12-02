@@ -61,6 +61,7 @@ public class TestViewModel : INotifyPropertyChanged
 	public void SetCount(string value) { }
 	public void SetCount(int value) { }
 	public void SetCount(Counter value) { }
+	public void SetNullableCount(int? value) { }
 	public void SetFormatted(FormattableString value) { }
 	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -250,6 +251,10 @@ public partial class TestPage : ContentPage
 	[InlineData(true, "-Count : 0", "SetCount", true)]
 	[InlineData(false, "-Child.Count : 0", "SetCount", true)]
 	[InlineData(true, "-Child.Count : 0", "SetCount", true)]
+	[InlineData(false, "(Child?.Count ?? 0) : 0", "SetCount", true)]
+	[InlineData(true, "(Child?.Count ?? 0) : 0", "SetCount", true)]
+	[InlineData(false, "Child?.Count : 0", "SetNullableCount", true)]
+	[InlineData(true, "Child?.Count : 0", "SetNullableCount", true)]
 	[InlineData(false, "-Count : 'Unknown'", "SetObject", false)]
 	[InlineData(true, "-Count : 'Unknown'", "SetObject", false)]
 	public void CSharpExpression_BindBackConditional_UsesSiblingGeneratedPropertyType(bool hotReload, string arms, string setter, bool inferGetterType)
@@ -266,8 +271,9 @@ public partial class TestPage : ContentPage
 		var cancellationToken = TestContext.Current.CancellationToken;
 		var compilation = CreateMauiCompilation()
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ViewModelCode
+				.Replace("[XamlProcessing(XamlInflator.SourceGen)]", "", StringComparison.Ordinal)
 				.Replace("public class TestViewModel", "public partial class TestViewModel", StringComparison.Ordinal)
-				.Replace("public int Count { get; set; } = 42;", "[ObservableProperty] int _count = 42; [ObservableProperty] ChildViewModel _child = new();", StringComparison.Ordinal)),
+				.Replace("public int Count { get; set; } = 42;", "[ObservableProperty] int _count = 42; [ObservableProperty] ChildViewModel _child = new();", StringComparison.Ordinal), cancellationToken: cancellationToken),
 				CSharpSyntaxTree.ParseText("""
 					namespace TestApp;
 
@@ -286,7 +292,7 @@ public partial class TestPage : ContentPage
 		var before = new AdditionalXamlFile(path, hotReload ? xaml : changedXaml, RelativePath: "Test.xaml",
 			ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml", EnableIncrementalHotReload: hotReload);
 		var after = before with { Text = ToAdditionalText(path, changedXaml) };
-		GeneratorDriver driver = CSharpGeneratorDriver.Create([new XamlGenerator().AsSourceGenerator(), new CountPropertyGenerator()])
+		GeneratorDriver driver = CSharpGeneratorDriver.Create([new XamlGenerator().AsSourceGenerator(), new CountPropertyGenerator().AsSourceGenerator()])
 			.AddAdditionalTexts([before.Text])
 			.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(before));
 		if (hotReload)
@@ -303,18 +309,17 @@ public partial class TestPage : ContentPage
 				&& !source.HintName.EndsWith(".handler.xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
 		Assert.NotNull(output);
 		if (inferGetterType)
-			Assert.Contains("__CreateBinding(", output, StringComparison.Ordinal);
+			Assert.True(output.Contains("__CreateBinding(", StringComparison.Ordinal), output);
 		else
 			Assert.Contains("TypedBinding<global::TestApp.TestViewModel, object>", output, StringComparison.Ordinal);
 		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output, StringComparison.Ordinal);
 		Assert.DoesNotContain(diagnostics.Concat(outputCompilation.GetDiagnostics(cancellationToken)), d => d.Severity == DiagnosticSeverity.Error);
 	}
 
-	sealed class CountPropertyGenerator : ISourceGenerator
+	sealed class CountPropertyGenerator : IIncrementalGenerator
 	{
-		public void Initialize(GeneratorInitializationContext context) { }
-
-		public void Execute(GeneratorExecutionContext context) => context.AddSource("Count.g.cs", """
+		public void Initialize(IncrementalGeneratorInitializationContext context) =>
+			context.RegisterSourceOutput(context.CompilationProvider, static (output, _) => output.AddSource("Count.g.cs", """
 			namespace TestApp;
 			public partial class TestViewModel
 			{
@@ -322,7 +327,7 @@ public partial class TestPage : ContentPage
 				public ChildViewModel Child => _child;
 			}
 			public partial class ChildViewModel { public int Count => _count; }
-			""");
+			"""));
 	}
 
 	[Fact]

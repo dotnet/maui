@@ -525,6 +525,8 @@ internal static class ExpressionAnalyzer
 				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
+				if (identifier.Parent is MemberBindingExpressionSyntax)
+					continue;
 
 				// Skip if it's part of a global:: alias-qualified name
 				if (identifier.Parent is AliasQualifiedNameSyntax)
