@@ -98,10 +98,16 @@ $violations = [System.Collections.Generic.List[string]]::new()
 foreach ($package in $packages) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
     try {
-        foreach ($entry in $zip.Entries) {
+        # A damaged package makes this getter throw, and PowerShell turns that exception into $null.
+        $entries = $zip.Entries
+        if ($null -eq $entries) {
+            throw "Can't read the entries of '$($package.Name)'."
+        }
+
+        foreach ($entry in $entries) {
             $file = $entry.FullName
-            # Skip other files, reference assemblies and satellite resource assemblies (they have no code).
-            if ($file -notmatch '\.(dll|exe)$' -or $file -match '\.resources\.dll$' -or $file.StartsWith('ref/', 'OrdinalIgnoreCase')) {
+            # Only implementation assemblies matter: skip other files and reference assemblies.
+            if ($file -notmatch '\.(dll|exe)$' -or $file.StartsWith('ref/', 'OrdinalIgnoreCase')) {
                 continue
             }
 
