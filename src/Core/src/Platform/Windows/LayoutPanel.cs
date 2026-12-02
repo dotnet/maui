@@ -87,21 +87,46 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
+			var padding = stack.Padding;
+			double left = Math.Min(0, padding.Left);
+			double top = Math.Min(0, padding.Top);
+			double right = finalSize.Width - Math.Min(0, padding.Right);
+			double bottom = finalSize.Height - Math.Min(0, padding.Bottom);
+			bool constrainStackAxis = horizontal ? constrainWidth : constrainHeight;
+			double slotStart = horizontal ? padding.Left : padding.Top;
+			double spacing = stack.Spacing;
+
 			for (int i = 0; i < stack.Count; i++)
 			{
 				var child = stack[i];
-				if (child.Visibility != Maui.Visibility.Visible)
+				if (child.Visibility == Maui.Visibility.Collapsed)
 				{
 					continue;
 				}
 
-				var frame = child.Frame;
-				var margin = child.Margin;
-				// Don't count overhang that is fully accounted for by a negative margin on that edge.
-				if ((constrainWidth && (frame.Left < Math.Min(0, margin.Left) || frame.Right + Math.Min(0, margin.Right) > finalSize.Width)) ||
-					(constrainHeight && (frame.Top < Math.Min(0, margin.Top) || frame.Bottom + Math.Min(0, margin.Bottom) > finalSize.Height)))
+				if (child.Visibility == Maui.Visibility.Visible)
 				{
-					return true;
+					var frame = child.Frame;
+					var margin = child.Margin;
+					// Limit the allowance to the overhang still present at this child's slot.
+					double leftLimit = horizontal ? Math.Max(left, Math.Min(0, slotStart)) : left;
+					double topLimit = horizontal ? top : Math.Max(top, Math.Min(0, slotStart));
+					if ((constrainWidth && (frame.Left < leftLimit + Math.Min(0, margin.Left) || frame.Right + Math.Min(0, margin.Right) > right)) ||
+						(constrainHeight && (frame.Top < topLimit + Math.Min(0, margin.Top) || frame.Bottom + Math.Min(0, margin.Bottom) > bottom)))
+					{
+						return true;
+					}
+				}
+
+				// DesiredSize includes margins; a negative slot moves subsequent children back.
+				if (constrainStackAxis)
+				{
+					double extent = horizontal ? child.DesiredSize.Width : child.DesiredSize.Height;
+					if (horizontal)
+						left += Math.Min(0, extent);
+					else
+						top += Math.Min(0, extent);
+					slotStart += extent + spacing;
 				}
 			}
 
@@ -111,11 +136,6 @@ namespace Microsoft.Maui.Platform
 		static bool StackContentFitsWithOverlap(IStackLayout stack, bool horizontal, double available)
 		{
 			var padding = stack.Padding;
-			// Negative padding can cause overhang independently of sibling overlap.
-			if (horizontal ? padding.Left < 0 || padding.Right < 0 : padding.Top < 0 || padding.Bottom < 0)
-			{
-				return false;
-			}
 
 			// Compare the wanted size along the stacking axis before the request clamps it.
 			double extent = 0;

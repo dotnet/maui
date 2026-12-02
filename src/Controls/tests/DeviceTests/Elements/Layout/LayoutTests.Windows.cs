@@ -191,7 +191,7 @@ namespace Microsoft.Maui.DeviceTests
 				stack.Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0);
 				Arrange();
 				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
-				Assert.NotNull(panel.Clip);
+				Assert.Null(panel.Clip);
 
 				stack.Padding = new Thickness(0);
 				stack.IsClippedToBounds = true;
@@ -302,6 +302,75 @@ namespace Microsoft.Maui.DeviceTests
 				panel.Arrange(slot);
 
 				Assert.Equal(30d, vertical ? child.Frame.Bottom : child.Frame.Right);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackDoesNotClipNegativePaddingOrInheritedMargin(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var first = new Grid
+			{
+				HeightRequest = 20,
+				WidthRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var second = new Grid
+			{
+				HeightRequest = 40,
+				WidthRequest = 40,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80,
+				Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0),
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				stack.Padding = new Thickness(0);
+				first.Margin = vertical ? new Thickness(0, 0, 0, -40) : new Thickness(0, 0, -40, 0);
+				Arrange();
+				Assert.Equal(-20d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					second.HeightRequest = 120;
+				else
+					second.WidthRequest = 120;
+				Arrange();
+				Assert.Equal(100d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.NotNull(panel.Clip);
+
+				first.Margin = new Thickness(0);
+				stack.Spacing = -60;
+				stack.Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0);
+				Arrange();
+				Assert.Equal(-40d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.NotNull(panel.Clip);
 			});
 		}
