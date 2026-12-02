@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -27,8 +28,7 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// The conversions that depend on where a parameter came from use <c>QueryPropertyConversion</c>.
 /// </para>
 /// <para>
-/// Classes that can't be handled (for example classes that aren't partial) fail at runtime if their
-/// <c>[QueryProperty]</c> attributes are applied. When the trim analyzer is enabled, MAUI1200 reports them.
+/// Classes that can't be handled (for example classes that aren't partial) are reported as MAUI1200 errors.
 /// </para>
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
@@ -38,6 +38,14 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 	const string InterfaceMetadataName = "Microsoft.Maui.Controls.IQueryAttributable";
 	const string InterfaceName = "global::Microsoft.Maui.Controls.IQueryAttributable";
 	const string ConversionName = "global::Microsoft.Maui.Controls.QueryPropertyConversion";
+
+	/// <summary>
+	/// Marks MAUI1200 diagnostics that adding the <c>partial</c> modifier to the type and its containing types resolves.
+	/// </summary>
+	internal const string MissingPartialProperty = "MissingPartial";
+
+	static readonly ImmutableDictionary<string, string?> MissingPartialProperties =
+		ImmutableDictionary<string, string?>.Empty.Add(MissingPartialProperty, "true");
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -49,20 +57,20 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 			.Select(static (model, _) => model!)
 			.Collect();
 
-		var reportDiagnostics = context.AnalyzerConfigOptionsProvider
-			.Select(static (options, _) => options.GlobalOptions.IsTrue("build_property.EnableTrimAnalyzer"));
-
-		context.RegisterSourceOutput(types.Combine(reportDiagnostics), static (spc, input) =>
+		context.RegisterSourceOutput(types, static (spc, models) =>
 		{
-			var (models, reportDiagnostics) = input;
-
 			// Partial classes are seen once per declaration.
 			foreach (var model in models.GroupBy(static m => m.TypeName).Select(static g => g.First()))
 			{
 				if (model.Source is not null)
 					spc.AddSource(model.HintName, SourceText.From(model.Source, Encoding.UTF8));
-				else if (reportDiagnostics && model.UnsupportedReason is not null)
-					spc.ReportDiagnostic(Diagnostic.Create(Descriptors.QueryPropertyRequiresReflection, model.Location?.ToLocation(), model.DisplayName, model.UnsupportedReason));
+				else if (model.UnsupportedReason is not null)
+					spc.ReportDiagnostic(Diagnostic.Create(
+						Descriptors.QueryPropertyRequiresReflection,
+						model.Location?.ToLocation(),
+						model.IsMissingPartial ? MissingPartialProperties : null,
+						model.DisplayName,
+						model.UnsupportedReason));
 			}
 		});
 	}
@@ -118,8 +126,8 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 		var location = LocationModel.From(declaration.Identifier.GetLocation());
 		var hintName = GetHintName(typeName);
 
-		var source = TryGenerateSource(compilation, type, attributes, attributeType, customQueryPropertiesHandler, out var unsupportedReason);
-		return new TypeModel(typeName, type.ToString(), hintName, source, unsupportedReason, location);
+		var source = TryGenerateSource(compilation, type, attributes, attributeType, customQueryPropertiesHandler, out var unsupportedReason, out var isMissingPartial);
+		return new TypeModel(typeName, type.ToString(), hintName, source, unsupportedReason, isMissingPartial, location);
 	}
 
 	internal static bool IsGeneratedQueryPropertyImplementation(ISymbol? implementation) =>
@@ -128,9 +136,11 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 			&& attribute.ConstructorArguments.Length > 0
 			&& attribute.ConstructorArguments[0].Value is "Microsoft.Maui.Controls.SourceGen");
 
-	static string? TryGenerateSource(Compilation compilation, INamedTypeSymbol type, List<AttributeData> attributes, INamedTypeSymbol attributeType, IMethodSymbol? customQueryPropertiesHandler, out string? unsupportedReason)
+	static string? TryGenerateSource(Compilation compilation, INamedTypeSymbol type, List<AttributeData> attributes, INamedTypeSymbol attributeType, IMethodSymbol? customQueryPropertiesHandler, out string? unsupportedReason, out bool isMissingPartial)
 	{
 		unsupportedReason = null;
+		isMissingPartial = false;
+		string? missingPartialReason = null;
 
 		for (var current = type; current is not null; current = current.ContainingType)
 		{
@@ -140,14 +150,33 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 				return null;
 			}
 
-			if (!IsPartial(current))
+			if (missingPartialReason is null && !IsPartial(current))
 			{
-				unsupportedReason = SymbolEqualityComparer.Default.Equals(current, type)
+				missingPartialReason = SymbolEqualityComparer.Default.Equals(current, type)
 					? "the type is not partial"
 					: $"the containing type '{current.ToString()}' is not partial";
-				return null;
 			}
 		}
+
+		// Report other blockers first so that the missing-partial diagnostic is only marked
+		// fixable when adding the modifier is enough to make the type supported.
+		var body = TryGenerateBody(compilation, type, attributes, attributeType, out unsupportedReason);
+		if (body is null)
+			return null;
+
+		if (missingPartialReason is not null)
+		{
+			unsupportedReason = missingPartialReason;
+			isMissingPartial = true;
+			return null;
+		}
+
+		return GenerateSource(type, body, customQueryPropertiesHandler);
+	}
+
+	static string? TryGenerateBody(Compilation compilation, INamedTypeSymbol type, List<AttributeData> attributes, INamedTypeSymbol attributeType, out string? unsupportedReason)
+	{
+		unsupportedReason = null;
 
 		if (IsObsoleteError(type))
 		{
@@ -198,7 +227,7 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 			AppendPropertyAssignment(body, type, property, propertyType, name, queryId);
 		}
 
-		return GenerateSource(type, body.ToString(), customQueryPropertiesHandler);
+		return body.ToString();
 	}
 
 	static void AppendPropertyAssignment(StringBuilder builder, INamedTypeSymbol type, IPropertySymbol? property, ITypeSymbol propertyTypeSymbol, string propertyName, string queryId)
@@ -283,7 +312,6 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 		}
 		else
 		{
-			builder.AppendLine($"{indent}	{ConversionName}.ValidateGeneratedQueryProperties(this, typeof({GetTypeName(type)}));");
 			builder.AppendLine($"{indent}	object value;");
 			foreach (var line in body.Split('\n'))
 			{
@@ -417,13 +445,13 @@ public sealed class QueryPropertyGenerator : IIncrementalGenerator
 			&& a.ConstructorArguments.Length == 2
 			&& a.ConstructorArguments[1].Value is true);
 
-	sealed record TypeModel(string TypeName, string DisplayName, string HintName, string? Source, string? UnsupportedReason, LocationModel? Location);
+	sealed record TypeModel(string TypeName, string DisplayName, string HintName, string? Source, string? UnsupportedReason, bool IsMissingPartial, LocationModel? Location);
 
-	sealed record LocationModel(string FilePath, TextSpan TextSpan, LinePositionSpan LineSpan)
+	sealed record LocationModel(SyntaxTree SourceTree, TextSpan TextSpan)
 	{
 		public static LocationModel? From(Location location) =>
-			location.SourceTree is null ? null : new LocationModel(location.SourceTree.FilePath, location.SourceSpan, location.GetLineSpan().Span);
+			location.SourceTree is { } tree ? new LocationModel(tree, location.SourceSpan) : null;
 
-		public Location ToLocation() => Location.Create(FilePath, TextSpan, LineSpan);
+		public Location ToLocation() => Location.Create(SourceTree, TextSpan);
 	}
 }

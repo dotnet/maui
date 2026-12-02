@@ -7,7 +7,6 @@
 //  - Stephane Delcroix (.NET port)
 //
 using System;
-using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -242,6 +241,45 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
+		sealed class OrderedKeysBuffer
+		{
+			long[] _keys = Array.Empty<long>();
+			int _count;
+
+			public int Count => _count;
+
+			public int GetItemIndex(int index)
+			{
+#if NET8_0_OR_GREATER
+				ArgumentOutOfRangeException.ThrowIfNegative(index);
+				ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count);
+#else
+				if ((uint)index >= (uint)_count)
+					throw new ArgumentOutOfRangeException(nameof(index));
+#endif
+
+				// The low 32 bits of each sort key store the original child index.
+				return (int)(uint)_keys[index];
+			}
+
+			public void SetKeys(Item item)
+			{
+				_count = item.Count;
+				if (_keys.Length < _count)
+					Array.Resize(ref _keys, _count);
+
+				for (int i = 0; i < _count; i++)
+					// Pack Order in the high 32 bits and the original index in the low 32 bits,
+					// so sorting also preserves insertion order for equal Order values.
+					_keys[i] = ((long)item[i].Order << 32) | (uint)i;
+
+				Array.Sort(_keys, 0, _count);
+			}
+		}
+
+		// Reused across layout passes to avoid allocating when children must be reordered.
+		OrderedKeysBuffer? orderedKeysBuffer;
+
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
 		/// <value>The content of the align.</value>
@@ -282,6 +320,9 @@ namespace Microsoft.Maui.Layouts.Flex
 		public float Height { get; set; } = float.NaN;
 
 		public bool IsVisible { get; set; } = true;
+
+		/// <summary>Gets or sets whether the owner must re-read this item's flex properties (order, grow, shrink, basis and align-self) before the next layout.</summary>
+		internal bool NeedsFlexPropertiesUpdate { get; set; }
 
 		/// <summary>This property defines how the layout engine will distribute space between and around child items along the main-axis.</summary>
 		/// <value>Any value part of the<see cref="T:Microsoft.Maui.Controls.Flex.Align" /> enumeration, with the exception of Stretch and Auto.</value>
@@ -660,7 +701,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				}
 			}
 
-			layout.cleanup();
+			layout.cleanup(item);
 		}
 
 		float MarginThickness(bool vertical) =>
@@ -952,7 +993,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public uint frame_pos2_i;           // cross axis position
 			public uint frame_size_i;           // main axis size
 			public uint frame_size2_i;          // cross axis size
-			int[]? ordered_indices;
+			OrderedKeysBuffer? ordered_keys;
 
 			// Set for each line layout.
 			public float line_dim;              // the cross axis size
@@ -1024,10 +1065,10 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 				}
 
-				ordered_indices = null;
+				ordered_keys = null;
 				if (item.ShouldOrderChildren && item.Count > 0)
 				{
-					ordered_indices = GetOrderedIndices(item);
+					ordered_keys = GetOrderedKeys(item);
 				}
 
 				flex_dim = 0;
@@ -1055,44 +1096,41 @@ namespace Microsoft.Maui.Layouts.Flex
 				lines_sizes = 0;
 			}
 
-			// Sorts the original indices by each child's Order using a stable sort, preserving
-			// insertion order for children with equal Order values. Each key packs the Order into
-			// the high 32 bits and the original index into the low 32 bits, so a plain sort is stable.
-			static int[] GetOrderedIndices(Item item)
+			// Returns null when the children are already in order. Otherwise each key packs
+			// (Order, original index), so sorting the unique keys is equivalent to a stable sort
+			// by Order that preserves insertion order for equal values.
+			static OrderedKeysBuffer? GetOrderedKeys(Item item)
 			{
 				int count = item.Count;
-				long[]? rented = null;
-				Span<long> keys = count <= 128
-					? stackalloc long[count]
-					: (rented = ArrayPool<long>.Shared.Rent(count)).AsSpan(0, count);
-
-				for (int i = 0; i < count; i++)
+				bool sorted = true;
+				for (int i = 1; i < count; i++)
 				{
-					keys[i] = ((long)item[i].Order << 32) | (uint)i;
+					if (item[i - 1].Order > item[i].Order)
+					{
+						sorted = false;
+						break;
+					}
 				}
 
-				keys.Sort();
+				if (sorted)
+					return null;
 
-				var indices = new int[count];
-				for (int i = 0; i < count; i++)
-				{
-					indices[i] = (int)(uint)keys[i];
-				}
-
-				if (rented is not null)
-				{
-					ArrayPool<long>.Shared.Return(rented);
-				}
-
-				return indices;
+				// Lease the buffer for this pass so a reentrant layout of the same item cannot overwrite it.
+				var keys = item.orderedKeysBuffer;
+				item.orderedKeysBuffer = null;
+				keys ??= new OrderedKeysBuffer();
+				keys.SetKeys(item);
+				return keys;
 			}
 
 			public Item child_at(Item item, int i) =>
-				item[ordered_indices?[i] ?? i];
+				item[ordered_keys is null ? i : ordered_keys.GetItemIndex(i)];
 
-			public void cleanup()
+			public void cleanup(Item item)
 			{
-				ordered_indices = null;
+				if (ordered_keys is not null)
+					item.orderedKeysBuffer = ordered_keys;
+				ordered_keys = null;
 				lines = null;
 				lines_count = 0;
 			}

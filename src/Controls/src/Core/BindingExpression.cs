@@ -72,15 +72,12 @@ namespace Microsoft.Maui.Controls
 				// Skip the type-mismatch check when an explicit concrete Source is provided (e.g. Source={x:Reference}).
 				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
 				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
-				bool skipTypeMismatchCheck = (source is not null && source is not RelativeBindingSource)
-					|| !RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
-				if (!skipTypeMismatchCheck)
+				bool skipTypeMismatchCheck = source is not null && source is not RelativeBindingSource;
+				if (!skipTypeMismatchCheck && sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
 				{
-					if (sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
-					{
+					if (RuntimeFeature.EnableMauiDiagnostics)
 						BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
-						sourceObject = null;
-					}
+					sourceObject = null;
 				}
 			}
 
@@ -157,7 +154,8 @@ namespace Microsoft.Maui.Controls
 					&& ((needsGetter && part.LastGetter == null)
 						|| (needsSetter && part.NextPart == null && part.LastSetter == null)))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
 					break;
 				}
 
@@ -183,7 +181,8 @@ namespace Microsoft.Maui.Controls
 
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
 
@@ -199,7 +198,8 @@ namespace Microsoft.Maui.Controls
 
 				if (!BindingExpressionHelper.TryConvert(ref value, property, part.SetterType, false))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
 					return;
 				}
 
@@ -377,7 +377,8 @@ namespace Microsoft.Maui.Controls
 				{
 					if (!int.TryParse(part.Content, out var index))
 					{
-						BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
 					}
 					else
 						part.Arguments = new object[] { index };
