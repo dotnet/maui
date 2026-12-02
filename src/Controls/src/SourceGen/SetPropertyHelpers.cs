@@ -1274,9 +1274,8 @@ static class SetPropertyHelpers
 				|| syntax.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "__source");
 		}
 
-		if (syntax is ConditionalExpressionSyntax conditional && HasConditionalOperatorArm(conditional)
-			&& CheckConditionalNaturalType(conditional, analysis.Captures, dataType, rootType, compilation) is { } hasNaturalType)
-			return hasNaturalType;
+		if (syntax is ConditionalExpressionSyntax conditional)
+			return HasConditionalNaturalType(conditional, analysis.Captures, dataType, rootType, compilation);
 
 		return syntax is InvocationExpressionSyntax
 			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
@@ -1285,26 +1284,15 @@ static class SetPropertyHelpers
 			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
 	}
 
-	static bool HasConditionalOperatorArm(ConditionalExpressionSyntax syntax)
-		=> IsOperatorArm(syntax.WhenTrue) || IsOperatorArm(syntax.WhenFalse);
-
-	static bool IsOperatorArm(ExpressionSyntax syntax)
-		=> UnwrapBindBackGetter(syntax) switch
-		{
-			PrefixUnaryExpressionSyntax or BinaryExpressionSyntax => true,
-			ConditionalExpressionSyntax conditional => HasConditionalOperatorArm(conditional),
-			_ => false,
-		};
-
-	static bool? CheckConditionalNaturalType(ConditionalExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation)
+	static bool HasConditionalNaturalType(ConditionalExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation)
 	{
 		if (rootType is null)
-			return null;
+			return false;
 
 		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
 			.OfType<TypeDeclarationSyntax>().FirstOrDefault(node => compilation.ContainsSyntaxTree(node.SyntaxTree));
 		if (declaration is null)
-			return null;
+			return false;
 
 		// Bind the entire conditional without a target type so Roslyn applies operator overloads,
 		// numeric promotions and constant conversions in the same class as the generated getter.
@@ -1323,16 +1311,58 @@ static class SetPropertyHelpers
 			}
 			""");
 		if (probe is not MethodDeclarationSyntax { Body.Statements.Count: > 0 } method || method.ContainsDiagnostics)
-			return null;
+			return false;
 
 		var marker = new SyntaxAnnotation();
 		var tree = declaration.SyntaxTree;
 		var probeTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(declaration, declaration.AddMembers(probe.WithAdditionalAnnotations(marker))), tree.Options);
-		var model = compilation.ReplaceSyntaxTree(tree, probeTree).GetSemanticModel(probeTree);
-		var probeBody = ((MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single()).Body!;
+		var probeCompilation = compilation.ReplaceSyntaxTree(tree, probeTree);
+		var model = probeCompilation.GetSemanticModel(probeTree);
+		var probeMethod = (MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single();
+
+		// Other generators have not run yet. Model recognized ObservableProperty reads with typed
+		// parameters in the probe only, keeping nonconstant semantics for overload resolution.
+		var generatedReads = new Dictionary<MemberAccessExpressionSyntax, IdentifierNameSyntax>();
+		var names = new HashSet<string>(probeMethod.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+			.Select(token => token.ValueText), StringComparer.Ordinal);
+		while (true)
+		{
+			var parameters = probeMethod.ParameterList.Parameters;
+			foreach (var access in probeMethod.Body!.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+			{
+				if (model.GetSymbolInfo(access) is not { Symbol: null, CandidateReason: CandidateReason.None }
+					|| model.GetTypeInfo(access.Expression).Type is not { TypeKind: not TypeKind.Error } receiver
+					|| !receiver.TryGetObservablePropertyType(access.Name.Identifier.ValueText, probeCompilation, out var propertyType)
+					|| propertyType is not { TypeKind: not TypeKind.Error })
+					continue;
+
+				var name = "__mauiBindBackProperty";
+				while (!names.Add(name))
+					name += "_";
+
+				parameters = parameters.Add(SyntaxFactory.Parameter(SyntaxFactory.Identifier(name))
+					.WithType(SyntaxFactory.ParseTypeName(propertyType.ToFQDisplayString())));
+				generatedReads.Add(access, SyntaxFactory.IdentifierName(name));
+			}
+
+			if (generatedReads.Count == 0)
+				break;
+
+			// A replacement can give the next access in a chain a receiver type.
+			var rewritten = probeMethod.ReplaceNodes(generatedReads.Keys, (original, _) => generatedReads[original])
+				.WithParameterList(probeMethod.ParameterList.WithParameters(parameters));
+			var rewrittenTree = probeTree.WithRootAndOptions(probeTree.GetRoot().ReplaceNode(probeMethod, rewritten), probeTree.Options);
+			probeCompilation = probeCompilation.ReplaceSyntaxTree(probeTree, rewrittenTree);
+			probeTree = rewrittenTree;
+			model = probeCompilation.GetSemanticModel(probeTree);
+			probeMethod = (MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single();
+			generatedReads.Clear();
+		}
+
+		var probeBody = probeMethod.Body!;
 		if (probeBody.Statements.Last() is not LocalDeclarationStatementSyntax local
 			|| local.Declaration.Variables.FirstOrDefault()?.Initializer?.Value is not { } initializer)
-			return null;
+			return false;
 
 		return model.GetTypeInfo(initializer).Type is { TypeKind: not TypeKind.Error }
 			&& !model.GetDiagnostics(probeBody.Span).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
@@ -1351,30 +1381,6 @@ static class SetPropertyHelpers
 
 	static ITypeSymbol? GetBindBackNaturalType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
-		syntax = UnwrapBindBackGetter(syntax);
-		if (syntax is ConditionalExpressionSyntax conditional)
-		{
-			// Incompatible arms can still convert to the setter's parameter type.
-			var whenTrue = UnwrapBindBackGetter(conditional.WhenTrue);
-			var whenFalse = UnwrapBindBackGetter(conditional.WhenFalse);
-			var trueType = GetBindBackNaturalType(whenTrue, dataType, context, compilation);
-			var falseType = GetBindBackNaturalType(whenFalse, dataType, context, compilation);
-			if (trueType is not null && falseType is not null)
-			{
-				if (SymbolEqualityComparer.Default.Equals(trueType, falseType))
-					return trueType;
-				var trueToFalse = compilation.ClassifyCommonConversion(trueType, falseType).IsImplicit;
-				var falseToTrue = compilation.ClassifyCommonConversion(falseType, trueType).IsImplicit;
-				return trueToFalse == falseToTrue ? null : trueToFalse ? falseType : trueType;
-			}
-
-			if (trueType is not null && HasContextualLiteralConversion(whenFalse, trueType))
-				return trueType;
-			if (falseType is not null && HasContextualLiteralConversion(whenTrue, falseType))
-				return falseType;
-			return null;
-		}
-
 		if (syntax is LiteralExpressionSyntax literal)
 		{
 			var specialType = literal.Token.Value switch
@@ -1395,46 +1401,7 @@ static class SetPropertyHelpers
 				return compilation.GetSpecialType(specialType);
 		}
 
-		if (syntax is InvocationExpressionSyntax
-			{
-				Expression: MemberAccessExpressionSyntax { Name: IdentifierNameSyntax methodName } methodAccess
-			} invocation
-			&& GetBindBackReceiverType(methodAccess.Expression, dataType, context, compilation) is { } receiverType)
-		{
-			return GetBindBackMethodReturnType(receiverType, methodName.Identifier.ValueText, invocation.ArgumentList.Arguments.Count, context);
-		}
-
 		return syntax is MemberAccessExpressionSyntax ? GetBindBackReceiverType(syntax, dataType, context, compilation) : null;
-	}
-
-	static ITypeSymbol? GetBindBackMethodReturnType(ITypeSymbol receiverType, string methodName, int argumentCount, SourceGenContext? context)
-	{
-		// With arguments, consider every overload that could match the count; leave argument
-		// conversions and overload ranking to the compiler.
-		var candidates = receiverType.GetAllMembers(methodName, context)
-			.Where(member => member is not IMethodSymbol method
-				|| (argumentCount == 0
-					? method.Arity == 0 && method.Parameters.All(p => p.IsOptional || p.IsParams)
-					: argumentCount >= method.Parameters.Count(p => !p.IsOptional && !p.IsParams)
-						&& (argumentCount <= method.Parameters.Length || method.Parameters.LastOrDefault()?.IsParams == true)))
-			.ToArray();
-		if (candidates.Length == 0 || candidates.Any(member => member is not IMethodSymbol
-			{ IsStatic: false, MethodKind: MethodKind.Ordinary, Arity: 0, ReturnsVoid: false, ReturnType.TypeKind: not TypeKind.Error }))
-			return null;
-
-		var methods = candidates.Cast<IMethodSymbol>();
-		var first = (IMethodSymbol)candidates[0];
-		if (methods.All(method => SymbolEqualityComparer.Default.Equals(method.ReturnType, first.ReturnType)))
-			return first.ReturnType;
-
-		// Prefer a parameterless overload over omitted optional/params arguments on the same type.
-		// A non-public method may not participate in lookup from the generated class.
-		if (argumentCount != 0 || !methods.All(method => method.DeclaredAccessibility == Accessibility.Public
-			&& SymbolEqualityComparer.Default.Equals(method.ContainingType, first.ContainingType)))
-			return null;
-
-		var parameterless = methods.Where(method => method.Parameters.Length == 0).Take(2).ToArray();
-		return parameterless.Length == 1 ? parameterless[0].ReturnType : null;
 	}
 
 	static ITypeSymbol? GetBindBackReceiverType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
@@ -1452,10 +1419,6 @@ static class SetPropertyHelpers
 
 		return null;
 	}
-
-	static bool HasContextualLiteralConversion(ExpressionSyntax syntax, ITypeSymbol type)
-		=> syntax.IsKind(SyntaxKind.DefaultLiteralExpression)
-			|| (syntax.IsKind(SyntaxKind.NullLiteralExpression) && (type.IsReferenceType || IsNullableValueType(type)));
 
 	static ExpressionSyntax UnwrapBindBackGetter(ExpressionSyntax syntax)
 	{

@@ -51,6 +51,8 @@ public class TestViewModel : INotifyPropertyChanged
 	public decimal Price { get; set; } = 9.99m;
 	public int Quantity { get; set; } = 3;
 	public string GetText() => "Hello";
+	public string Read(int index) => FirstName;
+	public int Read(string name) => name.Length;
 	public string GetDisplayName() => $"{FirstName} {LastName}";
 	public void SetText(int value) { }
 	public void SetText(string value) { }
@@ -198,6 +200,8 @@ public partial class TestPage : ContentPage
 	[InlineData("{IsActive ? LastName.Substring(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{= !IsActive, BindBack=SetActive}", "SetActive", true)]
 	[InlineData("{$'Hello {LastName}', BindBack=SetText}", "SetText", true)]
+	[InlineData("{IsActive ? $'Hello {LastName}' : 'Unknown', BindBack=SetText}", "SetText", true)]
+	[InlineData("{IsActive ? Read(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{= -Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{= +Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{IsActive ? -Count : 0, BindBack=SetCount}", "SetCount", true)]
@@ -237,6 +241,86 @@ public partial class TestPage : ContentPage
 			Assert.Contains($"TypedBinding<global::TestApp.TestViewModel, {explicitType}>", ucSource, StringComparison.Ordinal);
 		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Theory]
+	[InlineData(false, "-Count : 0", "SetCount", true)]
+	[InlineData(true, "-Count : 0", "SetCount", true)]
+	[InlineData(false, "-Child.Count : 0", "SetCount", true)]
+	[InlineData(true, "-Child.Count : 0", "SetCount", true)]
+	[InlineData(false, "-Count : 'Unknown'", "SetObject", false)]
+	[InlineData(true, "-Count : 'Unknown'", "SetObject", false)]
+	public void CSharpExpression_BindBackConditional_UsesSiblingGeneratedPropertyType(bool hotReload, string arms, string setter, bool inferGetterType)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage"
+			             x:DataType="local:TestViewModel">
+			    <Entry Text="{LastName}" />
+			</ContentPage>
+			""";
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ViewModelCode
+				.Replace("public class TestViewModel", "public partial class TestViewModel", StringComparison.Ordinal)
+				.Replace("public int Count { get; set; } = 42;", "[ObservableProperty] int _count = 42; [ObservableProperty] ChildViewModel _child = new();", StringComparison.Ordinal)),
+				CSharpSyntaxTree.ParseText("""
+					namespace TestApp;
+
+					[System.AttributeUsage(System.AttributeTargets.Field)]
+					public sealed class ObservablePropertyAttribute : System.Attribute { }
+
+					public partial class ChildViewModel
+					{
+						[ObservableProperty] int _count = 42;
+					}
+					""", cancellationToken: cancellationToken));
+		Assert.Empty(compilation.GetTypeByMetadataName("TestApp.TestViewModel")!.GetMembers("Count"));
+
+		var path = Path.Combine(Environment.CurrentDirectory, "Test.xaml");
+		var changedXaml = xaml.Replace("{LastName}", $"{{IsActive ? {arms}, BindBack={setter}}}", StringComparison.Ordinal);
+		var before = new AdditionalXamlFile(path, hotReload ? xaml : changedXaml, RelativePath: "Test.xaml",
+			ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml", EnableIncrementalHotReload: hotReload);
+		var after = before with { Text = ToAdditionalText(path, changedXaml) };
+		GeneratorDriver driver = CSharpGeneratorDriver.Create([new XamlGenerator().AsSourceGenerator(), new CountPropertyGenerator()])
+			.AddAdditionalTexts([before.Text])
+			.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(before));
+		if (hotReload)
+		{
+			driver = driver.RunGenerators(compilation, cancellationToken)
+				.ReplaceAdditionalText(before.Text, after.Text);
+		}
+
+		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, cancellationToken);
+		var result = driver.GetRunResult();
+		var output = hotReload ? GetUCSource(result) : result.Results
+			.SelectMany(generator => generator.GeneratedSources)
+			.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)
+				&& !source.HintName.EndsWith(".handler.xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
+		Assert.NotNull(output);
+		if (inferGetterType)
+			Assert.Contains("__CreateBinding(", output, StringComparison.Ordinal);
+		else
+			Assert.Contains("TypedBinding<global::TestApp.TestViewModel, object>", output, StringComparison.Ordinal);
+		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output, StringComparison.Ordinal);
+		Assert.DoesNotContain(diagnostics.Concat(outputCompilation.GetDiagnostics(cancellationToken)), d => d.Severity == DiagnosticSeverity.Error);
+	}
+
+	sealed class CountPropertyGenerator : ISourceGenerator
+	{
+		public void Initialize(GeneratorInitializationContext context) { }
+
+		public void Execute(GeneratorExecutionContext context) => context.AddSource("Count.g.cs", """
+			namespace TestApp;
+			public partial class TestViewModel
+			{
+				public int Count => _count;
+				public ChildViewModel Child => _child;
+			}
+			public partial class ChildViewModel { public int Count => _count; }
+			""");
 	}
 
 	[Fact]
