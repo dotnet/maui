@@ -1,11 +1,18 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
+using Microsoft.Maui.Dispatching;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 // The subscriber of an expression binding reads the objects that the handlers of the legacy constructor read,
 // but observes every member chain independently, also when an object of another chain is null or a member throws.
+// The runtime test replaces the process-wide dispatcher.
+[Collection("XamlHotReloadTests")]
 public class CSharpExpressionListenersTests : SourceGenXamlInitializeComponentTestBase
 {
 	const string CodeBehind =
@@ -20,6 +27,7 @@ namespace Test
 	public class Item : INotifyPropertyChanged
 	{
 		public string Name { get; set; } = "";
+		public Item? Child { get; set; }
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
 
@@ -41,6 +49,146 @@ namespace Test
 	}
 }
 """;
+
+	[Fact]
+	public void NullablePathUsesTheChildMemberForGetterSetterAndListener()
+	{
+		const string xaml = """
+			<ContentPage
+				xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage"
+				x:DataType="test:ViewModel">
+				<Entry Text="{= First?.Name}" />
+			</ContentPage>
+			""";
+
+		var (result, output) = RunGenerator(xaml, CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("__source.First?.Name", output, StringComparison.Ordinal);
+		Assert.Contains("__source.First?.Name = __value", output, StringComparison.Ordinal);
+		Assert.Contains("__listeners.Listen(__source, \"First\");", output, StringComparison.Ordinal);
+		Assert.Contains("__listeners.Listen(__part1, \"Name\");", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("__listeners.Listen(__source, \"Name\");", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("First?.Child?.Name")]
+	[InlineData("First?.Child.Name")]
+	[InlineData("First.Child?.Name")]
+	[InlineData("(First?.Child).Name")]
+	public void NullableChainsObserveEachObjectWithoutConfusingMemberNames(string path)
+	{
+		AssertSubscriber($"{{= {path} ?? Second.Name}}", 5,
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part1;",
+			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Child\");",
+			"object? __part2;",
+			"try { __part2 = __source.First?.Child; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");",
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part3;",
+			"try { __part3 = __source.Second; } catch (global::System.Exception) { __part3 = null; }",
+			"__listeners.Listen(__part3, \"Name\");");
+	}
+
+	[Fact]
+	public void NullableAndOrdinaryChainsPreserveListenerOrder()
+	{
+		AssertSubscriber("{= First.Name + Second?.Name}", 4,
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part1;",
+			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Name\");",
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part2;",
+			"try { __part2 = __source.Second; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");");
+	}
+
+	[Fact]
+	public void NullablePathUpdatesAndWritesAtRuntime()
+	{
+		using var dispatcher = new SynchronousDispatcher();
+		const string xaml = """
+			<ContentPage
+				xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage"
+				x:DataType="test:NullablePathViewModel">
+				<Entry Text="{= First?.Name}" />
+			</ContentPage>
+			""";
+		const string code = """
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public sealed class NullablePathViewModel : BindableObject
+			{
+				NullablePathItem? _first;
+				public NullablePathItem? First
+				{
+					get => _first;
+					set { _first = value; OnPropertyChanged(); }
+				}
+				public string Name { get; set; } = "";
+			}
+			public sealed class NullablePathItem : BindableObject
+			{
+				string _name = "";
+				public string Name
+				{
+					get => _name;
+					set { _name = value; OnPropertyChanged(); }
+				}
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+			}
+			""";
+
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"NullablePath_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+		Assert.Empty(result.Diagnostics);
+		using var stream = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		var pageType = Assembly.Load(stream.ToArray()).GetType("Test.TestPage", throwOnError: true)!;
+		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+		var entry = Assert.IsType<Entry>(page.Content);
+		var viewModelType = pageType.Assembly.GetType("Test.NullablePathViewModel", throwOnError: true)!;
+		var itemType = pageType.Assembly.GetType("Test.NullablePathItem", throwOnError: true)!;
+		var firstProperty = viewModelType.GetProperty("First")!;
+		var nameProperty = itemType.GetProperty("Name")!;
+		var viewModel = Activator.CreateInstance(viewModelType)!;
+		page.BindingContext = viewModel;
+
+		var first = Activator.CreateInstance(itemType)!;
+		nameProperty.SetValue(first, "first");
+		firstProperty.SetValue(viewModel, first);
+		Assert.Equal("first", entry.Text);
+		nameProperty.SetValue(first, "updated");
+		Assert.Equal("updated", entry.Text);
+
+		var replacement = Activator.CreateInstance(itemType)!;
+		nameProperty.SetValue(replacement, "replacement");
+		firstProperty.SetValue(viewModel, replacement);
+		Assert.Equal("replacement", entry.Text);
+		nameProperty.SetValue(first, "ignored");
+		Assert.Equal("replacement", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", nameProperty.GetValue(replacement));
+
+		firstProperty.SetValue(viewModel, null);
+		firstProperty.SetValue(viewModel, first);
+		Assert.Equal("ignored", entry.Text);
+	}
 
 	[Fact]
 	public void NullOrThrowingMemberInOneChainDoesNotStopTheOthers()
@@ -136,5 +284,18 @@ $$"""
 
 		var end = lines.IndexOf("}));", start);
 		Assert.Equal(new[] { "if (__source is null) return;" }.Concat(statements), lines.Skip(start + 2).Take(end - start - 2));
+	}
+
+	sealed class SynchronousDispatcher : IDispatcher, IDispatcherProvider, IDisposable
+	{
+		readonly IDispatcherProvider _previous = DispatcherProvider.Current;
+
+		public SynchronousDispatcher() => DispatcherProvider.SetCurrent(this);
+		public void Dispose() => DispatcherProvider.SetCurrent(_previous);
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => false;
+		public bool Dispatch(Action action) { action(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
 	}
 }

@@ -523,6 +523,9 @@ internal static class ExpressionAnalyzer
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
 
+				if (identifier.Parent is MemberBindingExpressionSyntax memberBinding && memberBinding.Name == identifier)
+					continue;
+
 				// Skip if it's part of a global:: alias-qualified name
 				if (identifier.Parent is AliasQualifiedNameSyntax)
 					continue;
@@ -583,15 +586,25 @@ internal static class ExpressionAnalyzer
 		var identifiers = new List<IdentifierNameSyntax>();
 		CollectExpressions(root, memberAccesses, identifiers);
 
+		var conditionals = root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>()
+			.Where(static conditional => TryBuildSimplePath(conditional, out _))
+			.ToList();
+		var conditionalPaths = new HashSet<ConditionalAccessExpressionSyntax>(conditionals);
+
 		// Build handlers from member access chains
 		// For "User.Address.City", we want:
 		// - (vm => vm, "User")
 		// - (vm => vm.User, "Address")
 		// - (vm => vm.User.Address, "City")
 
-		foreach (var memberAccess in memberAccesses)
+		foreach (var access in memberAccesses.Cast<ExpressionSyntax>().Concat(conditionals).OrderBy(static access => access.SpanStart))
 		{
-			var chain = BuildPropertyChain(memberAccess);
+			if (access.Ancestors().OfType<ConditionalAccessExpressionSyntax>().Any(conditionalPaths.Contains))
+				continue;
+
+			var chain = TryBuildSimplePath(access, out var simplePath)
+				? simplePath
+				: BuildPropertyChain((MemberAccessExpressionSyntax)access);
 			if (chain.Count > 0)
 			{
 				AddHandlersForChain(handlers, chain, sourceParameterName);
@@ -602,7 +615,7 @@ internal static class ExpressionAnalyzer
 		foreach (var identifier in identifiers)
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+			if (identifier.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or AliasQualifiedNameSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation
@@ -677,6 +690,36 @@ internal static class ExpressionAnalyzer
 		}
 
 		return chain;
+	}
+
+	private static bool TryBuildSimplePath(ExpressionSyntax expression, out List<string> chain)
+	{
+		chain = new List<string>();
+		return Append(expression, chain);
+
+		static bool Append(ExpressionSyntax node, List<string> parts)
+		{
+			switch (node)
+			{
+				case IdentifierNameSyntax identifier when parts.Count == 0:
+					parts.Add(identifier.Identifier.Text);
+					return true;
+				case ParenthesizedExpressionSyntax parenthesized:
+					return Append(parenthesized.Expression, parts);
+				case MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member:
+					if (!Append(member.Expression, parts))
+						return false;
+					parts.Add(name.Identifier.Text);
+					return true;
+				case MemberBindingExpressionSyntax { Name: IdentifierNameSyntax name } when parts.Count > 0:
+					parts.Add(name.Identifier.Text);
+					return true;
+				case ConditionalAccessExpressionSyntax conditional:
+					return Append(conditional.Expression, parts) && Append(conditional.WhenNotNull, parts);
+				default:
+					return false;
+			}
+		}
 	}
 
 	/// <summary>
