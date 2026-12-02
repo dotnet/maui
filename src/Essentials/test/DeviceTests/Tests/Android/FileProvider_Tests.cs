@@ -197,6 +197,52 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
+		public void Internal_Picker_Cache_Override_Does_Not_Change_External_Only_Sharing(bool failAccess)
+		{
+			const string switchName = "Microsoft.Maui.Essentials.Android.UseInternalPickerCache";
+			AppContext.TryGetSwitch(switchName, out var previousSwitch);
+			var previousLocation = FileProvider.TemporaryLocation;
+			var previousFailAccess = FileProvider.AlwaysFailExternalMediaAccess;
+			var privateFile = Path.Combine(FileSystem.AppDataDirectory, $"{Guid.NewGuid():N}.txt");
+			string sharedPath = null;
+
+			try
+			{
+				AppContext.SetSwitch(switchName, true);
+				FileProvider.TemporaryLocation = FileProviderLocation.External;
+				FileProvider.AlwaysFailExternalMediaAccess = failAccess;
+
+				AssertPickerContentCopy(expectExternal: false);
+
+				File.WriteAllText(privateFile, "Share fixture");
+				var fileToShare = new ReadOnlyFile(privateFile);
+				if (failAccess)
+				{
+					Assert.Throws<InvalidOperationException>(() => FileSystemUtils.GetShareableFileUri(fileToShare));
+				}
+				else
+				{
+					using var shareableUri = FileSystemUtils.GetShareableFileUri(fileToShare);
+					Assert.Equal("external_cache", shareableUri.PathSegments[0]);
+					sharedPath = Path.Combine(Platform.AppContext.ExternalCacheDir.CanonicalPath,
+						Path.Combine(shareableUri.PathSegments.Skip(1).ToArray()));
+				}
+			}
+			finally
+			{
+				FileProvider.TemporaryLocation = previousLocation;
+				FileProvider.AlwaysFailExternalMediaAccess = previousFailAccess;
+				AppContext.SetSwitch(switchName, previousSwitch);
+				if (FileSystemUtils.IsMauiOwnedTemporaryFile(sharedPath))
+					File.Delete(sharedPath);
+				File.Delete(privateFile);
+			}
+		}
+
 		[Fact]
 		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
 		public void Get_External_Cache_Shareable_Uri()

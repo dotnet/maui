@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Storage
 	static partial class FileSystemUtils
 	{
 		internal const string EssentialsFolderHash = "2203693cc04e0be7f4f024d5f9499e13";
+		const string UseInternalPickerCacheSwitch = "Microsoft.Maui.Essentials.Android.UseInternalPickerCache";
 
 		const string storageTypePrimary = "primary";
 		const string storageTypeRaw = "raw";
@@ -313,8 +314,10 @@ namespace Microsoft.Maui.Storage
 				extension);
 
 			// create a temporary file
-			var root = FileProvider.GetTemporaryRootDirectory();
-			var tmpFile = GetTemporaryFile(root, filename);
+			var root = AppContext.TryGetSwitch(UseInternalPickerCacheSwitch, out var useInternalCache) && useInternalCache
+				? Application.Context.CacheDir
+				: FileProvider.GetTemporaryRootDirectory();
+			using var tmpFile = GetTemporaryFile(root, filename);
 
 			// copy to the destination
 			using var dstStream = File.Create(tmpFile.CanonicalPath);
