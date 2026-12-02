@@ -177,6 +177,10 @@ static class TargetTypeConversion
 		if (!fromType.IsValueType && toType.IsValueType)
 			return Kind.None;
 
+		// A derived runtime type can declare a different operator, or already be assignable to the target.
+		if (!fromType.IsValueType && !fromType.IsSealed)
+			return Kind.None;
+
 		op = FindRuntimeImplicitOperator(fromType, toType, compilation);
 		if (op is null)
 			return Kind.None;

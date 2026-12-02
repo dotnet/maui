@@ -88,7 +88,7 @@ $"""
 		// Light: the type of the resource is only known at runtime; Dark: it is a Color.
 		Assert.Contains($"Light = (object0 switch {{ global::Microsoft.Maui.Graphics.Color __xsgValue => (object)(global::Microsoft.Maui.Controls.Brush)__xsgValue, var __xsgValue => __xsgValue }})", generated, System.StringComparison.Ordinal);
 		Assert.Contains($"Dark = (color1 switch {{ global::Microsoft.Maui.Graphics.Color __xsgValue => {ColorToBrush}, _ => null }})", generated, System.StringComparison.Ordinal);
-		Assert.Contains(".Value = (object1 switch { global::Microsoft.Maui.Graphics.Paint __xsgValue", generated, System.StringComparison.Ordinal);
+		Assert.Contains(".Value = (object1 switch { global::Microsoft.Maui.Graphics.Color __xsgValue", generated, System.StringComparison.Ordinal);
 
 		// The runtime converts to Color with its type converter: nothing to do at compile time.
 		Assert.Contains(".Value = (object)object2;", generated, System.StringComparison.Ordinal);

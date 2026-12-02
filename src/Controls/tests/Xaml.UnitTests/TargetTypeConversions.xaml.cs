@@ -31,9 +31,26 @@ public class TargetTypeConversionsViewModel : INotifyPropertyChanged
 
 	public List<string> Items { get; } = ["a", "b"];
 
+	public TargetTypeConversionsTint Tint { get; } = new TargetTypeConversionsDerivedTint();
+
 	public event PropertyChangedEventHandler PropertyChanged;
 
 	void OnPropertyChanged([CallerMemberName] string name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public class TargetTypeConversionsTint
+{
+	public static implicit operator Brush(TargetTypeConversionsTint tint) => Brush.Red;
+}
+
+public sealed class TargetTypeConversionsDerivedTint : TargetTypeConversionsTint
+{
+	public static implicit operator Brush(TargetTypeConversionsDerivedTint tint) => Brush.Blue;
+}
+
+public sealed class TargetTypeConversionsDerivedPaint : SolidPaint
+{
+	public static implicit operator Brush(TargetTypeConversionsDerivedPaint paint) => Brush.Blue;
 }
 
 // BindableProperty<T>.Create is strict: object writes must already have the property type.
@@ -69,6 +86,7 @@ public partial class TargetTypeConversions : ContentPage
 			Application.Current.Resources["AppColor"] = Colors.Green;
 			Application.Current.Resources["AppPadding"] = 6d;
 			Application.Current.Resources["ThemePaint"] = new SolidPaint { Color = Colors.Red };
+			Application.Current.Resources["DerivedPaint"] = new TargetTypeConversionsDerivedPaint { Color = Colors.Red };
 			Application.Current.UserAppTheme = AppTheme.Light;
 		}
 
@@ -161,6 +179,15 @@ public partial class TargetTypeConversions : ContentPage
 			AssertBrush(Colors.Black, page.themePaintBox.Background);
 			Application.Current.UserAppTheme = AppTheme.Light;
 			AssertBrush(Colors.Blue, page.themePaintBox.Background);
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void ImplicitConversionsUseOperatorsOfTheRuntimeType(XamlInflator inflator)
+		{
+			var page = Create(inflator);
+			AssertBrush(Colors.Blue, page.derivedPaintBox.Background);
+			AssertBrush(Colors.Blue, page.polymorphicBox.Background);
 		}
 
 		[Fact]
