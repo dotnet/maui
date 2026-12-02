@@ -84,6 +84,7 @@ $"""
 	[InlineData("{GetName(), BindBack=SetName}")]
 	[InlineData("{(GetName())!, BindBack=SetName}")]
 	[InlineData("{= GetName(), BindBack=SetName}")]
+	[InlineData("{= (string)Name, BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
 	[InlineData("{$'Hello {Name}', BindBack=SetName}")]
 	[InlineData("{IsActive ? $'Hello {Name}' : 'Unknown', BindBack=SetName}")]
@@ -134,6 +135,7 @@ $"""
 	[InlineData("{IsActive ? -this.Offset : 0, BindBack=SetCount}")]
 	[InlineData("{= -Count, BindBack=SetCount}")]
 	[InlineData("{= +Count, BindBack=SetCount}")]
+	[InlineData("{= ~Count, BindBack=SetCount}")]
 	public void Expression_WithBindBack_InfersCountGetterType(string markup)
 	{
 		var (_, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);

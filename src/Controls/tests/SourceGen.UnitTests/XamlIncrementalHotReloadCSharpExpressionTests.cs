@@ -194,6 +194,7 @@ public partial class TestPage : ContentPage
 
 	[Theory]
 	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
+	[InlineData("{= (string)LastName, BindBack=SetText}", "SetText", true)]
 	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
@@ -204,6 +205,7 @@ public partial class TestPage : ContentPage
 	[InlineData("{IsActive ? Read(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{= -Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{= +Count, BindBack=SetCount}", "SetCount", true)]
+	[InlineData("{= ~Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{IsActive ? -Count : 0, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{IsActive ? 0 : Count + 1, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{IsActive ? -CountValue : CountValue + 1, BindBack=SetCount}", "SetCount", true)]

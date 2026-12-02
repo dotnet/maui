@@ -1267,7 +1267,8 @@ static class SetPropertyHelpers
 					SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, handlerAttribute)));
 		}
 
-		if (syntax.Kind() is SyntaxKind.UnaryPlusExpression or SyntaxKind.UnaryMinusExpression)
+		if (syntax.Kind() is SyntaxKind.UnaryPlusExpression or SyntaxKind.UnaryMinusExpression
+			or SyntaxKind.BitwiseNotExpression or SyntaxKind.CastExpression)
 		{
 			// A forced, source-independent binding can still rely on a constant-expression conversion.
 			return !CanUseNumericConstantConversion(setterType)
