@@ -22,19 +22,19 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
 		public static readonly BindableProperty RadiusXProperty =
-			BindableProperty.Create(nameof(RadiusX), typeof(double), typeof(Rectangle), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(RadiusX), typeof(Rectangle), 0.0d);
 
 		/// <summary>Bindable property for <see cref="RadiusY"/>.</summary>
 		public static readonly BindableProperty RadiusYProperty =
-			BindableProperty.Create(nameof(RadiusY), typeof(double), typeof(Rectangle), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(RadiusY), typeof(Rectangle), 0.0d);
 
 		/// <summary>
 		/// Gets or sets the x-axis radius used to round the corners of the rectangle. This is a bindable property.
 		/// </summary>
 		public double RadiusX
 		{
-			set { SetValue(RadiusXProperty, value); }
-			get { return (double)GetValue(RadiusXProperty); }
+			set { SetValue((BindableProperty<double>)RadiusXProperty, value); }
+			get { return GetValue((BindableProperty<double>)RadiusXProperty); }
 		}
 
 		/// <summary>
@@ -42,8 +42,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double RadiusY
 		{
-			set { SetValue(RadiusYProperty, value); }
-			get { return (double)GetValue(RadiusYProperty); }
+			set { SetValue((BindableProperty<double>)RadiusYProperty, value); }
+			get { return GetValue((BindableProperty<double>)RadiusYProperty); }
 		}
 
 		// TODO this should move to a remapped mapper

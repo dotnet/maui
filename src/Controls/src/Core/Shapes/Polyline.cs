@@ -25,19 +25,19 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
 		public static readonly BindableProperty PointsProperty =
-			BindableProperty.Create(nameof(Points), typeof(PointCollection), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
+			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(Polyline), FillRule.EvenOdd);
+			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polyline), FillRule.EvenOdd);
 
 		/// <summary>
 		/// Gets or sets the collection of <see cref="Point"/> values that define the vertices of the polyline. This is a bindable property.
 		/// </summary>
 		public PointCollection Points
 		{
-			set { SetValue(PointsProperty, value); }
-			get { return (PointCollection)GetValue(PointsProperty); }
+			set { SetValue((BindableProperty<PointCollection>)PointsProperty, value); }
+			get { return GetValue((BindableProperty<PointCollection>)PointsProperty); }
 		}
 
 		/// <summary>
@@ -45,8 +45,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue(FillRuleProperty, value); }
-			get { return (FillRule)GetValue(FillRuleProperty); }
+			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
+			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
 		}
 
 		// TODO this should move to a remapped mapper
