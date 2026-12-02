@@ -44,6 +44,7 @@ public class TestViewModel : INotifyPropertyChanged
 {
 	public string FirstName { get; set; } = "John";
 	public string LastName { get; set; } = "Doe";
+	public string[] Names => [LastName];
 	public int Count { get; set; } = 42;
 	public Counter CountValue => new(Count);
 	public bool IsActive { get; set; } = true;
@@ -62,6 +63,8 @@ public class TestViewModel : INotifyPropertyChanged
 	public void SetCount(int value) { }
 	public void SetCount(Counter value) { }
 	public void SetNullableCount(int? value) { }
+	public void SetByte(byte value) { }
+	public void SetByte(int value) { }
 	public void SetFormatted(FormattableString value) { }
 	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -196,6 +199,8 @@ public partial class TestPage : ContentPage
 	[Theory]
 	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
 	[InlineData("{= (string)LastName, BindBack=SetText}", "SetText", true)]
+	[InlineData("{= Names[0], BindBack=SetText}", "SetText", true)]
+	[InlineData("{= IsActive switch { true => GetText(), _ => 'Unknown' }, BindBack=SetText}", "SetText", true)]
 	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
@@ -217,8 +222,12 @@ public partial class TestPage : ContentPage
 	[InlineData("{IsActive ? -Count : LastName, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? Count + 1 : LastName, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
+	[InlineData("{= IsActive switch { true => GetText(), _ => Count }, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{$'Hello {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
 	[InlineData("{IsActive ? $'Hello {LastName}' : $'Goodbye {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
+	[InlineData("{= IsActive switch { true => $'Hello {LastName}', _ => $'Goodbye {LastName}' }, BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
+	[InlineData("{= IsActive switch { true => 1, _ => 2 }, BindBack=SetByte}", "SetByte", false, "byte")]
+	[InlineData("{= IsActive switch { true => 256, _ => 2 }, BindBack=SetByte}", "SetByte", true)]
 	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType, string explicitType = "object")
 	{
 		const string xaml =

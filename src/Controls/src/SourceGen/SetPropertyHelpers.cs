@@ -1268,14 +1268,12 @@ static class SetPropertyHelpers
 				|| syntax.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "__source");
 		}
 
-		if (syntax is ConditionalExpressionSyntax conditional)
-			return HasConditionalNaturalType(conditional, analysis.Captures, dataType, rootType, compilation);
-
 		return syntax is InvocationExpressionSyntax
 			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
 			or BinaryExpressionSyntax
 			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
-			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
+			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null
+			|| HasBindBackNaturalType(syntax, analysis.Captures, dataType, rootType, compilation, setterType);
 	}
 
 	static bool HasContextualInterpolationConversion(ITypeSymbol setterType, Compilation compilation)
@@ -1328,7 +1326,7 @@ static class SetPropertyHelpers
 		var leaf => leaf.Kind() is SyntaxKind.DefaultLiteralExpression or SyntaxKind.NullLiteralExpression
 	};
 
-	static bool HasConditionalNaturalType(ConditionalExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation)
+	static bool HasBindBackNaturalType(ExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation, ITypeSymbol setterType)
 	{
 		if (rootType is null)
 			return false;
@@ -1338,7 +1336,7 @@ static class SetPropertyHelpers
 		if (declaration is null)
 			return false;
 
-		// Bind the entire conditional without a target type so Roslyn applies operator overloads,
+		// Bind the entire expression without a target type so Roslyn applies operator overloads,
 		// numeric promotions and constant conversions in the same class as the generated getter.
 		var probeName = "__MauiBindBackTypeProbe";
 		while (rootType.Name == probeName || !rootType.GetMembers(probeName).IsEmpty)
@@ -1423,8 +1421,21 @@ static class SetPropertyHelpers
 			|| local.Declaration.Variables.FirstOrDefault()?.Initializer?.Value is not { } initializer)
 			return false;
 
-		return model.GetTypeInfo(initializer).Type is { TypeKind: not TypeKind.Error }
-			&& !model.GetDiagnostics(probeBody.Span).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		var type = model.GetTypeInfo(initializer).Type;
+		if (type is null || type.TypeKind == TypeKind.Error || type.SpecialType == SpecialType.System_Void
+			|| model.GetDiagnostics(probeBody.Span).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			return false;
+
+		// Keep conversions that apply to the getter expression but not to a value of its type.
+		// Rebind the local with the setter target so Roslyn can contextually type switch arms.
+		var targetSyntax = SyntaxFactory.ParseTypeName(setterType.ToFQDisplayString());
+		var targetType = model.GetSpeculativeTypeInfo(local.SpanStart, targetSyntax, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+		if (targetType is null || targetType.TypeKind == TypeKind.Error || probeCompilation.ClassifyConversion(type, targetType).IsImplicit)
+			return true;
+
+		var typedLocal = local.WithDeclaration(local.Declaration.WithType(targetSyntax));
+		return !model.TryGetSpeculativeSemanticModel(local.SpanStart, typedLocal, out var typedModel)
+			|| !typedModel.GetConversion(typedLocal.Declaration.Variables[0].Initializer!.Value).IsImplicit;
 	}
 
 	static bool CanUseNumericConstantConversion(ITypeSymbol type)

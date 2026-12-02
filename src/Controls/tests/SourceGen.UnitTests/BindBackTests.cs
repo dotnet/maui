@@ -25,6 +25,7 @@ public class PersonViewModel : INotifyPropertyChanged
 {
 	string _name = "John";
 	public string Name => _name;
+	public string[] Names => [_name];
 	public int Count => _name.Length;
 	public Counter CountValue => new(Count);
 	public bool IsActive => true;
@@ -42,6 +43,8 @@ public class PersonViewModel : INotifyPropertyChanged
 	public void SetCount(Counter value) { }
 	public void SetActive(string value) => throw new System.InvalidOperationException();
 	public void SetActive(bool value) { }
+	public void SetByte(byte value) { }
+	public void SetByte(int value) { }
 	public void SetFormatted(System.FormattableString value) { }
 	public void SetAlternateName(string? value) => _name = value ?? "";
 	public void SetObject(object value) { }
@@ -85,6 +88,8 @@ $"""
 	[InlineData("{(GetName())!, BindBack=SetName}")]
 	[InlineData("{= GetName(), BindBack=SetName}")]
 	[InlineData("{= (string)Name, BindBack=SetName}")]
+	[InlineData("{= Names[0], BindBack=SetName}")]
+	[InlineData("{= IsActive switch { true => GetName(), _ => 'Unknown' }, BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
 	[InlineData("{$'Hello {Name}', BindBack=SetName}")]
 	[InlineData("{IsActive ? $'Hello {Name}' : 'Unknown', BindBack=SetName}")]
@@ -151,6 +156,7 @@ $"""
 	[InlineData("{Name == 'John' ? Name.Substring(0) : Count, BindBack=SetObject}", "SetObject")]
 	[InlineData("{IsActive ? -Count : Name, BindBack=SetObject}", "SetObject")]
 	[InlineData("{IsActive ? Count + 1 : Name, BindBack=SetObject}", "SetObject")]
+	[InlineData("{= IsActive switch { true => GetName(), _ => Count }, BindBack=SetObject}", "SetObject")]
 	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter(string markup, string setter)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
@@ -162,11 +168,22 @@ $"""
 	[Theory]
 	[InlineData("{$'Hello {Name}', BindBack=SetFormatted}")]
 	[InlineData("{IsActive ? $'Hello {Name}' : $'Goodbye {Name}', BindBack=SetFormatted}")]
+	[InlineData("{= IsActive switch { true => $'Hello {Name}', _ => $'Goodbye {Name}' }, BindBack=SetFormatted}")]
 	public void Expression_WithBindBack_PreservesTargetTypedInterpolation(string markup)
 	{
 		var (_, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
 		Assert.Contains("TypedBinding<global::TestApp.PersonViewModel, global::System.FormattableString>", output!, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(1, "TypedBinding<global::TestApp.PersonViewModel, byte>")]
+	[InlineData(256, "__CreateBinding(")]
+	public void Expression_WithBindBack_OnlyPreservesValidNumericSwitchConversions(int value, string expected)
+	{
+		var (_, output) = RunGenerator(Page($"<Entry Text=\"{{= IsActive switch {{ true => {value}, _ => 2 }}, BindBack=SetByte}}\" />"), CodeBehind);
+
+		Assert.Contains(expected, output!, StringComparison.Ordinal);
 	}
 
 	[Fact]
