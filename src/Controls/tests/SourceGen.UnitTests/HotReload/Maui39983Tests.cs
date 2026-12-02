@@ -180,15 +180,59 @@ public class Maui39983Tests
 		{
 			public string TypeName { get; set; } = "";
 			public bool VaryTarget { get; set; }
+			public bool NeedsReady { get; set; }
 			static int targetEvaluations;
-			public global::System.Type ProvideValue(global::System.IServiceProvider provider) =>
-				VaryTarget && ++targetEvaluations > 1
-					? typeof(global::Microsoft.Maui.Controls.Button)
-					: typeof(global::Microsoft.Maui.Controls.Label);
+			public global::System.Type ProvideValue(global::System.IServiceProvider provider)
+			{
+				if (NeedsReady)
+				{
+					var target = (global::Microsoft.Maui.Controls.Xaml.IProvideValueTarget)provider.GetService(
+						typeof(global::Microsoft.Maui.Controls.Xaml.IProvideValueTarget))!;
+					_ = ((global::Microsoft.Maui.Controls.ResourceDictionary)target.TargetObject)["Ready"];
+				}
+				return VaryTarget && ++targetEvaluations > 1
+						? typeof(global::Microsoft.Maui.Controls.Button)
+						: typeof(global::Microsoft.Maui.Controls.Label);
+			}
 			object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
 				ProvideValue(provider);
 		}
+		public class RuntimeTypeExtension : TypeExtension { }
 		""";
+
+	[Theory]
+	[InlineData("false", true)]
+	[InlineData("false", false)]
+	[InlineData("true", false)]
+	public void LegacyImplicitStyleFactory_PreservesDeferredInitialization(string trimmableStyles, bool shared)
+	{
+		var xaml = $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:Test39983"
+			                    x:Class="Test39983.Styles">
+			    <Style TargetType="{local:Type TypeName=Label, NeedsReady=True}" x:Shared="{{shared}}" BasedOn="{StaticResource Base}">
+			        <Setter Property="Label.TextColor" Value="Red" />
+			    </Style>
+			    <x:String x:Key="Ready">ready</x:String>
+			    <Style x:Key="Base" TargetType="Label" />
+			</ResourceDictionary>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(LegacyImplicitStyleFactory_PreservesDeferredInitialization),
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
+		var generation = harness.GenerateDocuments(new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new(xaml, LazyRD: true, TrimmableStyles: trimmableStyles),
+		});
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var key = typeof(Label).FullName!;
+			var style = Assert.IsType<Style>(dictionary[key]);
+			Assert.Same(dictionary["Base"], style.BasedOn);
+			Assert.Equal(shared, ReferenceEquals(style, dictionary[key]));
+		});
+	}
 
 	[Theory]
 	[InlineData(true)]
@@ -200,7 +244,7 @@ public class Maui39983Tests
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			                    xmlns:local="clr-namespace:Test39983"
 			                    x:Class="Test39983.Styles">
-			    <Style TargetType="{local:Type TypeName=Button, VaryTarget=True}" x:Shared="{{shared}}">
+			    <Style TargetType="{local:RuntimeType TypeName=Button, VaryTarget=True}" x:Shared="{{shared}}">
 			        <Setter Property="Label.TextColor" Value="Red" />
 			    </Style>
 			</ResourceDictionary>

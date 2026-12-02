@@ -218,6 +218,7 @@ static class NodeSGExtensions
 
 		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
 		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null
+			&& (context.UseLocalResourceFactories || SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is null)
 			&& (context.ProjectItem.TrimmableStyles || SetPropertyHelpers.IsSharedResource(node)))
 			return false;
 

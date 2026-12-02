@@ -229,8 +229,9 @@ static class SetPropertyHelpers
 		string? resourceKeyExpression;
 		if (isImplicitStyle)
 		{
-			// Get TargetType from Style
-			resourceKeyExpression = GetStyleTargetTypeKey(node, context);
+			// Only cold registration can reuse the historical inferred key.
+			resourceKeyExpression = GetStyleTargetTypeKey(node, context,
+				allowLegacyKey: !useLocalFactory && replacementFactoryName is null);
 		}
 		else
 		{
@@ -350,9 +351,10 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Gets the ResourceDictionary key expression for an implicit Style's TargetType.
 	/// </summary>
-	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context)
+	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context, bool allowLegacyKey)
 	{
-		var targetType = GetStyleTargetType(node, context);
+		var targetType = GetStyleTargetType(node, context)
+			?? (allowLegacyKey ? GetLegacyLazyStyleTargetType(node, context) : null);
 		if (targetType is null)
 			return null;
 
@@ -388,21 +390,28 @@ static class SetPropertyHelpers
 			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
 			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
-			// TypeExtension can have TypeName as property or positional argument
-			if (elementNode.Properties.TryGetValue(new XmlName("", "TypeName"), out var typeNameNode) &&
-				typeNameNode is ValueNode tn)
-			{
-				var typeNameStr = tn.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
-			else if (elementNode.CollectionItems.Count > 0 && elementNode.CollectionItems[0] is ValueNode positionalArg)
-			{
-				var typeNameStr = positionalArg.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
+			targetType = ResolveTypeNameArgument(elementNode, node, context, reportDiagnostic);
 		}
 
 		return targetType;
+	}
+
+	// Preserve the legacy cold factory key for custom Type extensions. Their actual markup
+	// must still run at factory invocation time, and this hint isn't safe for live edits.
+	internal static INamedTypeSymbol? GetLegacyLazyStyleTargetType(ElementNode node, SourceGenContext context)
+		=> node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			&& target is ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension
+				? ResolveTypeNameArgument(extension, node, context, static _ => { })
+				: null;
+
+	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
+	{
+		var name = extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument) && argument is ValueNode value
+			? value
+			: extension.CollectionItems.FirstOrDefault() as ValueNode;
+		return name?.Value is string typeName
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			: null;
 	}
 
 	/// <summary>
