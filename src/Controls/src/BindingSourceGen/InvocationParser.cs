@@ -151,6 +151,8 @@ internal class InvocationParser
 		// In the absence of a target type the branches may not have a type of their own.
 		if (expression is ConditionalExpressionSyntax conditional)
 			return IsBindBackDelegate(conditional.WhenTrue, t) || IsBindBackDelegate(conditional.WhenFalse, t);
+		if (expression is SwitchExpressionSyntax switchExpression)
+			return switchExpression.Arms.Any(arm => IsBindBackDelegate(arm.Expression, t));
 
 		var symbolInfo = _context.SemanticModel.GetSymbolInfo(expression, t);
 		return (expression is not InvocationExpressionSyntax && (symbolInfo.Symbol is IMethodSymbol || symbolInfo.CandidateSymbols.Any(s => s is IMethodSymbol)))
