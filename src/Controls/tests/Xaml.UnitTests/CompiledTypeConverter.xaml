@@ -43,7 +43,7 @@
 		</Grid>
 		
 		<Label x:Name="label"
-			HorizontalOptions="EndAndExpand"
+			HorizontalOptions="End"
 			cmp:RelativeLayout.XConstraint="2" Margin="2,3"/>
 	</Grid>
 </ContentPage>

@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var layout = SetUpTestLayout(StackOrientation.Vertical, view0);
@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var layout = SetUpTestLayout(StackOrientation.Horizontal, view0);
@@ -88,13 +88,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			SetUpTestLayout(StackOrientation.Vertical, view0, view1);
@@ -114,13 +114,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			SetUpTestLayout(StackOrientation.Horizontal, view0, view1);
@@ -136,18 +136,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 		public static IEnumerable<object[]> ExpansionYCases()
 		{
-			yield return new object[] { LayoutOptions.StartAndExpand, 0 };
-			yield return new object[] { LayoutOptions.EndAndExpand, (TestAreaHeight / 2) - TestViewHeight };
-			yield return new object[] { LayoutOptions.CenterAndExpand, (TestAreaHeight / 4) - (TestViewHeight / 2) };
-			yield return new object[] { LayoutOptions.FillAndExpand, 0 };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Start, true), 0 };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.End, true), (TestAreaHeight / 2) - TestViewHeight };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Center, true), (TestAreaHeight / 4) - (TestViewHeight / 2) };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Fill, true), 0 };
 		}
 
 		public static IEnumerable<object[]> ExpansionXCases()
 		{
-			yield return new object[] { LayoutOptions.StartAndExpand, 0 };
-			yield return new object[] { LayoutOptions.EndAndExpand, (TestAreaWidth / 2) - TestViewWidth };
-			yield return new object[] { LayoutOptions.CenterAndExpand, (TestAreaWidth / 4) - (TestViewWidth / 2) };
-			yield return new object[] { LayoutOptions.FillAndExpand, 0 };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Start, true), 0 };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.End, true), (TestAreaWidth / 2) - TestViewWidth };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Center, true), (TestAreaWidth / 4) - (TestViewWidth / 2) };
+			yield return new object[] { new LayoutOptions(LayoutAlignment.Fill, true), 0 };
 		}
 
 		[Theory, MemberData(nameof(ExpansionYCases))]
@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			SetUpTestLayout(StackOrientation.Vertical, view0, view1);
@@ -182,7 +182,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			SetUpTestLayout(StackOrientation.Horizontal, view0, view1);
@@ -220,13 +220,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			SetUpTestLayout(StackOrientation.Vertical, view0, view1);
@@ -244,13 +244,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var stackLayout = SetUpTestLayout(StackOrientation.Vertical, view0, view1);
@@ -264,7 +264,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view2 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			stackLayout.Add(view2);
@@ -301,7 +301,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			var view0 = new TestView
 			{
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			view0.SetBinding(Button.TextProperty, new Binding(nameof(ViewModel.Text)));
@@ -324,7 +324,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 
 			var layout = new StackLayout();
@@ -339,14 +339,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = false
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = true
 			};
 
@@ -361,14 +361,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = false
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = true
 			};
 
@@ -383,14 +383,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = false
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = true
 			};
 
@@ -407,14 +407,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var view0 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = false
 			};
 
 			var view1 = new TestView
 			{
 				Text = "Hello",
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				IsVisible = true
 			};
 

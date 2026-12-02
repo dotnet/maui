@@ -5,13 +5,13 @@
 	<ContentPage.Resources>
 		<ResourceDictionary>
 			<OnPlatform x:Key="HeaderFont"
-                        x:TypeArguments="NamedSize">
+                        x:TypeArguments="x:Double">
                 <On Platform="Android"
-                    Value="Large" />
+                    Value="16" />
                 <On Platform="UWP"
-                    Value="Large" />
+                    Value="16" />
                 <On Platform="iOS"
-                    Value="Large" />
+                    Value="16" />
             </OnPlatform>
 
             <OnPlatform x:Key="HeaderFontSize"

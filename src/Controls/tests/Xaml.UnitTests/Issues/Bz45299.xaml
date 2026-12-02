@@ -5,8 +5,8 @@
 	x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Bz45299">
 	<local:Bz45299Control
       BackgroundColor="Silver"
-      HorizontalOptions="FillAndExpand"
-      VerticalOptions="FillAndExpand" x:Name="ctrl">
+      HorizontalOptions="Fill"
+      VerticalOptions="Fill" x:Name="ctrl">
       <local:Bz45299Control.PortraitLayout>
          <local:Bz45299OrientationLayout Count="3" Spacing="1" />
       </local:Bz45299Control.PortraitLayout>
