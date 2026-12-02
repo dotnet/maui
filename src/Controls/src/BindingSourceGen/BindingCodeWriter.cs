@@ -364,7 +364,7 @@ public static class BindingCodeWriter
 			{
 				var getter = binding.AsyncKind switch
 				{
-					"Observable" => "observableGetter: getter",
+					"Observable" => "observableGetter: source => getter(source)",
 					"ValueTask" => "asyncGetter: (source, cancellationToken) => getter(source).AsTask()",
 					_ => "asyncGetter: (source, cancellationToken) => getter(source)",
 				};

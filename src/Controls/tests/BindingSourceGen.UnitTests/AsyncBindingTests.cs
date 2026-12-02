@@ -15,6 +15,8 @@ public class AsyncBindingTests
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "vm.Value", true)]
 	[InlineData("IObservable<string>", "new Values()", "vm.Value", false)]
 	[InlineData("Values", "new Values()", "vm.Value", true)]
+	[InlineData("StructValues", "new StructValues()", "vm.Value", false)]
+	[InlineData("StructValues", "new StructValues()", "vm.Value", true)]
 	[InlineData("Task<string>?", "Task.FromResult(\"ready\")", "vm.Value", false)]
 	public void GeneratedBindingUnwrapsLeaf(string type, string value, string path, bool create)
 	{
@@ -34,6 +36,10 @@ public class AsyncBindingTests
 			{
 				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
 				public void Dispose() { }
+			}
+			public readonly struct StructValues : IObservable<string>
+			{
+				public IDisposable Subscribe(IObserver<string> observer) => new Values().Subscribe(observer);
 			}
 			public static class Scenario
 			{
