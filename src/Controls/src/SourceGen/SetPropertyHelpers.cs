@@ -431,7 +431,9 @@ static class SetPropertyHelpers
 
 	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
 	{
-		var name = extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument) && argument is ValueNode value
+		// Element attributes use an empty namespace; named markup arguments can use null.
+		var name = (extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument)
+			|| extension.Properties.TryGetValue(new XmlName(null, "TypeName"), out argument)) && argument is ValueNode value
 			? value
 			: extension.CollectionItems.FirstOrDefault() as ValueNode;
 		return name?.Value is string typeName

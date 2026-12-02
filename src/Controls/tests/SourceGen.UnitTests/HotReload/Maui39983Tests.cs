@@ -327,6 +327,58 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateFact]
+	public void LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget()
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string color) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <Style TargetType="{local:Type TypeName=Label}" x:Shared="False">
+				        <Setter Property="Label.TextColor" Value="{{color}}" />
+				    </Style>
+				</ResourceDictionary>
+				""", LazyRD: true, TrimmableStyles: "false"),
+		};
+		const string extension = """
+			namespace Test39983;
+			public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
+			{
+				public string TypeName { get; set; }
+				public static int Evaluations { get; private set; }
+				public global::System.Type ProvideValue(global::System.IServiceProvider provider)
+				{
+					Evaluations++;
+					return typeof(global::Microsoft.Maui.Controls.Label);
+				}
+				object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
+					ProvideValue(provider);
+			}
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget),
+			"Test39983.Styles", DictionarySource, extension);
+		var generations = harness.GenerateDocuments(Snapshot("Red"), Snapshot("Blue"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var counter = dictionary.GetType().Assembly.GetType("Test39983.TypeExtension")!.GetProperty("Evaluations")!;
+			var key = typeof(Label).FullName!;
+			Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
+			var first = Assert.IsType<Style>(dictionary[key]);
+			Assert.NotSame(first, dictionary[key]);
+			Assert.Equal(2, Assert.IsType<int>(counter.GetValue(null)));
+			Assert.Equal(Colors.Red, new Label { Style = first }.TextColor);
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			Assert.Equal(Colors.Blue, new Label { Style = Assert.IsType<Style>(fresh[key]) }.TextColor);
+		});
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]

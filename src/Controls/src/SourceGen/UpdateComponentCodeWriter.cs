@@ -156,8 +156,11 @@ static class UpdateComponentCodeWriter
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
-			if (TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, newIds,
-				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, newIds,
+				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+			if (styleChange is null)
+				return null;
+			if (styleChange == true)
 				continue;
 
 			if (isRoot)
@@ -1499,7 +1502,8 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	static bool TryEmitImplicitStyleSetterChange(
+	// Null means the whole patch must fall back, not just this individual change.
+	static bool? TryEmitImplicitStyleSetterChange(
 		IndentedTextWriter codeWriter,
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
@@ -1629,6 +1633,12 @@ static class UpdateComponentCodeWriter
 			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
+				// Don't run a deferred TargetType extension merely to discover the live key.
+				// Its inferred key may not match the key of a hot-added factory.
+				if (!changesTargetType && isImplicitStyle
+					&& SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false) is null
+					&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(replacement, context) is not null)
+					return null;
 				if (isImplicitStyle)
 					context.NodeIds = replacementIds;
 				var styleId = nodeIds?.TryGetValue(style, out var id) == true
