@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Text.Json;
 using System.Xml.Linq;
 using Xunit;
 
@@ -31,6 +32,10 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			var output = Build(root);
 
 			AssertOutputs(root);
+			var contentsFile = AssertAppleIconOutputs(root);
+			// Keep it newer than the inputs but far enough in the past to detect a rewrite.
+			File.SetLastWriteTimeUtc(contentsFile, DateTime.UtcNow.AddHours(-12));
+			var contentsTimestamp = File.GetLastWriteTimeUtc(contentsFile);
 			Assert.DoesNotContain("MSB4286", output, StringComparison.Ordinal);
 			Assert.DoesNotContain("MSB4287", output, StringComparison.Ordinal);
 			Assert.DoesNotContain("MSB4288", output, StringComparison.Ordinal);
@@ -38,7 +43,34 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			output = Build(root);
 
 			AssertOutputs(root);
+			Assert.Equal(contentsTimestamp, File.GetLastWriteTimeUtc(AssertAppleIconOutputs(root)));
 			Assert.Equal(2, CountOccurrences(output, "Skipping target \"ResizetizeImages\""));
+		}
+
+		static string AssertAppleIconOutputs(string root)
+		{
+			var project = Path.Combine(root, "Apple");
+			var iconSet = Path.Combine(Resources, "Assets.xcassets", "appicon.appiconset");
+			var contents = Path.Combine(iconSet, "Contents.json");
+			var contentsFile = Path.Combine(project, contents);
+			var resources = File.ReadAllLines(Path.Combine(project, "obj", "icon-outputs.txt"))
+				.Select(path => path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar))
+				.ToArray();
+
+			// IsMacEnabled preserves the relative path returned for Contents.json.
+			Assert.Contains(contents, resources);
+			using var json = JsonDocument.Parse(File.ReadAllText(contentsFile));
+			var icons = json.RootElement.GetProperty("images").EnumerateArray().ToArray();
+			Assert.NotEmpty(icons);
+			var resolvedResources = resources.Select(path => Path.GetFullPath(path, project)).ToArray();
+			foreach (var icon in icons)
+			{
+				var path = Path.Combine(project, iconSet, icon.GetProperty("filename").GetString());
+				Assert.Contains(path, resolvedResources);
+				Assert.True(File.Exists(path), $"Expected an icon at {path}.");
+			}
+
+			return contentsFile;
 		}
 
 		void AssertOutputs(string root)
@@ -111,6 +143,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				    <MauiAsset Include="Raw\b.txt" />
 				""");
 			CreateProject(root, "AppB", targets, "wide_image.png", platform: "android", extraItems: "");
+			CreateAppleIconProject(root, targets);
 
 			Directory.CreateDirectory(Path.Combine(root, "AppA", "Raw"));
 			File.WriteAllText(Path.Combine(root, "AppA", "Raw", "a.txt"), "a");
@@ -120,12 +153,45 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				"""
 				<Project>
 				  <Target Name="Build">
-				    <MSBuild Projects="AppA\App.proj;AppB\App.proj" Targets="Build" BuildInParallel="true" />
+				    <MSBuild Projects="AppA\App.proj;AppB\App.proj;Apple\Apple.proj" Targets="Build" BuildInParallel="true" />
 				  </Target>
 				</Project>
 				""");
 
 			return root;
+		}
+
+		static void CreateAppleIconProject(string root, string targets)
+		{
+			var directory = Path.Combine(root, "Apple");
+			Directory.CreateDirectory(directory);
+			var icon = Path.Combine(directory, "appicon.svg");
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "appicon.svg"), icon);
+			File.SetLastWriteTimeUtc(icon, DateTime.UtcNow.AddDays(-1));
+			var inputs = Path.Combine(directory, "icon.inputs");
+			File.WriteAllText(inputs, "appicon.svg");
+			File.SetLastWriteTimeUtc(inputs, File.GetLastWriteTimeUtc(icon));
+
+			// The production target passes an absolute output directory. Call the task directly
+			// to exercise its relative-path contract and its own up-to-date path on the second build.
+			File.WriteAllText(Path.Combine(directory, "Apple.proj"),
+				$"""
+				<Project>
+				  <PropertyGroup>
+				    <IntermediateOutputPath>obj\</IntermediateOutputPath>
+				  </PropertyGroup>
+				  <Import Project="{targets}" />
+				  <ItemGroup>
+				    <MauiImage Include="appicon.svg" IsAppIcon="true" />
+				  </ItemGroup>
+				  <Target Name="Build">
+				    <ResizetizeImages PlatformType="ios" Images="@(MauiImage)" IntermediateOutputPath="obj/resizetizer/r" InputsFile="icon.inputs" IsMacEnabled="true">
+				      <Output TaskParameter="CopiedResources" ItemName="IconOutput" />
+				    </ResizetizeImages>
+				    <WriteLinesToFile File="obj\icon-outputs.txt" Lines="@(IconOutput)" Overwrite="true" />
+				  </Target>
+				</Project>
+				""");
 		}
 
 		static void CreateProject(string root, string name, string targets, string image, string platform, string extraItems)
