@@ -522,8 +522,9 @@ internal static class ExpressionAnalyzer
 				if (capturedIdentifiers.Contains(identifierName))
 					continue;
 
-				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
-				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+				// Member names following either "." or "?." are not root identifiers.
+				if ((identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+					|| identifier.Parent is MemberBindingExpressionSyntax)
 					continue;
 
 				// Skip if it's part of a global:: alias-qualified name

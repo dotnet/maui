@@ -4138,11 +4138,17 @@ static class CSharpExpressionHelpers
 		if (body is null)
 			return null;
 		var type = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree).GetTypeInfo(body).Type;
-		return BindingSourceGen.AsyncBindingType.Get(type).Kind is not null ? type : null;
+		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
 
 		static MethodDeclarationSyntax? FindProbe(SyntaxNode root) =>
 			root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
 	}
+
+	internal static (string? Kind, ITypeSymbol? ResultType) GetAsyncExpressionLeaf(ITypeSymbol? expressionType) =>
+		BindingSourceGen.AsyncBindingType.Get(
+			expressionType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+				? nullable.TypeArguments[0]
+				: expressionType);
 
 	static bool TryResolveChainFromRoots(
 		List<string> segments,

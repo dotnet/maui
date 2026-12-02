@@ -26,6 +26,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= this.Cached ?? Value}", "asyncGetter:")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Value}", ".AsTask()")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= (Value)}", ".AsTask()")]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Child?.Value}", ".AsTask()")]
 	[InlineData("IObservable<string>", "new Values()", "{= Value}", "observableGetter:")]
 	[InlineData("IObservable<string>", "new Values()", "{= (Value)}", "observableGetter:")]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Read()}", "asyncGetter:")]
@@ -45,6 +46,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public class VM : INotifyPropertyChanged
 			{
 				public bool Flag => true;
+				public VM? Child => new();
 				public {{type}} Value => {{value}};
 				public {{type}} Read() => Value;
 				public event PropertyChangedEventHandler? PropertyChanged;
@@ -101,15 +103,17 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void MissingValueTaskReceiverUsesFallbackUntilChildReturns()
+	[Theory]
+	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
+	[InlineData("{= Child?.Value}", null, "0")]
+	public void MissingAsyncReceiverRestoresOnChildChange(string expression, string? missing, string expected)
 	{
-		const string xaml = """
+		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 				xmlns:test="clr-namespace:Test"
 				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{Binding Child.Value, FallbackValue=missing}" />
+				<Label Text="{{expression}}" />
 			</ContentPage>
 			""";
 		const string code = """
@@ -120,15 +124,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			namespace Test;
 			public class VM : INotifyPropertyChanged
 			{
-				public Child? Child { get; private set; }
+				public ChildModel? Child { get; private set; }
 				public event PropertyChangedEventHandler? PropertyChanged;
 				public void SetChild(bool present)
 				{
-					Child = present ? new Child() : null;
+					Child = present ? new ChildModel() : null;
 					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child)));
 				}
 			}
-			public class Child { public ValueTask<int> Value => default; }
+			public class ChildModel { public ValueTask<int> Value => default; }
 			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
 			""";
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
@@ -146,13 +150,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var setChild = modelType.GetMethod("SetChild")!;
 		page.BindingContext = model;
 		var label = Assert.IsType<Label>(page.Content);
-		Assert.Equal("missing", label.Text);
+		Assert.Equal(missing, label.Text);
 		setChild.Invoke(model, [true]);
-		Assert.Equal("0", label.Text);
+		Assert.Equal(expected, label.Text);
 		setChild.Invoke(model, [false]);
-		Assert.Equal("missing", label.Text);
+		Assert.Equal(missing, label.Text);
 		setChild.Invoke(model, [true]);
-		Assert.Equal("0", label.Text);
+		Assert.Equal(expected, label.Text);
 	}
 
 	[Fact]

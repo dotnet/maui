@@ -1072,7 +1072,8 @@ static class SetPropertyHelpers
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation)
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
-		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
+		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
+		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
 
 		bool hasCaptures = analysis.Captures.Count > 0;
 		if (hasCaptures)
@@ -1087,13 +1088,13 @@ static class SetPropertyHelpers
 
 		writer.WriteLine($"{targetAccessor}.SetBinding({bpFieldFqn},");
 		writer.Indent++;
-		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultType?.ToFQDisplayString() ?? propertyTypeName}>(");
+		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultTypeName ?? propertyTypeName}>(");
 		writer.Indent++;
 
 		var getterExpression = analysis.TransformedExpression;
 		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		WriteExpressionGetter(writer, getterExpression, asyncKind);
+		WriteExpressionGetter(writer, getterExpression, asyncKind, asyncResultTypeName);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
@@ -1145,7 +1146,8 @@ static class SetPropertyHelpers
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context)
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
-		var (asyncKind, asyncResultType) = AsyncBindingType.Get(expressionType);
+		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
+		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
 		// when multiple expressions capture the same local member
@@ -1166,14 +1168,14 @@ static class SetPropertyHelpers
 		{
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
 			writer.Indent++;
-			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultType?.ToFQDisplayString() ?? propertyTypeName}>(");
+			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {asyncResultTypeName ?? propertyTypeName}>(");
 			writer.Indent++;
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = analysis.TransformedExpression;
 			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			WriteExpressionGetter(writer, getterExpression, asyncKind);
+			WriteExpressionGetter(writer, getterExpression, asyncKind, asyncResultTypeName);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			if (asyncKind is null)
@@ -1216,12 +1218,12 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, string? asyncKind)
+	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, string? asyncKind, string? asyncResultType)
 	{
 		writer.WriteLine(asyncKind switch
 		{
 			"Observable" => $"observableGetter: __source => {expression},",
-			"ValueTask" => $"asyncGetter: (__source, __cancellationToken) => ({expression}).AsTask(),",
+			"ValueTask" => $"asyncGetter: (__source, __cancellationToken) => ((global::System.Threading.Tasks.ValueTask<{asyncResultType}>?)({expression}))?.AsTask(),",
 			"Task" => $"asyncGetter: (__source, __cancellationToken) => {expression},",
 			_ => $"__source => ({expression}, true),",
 		});
