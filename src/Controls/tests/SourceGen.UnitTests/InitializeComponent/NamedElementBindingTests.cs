@@ -49,6 +49,31 @@ public class ViewModel : INotifyPropertyChanged
 """;
 
 	[Theory]
+	[InlineData("{Other.Text}", false)]
+	[InlineData("{Other.Text}", true)]
+	[InlineData("{Root.BindingContext.Count}", false)]
+	[InlineData("{Root.BindingContext.Count}", true)]
+	public void NullDataTypeForcesStringBasedNamedElementBinding(string expression, bool onTarget)
+	{
+		var pageDataType = onTarget ? "local:ViewModel" : "{x:Null}";
+		var targetDataType = onTarget ? "x:DataType=\"{x:Null}\"" : "";
+		var (_, generated) = RunGenerator($$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Test"
+             x:Class="Test.TestPage" x:Name="Root" x:DataType="{{pageDataType}}">
+  <VerticalStackLayout>
+    <Label x:Name="Other" />
+    <Entry {{targetDataType}} Text="{{expression}}" />
+  </VerticalStackLayout>
+</ContentPage>
+""", Code);
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("")]
 	[InlineData("x:DataType=\"{x:Null}\"")]
 	public void NamedElementBindingTracksChangesAndWritesBack(string dataType)
