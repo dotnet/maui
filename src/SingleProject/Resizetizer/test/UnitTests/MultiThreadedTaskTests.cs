@@ -44,6 +44,48 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.All(task.CopiedResources, r => Assert.StartsWith(Path.GetFullPath(projectDirectory), r.ItemSpec, System.StringComparison.Ordinal));
 		}
 
+		[Theory]
+		[InlineData("Assets/foo.mp3", "Assets/foo.mp3")]
+		[InlineData("/Assets/foo.mp3", "foo.mp3")]
+		public void GetMauiAssetPathResolvesRootedLinksThroughTaskEnvironment(string link, string expected)
+		{
+			if (Path.DirectorySeparatorChar == '\\')
+			{
+				link = link.Replace('/', '\\');
+				expected = expected.Replace('/', '\\');
+			}
+
+			var item = new TaskItem("foo.mp3");
+			item.SetMetadata("Link", link);
+			var task = new GetMauiAssetPath
+			{
+				ProjectDirectory = projectDirectory,
+				Input = new ITaskItem[] { item },
+				BuildEngine = this,
+				TaskEnvironment = CreateEnvironment(),
+			};
+
+			Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+			Assert.Equal(expected, task.Output[0].GetMetadata("Link"));
+		}
+
+		[Fact]
+		public void GetMauiAssetPathMakesLinkUnderProjectDirectoryRelative()
+		{
+			var item = new TaskItem("foo.mp3");
+			item.SetMetadata("Link", Path.Combine(projectDirectory, "Assets", "foo.mp3"));
+			var task = new GetMauiAssetPath
+			{
+				ProjectDirectory = projectDirectory,
+				Input = new ITaskItem[] { item },
+				BuildEngine = this,
+				TaskEnvironment = CreateEnvironment(),
+			};
+
+			Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
+			Assert.Equal(Path.Combine("Assets", "foo.mp3"), task.Output[0].GetMetadata("Link"));
+		}
+
 		[Fact]
 		public void DeleteStaleOutputFilesResolvesRelativeRootAgainstProjectDirectory()
 		{
