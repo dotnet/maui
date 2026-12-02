@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Platform
 		bool _restoreScrollPosition;
 		bool _startRefreshingOnLayout;
 		bool _pendingRefreshQueued;
+		bool _restartRefreshingOnLayout;
 		nfloat _originalY;
 		nfloat _refreshControlHeight;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
@@ -79,6 +80,13 @@ namespace Microsoft.Maui.Platform
 
 			if (Window is not null && _startRefreshingOnLayout)
 				SetNeedsLayout();
+
+			// UIKit stops the spinner animation while the view is out of a window, but the control keeps refreshing
+			if (Window is not null && _isRefreshing && _refreshControl.Refreshing && !OperatingSystem.IsMacCatalyst())
+			{
+				_restartRefreshingOnLayout = true;
+				SetNeedsLayout();
+			}
 		}
 
 		public override void LayoutSubviews()
@@ -89,6 +97,33 @@ namespace Microsoft.Maui.Platform
 			{
 				_pendingRefreshQueued = true;
 				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(StartPendingRefresh);
+			}
+
+			if (_restartRefreshingOnLayout && !_pendingRefreshQueued && Window is not null && _refreshControl.Superview is not null)
+			{
+				_pendingRefreshQueued = true;
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(RestartRefreshing);
+			}
+		}
+
+		void RestartRefreshing()
+		{
+			_pendingRefreshQueued = false;
+
+			if (!_restartRefreshingOnLayout || Handle == NativeHandle.Zero || Window is null || _refreshControl.Superview is null)
+				return;
+
+			_restartRefreshingOnLayout = false;
+
+			if (_isRefreshing && _refreshControl.Refreshing && _refreshControlParent is UIScrollView scrollView)
+			{
+				var offset = scrollView.ContentOffset;
+
+				// The spinner only animates again when the control begins from its resting position
+				_refreshControl.EndRefreshing();
+				scrollView.SetContentOffset(new CGPoint(offset.X, -scrollView.AdjustedContentInset.Top), false);
+				_refreshControl.BeginRefreshing();
+				scrollView.SetContentOffset(offset, false);
 			}
 		}
 
