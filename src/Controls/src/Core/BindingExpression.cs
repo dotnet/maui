@@ -28,8 +28,7 @@ namespace Microsoft.Maui.Controls
 		WeakReference<BindableObject> _weakTarget;
 		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
 		bool _isApplied;
-		List<WeakReference<Element>> _ancestryChain;
-		bool _isBindingContextRelativeSource;
+		RelativeSourceAncestryChain _ancestryChain;
 		SetterSpecificity _specificity;
 
 		internal BindingExpression(BindingBase binding, string path)
@@ -99,24 +98,18 @@ namespace Microsoft.Maui.Controls
 
 		internal void Unapply()
 		{
-			if (_weakSource != null && _weakSource.TryGetTarget(out var sourceObject))
-			{
-				for (var i = 0; i < _parts.Count - 1; i++)
-				{
-					BindingExpressionPart part = _parts[i];
-
-					if (!part.IsSelf)
-						part.TryGetValue(sourceObject, out sourceObject);
-
-					part.Unsubscribe();
-				}
-			}
-
-			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			DisconnectSource();
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_isApplied = false;
 
 			ClearAncestryChangeSubscriptions();
+		}
+
+		void DisconnectSource()
+		{
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			for (var i = 0; i < _parts.Count - 1; i++)
+				_parts[i].Unsubscribe();
 		}
 
 		/// <summary>
@@ -506,57 +499,17 @@ namespace Microsoft.Maui.Controls
 		// re-applications especially during visual tree building.
 		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
-			ClearAncestryChangeSubscriptions();
-			if (chain == null)
-				return;
-			_isBindingContextRelativeSource = includeBindingContext;
-			_ancestryChain = new List<WeakReference<Element>>();
-			for (int i = 0; i < chain.Count; i++)
-			{
-				var elem = chain[i];
-				if (i != chain.Count - 1 || !rootIsSource)
-					// don't care about a successfully resolved source's parents
-					elem.ParentSet += OnElementParentSet;
-				if (_isBindingContextRelativeSource)
-					elem.BindingContextChanged += OnElementBindingContextChanged;
-				_ancestryChain.Add(new WeakReference<Element>(elem));
-			}
+			_ancestryChain ??= new RelativeSourceAncestryChain(OnElementParentSet, OnElementBindingContextChanged);
+			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
 		}
 
 		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-		{
-			if (_ancestryChain == null || _ancestryChain.Count == 0)
-				return;
-			int count = _ancestryChain.Count;
-			for (int i = beginningWith; i < count; i++)
-			{
-				Element elem;
-				var weakElement = _ancestryChain.Last();
-				if (weakElement.TryGetTarget(out elem))
-				{
-					elem.ParentSet -= OnElementParentSet;
-					if (_isBindingContextRelativeSource)
-						elem.BindingContextChanged -= OnElementBindingContextChanged;
-				}
-				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
-			}
-		}
+			=> _ancestryChain?.Clear(beginningWith);
 
 		// Returns -1 if the member is not in the chain or the
 		// chain is no longer valid.
 		int FindAncestryIndex(Element elem)
-		{
-			for (int i = 0; i < _ancestryChain.Count; i++)
-			{
-				WeakReference<Element> weak = _ancestryChain[i];
-				Element chainMember = null;
-				if (!weak.TryGetTarget(out chainMember))
-					return -1;
-				else if (object.Equals(elem, chainMember))
-					return i;
-			}
-			return -1;
-		}
+			=> _ancestryChain?.IndexOf(elem) ?? -1;
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -592,7 +545,7 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.Parent == null)
+			if (elem.RealParent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -608,7 +561,12 @@ namespace Microsoft.Maui.Controls
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
-				this.ApplyCore(null, target, _targetProperty, false, _specificity);
+				DisconnectSource();
+				ApplyCore(null, target, _targetProperty, false, _specificity);
+			}
+			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
 			}
 			else
 			{
