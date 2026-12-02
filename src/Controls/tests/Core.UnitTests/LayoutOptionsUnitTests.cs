@@ -18,5 +18,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString("foo.bar"));
 			Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString("foo.bar.baz"));
 		}
+
+		[Theory]
+		[InlineData("StartAndExpand")]
+		[InlineData("CenterAndExpand")]
+		[InlineData("EndAndExpand")]
+		[InlineData("FillAndExpand")]
+		public void TypeConverterRejectsExpansion(string option)
+		{
+			var converter = new LayoutOptionsConverter();
+			foreach (var value in new[] { option, $"LayoutOptions.{option}" })
+			{
+				var error = Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString(value));
+				Assert.Contains("use a Grid instead", error.Message, StringComparison.Ordinal);
+			}
+		}
 	}
 }
