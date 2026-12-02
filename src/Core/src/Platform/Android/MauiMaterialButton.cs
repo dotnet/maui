@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Platform
 		// bottom using SetCompoundDrawablesRelative.
 		internal const int IconGravityBottom = 0x1000;
 
+		internal const string PassDisabledTouchesToParentSwitch = "Microsoft.Maui.Android.PassDisabledButtonTouchesToParent";
+
 		public MauiMaterialButton(Context context)
 			: base(MauiMaterialContextThemeWrapper.Create(context))
 		{
@@ -75,12 +77,19 @@ namespace Microsoft.Maui.Platform
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 		}
 
+		/// <summary>Handles Android touch events for the button.</summary>
+		/// <remarks>
+		/// Disabled buttons consume touches by default. To let a parent tap gesture receive touches
+		/// over a disabled button, call
+		/// <c>AppContext.SetSwitch("Microsoft.Maui.Android.PassDisabledButtonTouchesToParent", true)</c>
+		/// at app startup. This applies both to <c>IsEnabled="False"</c> and to commands that cannot execute.
+		/// </remarks>
 		public override bool OnTouchEvent(MotionEvent? e)
 		{
-			// Always let the base handle the event so it can clear the pressed state, but a disabled
-			// clickable view still reports touches as consumed; let them reach the parent instead.
+			// Let the base clear the pressed state even when a disabled button passes the touch through.
 			var handled = base.OnTouchEvent(e);
-			return Enabled && handled;
+			return handled && (Enabled ||
+				!(AppContext.TryGetSwitch(PassDisabledTouchesToParentSwitch, out var passThrough) && passThrough));
 		}
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)

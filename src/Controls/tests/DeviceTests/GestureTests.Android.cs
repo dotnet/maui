@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Views;
@@ -144,8 +145,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DisabledButtonPassesTouchToParentAfterCanExecuteChanges()
+		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(true, 1)]
+		public async Task DisabledButtonTouchFollowsCompatibilitySwitch(bool passThrough, int expectedParentTaps)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -197,7 +200,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(platformButton.Enabled);
 
 				await TapChild();
-				Assert.Equal(1, parentTapCount);
+				Assert.Equal(expectedParentTaps, parentTapCount);
 				Assert.Equal(1, commandCount);
 				Assert.Equal(1, clickedCount);
 
@@ -209,13 +212,34 @@ namespace Microsoft.Maui.DeviceTests
 				await TapChild();
 				Assert.Equal(2, commandCount);
 				Assert.Equal(2, clickedCount);
-				Assert.Equal(1, parentTapCount);
+				Assert.Equal(expectedParentTaps, parentTapCount);
+
+				canExecute = true;
+				command.ChangeCanExecute();
+				button.IsEnabled = false;
+				Assert.False(platformButton.Enabled);
+
+				await TapChild();
+				Assert.Equal(2 * expectedParentTaps, parentTapCount);
+				Assert.Equal(2, commandCount);
+				Assert.Equal(2, clickedCount);
 
 				async Task TapChild()
 				{
-					long downTime = global::Android.OS.SystemClock.UptimeMillis();
-					DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
-					DispatchTouchEvent(platformLayout, downTime, downTime + 50, MotionEventActions.Up, x, y);
+					const string switchName = MauiMaterialButton.PassDisabledTouchesToParentSwitch;
+					AppContext.TryGetSwitch(switchName, out var previousValue);
+					AppContext.SetSwitch(switchName, passThrough);
+					try
+					{
+						long downTime = global::Android.OS.SystemClock.UptimeMillis();
+						DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+						DispatchTouchEvent(platformLayout, downTime, downTime + 50, MotionEventActions.Up, x, y);
+					}
+					finally
+					{
+						// Restore the process-wide switch before yielding the UI thread.
+						AppContext.SetSwitch(switchName, previousValue);
+					}
 
 					// Allow posted native clicks to run and separate successive taps.
 					await Task.Delay(ViewConfiguration.LongPressTimeout + 500);
