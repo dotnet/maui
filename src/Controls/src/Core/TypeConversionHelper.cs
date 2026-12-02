@@ -97,7 +97,8 @@ namespace Microsoft.Maui.Controls
 			"We cannot guarantee that the method is preserved when the code is trimmed.")]
 		internal static ImplicitCastOperator? GetImplicitCastOperator(Type valueType, Type targetType)
 		{
-			if (MetadataUpdater.IsSupported)
+			// A dictionary key would keep collectible types (including constructed types) alive.
+			if (MetadataUpdater.IsSupported || valueType.IsCollectible || targetType.IsCollectible)
 			{
 				return FindImplicitCastOperator(valueType, targetType);
 			}
