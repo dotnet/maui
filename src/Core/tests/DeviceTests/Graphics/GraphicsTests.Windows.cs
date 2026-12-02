@@ -86,6 +86,38 @@ public partial class GraphicsTests
 				AppContext.SetSwitch(switchName, previousSwitch);
 			}
 		});
+
+	[Theory]
+	[InlineData("Arial")]
+	[InlineData(DokdoFontFamily)]
+	public Task UnregisteredCanvasFontKeepsNativeLookup(string name) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var previousResolver = FontExtensions.FontFamilyResolver;
+
+			try
+			{
+				using var canvas = new W2DCanvas();
+				FontExtensions.FontFamilyResolver = null;
+				if (name == DokdoFontFamily)
+					name = NativeDokdoFontFamily;
+				var expected = MeasureText(canvas, name);
+				var managerRequests = 0;
+				GraphicsFontResolver.Install(new FontRegistrar(new EmbeddedFontLoader()), () =>
+				{
+					managerRequests++;
+					return null;
+				});
+				Assert.NotNull(FontExtensions.FontFamilyResolver);
+
+				Assert.Equal(expected, MeasureText(canvas, name));
+				Assert.Equal(0, managerRequests);
+			}
+			finally
+			{
+				FontExtensions.FontFamilyResolver = previousResolver;
+			}
+		});
 }
 
 [CollectionDefinition(nameof(GraphicsFontResolverCollection), DisableParallelization = true)]

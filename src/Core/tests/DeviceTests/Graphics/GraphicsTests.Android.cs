@@ -240,6 +240,46 @@ public partial class GraphicsTests : TestBase
 		}
 	}
 
+	[Theory]
+	[InlineData("serif")]
+	[InlineData("dokdo_regular.ttf")]
+	public Task UnregisteredCanvasFontKeepsNativeLookup(string name) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var previous = FontExtensions.TypefaceResolver;
+
+			try
+			{
+				var font = new Microsoft.Maui.Graphics.Font(name);
+				FontExtensions.TypefaceResolver = null;
+				var expected = Measure(font);
+				if (name == "dokdo_regular.ttf")
+					Assert.NotEqual(Measure(Microsoft.Maui.Graphics.Font.Default), expected);
+
+				var managerRequests = 0;
+				GraphicsFontResolver.Install(new FontRegistrar(new EmbeddedFontLoader()), () =>
+				{
+					managerRequests++;
+					return null;
+				});
+				Assert.NotNull(FontExtensions.TypefaceResolver);
+
+				Assert.Equal(expected, Measure(font));
+				Assert.Equal(0, managerRequests);
+			}
+			finally
+			{
+				FontExtensions.TypefaceResolver = previous;
+			}
+		});
+
+	static float Measure(IFont font)
+	{
+		using var paint = new global::Android.Graphics.Paint { TextSize = 40 };
+		paint.SetTypeface(font.ToTypeface());
+		return paint.MeasureText("Maui WWW iii");
+	}
+
 	[Fact]
 	public void RadialGradientWithZeroSizeDoesNotThrow()
 	{

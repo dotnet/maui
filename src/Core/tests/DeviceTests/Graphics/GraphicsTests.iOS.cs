@@ -35,6 +35,46 @@ public partial class GraphicsTests
 	}
 
 	[Fact]
+	public Task UnregisteredCanvasFontKeepsNativeLookup() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var previous = FontExtensions.FontNameResolver;
+			var registrar = new FontRegistrar(new EmbeddedFontLoader());
+			var assetRegistrar = new FontRegistrar(new EmbeddedFontLoader());
+			assetRegistrar.Register("dokdo_regular.ttf", "native-dokdo", GetType().Assembly);
+			using var assetManager = new FontManager(assetRegistrar);
+			var assetName = assetManager.GetFont(Font.OfSize("native-dokdo", 20)).Name;
+
+			try
+			{
+				var system = new Microsoft.Maui.Graphics.Font("Helvetica");
+				var asset = new Microsoft.Maui.Graphics.Font(assetName);
+				FontExtensions.FontNameResolver = null;
+				using var expectedSystem = system.ToCTFont(20);
+				using var expectedAsset = asset.ToCTFont(20);
+				Assert.Equal("Dokdo", expectedAsset.FamilyName);
+
+				var managerRequests = 0;
+				GraphicsFontResolver.Install(registrar, () =>
+				{
+					managerRequests++;
+					return null;
+				});
+				Assert.NotNull(FontExtensions.FontNameResolver);
+
+				using var actualSystem = system.ToCTFont(20);
+				using var actualAsset = asset.ToCTFont(20);
+				Assert.Equal(expectedSystem.PostScriptName, actualSystem.PostScriptName);
+				Assert.Equal(expectedAsset.PostScriptName, actualAsset.PostScriptName);
+				Assert.Equal(0, managerRequests);
+			}
+			finally
+			{
+				FontExtensions.FontNameResolver = previous;
+			}
+		});
+
+	[Fact]
 	public async Task ConfigureFontsMakesRegisteredFontsAvailableToCanvas()
 	{
 		var previous = FontExtensions.FontNameResolver;
