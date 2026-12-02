@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.UnitTests;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Xaml.UnitTests;
+
+public class TargetTypeConversionsViewModel : INotifyPropertyChanged
+{
+	int _count = 5;
+	Color _swatch = Colors.Blue;
+
+	public int Count
+	{
+		get => _count;
+		set { _count = value; OnPropertyChanged(); }
+	}
+
+	public Color Swatch
+	{
+		get => _swatch;
+		set { _swatch = value; OnPropertyChanged(); }
+	}
+
+	public List<string> Items { get; } = ["a", "b"];
+
+	public event PropertyChangedEventHandler PropertyChanged;
+
+	void OnPropertyChanged([CallerMemberName] string name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+// BindableProperty<T>.Create is strict: object writes must already have the property type.
+public class TargetTypeConversionsStrictView : View
+{
+	public static readonly BindableProperty FillProperty = BindableProperty<Brush>.Create(nameof(Fill), typeof(TargetTypeConversionsStrictView));
+	public static readonly BindableProperty SizeProperty = BindableProperty<double>.Create(nameof(Size), typeof(TargetTypeConversionsStrictView));
+
+	public Brush Fill
+	{
+		get => (Brush)GetValue(FillProperty);
+		set => SetValue(FillProperty, value);
+	}
+
+	public double Size
+	{
+		get => (double)GetValue(SizeProperty);
+		set => SetValue(SizeProperty, value);
+	}
+}
+
+public partial class TargetTypeConversions : ContentPage
+{
+	public TargetTypeConversions() => InitializeComponent();
+
+	[Collection("Xaml Inflation")]
+	public class Tests : IDisposable
+	{
+		public Tests()
+		{
+			Application.SetCurrentApplication(new MockApplication());
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			Application.Current.Resources["AppColor"] = Colors.Green;
+			Application.Current.Resources["AppPadding"] = 6d;
+			Application.Current.UserAppTheme = AppTheme.Light;
+		}
+
+		public void Dispose()
+		{
+			AppInfo.SetCurrent(null);
+			Application.SetCurrentApplication(null);
+			DispatcherProvider.SetCurrent(null);
+		}
+
+		static TargetTypeConversions Create(XamlInflator inflator)
+		{
+			var page = new TargetTypeConversions(inflator) { BindingContext = new TargetTypeConversionsViewModel() };
+#pragma warning disable CS0618 // Type or member is obsolete
+			Application.Current.MainPage = page;
+#pragma warning restore CS0618
+			return page;
+		}
+
+		static void AssertBrush(Color expected, Brush brush)
+			=> Assert.Equal(expected, Assert.IsAssignableFrom<SolidColorBrush>(brush).Color);
+
+		static Type BindingTargetType(BindableObject target, BindableProperty property)
+		{
+			var binding = target.GetContext(property).Bindings.GetValue();
+			return binding.GetType().GetGenericArguments()[1];
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void ResourceValuesAreConvertedToThePropertyType(XamlInflator inflator)
+		{
+			var page = Create(inflator);
+
+			AssertBrush(Colors.Red, page.styledBorder.Stroke);
+			Assert.Equal(new Thickness(4), page.styledBorder.Padding);
+			AssertBrush(Colors.Green, page.appResourceBorder.Stroke);
+			Assert.Equal(new Thickness(6), page.appResourceBorder.Padding);
+			AssertBrush(Colors.Red, page.localBorder.Stroke);
+			Assert.Equal(new Thickness(4), page.localBorder.Padding);
+			AssertBrush(Colors.Green, page.themedBorder.Stroke);
+
+			Application.Current.UserAppTheme = AppTheme.Dark;
+			AssertBrush(Colors.Green, page.styledBorder.Stroke);
+			AssertBrush(Colors.Red, page.themedBorder.Stroke);
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void BindingsConvertToThePropertyType(XamlInflator inflator)
+		{
+			var page = Create(inflator);
+			var vm = (TargetTypeConversionsViewModel)page.BindingContext;
+
+			Assert.Equal("5", page.countLabel.Text);
+			Assert.Equal("5", page.oneWayLabel.Text);
+			Assert.Equal("#5", page.formattedLabel.Text);
+			Assert.Equal("5", page.countEntry.Text);
+			Assert.Equal(5d, page.slider.Value);
+			AssertBrush(Colors.Blue, page.swatchBox.Background);
+			Assert.Equal(vm.Items, page.items.ItemsSource);
+
+			vm.Count = 6;
+			vm.Swatch = Colors.Yellow;
+			Assert.Equal("6", page.countLabel.Text);
+			Assert.Equal("6", page.oneWayLabel.Text);
+			Assert.Equal(6d, page.slider.Value);
+			AssertBrush(Colors.Yellow, page.swatchBox.Background);
+
+			// A null source stays null, it isn't converted to Brush.Default.
+			vm.Swatch = null;
+			Assert.Null(page.swatchBox.Background);
+
+			// TwoWay bindings still write back in the type of the source.
+			page.countEntry.Text = "7";
+			Assert.Equal(7, vm.Count);
+			page.slider.Value = 9;
+			Assert.Equal(9, vm.Count);
+			Assert.Equal("9", page.countLabel.Text);
+		}
+
+		[Fact]
+		internal void OneWayBindingsAreCompiledToThePropertyType()
+		{
+			var page = Create(XamlInflator.SourceGen);
+
+			Assert.Equal(typeof(string), BindingTargetType(page.countLabel, Label.TextProperty));
+			Assert.Equal(typeof(string), BindingTargetType(page.oneWayLabel, Label.TextProperty));
+			Assert.Equal(typeof(Brush), BindingTargetType(page.swatchBox, VisualElement.BackgroundProperty));
+
+			// A derived type needs no conversion; the string format and the write-back of TwoWay bindings take the value of the source.
+			Assert.Equal(typeof(List<string>), BindingTargetType(page.items, ItemsView.ItemsSourceProperty));
+			Assert.Equal(typeof(int), BindingTargetType(page.formattedLabel, Label.TextProperty));
+			Assert.Equal(typeof(int), BindingTargetType(page.countEntry, Entry.TextProperty));
+			Assert.Equal(typeof(int), BindingTargetType(page.slider, Slider.ValueProperty));
+		}
+
+		[Fact]
+		internal void StrictPropertiesAcceptConvertedValues()
+		{
+			var page = Create(XamlInflator.SourceGen);
+			var vm = (TargetTypeConversionsViewModel)page.BindingContext;
+
+			AssertBrush(Colors.Red, page.strictThemed.Fill);
+			AssertBrush(Colors.Blue, page.strictBound.Fill);
+			Assert.Equal(5d, page.strictBound.Size);
+
+			Application.Current.UserAppTheme = AppTheme.Dark;
+			AssertBrush(Colors.Green, page.strictThemed.Fill);
+
+			vm.Swatch = Colors.Yellow;
+			vm.Count = 8;
+			AssertBrush(Colors.Yellow, page.strictBound.Fill);
+			Assert.Equal(8d, page.strictBound.Size);
+		}
+
+		[Fact]
+		internal void StrictPropertiesDropBindingValuesConvertedAtRuntime()
+		{
+			// Without the generated conversion, a strict property rejects the Color of the binding. (The int still gets
+			// through, as the binding falls back to Convert.ChangeType.)
+			var page = Create(XamlInflator.Runtime);
+
+			Assert.Null(page.strictBound.Fill);
+			Assert.Equal(5d, page.strictBound.Size);
+		}
+	}
+}

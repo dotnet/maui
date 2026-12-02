@@ -163,7 +163,7 @@ internal struct CompiledBindingMarkup
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
 
-	public bool TryCompileBinding(ITypeSymbol sourceType, bool isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic)
+	public bool TryCompileBinding(ITypeSymbol sourceType, bool isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic, IFieldSymbol? targetProperty = null, ITypeSymbol? targetPropertyType = null)
 	{
 		newBindingExpression = null;
 		propertyNotFoundDiagnostic = null;
@@ -235,6 +235,37 @@ internal struct CompiledBindingMarkup
 		code.WriteLine($"static global::Microsoft.Maui.Controls.BindingBase {methodName}({extensionTypeName} extension)");
 		code.WriteLine("{");
 		code.Indent++;
+
+		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
+
+		// When the binding only writes to the target, its getter converts the value to the type of the target property,
+		// so the runtime neither looks up the conversion nor converts the value: a BindableProperty<T> target takes it unboxed.
+		if (TryGetTargetConversion(binding, propertyType, propertyFlags, hasConverterCulture, targetProperty, targetPropertyType, out var convertedType, out var convertedGetter, out var checkDefaultMode, out var convertedIsOneTime))
+		{
+			if (checkDefaultMode)
+			{
+				code.WriteLine($"if ({targetProperty!.ToFQDisplayString()}.DefaultBindingMode is global::Microsoft.Maui.Controls.BindingMode.OneWay or global::Microsoft.Maui.Controls.BindingMode.OneTime)");
+				code.WriteLine("{");
+				code.Indent++;
+			}
+
+			AppendTypedBindingCreation(code, binding, convertedType!, convertedGetter!, "setter: null", convertedIsOneTime, propertyFlags, hasConverterCulture, isTemplateBinding);
+
+			if (checkDefaultMode)
+			{
+				code.Indent--;
+				code.WriteLine("}");
+				code.WriteLine();
+			}
+			else
+			{
+				code.Indent--;
+				code.WriteLine("}");
+				_context.AddLocalMethod(stringWriter.ToString());
+				newBindingExpression = $"{methodName}({extVariable.ValueAccessor})";
+				return true;
+			}
+		}
 
 		// Setter initialization
 		// If we can determine the exact binding mode at compile time, we can avoid generating the setter or avoid the ShouldUseSetter method.
@@ -322,70 +353,7 @@ internal struct CompiledBindingMarkup
 		}
 
 		// TypedBinding creation
-		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
-		code.Indent++;
-		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
-		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
-		code.WriteLine("setter,");
-		if (isOneTime)
-		{
-			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
-			code.WriteLine("listenerCount: 0,");
-			code.Write("subscriber: null");
-		}
-		else
-		{
-			BindingCodeWriter.AppendSubscriber(code, binding);
-		}
-		code.Write(")");
-		code.Indent--;
-
-		// Object initializer if any properties are set
-		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture)
-		{
-			code.WriteLine();
-			code.WriteLine("{");
-			code.Indent++;
-
-			if (propertyFlags.HasFlag(BindingPropertyFlags.Mode))
-				code.WriteLine("Mode = extension.Mode,");
-			if (propertyFlags.HasFlag(BindingPropertyFlags.Converter))
-				code.WriteLine("Converter = extension.Converter,");
-			if (propertyFlags.HasFlag(BindingPropertyFlags.ConverterParameter))
-				code.WriteLine("ConverterParameter = extension.ConverterParameter,");
-			if (hasConverterCulture)
-				code.WriteLine("ConverterCulture = extension.ConverterCulture,");
-			if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
-				code.WriteLine("StringFormat = extension.StringFormat,");
-			if (propertyFlags.HasFlag(BindingPropertyFlags.Source))
-			{
-				if (isTemplateBinding)
-					code.WriteLine("Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent,");
-				else
-					code.WriteLine("Source = extension.Source,");
-			}
-			if (propertyFlags.HasFlag(BindingPropertyFlags.FallbackValue))
-			{
-				if (isTemplateBinding)
-					code.WriteLine("FallbackValue = null,");
-				else
-					code.WriteLine("FallbackValue = extension.FallbackValue,");
-			}
-			if (propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue))
-			{
-				if (isTemplateBinding)
-					code.WriteLine("TargetNullValue = null,");
-				else
-					code.WriteLine("TargetNullValue = extension.TargetNullValue,");
-			}
-
-			code.Indent--;
-			code.WriteLine("};");
-		}
-		else
-		{
-			code.WriteLine(";");
-		}
+		AppendTypedBindingCreation(code, binding, binding.PropertyType.ToString(), GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression), "setter", isOneTime, propertyFlags, hasConverterCulture, isTemplateBinding);
 
 		if (generateShouldUseSetter)
 		{
@@ -728,6 +696,137 @@ internal struct CompiledBindingMarkup
 		}
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
+		return true;
+	}
+
+	static void AppendTypedBindingCreation(IndentedTextWriter code, BindingInvocationDescription binding, string propertyType, string getterExpression, string setterExpression, bool isOneTime, BindingPropertyFlags propertyFlags, bool hasConverterCulture, bool isTemplateBinding)
+	{
+		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {propertyType}>(");
+		code.Indent++;
+		code.WriteLine($"getter: source => ({getterExpression}, true),");
+		code.WriteLine($"{setterExpression},");
+		if (isOneTime)
+		{
+			// A OneTime binding reads its path once and doesn't observe it, so the runtime never calls a subscriber.
+			code.WriteLine("listenerCount: 0,");
+			code.Write("subscriber: null");
+		}
+		else
+		{
+			BindingCodeWriter.AppendSubscriber(code, binding);
+		}
+		code.Write(")");
+		code.Indent--;
+
+		// Object initializer if any properties are set
+		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture)
+		{
+			code.WriteLine();
+			code.WriteLine("{");
+			code.Indent++;
+
+			if (propertyFlags.HasFlag(BindingPropertyFlags.Mode))
+				code.WriteLine("Mode = extension.Mode,");
+			if (propertyFlags.HasFlag(BindingPropertyFlags.Converter))
+				code.WriteLine("Converter = extension.Converter,");
+			if (propertyFlags.HasFlag(BindingPropertyFlags.ConverterParameter))
+				code.WriteLine("ConverterParameter = extension.ConverterParameter,");
+			if (hasConverterCulture)
+				code.WriteLine("ConverterCulture = extension.ConverterCulture,");
+			if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
+				code.WriteLine("StringFormat = extension.StringFormat,");
+			if (propertyFlags.HasFlag(BindingPropertyFlags.Source))
+			{
+				if (isTemplateBinding)
+					code.WriteLine("Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent,");
+				else
+					code.WriteLine("Source = extension.Source,");
+			}
+			if (propertyFlags.HasFlag(BindingPropertyFlags.FallbackValue))
+			{
+				if (isTemplateBinding)
+					code.WriteLine("FallbackValue = null,");
+				else
+					code.WriteLine("FallbackValue = extension.FallbackValue,");
+			}
+			if (propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue))
+			{
+				if (isTemplateBinding)
+					code.WriteLine("TargetNullValue = null,");
+				else
+					code.WriteLine("TargetNullValue = extension.TargetNullValue,");
+			}
+
+			code.Indent--;
+			code.WriteLine("};");
+		}
+		else
+		{
+			code.WriteLine(";");
+		}
+	}
+
+	bool TryGetTargetConversion(
+		BindingInvocationDescription binding,
+		ITypeSymbol propertyType,
+		BindingPropertyFlags propertyFlags,
+		bool hasConverterCulture,
+		IFieldSymbol? targetProperty,
+		ITypeSymbol? targetPropertyType,
+		out string? convertedType,
+		out string? convertedGetter,
+		out bool checkDefaultMode,
+		out bool isOneTime)
+	{
+		convertedType = null;
+		convertedGetter = null;
+		checkDefaultMode = false;
+		isOneTime = false;
+
+		if (targetProperty is null || targetPropertyType is null)
+			return false;
+
+		// A converter, a string format and a target null value take the value of the source.
+		if ((propertyFlags & (BindingPropertyFlags.Converter | BindingPropertyFlags.ConverterParameter | BindingPropertyFlags.StringFormat | BindingPropertyFlags.TargetNullValue)) != 0
+			|| hasConverterCulture)
+			return false;
+
+		// The target is written back to the source only in the type of the source, so the conversion is folded into the
+		// getter only when the binding never writes back: it is OneWay or OneTime, or its path can't be written.
+		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
+		{
+			if (modeNode is not ValueNode { Value: string mode })
+				return false;
+
+			switch (mode)
+			{
+				case "OneWay":
+					break;
+				case "OneTime":
+					isOneTime = true;
+					break;
+				case "Default":
+					checkDefaultMode = true;
+					break;
+				default:
+					return false;
+			}
+		}
+		else
+		{
+			// The default mode of the property is only known at runtime.
+			checkDefaultMode = binding.SetterOptions.IsWritable;
+		}
+
+		var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
+		// A value whose type derives from the property type is already accepted as it is, even by a strict property.
+		convertedGetter = TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation);
+		if (convertedGetter is null)
+			return false;
+
+		convertedType = targetPropertyType.IsValueType
+			? targetPropertyType.ToFQDisplayString()
+			: $"{targetPropertyType.ToFQDisplayString()}?";
 		return true;
 	}
 

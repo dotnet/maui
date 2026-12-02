@@ -729,6 +729,12 @@ static class SetPropertyHelpers
 
 				var cast = string.Empty;
 
+				if (bpFieldSymbol != null && TryConvertToPropertyType(localVar, pType, context) is string converted)
+				{
+					writer.WriteLine($"{parentVar.ValueAccessor}.SetValue({bpName}, {converted});");
+					return;
+				}
+
 				if (bpFieldSymbol != null)
 				{
 					// BP case: check for double implicit conversion first
@@ -887,6 +893,27 @@ static class SetPropertyHelpers
 		return string.Join(".", parts);
 	}
 
+	/// <summary>
+	/// Converts a value written to a bindable property to the property type when the runtime would apply the same
+	/// conversion, so it isn't looked up with reflection at runtime. Returns <see langword="null"/> when the value is
+	/// written unchanged.
+	/// </summary>
+	internal static string? TryConvertToPropertyType(ILocalValue value, ITypeSymbol? propertyType, SourceGenContext context)
+		=> value.Type.SpecialType == SpecialType.System_Object
+			? TargetTypeConversion.TryConvertObject(value.ValueAccessor, propertyType, context.Compilation)
+			: TargetTypeConversion.TryConvert(value.ValueAccessor, value.Type, propertyType, context.Compilation);
+
+	/// <summary>The type of the bindable property that a <c>Setter</c> element sets, if it can be resolved.</summary>
+	internal static ITypeSymbol? GetSetterPropertyType(ElementNode setterNode, SourceGenContext context)
+	{
+		if (!setterNode.XmlType.IsOfAnyType("Setter")
+			|| !setterNode.Properties.TryGetValue(new XmlName("", "Property"), out var propertyNode)
+			|| propertyNode is not ValueNode bindablePropertyNode)
+			return null;
+
+		return bindablePropertyNode.GetBindableProperty(context)?.GetBPTypeAndConverter(context)?.type;
+	}
+
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
 		=> CanGet(parentVar.Type, localName, context, out propertyType, out propertySymbol);
 
@@ -1010,6 +1037,16 @@ static class SetPropertyHelpers
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
 				var localVar = getNodeValue(elementNode, context.Compilation.ObjectType);
+
+				// Setter.Value is applied to the bindable property in Setter.Property: convert it to that property's type.
+				if (localName == "Value" && node.Parent is ElementNode setterNode
+					&& parentVar.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter"
+					&& TryConvertToPropertyType(localVar, GetSetterPropertyType(setterNode, context), context) is string converted)
+				{
+					writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {converted};");
+					return;
+				}
+
 				string intermediateCast = HasDoubleImplicitConversion(localVar.Type, property.Type, context, out var conv) ? "(" + conv!.ReturnType.ToFQDisplayString() + ")" : string.Empty;
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = ({property.Type.ToFQDisplayString()}){intermediateCast}{localVar.ValueAccessor};");
 			}

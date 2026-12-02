@@ -391,6 +391,40 @@ internal class KnownMarkups
 		}
 	}
 
+	/// <summary>
+	/// Resolves the bindable property that a binding markup is set on: a property of the parent element, or the
+	/// <c>Property</c> of a parent <c>Setter</c>. Bindings in collections (for example in a <c>MultiBinding</c>) or on
+	/// properties that aren't bindable have no target property.
+	/// </summary>
+	static void GetBindingTargetProperty(ElementNode markupNode, SourceGenContext context, out IFieldSymbol? targetProperty, out ITypeSymbol? targetPropertyType)
+	{
+		targetProperty = null;
+		targetPropertyType = null;
+
+		if (markupNode.Parent is not ElementNode parent
+			|| !markupNode.TryGetPropertyName(parent, out XmlName propertyName)
+			|| !context.Variables.TryGetValue(parent, out ILocalValue parentVar))
+			return;
+
+		var localName = propertyName.LocalName;
+		if (parent.XmlType.IsOfAnyType("Setter") && localName == "Value")
+		{
+			if (parentVar.Type.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Setter"
+				|| !parent.Properties.TryGetValue(new XmlName("", "Property"), out var setterPropertyNode)
+				|| setterPropertyNode is not ValueNode bindablePropertyNode)
+				return;
+			targetProperty = bindablePropertyNode.GetBindableProperty(context);
+		}
+		else
+		{
+			targetProperty = parentVar.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, markupNode);
+		}
+
+		targetPropertyType = targetProperty?.GetBPTypeAndConverter(context)?.type;
+		if (targetPropertyType is null)
+			targetProperty = null;
+	}
+
 	internal static bool ProvideValueForTemplateBindingExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		return ProvideValueForBindingExtension(markupNode, writer, context, isTemplateBinding: true, getNodeValue, out returnType, out value);
@@ -488,7 +522,8 @@ internal class KnownMarkups
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
 				};
-				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
+				GetBindingTargetProperty(markupNode, context, out var targetProperty, out var targetPropertyType);
+				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic, targetProperty, targetPropertyType) && newBindingExpression is not null)
 				{
 					value = newBindingExpression;
 					return true;
@@ -1080,6 +1115,11 @@ internal class KnownMarkups
 			{
 				// For ElementNode, use getNodeValue to get the variable reference
 				var local = getNodeValue(targetNode, propertyType);
+
+				// Convert to the property type here, so applying the binding doesn't have to look up the conversion.
+				if (bpFieldSymbol is not null && SetPropertyHelpers.TryConvertToPropertyType(local, propertyType, context) is string converted)
+					return converted;
+
 				return local.ValueAccessor;
 			}
 

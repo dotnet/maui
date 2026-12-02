@@ -265,6 +265,21 @@ public partial class TestPage
 		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, bindingBase);
 		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
 		{
+			if (global::Microsoft.Maui.Controls.Page.TitleProperty.DefaultBindingMode is global::Microsoft.Maui.Controls.BindingMode.OneWay or global::Microsoft.Maui.Controls.BindingMode.OneTime)
+			{
+				return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
+					getter: source => ((source.Product?.Size ?? default).ToString(), true),
+					setter: null,
+					listenerCount: 2,
+					subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+					{
+						if (source is null) return;
+						listeners.Listen(source, "Product");
+						if (source.Product is not { } part1) return;
+						listeners.Listen(part1, "Size");
+					});
+			}
+
 			global::System.Action<global::Test.TestPage, int>? setter = static (source, value) =>
 			{
 				if (source.Product is {} p0)

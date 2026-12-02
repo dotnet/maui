@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.TargetTypeConversions"
+             x:DataType="local:TargetTypeConversionsViewModel">
+    <ContentPage.Resources>
+        <Color x:Key="LocalColor">#FF0000</Color>
+        <x:Double x:Key="LocalPadding">4</x:Double>
+        <Style x:Key="ThemedBorder" TargetType="Border">
+            <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource LocalColor}, Dark={StaticResource AppColor}}" />
+            <Setter Property="Padding" Value="{StaticResource LocalPadding}" />
+        </Style>
+        <Style x:Key="AppResourceBorder" TargetType="Border">
+            <Setter Property="Stroke" Value="{StaticResource AppColor}" />
+            <Setter Property="Padding" Value="{StaticResource AppPadding}" />
+        </Style>
+    </ContentPage.Resources>
+    <VerticalStackLayout>
+        <Border x:Name="styledBorder" Style="{StaticResource ThemedBorder}" />
+        <Border x:Name="appResourceBorder" Style="{StaticResource AppResourceBorder}" />
+        <Border x:Name="localBorder" Stroke="{StaticResource LocalColor}" Padding="{StaticResource LocalPadding}" />
+        <Border x:Name="themedBorder" Stroke="{AppThemeBinding Light={StaticResource AppColor}, Dark={StaticResource LocalColor}}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictThemed" Fill="{AppThemeBinding Light={StaticResource LocalColor}, Dark={StaticResource AppColor}}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictBound" Fill="{Binding Swatch}" Size="{Binding Count}" />
+        <Label x:Name="countLabel" Text="{Binding Count}" />
+        <Label x:Name="oneWayLabel" Text="{Binding Count, Mode=OneWay}" />
+        <Label x:Name="formattedLabel" Text="{Binding Count, StringFormat='#{0}'}" />
+        <Entry x:Name="countEntry" Text="{Binding Count}" />
+        <Slider x:Name="slider" Maximum="100" Value="{Binding Count}" />
+        <BoxView x:Name="swatchBox" Background="{Binding Swatch}" />
+        <CollectionView x:Name="items" ItemsSource="{Binding Items}" />
+    </VerticalStackLayout>
+</ContentPage>
