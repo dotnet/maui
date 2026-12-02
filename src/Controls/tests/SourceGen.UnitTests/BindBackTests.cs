@@ -219,6 +219,7 @@ $"""
 		var (_, output) = RunGenerator(Page("<Entry Text=\"{Binding Name, Mode=TwoWay}\" />"), CodeBehind, assertNoCompilationErrors: false);
 
 		Assert.DoesNotContain(".SetName(", output!, StringComparison.Ordinal);
+		Assert.Contains("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]
