@@ -216,6 +216,10 @@ static class NodeSGExtensions
 		if (node.Properties.ContainsKey(XmlName.xName))
 			return false;
 
+		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
+		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null)
+			return false;
+
 		// ResourceDictionary elements themselves are containers, not resources
 		if (node.XmlType.Name == "ResourceDictionary")
 			return false;

@@ -139,6 +139,82 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateFact]
+	public void NamedImplicitStyle_RetargetsWithExternalNamedBaseStyle()
+	{
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target) =>
+			new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Key="Base" x:Name="BaseStyle" TargetType="VisualElement">
+					        <Setter Property="BackgroundColor" Value="Red" />
+					    </Style>
+					    <Style x:Name="Accent" TargetType="{{target}}" BasedOn="{x:Reference BaseStyle}" />
+					</ResourceDictionary>
+					""", EnableDiagnostics: false),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(NamedImplicitStyle_RetargetsWithExternalNamedBaseStyle),
+			"Test39983.Styles", DictionarySource);
+		var generation = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button"));
+
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var baseStyle = Assert.IsType<Style>(dictionary["Base"]);
+			Assert.Same(baseStyle, Assert.IsType<Style>(dictionary[typeof(Label).FullName!]).BasedOn);
+
+			live.ApplyUpdate<MauiResourceDictionary>(1);
+			Assert.False(dictionary.ContainsKey(typeof(Label).FullName!));
+			var replacement = Assert.IsType<Style>(dictionary[typeof(Button).FullName!]);
+			Assert.Same(baseStyle, replacement.BasedOn);
+			var button = new Button { Style = replacement };
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+		});
+	}
+
+	[Fact]
+	public void RuntimeValuedStyleTarget_WithLazyResources_UsesRuntimeKey()
+	{
+		const string xaml = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:Test39983"
+			                    x:Class="Test39983.Styles">
+			    <Style TargetType="{local:Type TypeName=Label}">
+			        <Setter Property="Label.TextColor" Value="Red" />
+			    </Style>
+			</ResourceDictionary>
+			""";
+		const string extension = """
+			namespace Test39983;
+			public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
+			{
+				public string TypeName { get; set; } = "";
+				public global::System.Type ProvideValue(global::System.IServiceProvider provider) =>
+					typeof(global::Microsoft.Maui.Controls.Label);
+				object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
+					ProvideValue(provider);
+			}
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(RuntimeValuedStyleTarget_WithLazyResources_UsesRuntimeKey),
+			"Test39983.Styles", DictionarySource, extension);
+		var generation = harness.GenerateDocuments(new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
+		{
+			["MainPage.xaml"] = new(xaml, LazyRD: true),
+		});
+
+		harness.RunLive(generation, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var style = Assert.IsType<Style>(dictionary[typeof(Label).FullName!]);
+			Assert.Equal(typeof(Label), style.TargetType);
+			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
+		});
+	}
+
+	[MetadataUpdateFact]
 	public void ImplicitStyles_SwapTargetsWithoutLosingEitherStyle()
 	{
 		static string Xaml(string firstTarget, string secondTarget) => $$"""

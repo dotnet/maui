@@ -1590,6 +1590,8 @@ static class UpdateComponentCodeWriter
 			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
 				typeCache, rootType, projectItem, codeWriter);
 			context.Variables[dictionary] = new DirectValue(rootType, "this");
+			SetResourceOuterNames(codeWriter, dictionary, style, context, nodeIds, existingNamedFields,
+				rootType, compilation, xmlnsCache, typeCache);
 			Dictionary<ElementNode, string>? replacementIds = null;
 			ElementNode CreateReplacement(bool includeBase)
 			{
@@ -1752,31 +1754,8 @@ static class UpdateComponentCodeWriter
 			{ Parent = CloneResourceAncestors(resource.Parent, context) };
 			context.Variables[dictionary] = new DirectValue(
 				compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!, target);
-			var outerNames = new Dictionary<string, ILocalValue>(StringComparer.Ordinal);
-			if (nodeIds != null)
-			{
-				var enclosingScope = GetEnclosingResourceNameScope(resource.Parent);
-				foreach (var pair in nodeIds)
-				{
-					if (GetEnclosingResourceNameScope(pair.Key) != enclosingScope
-						|| IsResourceDescendant(pair.Key, resource)
-						|| !pair.Key.Properties.TryGetValue(XmlName.xName, out var nameNode)
-						|| nameNode is not ValueNode { Value: string name }
-						|| !pair.Key.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var namedType)
-						|| namedType == null)
-						continue;
-					var accessor = $"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{EscapeString(pair.Value)}\")";
-					if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
-						accessor = $"global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this)?.FindByName(\"{EscapeString(name)}\") ?? {accessor}";
-					else if (existingNamedFields?.TryGetValue(name, out var fieldXmlType) == true
-						&& fieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var fieldType)
-						&& fieldType != null && IsAssignableTo(namedType, fieldType, compilation))
-						accessor = $"this.{GeneratorHelpers.EscapeIdentifier(name)}";
-					outerNames[name] = pair.Value.Length == 0 ? new DirectValue(rootType, "this")
-						: new DirectValue(namedType, $"(({namedType.ToFQDisplayString()})({accessor})!)");
-				}
-			}
-			context.Scopes[dictionary] = (SetNamescopesAndRegisterNamesVisitor.CreateNamescope(codeWriter, context), outerNames);
+			SetResourceOuterNames(codeWriter, dictionary, resource, context, nodeIds, existingNamedFields,
+				rootType, compilation, xmlnsCache, typeCache);
 			var node = (ElementNode)resource.Clone();
 			var originalElements = new List<ElementNode>();
 			resource.Accept(new XamlNodeVisitor((child, _) =>
@@ -1838,6 +1817,45 @@ static class UpdateComponentCodeWriter
 			foreach (var localMethod in context.LocalMethods)
 				codeWriter.WriteLine(localMethod);
 		}
+	}
+
+	static void SetResourceOuterNames(
+		IndentedTextWriter codeWriter,
+		ElementNode dictionary,
+		ElementNode resource,
+		SourceGenContext context,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		INamedTypeSymbol rootType,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache)
+	{
+		var outerNames = new Dictionary<string, ILocalValue>(StringComparer.Ordinal);
+		if (nodeIds != null)
+		{
+			var enclosingScope = GetEnclosingResourceNameScope(resource.Parent);
+			foreach (var pair in nodeIds)
+			{
+				if (GetEnclosingResourceNameScope(pair.Key) != enclosingScope
+					|| IsResourceDescendant(pair.Key, resource)
+					|| !pair.Key.Properties.TryGetValue(XmlName.xName, out var nameNode)
+					|| nameNode is not ValueNode { Value: string name }
+					|| !pair.Key.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var namedType)
+					|| namedType == null)
+					continue;
+				var accessor = $"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{EscapeString(pair.Value)}\")";
+				if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
+					accessor = $"global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this)?.FindByName(\"{EscapeString(name)}\") ?? {accessor}";
+				else if (existingNamedFields?.TryGetValue(name, out var fieldXmlType) == true
+					&& fieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var fieldType)
+					&& fieldType != null && IsAssignableTo(namedType, fieldType, compilation))
+					accessor = $"this.{GeneratorHelpers.EscapeIdentifier(name)}";
+				outerNames[name] = pair.Value.Length == 0 ? new DirectValue(rootType, "this")
+					: new DirectValue(namedType, $"(({namedType.ToFQDisplayString()})({accessor})!)");
+			}
+		}
+		context.Scopes[dictionary] = (SetNamescopesAndRegisterNamesVisitor.CreateNamescope(codeWriter, context), outerNames);
 	}
 
 	static void EmitEagerResourceRegistrations(
