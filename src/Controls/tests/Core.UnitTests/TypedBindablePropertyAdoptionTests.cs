@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -16,13 +17,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			typeof(Maps.Map).Assembly,
 		};
 
+		static readonly Type[] ClosedGenericOwners =
+		{
+			typeof(MultiPage<Page>),
+			typeof(ItemsView<Cell>),
+			typeof(TemplatedItemsList<ItemsView<Cell>, Cell>),
+		};
+
 		static IEnumerable<(Type Owner, FieldInfo Field, BindableProperty Property)> PublicProperties()
 		{
-			foreach (var assembly in FrameworkAssemblies)
-				foreach (var type in assembly.GetExportedTypes().Where(t => !t.ContainsGenericParameters))
-					foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
-						if (field.FieldType == typeof(BindableProperty) && field.GetValue(null) is BindableProperty property)
-							yield return (type, field, property);
+			var owners = FrameworkAssemblies.SelectMany(assembly => assembly.GetExportedTypes())
+				.Where(type => !type.ContainsGenericParameters)
+				.Concat(ClosedGenericOwners);
+			foreach (var type in owners)
+				foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+					if (field.FieldType == typeof(BindableProperty) && field.GetValue(null) is BindableProperty property)
+						yield return (type, field, property);
 		}
 
 		static bool IsTyped(BindableProperty property)
@@ -47,9 +57,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LinearItemsLayoutRoundTripsSpacingAndSnapPoints()
+		{
+			var layout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+			{
+				ItemSpacing = 12.5,
+				SnapPointsType = SnapPointsType.Mandatory,
+				SnapPointsAlignment = SnapPointsAlignment.End,
+			};
+
+			Assert.Equal(12.5, layout.ItemSpacing);
+			Assert.Equal(SnapPointsType.Mandatory, layout.SnapPointsType);
+			Assert.Equal(SnapPointsAlignment.End, layout.SnapPointsAlignment);
+		}
+
+		[Fact]
 		public void AccessorsReadAndWriteTheirTypedProperties()
 		{
-			var instances = new Dictionary<Type, BindableObject>();
+			var linearLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+			var listView = new ListView();
+			var instances = new Dictionary<Type, BindableObject>
+			{
+				// Invoke accessors declared on the base owner on a representative concrete target.
+				[typeof(ItemsLayout)] = linearLayout,
+				[typeof(LinearItemsLayout)] = linearLayout,
+				[typeof(GridItemsLayout)] = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+				[typeof(MultiPage<Page>)] = new TabbedPage(),
+				[typeof(ItemsView<Cell>)] = listView,
+				[typeof(TemplatedItemsList<ItemsView<Cell>, Cell>)] = listView.TemplatedItems,
+			};
 			BindableObject GetInstance(Type type)
 			{
 				if (instances.TryGetValue(type, out var existing))
