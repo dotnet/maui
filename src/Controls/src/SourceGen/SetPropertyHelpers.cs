@@ -1238,6 +1238,7 @@ static class SetPropertyHelpers
 	{
 		const string source = "__source";
 		var statements = new List<string>();
+		var emittedHandlers = new HashSet<(string Expression, string PropertyName)>();
 		var parts = 0;
 		foreach (var handler in handlers)
 		{
@@ -1257,6 +1258,9 @@ static class SetPropertyHelpers
 				ownerType = null;
 			}
 
+			if (!emittedHandlers.Add((expression, handler.PropertyName)))
+				continue;
+
 			if (ownerType?.MayNotifyPropertyChanged() ?? true)
 			{
 				// A member that throws doesn't stop the binding from observing the other member chains of the expression.
@@ -1275,8 +1279,8 @@ static class SetPropertyHelpers
 		return statements;
 	}
 
-	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,
-	// which throws when there's no value.
+	// Preserves explicit conditional access (whose receiver may be Nullable<T>) and adds null propagation after
+	// reference types and in place of Nullable<T>.Value, which throws when there's no value.
 	static bool TryGetOwnerExpression(string parentExpression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string expression, out ITypeSymbol? ownerType)
 	{
 		const string source = "__source";
@@ -1285,29 +1289,33 @@ static class SetPropertyHelpers
 		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))
 			return false;
 
-		var path = string.Empty;
 		var liftNext = false;
-		foreach (var segment in parentExpression.Substring(source.Length + 1).Split('.'))
+		var conditional = false;
+		foreach (var part in parentExpression.Substring(source.Length + 1).Split('.'))
 		{
+			var conditionalNext = part.EndsWith("?", StringComparison.Ordinal);
+			var segment = conditionalNext ? part.Substring(0, part.Length - 1) : part;
 			if (!SyntaxFacts.IsValidIdentifier(segment))
 				return false;
 
-			path = path.Length == 0 ? segment : $"{path}.{segment}";
-			var memberType = ResolveExpressionType(path, dataType, context, compilation);
-			if (memberType is null)
+			var receiverType = conditional && ownerType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+				? nullable.TypeArguments[0]
+				: ownerType;
+			if (!TryResolveChainMember(receiverType, segment, context, compilation, out var memberType, out _, out _))
 				return false;
 
-			if (segment == "Value" && IsNullableValueType(ownerType))
+			if (segment == "Value" && IsNullableValueType(receiverType))
 			{
 				liftNext = true;
 			}
 			else
 			{
-				expression += liftNext || (expression != source && ownerType.IsReferenceType) ? $"?.{segment}" : $".{segment}";
+				expression += conditional || liftNext || (expression != source && ownerType.IsReferenceType) ? $"?.{segment}" : $".{segment}";
 				liftNext = false;
 			}
 
 			ownerType = memberType;
+			conditional = conditionalNext;
 		}
 
 		return true;
