@@ -92,6 +92,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackDoesNotClipNegativeMarginOverlap(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var child = new Grid
+			{
+				HeightRequest = 40,
+				WidthRequest = 40,
+				VerticalOptions = LayoutOptions.Start,
+				HorizontalOptions = LayoutOptions.Start,
+				Margin = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0)
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80,
+				IsClippedToBounds = false,
+				Children = { child }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Equal(-10d, vertical ? child.Frame.Top : child.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					child.HeightRequest = 120;
+				else
+					child.WidthRequest = 120;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.True((vertical ? child.Frame.Bottom : child.Frame.Right) > 80);
+				Assert.NotNull(panel.Clip);
+
+				if (vertical)
+					child.HeightRequest = 40;
+				else
+					child.WidthRequest = 40;
+				stack.IsClippedToBounds = true;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Equal(30d, vertical ? child.Frame.Bottom : child.Frame.Right);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
 		[Fact]
 		public async Task WrappedLabelDoesNotRenderOverStackSibling()
 		{

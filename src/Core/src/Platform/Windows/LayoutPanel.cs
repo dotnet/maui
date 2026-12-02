@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using Microsoft.Maui.Primitives;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -38,7 +39,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// Border shape clipping is applied to ContentPanel's stationary clip host.
-			// This rectangular clip only represents the Layout's own IsClippedToBounds setting.
+			// This rectangular clip handles explicit clipping and constrained stack overflow.
 			if (ClipsToBounds || HasConstrainedStackOverflow(finalSize))
 			{
 				_boundsClip ??= new RectangleGeometry();
@@ -76,8 +77,10 @@ namespace Microsoft.Maui.Platform
 				}
 
 				var frame = child.Frame;
-				if ((constrainWidth && (frame.Left < 0 || frame.Right > finalSize.Width)) ||
-					(constrainHeight && (frame.Top < 0 || frame.Bottom > finalSize.Height)))
+				var margin = child.Margin;
+				// Don't count overhang that is fully accounted for by a negative margin on that edge.
+				if ((constrainWidth && (frame.Left < Math.Min(0, margin.Left) || frame.Right + Math.Min(0, margin.Right) > finalSize.Width)) ||
+					(constrainHeight && (frame.Top < Math.Min(0, margin.Top) || frame.Bottom + Math.Min(0, margin.Bottom) > finalSize.Height)))
 				{
 					return true;
 				}
