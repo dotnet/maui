@@ -835,6 +835,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(covering, Assert.Single(window.Navigation.ModalStack));
 		}
 
+		[Fact]
+		public async Task UnrelatedModalPopDoesNotConsumeDeferredDismissalApproval()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+			var covering = new ContentPage();
+			int sheetPopping = 0;
+			window.ModalPopping += (_, e) =>
+			{
+				if (e.Modal == sheet)
+					e.Cancel = ++sheetPopping > 1;
+			};
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			await window.Navigation.PushModalAsync(covering, false);
+			Assert.Same(covering, await window.Navigation.PopModalAsync(false));
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(1, sheetPopping);
+			Assert.Empty(window.Navigation.ModalStack);
+		}
+
 		public ShellModalTests()
 		{
 

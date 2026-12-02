@@ -674,7 +674,7 @@ namespace Microsoft.Maui.Controls.Platform
 				if (canceled)
 					_window.OnPopCanceled();
 				else if (approveBeforeNavigation)
-					_approvedModalPop = modal;
+					_approvedModalPops.Add(request);
 
 				if (!canceled && _window.Page is Shell shell && shell.CurrentItem?.CurrentItem is ShellSection section)
 				{
@@ -704,7 +704,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 			finally
 			{
-				_approvedModalPop = null;
+				_approvedModalPops.Remove(request);
 
 #if ANDROID
 				if (removed)
@@ -749,7 +749,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		Page? _approvedModalPop;
+		readonly HashSet<NavigationStepRequest> _approvedModalPops = new();
 
 		bool IsTopModalRequest(NavigationStepRequest request) =>
 			_modalPages.Count > 0 && _modalPages[_modalPages.Count - 1] == request;
@@ -780,7 +780,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			await _waitForModalToFinishTask;
 
-			Page modal = _modalPages[_modalPages.Count - 1].Page;
+			var request = _modalPages[_modalPages.Count - 1];
+			Page modal = request.Page;
 
 			// PopModalAsync(transition): attached now that the modal being dismissed is known.
 			var explicitTransition = Animations.PageTransitionResolver.ModalPopTransition;
@@ -788,8 +789,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var explicitToken = explicitTransition is null ? null : Animations.PageTransitionResolver.SetPending(modal, Animations.NavigationTransitionKind.PopModal, explicitTransition);
 
 			// A modal the user dismissed on the platform was already allowed to pop.
-			bool approved = ReferenceEquals(_approvedModalPop, modal);
-			_approvedModalPop = null;
+			bool approved = _approvedModalPops.Remove(request);
 
 			if (!approved && _window.OnModalPopping(modal))
 			{
