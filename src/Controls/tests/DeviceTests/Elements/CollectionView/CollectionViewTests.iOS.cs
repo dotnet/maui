@@ -1655,15 +1655,14 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nativeCollectionView = handler.Controller.CollectionView;
 				using var distantItem = NSIndexPath.FromItemSection(120, 0);
-				using var firstItem = NSIndexPath.FromItemSection(0, 0);
 
 				bool ShowsFirstRow()
 				{
 					var visibleItems = nativeCollectionView.IndexPathsForVisibleItems;
 					for (int column = 0; column < span; column++)
 					{
-						using var indexPath = NSIndexPath.FromItemSection(column, 0);
-						if (!visibleItems.Any(path => path.Section == 0 && path.Item == column) ||
+						var indexPath = visibleItems.FirstOrDefault(path => path.Section == 0 && path.Item == column);
+						if (indexPath is null ||
 							nativeCollectionView.CellForItem(indexPath) is not TemplatedCell2 cell ||
 							cell.PlatformHandler?.VirtualView is not Label label || label.Text != items[column])
 						{
@@ -1675,6 +1674,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				await AssertEventually(ShowsFirstRow, message: "All three columns should display before scrolling.");
+				var firstItem = nativeCollectionView.IndexPathsForVisibleItems.First(path => path.Section == 0 && path.Item == 0);
 				var firstCell = nativeCollectionView.CellForItem(firstItem);
 				var returnOffset = new CGPoint((double)nativeCollectionView.ContentOffset.X, (double)firstCell.Frame.Top + itemHeight / 2);
 
