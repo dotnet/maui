@@ -682,7 +682,13 @@ static class SetPropertyHelpers
 	/// </summary>
 	static bool IsReadOnlyBindableProperty(IFieldSymbol bpFieldSymbol, SourceGenContext context)
 	{
-		var bindablePropertyKeyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyKey");
+		var compilation = context.Compilation;
+		// In design-time builds a compilation reference can expose declarations from another project.
+		if (bpFieldSymbol.DeclaringSyntaxReferences.Length > 0
+			&& compilation.GetMetadataReference(bpFieldSymbol.ContainingAssembly) is CompilationReference compilationReference)
+			compilation = compilationReference.Compilation;
+
+		var bindablePropertyKeyType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyKey");
 		if (bindablePropertyKeyType == null)
 			return false;
 
@@ -691,9 +697,12 @@ static class SetPropertyHelpers
 		{
 			foreach (var reference in bpFieldSymbol.DeclaringSyntaxReferences)
 			{
+				if (!compilation.ContainsSyntaxTree(reference.SyntaxTree))
+					continue;
+
 				if (reference.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BindableProperty" } memberAccess })
 					continue;
-				var semanticModel = context.Compilation.GetSemanticModel(reference.SyntaxTree);
+				var semanticModel = compilation.GetSemanticModel(reference.SyntaxTree);
 				if (SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(memberAccess.Expression).Type, bindablePropertyKeyType))
 					return true;
 			}

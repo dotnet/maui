@@ -107,10 +107,10 @@ public class DerivedFromNested : LibraryControl.Nested
 		return MetadataReference.CreateFromImage(stream.ToArray());
 	});
 
-	static GeneratorDriverRunResult RunGeneratorWithLibrary(string content)
+	static GeneratorDriverRunResult RunGeneratorWithLibrary(string content, MetadataReference? reference = null)
 	{
 		var compilation = CreateMauiCompilation()
-			.AddReferences(LibraryReference.Value)
+			.AddReferences(reference ?? LibraryReference.Value)
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(DefaultCodeBehind));
 		var xaml = Page(content).Replace("xmlns:local=\"clr-namespace:Test\"", "xmlns:lib=\"clr-namespace:TestLibrary;assembly=TestLibrary\"", StringComparison.Ordinal);
 		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml, RelativePath: "Test.xaml", ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml");
@@ -197,6 +197,21 @@ $$"""
 		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
 		Assert.Contains("\"Status\"", warning.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains(type, warning.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SettingReadOnlyPropertyOfCompilationReferencedControl_EmitsWarning()
+	{
+		var library = CreateMauiCompilation("TestLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText(LibraryCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGeneratorWithLibrary("""<lib:LibraryControl Status="busy" />""", library.ToMetadataReference());
+
+		var generatorResult = Assert.Single(result.Results);
+		Assert.Null(generatorResult.Exception);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Contains("\"Status\"", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(generatorResult.GeneratedSources,
+			source => source.SourceText.ToString().Contains(".SetValue(global::TestLibrary.LibraryControl.StatusProperty,", StringComparison.Ordinal));
 	}
 
 	[Theory]
