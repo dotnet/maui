@@ -124,22 +124,53 @@ internal class InvocationParser
 		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
 		// named bindBack argument, or an expression in the position right after the getter that selects the delegate
 		// overload rather than the BindingMode overload.
-		var arguments = invocation.ArgumentList.Arguments;
-		if (arguments.Any(a => a.NameColon?.Name.Identifier.Text == BindBackParameterName))
+		var argument = GetBindBackArgument(invocation, methodType);
+		return argument is not null && (argument.NameColon is not null || IsBindBackDelegate(argument.Expression, t));
+	}
+
+	internal ITypeSymbol? GetBindBackValueType(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	{
+		var semanticModel = _context.SemanticModel;
+		if (semanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol { TypeArguments.Length: 2 } bindingMethod)
 		{
-			return true;
+			return bindingMethod.TypeArguments[1] is IErrorTypeSymbol ? null : bindingMethod.TypeArguments[1];
+		}
+
+		var explicitType = BindingSourceGenerator.GetInvokedMethodName(invocation.Expression) is GenericNameSyntax { TypeArgumentList.Arguments.Count: 2 } name
+			? name.TypeArgumentList.Arguments[1]
+			: null;
+		if (explicitType is null && GetBindBackArgument(invocation, methodType) is { Expression: var expression })
+		{
+			// Explicit lambda parameter types contribute exact inference bounds even when the x:Name receiver is missing.
+			explicitType = UnwrapBindBackArgument(expression) switch
+			{
+				ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 2 } lambda => lambda.ParameterList.Parameters[1].Type,
+				AnonymousMethodExpressionSyntax { ParameterList.Parameters.Count: 2 } method => method.ParameterList.Parameters[1].Type,
+				_ => null
+			};
+		}
+
+		return explicitType is not null && semanticModel.GetTypeInfo(explicitType, t).Type is { } valueType && valueType is not IErrorTypeSymbol
+			? valueType
+			: null;
+	}
+
+	private static ArgumentSyntax? GetBindBackArgument(InvocationExpressionSyntax invocation, InterceptedMethodType methodType)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		foreach (var argument in arguments)
+		{
+			if (argument.NameColon?.Name.Identifier.ValueText == BindBackParameterName)
+				return argument;
 		}
 
 		var bindBackIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
-		if (arguments.Count <= bindBackIndex || arguments[bindBackIndex].NameColon is not null)
-		{
-			return false;
-		}
-
-		return IsBindBackDelegate(arguments[bindBackIndex].Expression, t);
+		return arguments.Count > bindBackIndex && arguments[bindBackIndex].NameColon is null
+			? arguments[bindBackIndex]
+			: null;
 	}
 
-	private bool IsBindBackDelegate(ExpressionSyntax expression, CancellationToken t)
+	private static ExpressionSyntax UnwrapBindBackArgument(ExpressionSyntax expression)
 	{
 		while (true)
 		{
@@ -148,8 +179,13 @@ internal class InvocationParser
 			else if (expression is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
 				expression = suppression.Operand;
 			else
-				break;
+				return expression;
 		}
+	}
+
+	private bool IsBindBackDelegate(ExpressionSyntax expression, CancellationToken t)
+	{
+		expression = UnwrapBindBackArgument(expression);
 
 		// Null can select the delegate overload but cannot convert to BindingMode. A bare default
 		// can convert to either and must keep selecting the existing BindingMode overload.

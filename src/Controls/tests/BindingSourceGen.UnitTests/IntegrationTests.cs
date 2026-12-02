@@ -2329,6 +2329,34 @@ public class IntegrationTests
 		Assert.Equal(hasBindBack, result.Binding.HasBindBack);
 	}
 
+	[Theory]
+	[InlineData("static (Slider s, object value) => s.Value = (double)value")]
+	[InlineData("bindBack: (static (Slider s, object value) => s.Value = (double)value)")]
+	public void GenerateSetBindingWithWiderBindBackOnXamlGeneratedReceiver(string bindBack)
+	{
+		var source = $$"""
+			using Microsoft.Maui.Controls;
+			_ = new MyNamespace.MyPartialClass();
+			namespace MyNamespace
+			{
+				public partial class MyPartialClass
+				{
+					public void CreateBinding()
+					{
+						slider.SetBinding(Slider.ValueProperty, static (Slider s) => s.Value, {{bindBack}});
+					}
+				}
+			}
+			""";
+
+		var result = SourceGenHelpers.Run(source, [new BindingSourceGenerator(), new IncrementalGeneratorSlider()]);
+		AssertExtensions.AssertNoDiagnostics(result.SourceGeneratorDiagnostics, "Source generator");
+		AssertExtensions.AssertNoDiagnostics(result.GeneratedCodeCompilationDiagnostics, "Generated code compilation");
+		Assert.NotNull(result.Binding);
+		Assert.True(result.Binding.HasBindBack);
+		Assert.Equal("object", result.Binding.PropertyType.GlobalName);
+	}
+
 	[Fact]
 	public void GenerateSetBindingWithXamlGeneratedSource()
 	{

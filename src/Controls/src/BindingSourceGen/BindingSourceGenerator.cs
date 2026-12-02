@@ -240,10 +240,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
-		var lambdaReturnTypeResult = hasBindBack
-			&& context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol { TypeArguments.Length: 2 } bindingMethod
-			&& bindingMethod.TypeArguments[1] is not IErrorTypeSymbol
-			? Result<ITypeSymbol>.Success(bindingMethod.TypeArguments[1])
+		var bindBackValueType = hasBindBack
+			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
+			: null;
+		var lambdaReturnTypeResult = bindBackValueType is not null
+			? Result<ITypeSymbol>.Success(bindBackValueType)
 			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
