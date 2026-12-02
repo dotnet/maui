@@ -217,7 +217,8 @@ static class NodeSGExtensions
 			return false;
 
 		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
-		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null)
+		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null
+			&& (context.ProjectItem.TrimmableStyles || SetPropertyHelpers.IsSharedResource(node)))
 			return false;
 
 		// ResourceDictionary elements themselves are containers, not resources

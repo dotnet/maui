@@ -185,7 +185,7 @@ static class SetPropertyHelpers
 	/// Adds a lazy resource to the ResourceDictionary using AddFactory.
 	/// Creates the resource on demand using a lambda, or a stable local function when replacing an entry.
 	/// </summary>
-	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null)
+	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null, bool guardRuntimeKey = false)
 	{
 		// Nested resources need the same metadata-update-safe factory form as the outer addition.
 		for (SourceGenContext? enclosingContext = context; enclosingContext != null; enclosingContext = enclosingContext.ParentContext)
@@ -225,28 +225,12 @@ static class SetPropertyHelpers
 				context.KeysInRD[parentVar].Add(key);
 		}
 
-		// Get the x:Shared attribute (default is true)
-		bool shared = true;
-		if (node.Properties.TryGetValue(XmlName.xShared, out var sharedNode))
-		{
-			if (sharedNode is ValueNode vn && vn.Value is string sharedStr)
-			{
-				shared = !sharedStr.Equals("false", StringComparison.OrdinalIgnoreCase);
-			}
-		}
-
-		string resourceKeyExpression;
+		bool shared = IsSharedResource(node);
+		string? resourceKeyExpression;
 		if (isImplicitStyle)
 		{
 			// Get TargetType from Style
-			var targetTypeKey = GetStyleTargetTypeKey(node, context);
-			if (targetTypeKey == null)
-			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
-				return;
-			}
-
-			resourceKeyExpression = targetTypeKey;
+			resourceKeyExpression = GetStyleTargetTypeKey(node, context);
 		}
 		else
 		{
@@ -255,6 +239,34 @@ static class SetPropertyHelpers
 
 		var returnType = isImplicitStyle ? context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")! : context.Compilation.ObjectType;
 		var delegateType = context.Compilation.GetTypeByMetadataName("System.Func`1")!.Construct(returnType);
+		bool runtimeKey = resourceKeyExpression is null;
+		string? runtimeTarget = null;
+		if (runtimeKey)
+		{
+			// Run only the constructor to get the key. Defer setters and other properties to the factory.
+			var targetTypeName = new XmlName("", "TargetType");
+			if (!node.Properties.TryGetValue(targetTypeName, out var targetTypeNode))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
+				return;
+			}
+			var keyProbe = new ElementNode(node.XmlType, node.NamespaceURI, node.NamespaceResolver);
+			keyProbe.Properties.Add(targetTypeName, targetTypeNode.Clone());
+			keyProbe.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), node.Parent);
+			var keyContext = new SourceGenContext(writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache,
+				context.TypeCache, context.RootType, null, context.ProjectItem, context.ReportDiagnostic) { ParentContext = context };
+			keyProbe.Accept(new CreateValuesVisitor(keyContext), node.Parent);
+			runtimeTarget = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetTypeByMetadataName("System.Type")!);
+			writer.WriteLine($"var {runtimeTarget} = {keyContext.Variables[keyProbe].ValueAccessor}.TargetType;");
+			resourceKeyExpression = $"{runtimeTarget}.FullName!";
+
+			// Reuse the evaluated type for each instance without evaluating the markup again.
+			node = (ElementNode)node.Clone();
+			node.Properties.Remove(targetTypeName);
+			node.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), keyProbe.Parent);
+		}
+		if (runtimeKey)
+			useLocalFactory = true;
 		var factoryName = replacementFactoryName ?? (useLocalFactory ? NamingHelpers.CreateUniqueVariableName(context, delegateType) : null);
 		if (factoryName is not null)
 			writer.WriteLine($"{returnType.ToFQDisplayString()} {factoryName}()");
@@ -281,7 +293,7 @@ static class SetPropertyHelpers
 
 			// First pass: Create all values (node and its descendants) using CreateValuesVisitor
 			// This mirrors the normal flow: CreateValuesVisitor walks the entire tree first
-			node.Accept(new CreateValuesVisitor(lambdaContext), null);
+			node.Accept(new CreateValuesVisitor(lambdaContext, node, runtimeTarget), null);
 
 			// Second pass: Set namescopes and register names in the namescope
 			node.Accept(new SetNamescopesAndRegisterNamesVisitor(lambdaContext), null);
@@ -306,7 +318,7 @@ static class SetPropertyHelpers
 		}
 		if (factoryName is not null && emitReplacement)
 		{
-			var keyExpression = isImplicitStyle && resourceKeyExpression.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
+			var keyExpression = isImplicitStyle && resourceKeyExpression!.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
 			// Hot reload: update a live shared style in place so consumers holding it directly refresh;
 			// otherwise replace the factory so future lookups get the new value.
 			if (replacementFactoryName is not null && updateLiveStyle)
@@ -318,7 +330,10 @@ static class SetPropertyHelpers
 			if (replacementFactoryName is not null)
 				writer.WriteLine($"{parentVar.ValueAccessor}.Remove({keyExpression});");
 			// Explicit delegates avoid introducing cached-lambda fields during metadata updates.
-			writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
+			if (runtimeKey && guardRuntimeKey)
+				writer.WriteLine($"if (!{parentVar.ValueAccessor}.ContainsKey({keyExpression}))");
+			using (runtimeKey && guardRuntimeKey ? PrePost.NewBlock(writer) : PrePost.NoBlock())
+				writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
 			if (replacementFactoryName is not null && updateLiveStyle)
 			{
 				writer.Indent--;
@@ -326,6 +341,11 @@ static class SetPropertyHelpers
 			}
 		}
 	}
+
+	internal static bool IsSharedResource(ElementNode node)
+		=> !node.Properties.TryGetValue(XmlName.xShared, out var shared)
+			|| shared is not ValueNode { Value: string value }
+			|| !value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Gets the ResourceDictionary key expression for an implicit Style's TargetType.
