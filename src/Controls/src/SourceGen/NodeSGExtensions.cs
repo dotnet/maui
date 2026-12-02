@@ -217,10 +217,16 @@ static class NodeSGExtensions
 			return false;
 
 		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
-		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null
-			&& (context.UseLocalResourceFactories || SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is null)
-			&& (context.ProjectItem.TrimmableStyles || SetPropertyHelpers.IsSharedResource(node)))
-			return false;
+		if (isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null)
+		{
+			var hasLegacyKey = SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is not null;
+			var shared = SetPropertyHelpers.IsSharedResource(node);
+			// Hot additions probe for the actual key. Keep x:Shared=False as a factory
+			// even when trimming rules require eager initialization during a cold load.
+			if ((shared || (context.ProjectItem.TrimmableStyles && !context.UseLocalResourceFactories))
+				&& (context.UseLocalResourceFactories || !hasLegacyKey))
+				return false;
+		}
 
 		// ResourceDictionary elements themselves are containers, not resources
 		if (node.XmlType.Name == "ResourceDictionary")

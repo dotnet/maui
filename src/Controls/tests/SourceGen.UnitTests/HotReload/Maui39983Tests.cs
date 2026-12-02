@@ -368,7 +368,10 @@ public class Maui39983Tests
 	[InlineData(false, true, true)]
 	[InlineData(true, true, false)]
 	[InlineData(false, true, false)]
-	public void AddImplicitStyleWithRuntimeTarget_UsesActualKey(bool shared, bool keyExists, bool lazyResources)
+	[InlineData(false, false, true, "true", "Label")]
+	[InlineData(false, false, true, "true", "Button")]
+	public void AddImplicitStyleWithRuntimeTarget_UsesActualKey(bool shared, bool keyExists, bool lazyResources,
+		string? trimmableStyles = null, string hint = "Button")
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
 		{
@@ -379,13 +382,13 @@ public class Maui39983Tests
 				                    x:Class="Test39983.Styles">
 				    <x:String x:Key="Retained">before</x:String>
 				    {{(includeStyle ? $$"""
-				        <Style TargetType="{local:Type TypeName=Button}" x:Shared="{{shared}}">
+				        <Style TargetType="{local:Type TypeName={{hint}}}" x:Shared="{{shared}}">
 				            <Setter Property="Label.TextColor" Value="Red" />
 				            <Setter Property="Label.BindingContext"><local:CountedValue /></Setter>
 				        </Style>
 				        """ : "")}}
 				</ResourceDictionary>
-				""", EnableDiagnostics: false, LazyRD: lazyResources),
+				""", EnableDiagnostics: false, LazyRD: lazyResources, TrimmableStyles: trimmableStyles),
 		};
 		using var harness = new XamlHotReloadTestHarness(nameof(AddImplicitStyleWithRuntimeTarget_UsesActualKey),
 			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
