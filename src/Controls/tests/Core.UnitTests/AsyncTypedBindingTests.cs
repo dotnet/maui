@@ -202,17 +202,21 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	[InlineData(true, true)]
-	public void MissingPathsUseFallbackWhileAsyncFailuresReportDiagnostics(bool observable, bool missingPath)
+	[InlineData(false, FailureKind.MissingPath)]
+	[InlineData(true, FailureKind.MissingPath)]
+	[InlineData(false, FailureKind.Asynchronous)]
+	[InlineData(true, FailureKind.Asynchronous)]
+	[InlineData(false, FailureKind.Getter)]
+	[InlineData(true, FailureKind.Getter)]
+	public void MissingPathsUseFallbackWhileAsyncFailuresReportDiagnostics(bool observable, FailureKind failureKind)
 	{
 		var values = new Values();
-		var error = new NullReferenceException("async failure");
+		var error = failureKind == FailureKind.Getter
+			? (Exception)new InvalidOperationException("getter failure")
+			: new NullReferenceException("async failure");
 		var binding = observable
-			? new TypedBinding<Model, string>(observableGetter: _ => missingPath ? throw error : values, 0, null)
-			: new TypedBinding<Model, string>(asyncGetter: (_, _) => missingPath ? throw error : Task.FromException<string>(error), 0, null);
+			? new TypedBinding<Model, string>(observableGetter: _ => failureKind == FailureKind.Asynchronous ? values : throw error, 0, null)
+			: new TypedBinding<Model, string>(asyncGetter: (_, _) => failureKind == FailureKind.Asynchronous ? Task.FromException<string>(error) : throw error, 0, null);
 		binding.FallbackValue = "fallback";
 		string message = null;
 		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) =>
@@ -227,12 +231,12 @@ public class AsyncTypedBindingTests : IDisposable
 		{
 			var target = new MockBindable { BindingContext = new Model() };
 			target.SetBinding(ValueProperty, binding);
-			if (observable && !missingPath)
+			if (observable && failureKind == FailureKind.Asynchronous)
 				values.Observer.OnError(error);
 			_dispatcher.Drain();
 			Assert.Equal("fallback", target.GetValue(ValueProperty));
-			Assert.Equal(missingPath ? null : "Exception thrown from asynchronous binding: async failure", message);
-			if (observable && !missingPath)
+			Assert.Equal(failureKind == FailureKind.MissingPath ? null : $"Exception thrown from asynchronous binding: {error.Message}", message);
+			if (observable && failureKind == FailureKind.Asynchronous)
 				Assert.Equal(1, values.Disposals);
 		}
 		finally
@@ -240,6 +244,13 @@ public class AsyncTypedBindingTests : IDisposable
 			BindingDiagnostics.BindingFailed -= onFailure;
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 		}
+	}
+
+	public enum FailureKind
+	{
+		MissingPath,
+		Asynchronous,
+		Getter,
 	}
 
 	[Fact]
