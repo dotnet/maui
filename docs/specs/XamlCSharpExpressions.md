@@ -328,7 +328,7 @@ Complex expressions (operators, method calls) cannot generate a setter and are o
 
 ## Limitations
 
-- **SourceGen only** — not available in XamlC or Runtime inflation
+- **SourceGen only** — not available with Runtime inflation
 - **Single expressions** — no multi-statement blocks or control flow
 - **Event lambdas require parameters** — `{(s, e) => ...}` not `{() => ...}`
 - **No async lambdas** — use regular methods for async event handling

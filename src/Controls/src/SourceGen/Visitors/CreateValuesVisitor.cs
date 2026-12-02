@@ -207,7 +207,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 		//does it has a default parameterless ctor ?
 		ctor ??= type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
 
-		//is there an implicit operator from a string ? (XamlC only supports from string, but this could be extended)
+		// Look for a conversion operator from a string.
 		var implicitOperator = type.GetMembers().OfType<IMethodSymbol>().Where(m => m.MethodKind == MethodKind.Conversion && m.Parameters.Length == 1 && m.Parameters[0].Type.SpecialType == SpecialType.System_String).FirstOrDefault();
 
 		bool isColor = type.Equals(compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Color"), SymbolEqualityComparer.Default);

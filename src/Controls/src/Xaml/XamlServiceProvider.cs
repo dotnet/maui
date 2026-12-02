@@ -164,7 +164,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		readonly INameScope[] scopes;
 
 		[Obsolete("Use the other ctor")]
-		//used by XamlC
+		// Retained for compatibility with existing compiled XAML.
 		public SimpleValueTargetProvider(object[] objectAndParents, object targetProperty, INameScope scope)
 			: this(objectAndParents, targetProperty, [scope], false)
 		{

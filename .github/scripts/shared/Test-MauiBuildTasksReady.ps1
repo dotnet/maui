@@ -26,7 +26,7 @@ function Test-MauiBuildTasksReady {
         'Microsoft.Maui.Resizetizer.dll'
     )
 
-    # Servicing targets still depend on the XamlC task assembly.
+    # Older servicing targets may still require this build-task assembly.
     if (Select-String -LiteralPath $targetsPath -SimpleMatch 'Microsoft.Maui.Controls.Build.Tasks.dll' -Quiet) {
         $requiredFiles += 'Microsoft.Maui.Controls.Build.Tasks.dll'
     }
