@@ -176,8 +176,10 @@ public partial class TestPage : ContentPage
 		Assert.DoesNotContain("not supported", ucSource, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void CSharpExpression_MethodCallBindBackChange_UsesGetterType()
+	[Theory]
+	[InlineData("{GetText(), BindBack=SetText}")]
+	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}")]
+	public void CSharpExpression_BindBackChange_UsesGetterType(string markup)
 	{
 		const string xaml =
 """
@@ -192,7 +194,7 @@ public partial class TestPage : ContentPage
 """;
 		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
 		var (result, _) = RunGenerator(
-			xaml.Replace("{LastName}", "{GetText(), BindBack=SetText}", StringComparison.Ordinal),
+			xaml.Replace("{LastName}", markup, StringComparison.Ordinal),
 			ViewModelCode, enableIncrementalHotReload: true);
 
 		var ucSource = GetUCSource(result);

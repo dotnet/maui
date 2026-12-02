@@ -23,6 +23,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	public void SetName(int value) => throw new System.InvalidOperationException();
 	public void SetName(string value) => _name = value;
 	public void SetName(int value, int other) { }
+	public void SetAlternateName(string? value) => _name = value ?? "";
 	public static void SetStatic(string value) { }
 	void SetPrivate(string value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -57,12 +58,22 @@ $"""
 	[InlineData("{(GetName())!, BindBack=SetName}")]
 	[InlineData("{= GetName(), BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
+	[InlineData("{Name ?? 'Unknown', BindBack=SetName}")]
 	public void Expression_WithBindBack_GeneratesSetterCallingMethod(string markup)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
 		Assert.Contains("(__source, __value) => __source.SetName(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter()
+	{
+		var (result, output) = RunGenerator(Page("<Entry Text=\"{Name == 'John' ? default : default, BindBack=SetAlternateName}\" />"), CodeBehind);
+
+		Assert.Empty(result.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Info && d.Id.StartsWith("MAUIX", StringComparison.Ordinal)));
+		Assert.Contains("(__source, __value) => __source.SetAlternateName(__value)", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]

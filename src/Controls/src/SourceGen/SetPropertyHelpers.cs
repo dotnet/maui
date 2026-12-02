@@ -1262,8 +1262,12 @@ static class SetPropertyHelpers
 			else
 				break;
 		}
+
+		// Binary operators have a result type without a target type. Keep the existing
+		// contextual typing for forms such as target-typed conditional expressions.
 		return syntax is InvocationExpressionSyntax
-			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax };
+			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
+			or BinaryExpressionSyntax;
 	}
 
 	// Infer TProperty from the getter before C# binds the setter lambda, so declaration order
