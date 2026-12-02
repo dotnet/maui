@@ -77,13 +77,10 @@ namespace Microsoft.Maui.Platform
 
 		public override bool OnTouchEvent(MotionEvent? e)
 		{
-			// A disabled clickable view still consumes touches by default; let them reach the parent instead.
-			if (!Enabled)
-			{
-				return false;
-			}
-
-			return base.OnTouchEvent(e);
+			// Always let the base handle the event so it can clear the pressed state, but a disabled
+			// clickable view still reports touches as consumed; let them reach the parent instead.
+			var handled = base.OnTouchEvent(e);
+			return Enabled && handled;
 		}
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
