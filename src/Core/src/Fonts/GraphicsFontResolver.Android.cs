@@ -1,0 +1,30 @@
+#nullable enable
+using System;
+using GraphicsFontStyleType = Microsoft.Maui.Graphics.FontStyleType;
+using GraphicsIFont = Microsoft.Maui.Graphics.IFont;
+
+namespace Microsoft.Maui
+{
+	static partial class GraphicsFontResolver
+	{
+		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager) =>
+			Graphics.Platform.FontExtensions.TypefaceResolver = font =>
+				fontRegistrar.GetFont(font.Name) is not null && fontManager.Value is IFontManager manager
+					? manager.GetTypeface(ToFont(font))
+					: null;
+
+		internal static Font ToFont(GraphicsIFont font)
+		{
+			var weight = font.Weight > 0 ? (FontWeight)font.Weight : FontWeight.Regular;
+
+			var slant = font.StyleType switch
+			{
+				GraphicsFontStyleType.Italic => FontSlant.Italic,
+				GraphicsFontStyleType.Oblique => FontSlant.Oblique,
+				_ => FontSlant.Default,
+			};
+
+			return Font.OfSize(font.Name, 0, weight, slant, enableScaling: false);
+		}
+	}
+}
