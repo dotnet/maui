@@ -95,6 +95,60 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void MissingValueTaskReceiverUsesFallbackUntilChildReturns()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage" x:DataType="test:VM">
+				<Label Text="{Binding Child.Value, FallbackValue=missing}" />
+			</ContentPage>
+			""";
+		const string code = """
+			#nullable enable
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class VM : INotifyPropertyChanged
+			{
+				public Child? Child { get; private set; }
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void SetChild(bool present)
+				{
+					Child = present ? new Child() : null;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child)));
+				}
+			}
+			public class Child { public ValueTask<int> Value => default; }
+			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
+			""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
+		Assert.Empty(result.Diagnostics);
+		using var image = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		var assembly = Assembly.Load(image.ToArray());
+		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
+		var modelType = assembly.GetType("Test.VM")!;
+		var model = Activator.CreateInstance(modelType)!;
+		var setChild = modelType.GetMethod("SetChild")!;
+		page.BindingContext = model;
+		var label = Assert.IsType<Label>(page.Content);
+		Assert.Equal("missing", label.Text);
+		setChild.Invoke(model, [true]);
+		Assert.Equal("0", label.Text);
+		setChild.Invoke(model, [false]);
+		Assert.Equal("missing", label.Text);
+		setChild.Invoke(model, [true]);
+		Assert.Equal("0", label.Text);
+	}
+
+	[Fact]
 	public void TaskUsedInsideASynchronousExpressionIsNotUnwrapped()
 	{
 		const string xaml = """

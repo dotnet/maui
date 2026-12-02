@@ -343,11 +343,12 @@ internal struct CompiledBindingMarkup
 		}
 		else
 		{
-			var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
+			var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source",
+				preserveMissingValue: asyncKind == "ValueTask");
 			code.WriteLine(asyncKind switch
 			{
 				"Observable" => $"observableGetter: source => {getterExpression},",
-				"ValueTask" => $"asyncGetter: (source, cancellationToken) => ({getterExpression}).AsTask(),",
+				"ValueTask" => $"asyncGetter: (source, cancellationToken) => ((global::System.Threading.Tasks.ValueTask<{binding.AsyncResultType}>?)({getterExpression}))?.AsTask(),",
 				_ => $"asyncGetter: (source, cancellationToken) => {getterExpression},",
 			});
 		}
@@ -818,7 +819,8 @@ internal struct CompiledBindingMarkup
 	string GenerateGetterExpression(
 		BindingInvocationDescription binding,
 		string sourceVariableName,
-		string? targetNullValueExpression = null)
+		string? targetNullValueExpression = null,
+		bool preserveMissingValue = false)
 	{
 		string expression = sourceVariableName;
 		bool forceConditionalAccessToNextPart = false;
@@ -833,7 +835,7 @@ internal struct CompiledBindingMarkup
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}
 
-		if (hasConditionalAccess && binding.PropertyType is { IsValueType: true, IsNullable: false })
+		if (!preserveMissingValue && hasConditionalAccess && binding.PropertyType is { IsValueType: true, IsNullable: false })
 		{
 			// for non-nullable value types with conditional access in the path, we need to unwrap the getter result
 			// with fallback to either the target null value or default
