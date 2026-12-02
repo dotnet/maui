@@ -191,6 +191,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedImageCellSourceKeepsItsBindingContext()
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var cellItem = new PinItem();
+			var cell = new ImageCell { BindingContext = cellItem, ImageSource = source };
+			var pinItem = new PinItem();
+			pinItem.Select();
+			var pin = new Pin { BindingContext = pinItem };
+
+			Assert.Null(source.Parent);
+			Assert.Equal(Colors.Blue, source.Color);
+			pin.ImageSource = source;
+			Assert.Same(cell.BindingContext, source.BindingContext);
+			Assert.Null(source.Parent);
+			Assert.Equal(Colors.Blue, source.Color);
+
+			pin.BindingContext = new PinItem();
+			Assert.Same(cellItem, source.BindingContext);
+			Assert.PropertyChanged(cell, nameof(ImageCell.ImageSource), () =>
+				Assert.PropertyChanged(pin, nameof(Pin.ImageSource), cellItem.Select));
+			Assert.Equal(Colors.Red, source.Color);
+
+			pin.ImageSource = null;
+			Assert.Same(cellItem, source.BindingContext);
+			int pinNotifications = 0;
+			pin.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Pin.ImageSource))
+					pinNotifications++;
+			};
+
+			Assert.PropertyChanged(cell, nameof(ImageCell.ImageSource), () => cellItem.SetSelected(false));
+			Assert.Equal(Colors.Blue, source.Color);
+			Assert.Equal(0, pinNotifications);
+		}
+
+		[Fact]
 		public void ImageSourceBindableProperty()
 		{
 			var pin = new Pin();
@@ -221,9 +259,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public event PropertyChangedEventHandler PropertyChanged;
 
-			public void Select()
+			public void Select() => SetSelected(true);
+
+			public void SetSelected(bool isSelected)
 			{
-				_isSelected = true;
+				_isSelected = isSelected;
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Color)));
 			}
 		}
