@@ -306,6 +306,35 @@ namespace Test
 	}
 
 	[Fact]
+	public void IndexerOverloadBindsOnTheConcreteReceiver()
+	{
+		const string collection =
+"""
+namespace Test
+{
+	public class Values : System.Collections.Generic.IReadOnlyList<string>, INotifyPropertyChanged
+	{
+		[System.Runtime.CompilerServices.IndexerName("Number")]
+		public string this[object index] => "";
+		[System.Runtime.CompilerServices.IndexerName("Number")]
+		public int this[long index] { get => 42; set { } }
+		string System.Collections.Generic.IReadOnlyList<string>.this[int index] => "";
+		public int Count => 1;
+		public System.Collections.Generic.IEnumerator<string> GetEnumerator() { yield return ""; }
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+		public event PropertyChangedEventHandler? PropertyChanged;
+	}
+}
+""";
+		var code = CodeBehind.Replace("System.Collections.Generic.List<string> Names", "Values Names", StringComparison.Ordinal) + collection;
+		var (result, output) = RunGenerator(CreateXaml("Names[0]", "Entry"), code);
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("TypedBinding<global::Test.ViewModel, int>", output, StringComparison.Ordinal);
+		Assert.Contains("__source.Names[0] = __value", output, StringComparison.Ordinal);
+		Assert.Contains("\"Number[0]\"", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void IndexedPathObservesCollectionReplacementIndexerAndElement()
 	{
 		AssertSubscriber("{= Items[0].Name}", 4,

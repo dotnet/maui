@@ -1256,10 +1256,7 @@ static class SetPropertyHelpers
 			if (handler.IndexerAccess != null
 				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner))
 			{
-				var index = (ElementAccessExpressionSyntax)SyntaxFactory.ParseExpression("value" + handler.IndexerAccess);
-				var argumentType = index.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax { Token.Value: string }
-					? SpecialType.System_String : SpecialType.System_Int32;
-				var indexer = GetExpressionIndexer(indexerOwner!, argumentType, context);
+				var indexer = GetExpressionIndexer(indexerOwner!, handler.IndexerAccess, context, compilation);
 				if (indexer != null)
 					notificationName = indexer.MetadataName + notificationName.Substring("Item".Length);
 			}
@@ -1430,7 +1427,7 @@ static class SetPropertyHelpers
 				return true;
 			}
 
-			var indexer = GetExpressionIndexer(currentType, argumentType, context);
+			var indexer = GetExpressionIndexer(currentType, memberName, context, compilation);
 			if (indexer == null)
 				return false;
 			memberType = indexer.Type;
@@ -1472,11 +1469,24 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static IPropertySymbol? GetExpressionIndexer(ITypeSymbol type, SpecialType argumentType, SourceGenContext? context)
-		=> type.GetAllMembers(context).OfType<IPropertySymbol>()
-			.FirstOrDefault(property => property.IsIndexer && property.Parameters.Length == 1
-				&& property.Parameters[0].Type.SpecialType == argumentType
-				&& property.GetMethod is { DeclaredAccessibility: Accessibility.Public });
+	static IPropertySymbol? GetExpressionIndexer(ITypeSymbol type, string access, SourceGenContext? context, Compilation? compilation)
+	{
+		compilation ??= context?.Compilation;
+		if (compilation is not CSharpCompilation || type.TypeKind is TypeKind.Dynamic or TypeKind.Error)
+			return null;
+
+		var declaration = context?.RootType?.DeclaringSyntaxReferences.FirstOrDefault(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree));
+		var tree = declaration?.SyntaxTree ?? compilation.SyntaxTrees.FirstOrDefault();
+		if (tree is null)
+			return null;
+
+		// Bind on the receiver's static type, so C# handles accessibility and overload resolution.
+		var position = declaration?.GetSyntax() is TypeDeclarationSyntax { OpenBraceToken.IsMissing: false } root
+			? root.OpenBraceToken.Span.End : 0;
+		var expression = SyntaxFactory.ParseExpression($"default({type.ToFQDisplayString()}){access}");
+		var symbol = compilation.GetSemanticModel(tree).GetSpeculativeSymbolInfo(position, expression, SpeculativeBindingOption.BindAsExpression).Symbol;
+		return symbol as IPropertySymbol;
+	}
 
 	/// <summary>
 	/// Known BindableProperties that default to TwoWay binding mode.
