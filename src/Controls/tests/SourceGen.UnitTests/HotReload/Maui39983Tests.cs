@@ -602,6 +602,120 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateFact]
+	public void RetargetDependentImplicitStyles_LeavesLiveDictionaryUnchanged()
+	{
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string consumerTarget, string dependencyTarget) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style TargetType="{{consumerTarget}}">
+					        <Setter Property="VisualElement.BackgroundColor" Value="Red" />
+					        <Setter Property="VisualElement.BindingContext"
+					                Value="{StaticResource Microsoft.Maui.Controls.{{dependencyTarget}}}" />
+					    </Style>
+					    <Style TargetType="{{dependencyTarget}}">
+					        <Setter Property="VisualElement.Opacity" Value="0.5" />
+					    </Style>
+					</ResourceDictionary>
+					""", LazyRD: true, TrimmableStyles: "false"),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetDependentImplicitStyles_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("Label", "View"), Snapshot("Button", "VisualElement"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var label = new Label();
+			var button = new Button();
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { label, button } } };
+			page.Resources.MergedDictionaries.Add(dictionary);
+			var viewKey = typeof(View).FullName!;
+			var labelKey = typeof(Label).FullName!;
+			var buttonKey = typeof(Button).FullName!;
+			var visualElementKey = typeof(VisualElement).FullName!;
+			var originalLabel = Assert.IsType<Style>(dictionary[labelKey]);
+			var originalView = Assert.IsType<Style>(dictionary[viewKey]);
+			Assert.Same(originalView, label.BindingContext);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(originalLabel, dictionary[labelKey]);
+			Assert.Same(originalView, dictionary[viewKey]);
+			Assert.Same(originalView, label.BindingContext);
+			Assert.False(dictionary.ContainsKey(buttonKey));
+			Assert.False(dictionary.ContainsKey(visualElementKey));
+			Assert.Null(button.BindingContext);
+		});
+
+		using var coldHarness = new XamlHotReloadTestHarness(nameof(RetargetDependentImplicitStyles_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource);
+		var updatedSnapshot = coldHarness.GenerateDocuments(Snapshot("Button", "VisualElement"));
+		coldHarness.RunLive(updatedSnapshot, live =>
+		{
+			var fresh = live.GetInstance<MauiResourceDictionary>();
+			var replacement = Assert.IsType<Style>(fresh[typeof(Button).FullName!]);
+			Assert.Same(fresh[typeof(VisualElement).FullName!], new Button { Style = replacement }.BindingContext);
+		});
+	}
+
+	[MetadataUpdateFact]
+	public void RetargetDependencyOfSameKeyStyle_LeavesLiveDictionaryUnchanged()
+	{
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string dependencyTarget, string color) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style TargetType="{{dependencyTarget}}">
+					        <Setter Property="VisualElement.Opacity" Value="0.5" />
+					    </Style>
+					    <Style TargetType="Label">
+					        <Setter Property="VisualElement.BackgroundColor" Value="{{color}}" />
+					        <Setter Property="VisualElement.BindingContext"
+					                Value="{StaticResource Microsoft.Maui.Controls.{{dependencyTarget}}}" />
+					    </Style>
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetDependencyOfSameKeyStyle_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("View", "Blue"), Snapshot("VisualElement", "Green"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.MergedDictionaries.Add(dictionary);
+			var labelKey = typeof(Label).FullName!;
+			var viewKey = typeof(View).FullName!;
+			var visualElementKey = typeof(VisualElement).FullName!;
+			var original = Assert.IsType<Style>(dictionary[labelKey]);
+			var oldDependency = Assert.IsType<Style>(dictionary[viewKey]);
+			Assert.Same(oldDependency, label.BindingContext);
+			Assert.Equal(Colors.Blue, label.BackgroundColor);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(original, dictionary[labelKey]);
+			Assert.Same(oldDependency, dictionary[viewKey]);
+			Assert.False(dictionary.ContainsKey(visualElementKey));
+			Assert.Equal(Colors.Blue, label.BackgroundColor);
+			Assert.Same(oldDependency, label.BindingContext);
+
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			var replacement = Assert.IsType<Style>(fresh[labelKey]);
+			var freshLabel = new Label { Style = replacement };
+			Assert.Same(fresh[visualElementKey], freshLabel.BindingContext);
+			Assert.Equal(Colors.Green, freshLabel.BackgroundColor);
+		});
+	}
+
+	[MetadataUpdateFact]
 	public void ImplicitStyles_SwapTargetsWithoutLosingEitherStyle()
 	{
 		static string Xaml(string firstTarget, string secondTarget) => $$"""

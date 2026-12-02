@@ -152,11 +152,13 @@ static class UpdateComponentCodeWriter
 		int compIdx = 0;
 		var replacedStyles = new HashSet<ElementNode>();
 		var oldImplicitStyleKeys = new List<string>();
+		bool replacementUsesStaticResource = false;
 		foreach (var nodeDiff in diff.NodeChanges)
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
-			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, newIds,
+			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys,
+				ref replacementUsesStaticResource, newIds,
 				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 			if (styleChange is null)
 				return null;
@@ -239,6 +241,11 @@ static class UpdateComponentCodeWriter
 		// when there is no safe ordering for this combined root-dictionary edit.
 		if (oldImplicitStyleKeys.Count > 0 && diff.ChildListChanges.Any(change =>
 			string.IsNullOrEmpty(change.ParentNodeId) && change.NewChildren.Any(child => child.Kind == ChildChangeKind.Added)))
+			return null;
+
+		// Adding a factory can synchronously realize it through a live consumer, before
+		// the other replacement keys are installed.
+		if (oldImplicitStyleKeys.Count > 0 && replacedStyles.Count > 1 && replacementUsesStaticResource)
 			return null;
 
 		codeWriter.Flush();
@@ -1503,6 +1510,7 @@ static class UpdateComponentCodeWriter
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
 		List<string> oldImplicitStyleKeys,
+		ref bool replacementUsesStaticResource,
 		Dictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
 		Compilation compilation,
@@ -1620,6 +1628,10 @@ static class UpdateComponentCodeWriter
 			}
 
 			var replacement = CreateReplacement(includeBase: true);
+			if (!replacementUsesStaticResource)
+				replacementUsesStaticResource = ContainsStaticResourceReference(replacement, markup =>
+					ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+						projectItem, context.ReportDiagnostic));
 			if (oldTargetType is not null)
 			{
 				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
