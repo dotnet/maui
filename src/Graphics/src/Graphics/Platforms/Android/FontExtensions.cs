@@ -12,7 +12,9 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public static class FontExtensions
 	{
-		// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		/// <summary>
+		/// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		/// </summary>
 		internal static Func<IFont, Typeface> TypefaceResolver { get; set; }
 
 		public static Typeface ToTypeface(this IFont font)

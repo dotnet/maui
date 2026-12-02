@@ -15,8 +15,10 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	internal static class FontExtensions
 	{
-		// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
-		// Maps a font name to a font family Win2D can load, such as "ms-appx:///Fonts/MyFont.ttf#My Font".
+		/// <summary>
+		/// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		/// Maps a font name to a font family Win2D can load, such as "ms-appx:///Fonts/MyFont.ttf#My Font".
+		/// </summary>
 		internal static Func<string, string> FontFamilyResolver { get; set; }
 
 		public static FontStyle ToFontStyle(this FontStyleType fontStyleType)

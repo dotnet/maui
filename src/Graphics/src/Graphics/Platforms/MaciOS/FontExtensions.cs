@@ -12,8 +12,10 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public static class FontExtensions
 	{
-		// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
-		// Maps a font name to one Core Text knows, such as an alias to the PostScript name.
+		/// <summary>
+		/// Set by Microsoft.Maui so fonts registered through ConfigureFonts resolve here too.
+		/// Maps a font name to one Core Text knows, such as an alias to the PostScript name.
+		/// </summary>
 		internal static Func<string, string> FontNameResolver { get; set; }
 
 		public static CGFont ToCGFont(this IFont font)
