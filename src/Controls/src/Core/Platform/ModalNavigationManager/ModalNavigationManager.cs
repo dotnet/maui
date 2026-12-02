@@ -664,8 +664,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 #if WINDOWS
 				// A deferred pop leaves the modal presented, and reconciliation waits for its handler.
-				// Keep the handlers until then; the Windows platform pop disconnects them in RemovePage.
-				bool disconnectHandlers = applyNow || !isPresented;
+				// The built-in Windows platform pop disconnects the handlers later in RemovePage.
+				bool disconnectHandlers = !_useBuiltInPlatform || applyNow || !isPresented;
 #else
 				bool disconnectHandlers = true;
 #endif
