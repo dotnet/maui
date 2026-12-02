@@ -47,7 +47,14 @@ namespace Microsoft.Maui.Controls
 
 			_systemResources = new Lazy<IResourceDictionary?>(() =>
 			{
-				var systemResources = DependencyService.Get<IPlatformSystemResourcesProvider>()?.GetSystemResources();
+				// Precompiled libraries can still register the old interface. Look it up first
+				// so their provider keeps precedence over the built-in platform provider.
+#pragma warning disable CS0612
+				var legacyProvider = GetLegacySystemResourcesProvider();
+#pragma warning restore CS0612
+				var systemResources = legacyProvider.Found
+					? legacyProvider.Resources
+					: DependencyService.Get<IPlatformSystemResourcesProvider>()?.GetSystemResources();
 				if (systemResources is not null)
 				{
 					systemResources.ValuesChanged += OnParentResourcesChanged;
@@ -61,6 +68,13 @@ namespace Microsoft.Maui.Controls
 
 			_platformAppTheme = AppInfo.RequestedTheme;
 			_lastAppTheme = _platformAppTheme;
+		}
+
+		[Obsolete]
+		static (bool Found, IResourceDictionary? Resources) GetLegacySystemResourcesProvider()
+		{
+			var provider = DependencyService.Get<ISystemResourcesProvider>();
+			return (provider is not null, provider?.GetSystemResources());
 		}
 
 		/// <summary>
