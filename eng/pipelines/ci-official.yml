@@ -29,6 +29,9 @@ schedules:
     - main
     - net*.0
     - inflight/current
+    exclude:
+    # Retired branch; keep push and manual builds available without daily nightlies.
+    - net10.0
   always: true
 
 variables:
