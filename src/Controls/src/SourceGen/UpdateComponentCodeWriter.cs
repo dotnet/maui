@@ -231,6 +231,12 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine();
 		}
 
+		// Additions and replacement styles can reference each other. Do not remove any live keys
+		// when there is no safe ordering for this combined root-dictionary edit.
+		if (oldImplicitStyleKeys.Count > 0 && diff.ChildListChanges.Any(change =>
+			string.IsNullOrEmpty(change.ParentNodeId) && change.NewChildren.Any(child => child.Kind == ChildChangeKind.Added)))
+			return null;
+
 		codeWriter.Flush();
 		// Remove stale keys before any resource writes, including child-list additions. A replacement
 		// can take the old key of another style in the same patch.

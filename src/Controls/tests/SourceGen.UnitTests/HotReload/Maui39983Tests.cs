@@ -259,6 +259,53 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RetargetWithDependentResourceAddition_LeavesLiveDictionaryUnchanged(bool styleDependsOnAddition)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target, bool addResource = false) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    {{(addResource && styleDependsOnAddition ? """<Style x:Key="Base" TargetType="Button" />""" : "")}}
+					    <Style x:Name="Accent" TargetType="{{target}}" {{(addResource && styleDependsOnAddition ? """BasedOn="{StaticResource Base}" """ : "")}}>
+					        <Setter Property="TextColor" Value="Red" />
+					    </Style>
+					    {{(addResource && !styleDependsOnAddition ? """<Button x:Key="Preview" Style="{StaticResource Microsoft.Maui.Controls.Button}" />""" : "")}}
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithDependentResourceAddition_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button", addResource: true));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var labelKey = typeof(Label).FullName!;
+			var buttonKey = typeof(Button).FullName!;
+			var original = Assert.IsType<Style>(dictionary[labelKey]);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(original, dictionary[labelKey]);
+			Assert.False(dictionary.ContainsKey(buttonKey));
+			Assert.False(dictionary.ContainsKey("Preview"));
+			Assert.False(dictionary.ContainsKey("Base"));
+
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			Assert.False(fresh.ContainsKey(labelKey));
+			var replacement = Assert.IsType<Style>(fresh[buttonKey]);
+			if (styleDependsOnAddition)
+				Assert.Same(fresh["Base"], replacement.BasedOn);
+			else
+				Assert.Same(replacement, Assert.IsType<Button>(fresh["Preview"]).Style);
+			Assert.Equal(Colors.Red, new Button { Style = replacement }.TextColor);
+		});
+	}
+
 	[MetadataUpdateFact]
 	public void ImplicitStyles_SwapTargetsWithoutLosingEitherStyle()
 	{
