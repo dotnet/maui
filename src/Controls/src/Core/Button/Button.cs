@@ -113,14 +113,14 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>Identifies the <see cref="HorizontalTextAlignment"/> bindable property.</summary>
-		public static readonly BindableProperty HorizontalTextAlignmentProperty = BindableProperty.Create(
-			nameof(HorizontalTextAlignment), typeof(TextAlignment), typeof(Button), TextAlignment.Center,
+		public static readonly BindableProperty HorizontalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(
+			nameof(HorizontalTextAlignment), typeof(Button), TextAlignment.Center,
 			validateValue: (bindable, value) => value is TextAlignment.Justify || ValidateTextAlignment(bindable, value),
 			propertyChanged: (bindable, oldValue, newValue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>Identifies the <see cref="VerticalTextAlignment"/> bindable property.</summary>
-		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty.Create(
-			nameof(VerticalTextAlignment), typeof(TextAlignment), typeof(Button), TextAlignment.Center,
+		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(
+			nameof(VerticalTextAlignment), typeof(Button), TextAlignment.Center,
 			validateValue: ValidateTextAlignment,
 			propertyChanged: (bindable, oldValue, newValue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
@@ -138,8 +138,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get => (TextAlignment)GetValue(HorizontalTextAlignmentProperty);
-			set => SetValue(HorizontalTextAlignmentProperty, value);
+			get => GetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty);
+			set => SetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty, value);
 		}
 
 		/// <summary>
@@ -153,11 +153,11 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public TextAlignment VerticalTextAlignment
 		{
-			get => (TextAlignment)GetValue(VerticalTextAlignmentProperty);
-			set => SetValue(VerticalTextAlignmentProperty, value);
+			get => GetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty);
+			set => SetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty, value);
 		}
 
-		static bool ValidateTextAlignment(BindableObject bindable, object value) =>
+		static bool ValidateTextAlignment(BindableObject bindable, TextAlignment value) =>
 			value is TextAlignment.Start or TextAlignment.Center or TextAlignment.End;
 
 		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)

@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="PresentationMode"/>.</summary>
 		public static readonly BindableProperty PresentationModeProperty =
-			BindableProperty.Create(nameof(PresentationMode), typeof(PickerPresentationMode), typeof(Picker), PickerPresentationMode.Default,
+			BindableProperty<PickerPresentationMode>.CreateCompatible(nameof(PresentationMode), typeof(Picker), PickerPresentationMode.Default,
 				validateValue: (bindable, value) => value is PickerPresentationMode.Default or PickerPresentationMode.Menu);
 
 		/// <summary>Gets or sets how choices are presented. This is a bindable property.</summary>
@@ -75,8 +75,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public PickerPresentationMode PresentationMode
 		{
-			get => (PickerPresentationMode)GetValue(PresentationModeProperty);
-			set => SetValue(PresentationModeProperty, value);
+			get => GetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty);
+			set => SetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SelectedIndex"/>.</summary>
