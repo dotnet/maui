@@ -173,9 +173,10 @@ static class UpdateComponentCodeWriter
 				{
 					if (propDiff.PropertyName == XmlName.xName)
 						continue;
-					EmitRootPropertyChange(codeWriter, propDiff,
+					if (!EmitRootPropertyChange(codeWriter, propDiff,
 						propDiff.PropertyName.LocalName == "Resources" ? rootType : rootNodeType ?? rootType,
-						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources);
+						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources))
+						return null;
 				}
 				codeWriter.WriteLine();
 				continue;
@@ -557,9 +558,8 @@ static class UpdateComponentCodeWriter
 				|| child.Kind == ChildChangeKind.Added && child.NewElement is { } element
 					&& CanEmitResourceAddition(element)))
 		{
-			EmitResourceAdditions(codeWriter, change.NewChildren.Where(child => child.Kind == ChildChangeKind.Added).Select(child => child.NewElement!),
+			return EmitResourceAdditions(codeWriter, change.NewChildren.Where(child => child.Kind == ChildChangeKind.Added).Select(child => child.NewElement!),
 				"this", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, newIds, existingNamedFields);
-			return true;
 		}
 
 		if (change.RemovedNames.Count > 0
@@ -1366,8 +1366,8 @@ static class UpdateComponentCodeWriter
 	/// Emits guarded additions for explicit dictionaries and addition-only implicit containers.
 	/// Other implicit resource edits retain the existing keyed update/removal path.
 	/// </summary>
-	/// <returns><see langword="true"/> if resource emission was handled; <see langword="false"/> to fall through.</returns>
-	static bool TryEmitResourceDictionaryChange(
+	/// <returns><see langword="false"/> if the entire patch must use structural fallback.</returns>
+	static bool EmitResourceDictionaryChange(
 		IndentedTextWriter codeWriter,
 		INode newNode,
 		Compilation compilation,
@@ -1400,9 +1400,8 @@ static class UpdateComponentCodeWriter
 				var additions = singleElement.CollectionItems.OfType<ElementNode>().Where(CanEmitResourceAddition)
 					.Where(resource => previousResources is not ElementNode previousDictionary
 						|| !previousDictionary.CollectionItems.Any(previous => XamlNodeDiff.NodeValueEquals(previous, resource)));
-				EmitResourceAdditions(codeWriter, additions, "this.Resources", compilation, xmlnsCache, typeCache,
+				return EmitResourceAdditions(codeWriter, additions, "this.Resources", compilation, xmlnsCache, typeCache,
 					rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
-				return true;
 			}
 			else
 				resourceElements.Add(singleElement);
@@ -1423,9 +1422,8 @@ static class UpdateComponentCodeWriter
 			!previousElements.Any(previous => XamlNodeDiff.NodeValueEquals(previous, resource))).ToList();
 		if (retainedIndex == previousElements.Count && addedResources.All(CanEmitResourceAddition))
 		{
-			EmitResourceAdditions(codeWriter, addedResources, "this.Resources", compilation, xmlnsCache, typeCache,
+			return EmitResourceAdditions(codeWriter, addedResources, "this.Resources", compilation, xmlnsCache, typeCache,
 				rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys: true);
-			return true;
 		}
 
 		var implicitStyles = resourceElements.Where(element => element.XmlType.Name == "Style"
@@ -1464,8 +1462,7 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine("this.Resources.Remove(__rk);");
 			codeWriter.Indent--;
 			codeWriter.WriteLine("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, global::System.Array.Empty<string>());");
-			EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
-			return true;
+			return EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
 		}
 
 		// Remove old resource keys that are no longer in the new XAML (only keys we manage).
@@ -1497,9 +1494,7 @@ static class UpdateComponentCodeWriter
 		var keysArrayExpr = string.Join(", ", emittableResources.Select(kr => $"\"{EscapeString(kr.key)}\""));
 		codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, new string[] {{ {keysArrayExpr} }});");
 
-		EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
-
-		return true;
+		return EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
 	}
 
 	// Null means the whole patch must fall back, not just this individual change.
@@ -1711,7 +1706,7 @@ static class UpdateComponentCodeWriter
 			&& !resource.Properties.ContainsKey(XmlName.xKey)
 			&& !resource.Properties.ContainsKey(new XmlName("", "Class"));
 
-	static void EmitResourceAdditions(
+	static bool EmitResourceAdditions(
 		IndentedTextWriter codeWriter,
 		IEnumerable<ElementNode> resources,
 		string target,
@@ -1727,15 +1722,16 @@ static class UpdateComponentCodeWriter
 	{
 		var additions = resources.ToList();
 		if (additions.Count == 0)
-			return;
+			return true;
 		using (PrePost.NewBlock(codeWriter))
 		{
 			codeWriter.WriteLine("var __resourceInitializers = new global::System.Collections.Generic.List<global::System.Action>();");
 			if (trackResourceKeys)
 				codeWriter.WriteLine("var __resourceKeys = new global::System.Collections.Generic.List<string>(global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetResourceKeys(this));");
 			foreach (var resource in additions)
-				EmitResourceAddition(codeWriter, resource, target, compilation, xmlnsCache, typeCache, rootType,
-					sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys);
+				if (!EmitResourceAddition(codeWriter, resource, target, compilation, xmlnsCache, typeCache, rootType,
+					sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys, additions.Count > 1))
+					return false;
 			codeWriter.WriteLine("foreach (var __initializeResource in __resourceInitializers)");
 			codeWriter.Indent++;
 			codeWriter.WriteLine("__initializeResource();");
@@ -1743,9 +1739,10 @@ static class UpdateComponentCodeWriter
 			if (trackResourceKeys)
 				codeWriter.WriteLine("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, __resourceKeys.ToArray());");
 		}
+		return true;
 	}
 
-	static void EmitResourceAddition(
+	static bool EmitResourceAddition(
 		IndentedTextWriter codeWriter,
 		ElementNode resource,
 		string target,
@@ -1757,7 +1754,8 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem,
 		IReadOnlyDictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
-		bool trackResourceKeys)
+		bool trackResourceKeys,
+		bool hasOtherAdditions)
 	{
 		var key = resource.Properties.TryGetValue(XmlName.xKey, out var keyNode) && keyNode is ValueNode { Value: string resourceKey }
 			? $"\"{EscapeString(resourceKey)}\"" : null;
@@ -1802,6 +1800,10 @@ static class UpdateComponentCodeWriter
 				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
 			node = (ElementNode)dictionary.CollectionItems[0];
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
+			// A runtime target can depend on a sibling addition, or vice versa.
+			// Don't guess the key or reorder resource evaluation in that case.
+			if (hasOtherAdditions && key is null && targetType is null && node.IsStyle(context))
+				return false;
 			if (targetType != null)
 				codeWriter.WriteLine($"if (!{target}.ContainsKey({targetType}.FullName))");
 			using var implicitStyleGuard = targetType != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
@@ -1818,7 +1820,7 @@ static class UpdateComponentCodeWriter
 				{
 					runtimeTarget = SetPropertyHelpers.EmitRuntimeStyleTarget(codeWriter, node, context);
 					if (runtimeTarget is null)
-						return;
+						return true;
 					codeWriter.WriteLine($"if (!{target}.ContainsKey({runtimeTarget}.FullName!))");
 					node.Properties.Remove(new XmlName("", "TargetType"));
 				}
@@ -1843,6 +1845,7 @@ static class UpdateComponentCodeWriter
 			foreach (var localMethod in context.LocalMethods)
 				codeWriter.WriteLine(localMethod);
 		}
+		return true;
 	}
 
 	static void SetResourceOuterNames(
@@ -2079,7 +2082,7 @@ static class UpdateComponentCodeWriter
 		return null;
 	}
 
-	static void EmitRootPropertyChange(
+	static bool EmitRootPropertyChange(
 		IndentedTextWriter codeWriter,
 		PropertyDiff propDiff,
 		INamedTypeSymbol rootType,
@@ -2101,14 +2104,14 @@ static class UpdateComponentCodeWriter
 			if (string.IsNullOrEmpty(contentPropName))
 			{
 				codeWriter.WriteLine($"// Type '{rootType.Name}' has no [ContentProperty] — text content change skipped");
-				return;
+				return true;
 			}
 			propName = contentPropName!;
 		}
 
 		// Event handlers: unsubscribe old, subscribe new
 		if (TryEmitEventChange(codeWriter, propDiff, rootType, "this.", rootType, compilation, projectItem))
-			return;
+			return true;
 
 		// Attached properties on root element (e.g., Shell.NavBarIsVisible on ContentPage)
 		if (propName.Contains('.'))
@@ -2117,7 +2120,7 @@ static class UpdateComponentCodeWriter
 				EmitAttachedPropertyClear(codeWriter, propDiff, "this", compilation, xmlnsCache, typeCache);
 			else
 				TryEmitAttachedPropertyChange(codeWriter, propDiff, "this", rootType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-			return;
+			return true;
 		}
 
 		if (propDiff.Kind == PropertyDiffKind.Clear)
@@ -2127,22 +2130,21 @@ static class UpdateComponentCodeWriter
 				// Remove any existing binding before clearing (prevents zombie bindings)
 				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({bpFieldFqn});");
 				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({bpFieldFqn});");
-				return;
+				return true;
 			}
 			codeWriter.WriteLine($"// Property '{propName}' cleared on root — skipped (no BP found)");
-			return;
+			return true;
 		}
 
 		if (propDiff.NewNode != null)
 		{
-			// Resource dictionary: emit Clear() + re-add all keyed resources
-			if (propName == "Resources" && TryEmitResourceDictionaryChange(codeWriter, propDiff.NewNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, previousResources))
-				return;
+			if (propName == "Resources")
+				return EmitResourceDictionaryChange(codeWriter, propDiff.NewNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, previousResources);
 
 			if (TryEmitMarkupNodeChange(codeWriter, propDiff, rootType, "this", isRoot: true, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
-				return;
+				return true;
 			codeWriter.WriteLine($"// Complex root property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
-			return;
+			return true;
 		}
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
@@ -2151,12 +2153,13 @@ static class UpdateComponentCodeWriter
 		if (valueExpr == null)
 		{
 			codeWriter.WriteLine($"// Cannot encode root '{propName}' = \"{EscapeString(rawValue)}\" inline — skipped");
-			return;
+			return true;
 		}
 
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, "this", rootType, propName);
 		codeWriter.WriteLine($"this.{propName} = {valueExpr};");
+		return true;
 	}
 
 	/// <returns><see langword="false"/> when the change can't be applied to the live object.</returns>
