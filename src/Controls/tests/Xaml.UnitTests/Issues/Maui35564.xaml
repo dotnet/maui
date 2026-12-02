@@ -58,8 +58,7 @@
             </CollectionView.ItemTemplate>
         </CollectionView>
         <!-- Scenario D: {RelativeSource Self} with x:DataType explicitly on the binding node.
-             Even with explicit x:DataType, Self bindings should stay uncompiled because the
-             source is the element itself and not inferred from a model type annotation. -->
+             The target Label type is the binding source type, overriding the template item type. -->
         <CollectionView x:Name="TheCollectionView4"
             ItemsSource="{Binding Items}">
             <CollectionView.ItemTemplate>
