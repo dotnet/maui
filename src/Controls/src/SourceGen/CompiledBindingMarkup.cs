@@ -853,7 +853,11 @@ internal struct CompiledBindingMarkup
 		var tree = CSharpSyntaxTree.ParseText(code, options);
 		var compilation = sourceCompilation.AddSyntaxTrees(tree);
 		var model = compilation.GetSemanticModel(tree);
-		var expression = (InvocationExpressionSyntax)tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().Single().ExpressionBody!;
+		var getter = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>()
+			.SelectMany(static field => field.Declaration.Variables)
+			.FirstOrDefault(static variable => variable.Identifier.ValueText == "Getter");
+		if (getter?.Initializer?.Value is not LambdaExpressionSyntax { ExpressionBody: InvocationExpressionSyntax expression })
+			return null;
 		if (model.GetSymbolInfo(expression).Symbol is not IMethodSymbol method)
 			return null;
 

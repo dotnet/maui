@@ -1226,6 +1226,7 @@ public partial class TestPage : ContentPage
 	public Item Select(string? name, int count) => Item;
 	public Item Select(string? name, int? count) => Item;
 	public Item Select<T>(T value) => Item;
+	public Item ByName(Func<Item, string> selector) => Item;
 	public int ReadCount() => 0;
 	public Point ReadPoint() => default;
 	public string Format(string value) => value;
@@ -1312,10 +1313,12 @@ $$"""
 	[InlineData("{Binding Path='Select(Count + 1)'}")]
 	[InlineData("{Binding Path='Select(value: Count)'}")]
 	[InlineData("{Binding Path='Select(receiver.Count).Name'}")]
+	[InlineData("{Binding Path='ByName(x =&gt; x.Name).Name'}")]
 	public void UnsupportedMethodCallInPathIsNotCompiled(string binding)
 	{
-		var (result, _) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
+		var (result, generated) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
 
 		Assert.Equal("MAUIG2045", Assert.Single(result.Diagnostics).Id);
+		Assert.Contains("InitializeComponent", generated, StringComparison.Ordinal);
 	}
 }
