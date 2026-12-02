@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Google.Android.Material.BottomSheet;
@@ -19,6 +20,33 @@ namespace Microsoft.Maui.DeviceTests
 				.Select(fragment => fragment.Dialog)
 				.OfType<BottomSheetDialog>()
 				.LastOrDefault(dialog => dialog.IsShowing);
+
+		[Fact]
+		public async Task NearFullHeightMiddleDetentKeepsItsNativeOffset()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				var dialog = RequireSheetDialog(sheet);
+				var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
+				var parent = Assert.IsAssignableFrom<global::Android.Views.View>(surface?.Parent);
+				parent.FitsSystemWindows = true;
+
+				var middle = BottomSheetDetent.Fraction(0.995);
+				BottomSheet.SetDetents(sheet, new[] { BottomSheetDetent.Fraction(0.99), middle, BottomSheetDetent.Large });
+				BottomSheet.SetSelectedDetent(sheet, middle);
+				await AssertNativeSheetState(sheet, expectedStops: 3, expectedIndex: 1, dismissible: true);
+
+				var expectedTop = parent.Height - (int)Math.Round(parent.Height * 0.995);
+				await AssertEventually(() => surface!.Top >= expectedTop - 1 && surface.Top <= expectedTop + 1);
+				await page.Navigation.PopModalAsync(false);
+			});
+		}
 
 		[Fact]
 		public async Task SheetRestoredWhileItsDismissalIsDeferredIsPresentedOnce()

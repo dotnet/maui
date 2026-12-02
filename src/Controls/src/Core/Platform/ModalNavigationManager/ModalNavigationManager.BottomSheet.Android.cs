@@ -509,7 +509,7 @@ namespace Microsoft.Maui.Controls.Platform
 						behavior.SkipCollapsed = false;
 						behavior.PeekHeight = heights[0];
 						behavior.ExpandedOffset = Math.Max(topInset, _parentHeight - sheetHeight);
-						behavior.HalfExpandedRatio = Math.Clamp((float)(heights[1] + bottomInset) / _parentHeight, 0.01f, 0.99f);
+						behavior.HalfExpandedRatio = Math.Clamp((float)(heights[1] + bottomInset) / _parentHeight, float.Epsilon, MathF.BitDecrement(1f));
 						break;
 				}
 
