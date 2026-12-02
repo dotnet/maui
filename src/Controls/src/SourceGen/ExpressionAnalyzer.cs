@@ -360,8 +360,9 @@ internal static class ExpressionAnalyzer
 				if (IsStaticTypeHandler(h, sourceParameterName, dataType, rootType, compilation))
 					return false;
 
+				// Method names are kept: a notification named after a method refreshes its result.
 				if (h.ParentExpression == sourceParameterName)
-					return MemberResolver.HasMember(dataType, h.PropertyName, includeMethods: false, compilation);
+					return MemberResolver.HasMember(dataType, h.PropertyName, includeMethods: true, compilation);
 
 				if (h.ParentExpression.Contains("__capture_"))
 					return false;
@@ -372,6 +373,8 @@ internal static class ExpressionAnalyzer
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
+				if (rootIdent.EndsWith("()", StringComparison.Ordinal))
+					return MemberResolver.HasMember(dataType, rootIdent.Substring(0, rootIdent.Length - 2), includeMethods: true, compilation);
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
 		}
@@ -605,10 +608,14 @@ internal static class ExpressionAnalyzer
 			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
 				continue;
 
-			// Skip if this identifier is the method name in an invocation
+			// A bare method call refreshes when a notification names the method (like WinUI x:Bind function bindings)
 			// e.g., GetDisplayName in "GetDisplayName()" - parent chain: IdentifierName -> InvocationExpression
-			if (identifier.Parent is InvocationExpressionSyntax)
+			if (identifier.Parent is InvocationExpressionSyntax invocation)
+			{
+				if (invocation.Expression == identifier)
+					handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.Text));
 				continue;
+			}
 
 			// This is a standalone identifier - add handler for it
 			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.Text));
@@ -656,14 +663,43 @@ internal static class ExpressionAnalyzer
 		var chain = new List<string>();
 		ExpressionSyntax current = memberAccess;
 
-		while (current is MemberAccessExpressionSyntax ma)
+		while (true)
 		{
-			// Only include if accessing a simple name (property/field)
-			if (ma.Name is SimpleNameSyntax simpleName)
+			if (current is MemberAccessExpressionSyntax ma)
 			{
-				chain.Insert(0, simpleName.Identifier.Text);
+				// Only include if accessing a simple name (property/field)
+				if (ma.Name is SimpleNameSyntax simpleName)
+				{
+					chain.Insert(0, simpleName.Identifier.Text);
+				}
+				current = ma.Expression;
 			}
-			current = ma.Expression;
+			else if (current is InvocationExpressionSyntax invocation)
+			{
+				// Listen through the result of a parameterless method call, e.g. "ReadName().FirstName".
+				// Other invocation results are not part of a listenable chain.
+				if (invocation.ArgumentList.Arguments.Count != 0)
+					return new List<string>();
+
+				if (invocation.Expression is MemberAccessExpressionSyntax { Name: SimpleNameSyntax methodName } methodAccess)
+				{
+					chain.Insert(0, methodName.Identifier.Text + "()");
+					current = methodAccess.Expression;
+				}
+				else if (invocation.Expression is IdentifierNameSyntax methodIdentifier)
+				{
+					chain.Insert(0, methodIdentifier.Identifier.Text + "()");
+					return chain;
+				}
+				else
+				{
+					return new List<string>();
+				}
+			}
+			else
+			{
+				break;
+			}
 		}
 
 		// The root should be an identifier (the first property after the source) or global::Namespace root
@@ -697,11 +733,12 @@ internal static class ExpressionAnalyzer
 		var parentPath = sourceParameterName;
 		for (int i = 0; i < chain.Count; i++)
 		{
-			var propertyName = chain[i];
+			var segment = chain[i];
+			var propertyName = segment.EndsWith("()", StringComparison.Ordinal) ? segment.Substring(0, segment.Length - 2) : segment;
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
-			parentPath = parentPath + "." + propertyName;
+			parentPath = parentPath + "." + segment;
 		}
 	}
 
