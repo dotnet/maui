@@ -211,12 +211,21 @@ public static class BindingCodeWriter
 		}
 		else
 		{
+			writer.WriteLine("global::System.Exception? pathException = null;");
 			for (int group = 0; group < groups.Length; group++)
 			{
-				writer.WriteLine($"SubscribePath{group}(source, ref listeners);");
+				if (statements[group].Count == 0)
+					continue;
+
+				writer.WriteLine($"try {{ SubscribePath{group}(source, ref listeners); }}");
+				writer.WriteLine("catch (global::System.Exception ex) { pathException ??= ex; }");
 			}
+			writer.WriteLine("if (pathException is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(pathException);");
 			for (int group = 0; group < groups.Length; group++)
 			{
+				if (statements[group].Count == 0)
+					continue;
+
 				writer.WriteLine($"static void SubscribePath{group}({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners)");
 				writer.WriteLine("{");
 				writer.Indent++;

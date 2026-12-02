@@ -283,6 +283,47 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void ThrowingArgumentDoesNotStopReceiverAndSiblingSubscriptions()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node? Receiver { get; set; }
+				public Node Sibling { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Node GetArgument() => Receiver ?? throw new InvalidOperationException();
+				public string Format(string first, string second) => first + second;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var vm = new Node { Sibling = new Node { Name = "A" } };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty,
+						static (Node p) => p.Receiver?.Format(p.GetArgument().Name, p.Sibling.Name), BindingMode.OneWay);
+					var initial = label.Text;
+					vm.Receiver = new Node { Name = "Prefix:" };
+					vm.Raise("Receiver");
+					var receiverUpdated = label.Text;
+					vm.Receiver = null;
+					vm.Raise("Receiver");
+					vm.Receiver = new Node { Name = "Second:" };
+					vm.Sibling.Name = "B";
+					vm.Sibling.Raise("Name");
+					return new[] { initial, receiverUpdated, label.Text };
+				}
+			}
+			""");
+		Assert.Equal([null, "Prefix:A", "Second:B"], values);
+	}
+
+	[Fact]
 	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
 	{
 		var values = RunScenario("""
