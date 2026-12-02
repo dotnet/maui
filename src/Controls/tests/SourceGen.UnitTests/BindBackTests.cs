@@ -20,6 +20,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	string _name = "John";
 	public string Name => _name;
 	public string GetName() => _name;
+	public void SetName(int value) => throw new System.InvalidOperationException();
 	public void SetName(string value) => _name = value;
 	public void SetName(int value, int other) { }
 	public static void SetStatic(string value) { }
@@ -53,6 +54,7 @@ $"""
 
 	[Theory]
 	[InlineData("{GetName(), BindBack=SetName}")]
+	[InlineData("{(GetName())!, BindBack=SetName}")]
 	[InlineData("{= GetName(), BindBack=SetName}")]
 	[InlineData("{Name, BindBack = SetName}")]
 	public void Expression_WithBindBack_GeneratesSetterCallingMethod(string markup)

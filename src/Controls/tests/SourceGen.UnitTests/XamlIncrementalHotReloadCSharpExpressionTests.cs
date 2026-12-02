@@ -45,6 +45,8 @@ public class TestViewModel : INotifyPropertyChanged
 	public int Quantity { get; set; } = 3;
 	public string GetText() => "Hello";
 	public string GetDisplayName() => $"{FirstName} {LastName}";
+	public void SetText(int value) { }
+	public void SetText(string value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -172,6 +174,32 @@ public partial class TestPage : ContentPage
 		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
 		Assert.Contains("GetDisplayName()", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain("not supported", ucSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CSharpExpression_MethodCallBindBackChange_UsesGetterType()
+	{
+		const string xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.TestPage"
+             x:DataType="local:TestViewModel">
+    <Entry Text="{LastName}" />
+</ContentPage>
+""";
+		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(
+			xaml.Replace("{LastName}", "{GetText(), BindBack=SetText}", StringComparison.Ordinal),
+			ViewModelCode, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("__CreateBinding(", ucSource, StringComparison.Ordinal);
+		Assert.Contains("(__source, __value) => __source.SetText(__value)", ucSource, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 	}
 
 	[Fact]

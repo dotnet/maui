@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -1086,15 +1087,18 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
-		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression);
+		if (!inferGetterType && expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
 			expressionType = bindBackMethod!.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.WriteLine("{");
 			writer.Indent++;
+			if (inferGetterType)
+				WriteExpressionBindingFactory(writer, sourceTypeName);
 			foreach (var capture in analysis.Captures)
 			{
 				writer.WriteLine($"var {capture.CaptureVariable} = this.{capture.InvocationExpression};");
@@ -1103,13 +1107,13 @@ static class SetPropertyHelpers
 
 		writer.WriteLine($"{targetAccessor}.SetBinding({bpFieldFqn},");
 		writer.Indent++;
-		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+		WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 		writer.Indent++;
 
 		var getterExpression = analysis.TransformedExpression;
 		if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		writer.WriteLine($"__source => ({getterExpression}, true),");
+		WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
@@ -1127,7 +1131,7 @@ static class SetPropertyHelpers
 		AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context: null, compilation);
 		writer.Indent -= 2;
 
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
@@ -1165,17 +1169,21 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		// A BindBack method defines the value type of bindings whose expression type can't be resolved
-		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context) ?? bindBackMethod?.Parameters[0].Type;
+		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(bindBack, analysis.TransformedExpression);
+		if (!inferGetterType)
+			expressionType ??= bindBackMethod?.Parameters[0].Type;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
 		// when multiple expressions capture the same local member
 		bool hasCaptures = analysis.Captures.Count > 0;
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.WriteLine("{");
 			writer.Indent++;
+			if (inferGetterType)
+				WriteExpressionBindingFactory(writer, sourceTypeName);
 			// Generate capture statements for local values (this.X or this.Method())
 			foreach (var capture in analysis.Captures)
 			{
@@ -1188,14 +1196,14 @@ static class SetPropertyHelpers
 		{
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
 			writer.Indent++;
-			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+			WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 			writer.Indent++;
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = analysis.TransformedExpression;
 			if (getterExpression.Contains("?.") && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			writer.WriteLine($"__source => ({getterExpression}, true),");
+			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
@@ -1232,12 +1240,54 @@ static class SetPropertyHelpers
 			writer.Indent -= 2;
 		}
 
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
 		}
 	}
+
+	static bool ShouldInferBindBackGetterType(string? bindBack, string expression)
+	{
+		if (bindBack is null)
+			return false;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		while (true)
+		{
+			if (syntax is ParenthesizedExpressionSyntax parenthesized)
+				syntax = parenthesized.Expression;
+			else if (syntax is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+				syntax = suppression.Operand;
+			else
+				break;
+		}
+		return syntax is InvocationExpressionSyntax
+			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax };
+	}
+
+	// Infer TProperty from the getter before C# binds the setter lambda, so declaration order
+	// cannot influence the value type or the overload selected by the call inside that lambda.
+	static void WriteExpressionBindingFactory(IndentedTextWriter writer, string sourceTypeName)
+	{
+		writer.WriteLine($"static global::Microsoft.Maui.Controls.BindingBase __CreateBinding<TProperty>(");
+		writer.Indent++;
+		writer.WriteLine($"global::System.Func<{sourceTypeName}, (TProperty value, bool success)> getter,");
+		writer.WriteLine($"global::System.Action<{sourceTypeName}, TProperty> setter, int listenerCount,");
+		writer.WriteLine($"global::Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<{sourceTypeName}>? subscriber)");
+		writer.WriteLine($"=> new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, TProperty>(getter, setter, listenerCount, subscriber);");
+		writer.Indent--;
+	}
+
+	static void WriteExpressionBindingConstructor(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string propertyTypeName)
+		=> writer.WriteLine(inferGetterType
+			? "__CreateBinding("
+			: $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+
+	static void WriteExpressionBindingGetter(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string getterExpression)
+		=> writer.WriteLine(inferGetterType
+			? $"({sourceTypeName} __source) => ({getterExpression}, true),"
+			: $"__source => ({getterExpression}, true),");
 
 	/// <summary>
 	/// Writes the arguments of an expression binding that describe the observed properties, and closes the binding.
