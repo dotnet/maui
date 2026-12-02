@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -119,10 +120,15 @@ namespace Microsoft.Maui.DeviceTests
 					await page.Navigation.PushModalAsync(sheet);
 					await OnLoadedAsync(sheet.Content);
 
-					await AssertNativeSheetState(sheet, expectedStops: 3, expectedIndex: 0, dismissible: false);
+					int stops = 3;
+#if IOS || MACCATALYST
+					if (!OperatingSystem.IsIOSVersionAtLeast(16) && !OperatingSystem.IsMacCatalystVersionAtLeast(16))
+						stops = 2;
+#endif
+					await AssertNativeSheetState(sheet, expectedStops: stops, expectedIndex: 0, dismissible: false);
 
 					BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.Large);
-					await AssertNativeSheetState(sheet, expectedStops: 3, expectedIndex: 2, dismissible: false);
+					await AssertNativeSheetState(sheet, expectedStops: stops, expectedIndex: stops - 1, dismissible: false);
 
 					// A programmatic selection is not echoed back as a different value.
 					Assert.Equal(BottomSheetDetent.Large, BottomSheet.GetSelectedDetent(sheet));
