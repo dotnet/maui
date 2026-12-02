@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -622,6 +623,12 @@ static class SetPropertyHelpers
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
 
+		if (bpFieldSymbol != null && IsReadOnlyBindableProperty(bpFieldSymbol, parentVar.Type, localName, context))
+		{
+			var location = LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, localName);
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.ReadOnlyBindableProperty, location, localName, parentVar.Type.Name));
+		}
+
 		var pType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type;
 		var property = bpFieldSymbol == null ? parentVar.Type.GetAllProperties(localName, context).FirstOrDefault() : null;
 
@@ -666,6 +673,46 @@ static class SetPropertyHelpers
 				writer.WriteLine($"{parentVar.ValueAccessor}.SetValue({bpName}, {cast}{localVar.ValueAccessor});");
 			}
 		}
+	}
+
+	/// <summary>
+	/// Determines whether a bindable property was created with <c>BindableProperty.CreateReadOnly</c>
+	/// (or <c>CreateAttachedReadOnly</c>). <c>BindableObject.SetValue</c> ignores values for such properties.
+	/// </summary>
+	static bool IsReadOnlyBindableProperty(IFieldSymbol bpFieldSymbol, ITypeSymbol parentType, string localName, SourceGenContext context)
+	{
+		var bindablePropertyKeyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyKey");
+		if (bindablePropertyKeyType == null)
+			return false;
+
+		// Source: read-only BPs are initialized from a BindablePropertyKey (e.g. FooPropertyKey.BindableProperty)
+		if (bpFieldSymbol.DeclaringSyntaxReferences.Length > 0)
+		{
+			foreach (var reference in bpFieldSymbol.DeclaringSyntaxReferences)
+			{
+				if (reference.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BindableProperty" } memberAccess })
+					continue;
+				var semanticModel = context.Compilation.GetSemanticModel(reference.SyntaxTree);
+				if (SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(memberAccess.Expression).Type, bindablePropertyKeyType))
+					return true;
+			}
+			return false;
+		}
+
+		if (!bpFieldSymbol.Name.EndsWith("Property", StringComparison.Ordinal))
+			return false;
+
+		var keyName = bpFieldSymbol.Name + "Key";
+		if (bpFieldSymbol.ContainingType.GetAllFields(keyName, context).Any(f => SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyKeyType)))
+			return true;
+
+		// Metadata: BindablePropertyKey fields are usually not public, so fall back to the CLR
+		// wrapper property: a read-only BP is exposed without an accessible setter.
+		var property = parentType.GetAllProperties(localName, context).FirstOrDefault(p => !p.IsStatic);
+		if (property == null || !SymbolEqualityComparer.Default.Equals(property.ContainingType, bpFieldSymbol.ContainingType))
+			return false;
+
+		return property.SetMethod == null || !context.Compilation.IsSymbolAccessibleWithin(property.SetMethod, context.RootType);
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
