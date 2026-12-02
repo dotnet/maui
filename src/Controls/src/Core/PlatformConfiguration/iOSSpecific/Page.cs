@@ -129,7 +129,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// </remarks>
 		[System.Obsolete("Use SafeAreaEdges attached property instead for per-edge safe area control.")]
 #if MACCATALYST
-		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty.Create("UseSafeArea", typeof(bool), typeof(Page), true);
+		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), true);
 #else
 		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), false);
 #endif
