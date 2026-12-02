@@ -103,8 +103,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			WebViewHandler? handler = null;
-			if (_handler?.TryGetTarget(out handler) ?? false)
-				await handler.SyncPlatformCookies(uri.AbsoluteUri);
+			_handler?.TryGetTarget(out handler);
 
 			try
 			{
@@ -115,6 +114,8 @@ namespace Microsoft.Maui.Platform
 					if (coreWebView is null)
 						return;
 
+					await handler.SyncPlatformCookies(uri.AbsoluteUri);
+
 					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
 					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
 					// redirects to any origin, and removing them in NavigationStarting does not stop that.
@@ -124,6 +125,9 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
+					if (handler is not null)
+						await handler.SyncPlatformCookies(uri.AbsoluteUri);
+
 					handler?.RequestHeaders.BeginOtherNavigation();
 					Source = uri;
 				}

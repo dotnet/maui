@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -20,6 +21,35 @@ namespace Microsoft.Maui.DeviceTests
 		const string RequestHeaderValue = "issue-7920";
 
 		static readonly TimeSpan RequestHeadersTimeout = TimeSpan.FromSeconds(20);
+
+#if WINDOWS
+		[Fact]
+		public async Task FirstHeaderBearingRequestAlsoSendsCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request =>
+				request.GetHeader(RequestHeaderName) == RequestHeaderValue &&
+				request.GetHeader("Cookie")?.Contains("MauiSession=ready", StringComparison.Ordinal) == true
+					? LoopbackHttpResponse.Html("authorized")
+					: LoopbackHttpResponse.Unauthorized());
+
+			var pageUrl = $"{server.Origin}/session";
+			var webView = CreateWebViewWithHeaders(pageUrl);
+			webView.Cookies = new CookieContainer();
+			webView.Cookies.Add(new Uri(pageUrl), new Cookie("MauiSession", "ready", "/"));
+			var loaded = WaitForNavigatedAsync(webView, pageUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				var request = Assert.Single(server.RequestsFor("/session"));
+				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
+				Assert.Contains("MauiSession=ready", request.GetHeader("Cookie"));
+			});
+		}
+#endif
 
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]
 		public async Task UrlWebViewSourceHeadersReachHeaderGatedPage()
