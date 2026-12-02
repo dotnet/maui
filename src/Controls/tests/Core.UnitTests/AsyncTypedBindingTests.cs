@@ -125,6 +125,31 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void ObservableDisposalCanMoveBindingToAnotherTarget()
+	{
+		var old = new Values();
+		var current = new Values { Initial = "current" };
+		var replacement = new Values { Initial = "replacement" };
+		var model = new Model { Stream = current };
+		var first = new MockBindable { BindingContext = new Model { Stream = old } };
+		var second = new MockBindable { BindingContext = model };
+		var binding = new TypedBinding<Model, string>(observableGetter: source => source.Stream, 1,
+			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Stream)));
+		old.OnDispose = () => second.SetBinding(ValueProperty, binding);
+		first.SetBinding(ValueProperty, binding);
+
+		first.RemoveBinding(ValueProperty);
+		_dispatcher.Drain();
+		Assert.Equal("current", second.GetValue(ValueProperty));
+
+		model.Stream = replacement;
+		model.Raise(nameof(Model.Stream));
+		_dispatcher.Drain();
+		Assert.Equal(1, current.Disposals);
+		Assert.Equal("replacement", second.GetValue(ValueProperty));
+	}
+
+	[Fact]
 	public void OneTimeDisposesEvenWhenSubscribePublishesSynchronously()
 	{
 		var values = new Values { Initial = "first" };
@@ -361,7 +386,7 @@ public class AsyncTypedBindingTests : IDisposable
 		public Task<string> Value { get; set; }
 		public IObservable<string> Stream { get; set; }
 		public event PropertyChangedEventHandler PropertyChanged;
-		public void Raise() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+		public void Raise(string propertyName = nameof(Value)) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 	}
 
 	sealed class Values : IObservable<string>, IDisposable
@@ -369,6 +394,7 @@ public class AsyncTypedBindingTests : IDisposable
 		public IObserver<string> Observer;
 		public int Disposals;
 		public string Initial;
+		public Action OnDispose;
 		public IDisposable Subscribe(IObserver<string> observer)
 		{
 			Observer = observer;
@@ -377,7 +403,11 @@ public class AsyncTypedBindingTests : IDisposable
 			return this;
 		}
 		public void Next(string value) => Observer.OnNext(value);
-		public void Dispose() => Disposals++;
+		public void Dispose()
+		{
+			Disposals++;
+			OnDispose?.Invoke();
+		}
 	}
 
 	sealed class Converter : IValueConverter

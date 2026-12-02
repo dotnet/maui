@@ -257,7 +257,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_removingTarget is not null && ReferenceEquals(_targetProperty, _removingProperty) && _weakTarget.TryGetTarget(out var current) && ReferenceEquals(current, _removingTarget))
 				return;
 
-			_version++;
+			var version = ++_version;
 
 			// The binding is removed or replaced: user code that runs until then, in event accessors or diagnostic handlers,
 			// doesn't apply it to its target again. It can apply it to another target or property, which the removal then
@@ -272,11 +272,13 @@ namespace Microsoft.Maui.Controls.Internals
 
 			try
 			{
-				CancelPendingValue();
 				// As BindingExpression.Unapply does: a relative-source binding's ParentSet/BindingContextChanged handlers on
 				// the ancestor chain would otherwise outlive the binding. They are removed before user code in event accessors
-				// runs, which can apply the binding to another target.
+				// or cancellation callbacks runs, which can apply the binding to another target.
 				ClearAncestryChangeSubscriptions();
+				CancelPendingValue();
+				if (version != _version)
+					return;
 
 				var exception = _subscriptions?.Clear();
 
@@ -301,7 +303,7 @@ namespace Microsoft.Maui.Controls.Internals
 					if (RuntimeFeature.EnableMauiDiagnostics)
 						BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
 				}
-				else if (!fromBindingContextChanged)
+				else if (!fromBindingContextChanged && version == _version)
 					_subscriptions?.Release();
 			}
 			finally
