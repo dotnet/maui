@@ -22,6 +22,7 @@ MAUIG2041 | XamlInflation | Error | BindingIndexerNotClosed
 MAUIG2042 | XamlInflation | Error | BindingIndexerEmpty
 MAUIG2043 | XamlInflation | Error | BindingIndexerTypeUnsupported
 MAUIG2045 | XamlInflation | Warning | BindingPropertyNotFound
+MAUIG2046 | XamlInflation | Warning | BindingSourceNotWritable
 MAUIG2064 | XamlInflation | Error | NamescopeDuplicate
 MAUIX2007 | XamlParsing | Warning | AmbiguousExpressionOrMarkup
 MAUIX2008 | XamlParsing | Error | AmbiguousMemberExpression

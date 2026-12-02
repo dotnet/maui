@@ -111,7 +111,8 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem = null,
 		Dictionary<string, XmlType>? generatedFields = null,
 		ISet<string>? templateNodeIds = null,
-		INode? previousResources = null)
+		INode? previousResources = null,
+		ISet<string>? potentiallyLazyResourceIds = null)
 	{
 		if (diff.IsEmpty)
 			return null;
@@ -193,12 +194,33 @@ static class UpdateComponentCodeWriter
 				continue;
 			}
 
-			if (templateNodeIds?.Contains(nodeDiff.NodeId) == true)
+			var isTemplateNode = templateNodeIds?.Contains(nodeDiff.NodeId) == true;
+			var mayHaveLazyInstances = !isTemplateNode && potentiallyLazyResourceIds?.Contains(nodeDiff.NodeId) == true;
+			if (isTemplateNode)
 				codeWriter.WriteLine($"foreach (var {varName} in global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetTemplateComponents(this, \"{nodeDiff.NodeId}\"))");
+			else if (mayHaveLazyInstances)
+			{
+				// Live roots may have been created before or after a resource became lazy.
+				var instances = $"{varName}_realized";
+				var eager = $"{varName}_eager";
+				var hasEager = $"{varName}_hasEager";
+				var index = $"{varName}_index";
+				var id = EscapeString(nodeDiff.NodeId);
+				codeWriter.WriteLine($"var {instances} = global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetTemplateComponents(this, \"{id}\");");
+				codeWriter.WriteLine($"var {hasEager} = global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, \"{id}\", out var {eager});");
+				// Index -1 visits the optional eager registration before the realized list.
+				codeWriter.WriteLine($"for (var {index} = {hasEager} ? -1 : 0; {index} < {instances}.Count; {index}++)");
+			}
 			else
 				codeWriter.WriteLine($"if (global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, \"{nodeDiff.NodeId}\", out var {varName}))");
 			using (PrePost.NewBlock(codeWriter))
 			{
+				if (mayHaveLazyInstances)
+				{
+					codeWriter.WriteLine($"var {varName} = {varName}_index < 0 ? {varName}_eager : {varName}_realized[{varName}_index];");
+					codeWriter.WriteLine($"if ({varName}_index >= 0 && global::System.Object.ReferenceEquals({varName}, {varName}_eager)) continue;");
+				}
+
 				INamedTypeSymbol? nodeType = null;
 				if (nodeDiff.NodeXmlType is { } xmlType
 					&& xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out nodeType)
@@ -3108,6 +3130,44 @@ static class UpdateComponentCodeWriter
 #pragma warning disable CS8765
 		public override bool TryGetValue(string key, out string? value) { value = null; return false; }
 #pragma warning restore CS8765
+	}
+
+	/// <summary>
+	/// Finds resources (and descendants) that can have lazy factory registrations in any generation.
+	/// A successful patch advances the version stamp without changing how the live resource was created.
+	/// </summary>
+	internal static ISet<string>? GetPotentiallyLazyResourceIds(
+		ElementNode root,
+		IReadOnlyDictionary<ElementNode, string> nodeIds,
+		Compilation compilation,
+		SourceProductionContext sourceProductionContext,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		ProjectItem projectItem)
+	{
+		if (!projectItem.LazyRD)
+			return null;
+
+		var result = new HashSet<string>(StringComparer.Ordinal);
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
+		root.Accept(new XamlNodeVisitor((node, parent) =>
+		{
+			if (node is not ElementNode element
+				|| !nodeIds.TryGetValue(element, out var id)
+				|| result.Contains(id)
+				|| !element.IsLazyResource(parent, context, includeEagerVariants: true))
+				return;
+
+			element.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode childElement
+					&& nodeIds.TryGetValue(childElement, out var childId)
+					&& !string.IsNullOrEmpty(childId))
+					result.Add(childId);
+			}), parent);
+		}), null);
+		return result;
 	}
 
 	/// <summary>

@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_handler = handler;
 			_control = new WeakReference<AView>(_handler.ToPlatform());
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
-			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
+			_scaleDetector = new Lazy<ScaleGestureDetector>(CreateScaleDetector);
 			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
 			_pointerGestureHandler = new Lazy<PointerGestureHandler>(InitializePointerHandler);
 			SetupElement(null, Element);
@@ -154,7 +154,13 @@ namespace Microsoft.Maui.Controls.Platform
 			return detector;
 		}
 
-		ScaleGestureDetector InitializeScaleDetector()
+		// Installed by the PinchGestureRecognizer constructor: pinch handling is only needed once one exists.
+		internal static Func<GesturePlatformManager, ScaleGestureDetector>? ScaleDetectorFactory { get; set; }
+
+		ScaleGestureDetector CreateScaleDetector() =>
+			(ScaleDetectorFactory ?? throw new InvalidOperationException("A PinchGestureRecognizer must be created before its scale detector."))(this);
+
+		internal ScaleGestureDetector InitializeScaleDetector()
 		{
 			if (Control?.Context == null)
 				throw new InvalidOperationException("Context cannot be null here");

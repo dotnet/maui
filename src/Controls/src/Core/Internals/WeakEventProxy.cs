@@ -203,6 +203,21 @@ namespace Microsoft.Maui.Controls
 	}
 
 	/// <summary>
+	/// A <see cref="WeakNotifyPropertyChangedProxy"/> that also tracks how many times the same source was subscribed.
+	/// Keeping the count on the proxy lets callers use a reference-typed dictionary value instead of a
+	/// value tuple, which avoids a separate generic instantiation under Native AOT.
+	/// </summary>
+	sealed class RefCountedNotifyPropertyChangedProxy : WeakNotifyPropertyChangedProxy
+	{
+		public RefCountedNotifyPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+			: base(source, handler)
+		{
+		}
+
+		public int Count { get; set; } = 1;
+	}
+
+	/// <summary>
 	/// A "proxy" class for subscribing Geometry and PathGeometry invalidation via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
 	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakGeometryChangedProxy objects from leaking.
