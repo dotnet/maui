@@ -708,13 +708,22 @@ namespace Microsoft.Maui.Controls
 		HashSet<string> _pendingHandlerUpdatesFromBPSet = new HashSet<string>();
 		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
 		{
-			if (willFirePropertyChanged)
-			{
-				_pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
-			}
+			bool addedPendingUpdate = willFirePropertyChanged && _pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
+			bool notificationCompleted = false;
 
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
-			_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
+			try
+			{
+				base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+				notificationCompleted = true;
+			}
+			finally
+			{
+				// Preserve legacy removal on success, but don't clear a live outer marker if a nested notification throws.
+				if (notificationCompleted || addedPendingUpdate)
+				{
+					_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
+				}
+			}
 			UpdateHandlerValue(property.PropertyName, changed);
 
 		}

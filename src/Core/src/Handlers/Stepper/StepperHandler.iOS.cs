@@ -1,4 +1,5 @@
 ﻿using System;
+using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using ObjCRuntime;
 using UIKit;
@@ -36,6 +37,17 @@ namespace Microsoft.Maui.Handlers
 		{
 			var result = base.GetDesiredSize(widthConstraint, heightConstraint);
 
+			// Mac idiom (UIDeviceFamily 6): UIStepper reports the iOS metrics (94×32) from
+			// IntrinsicContentSize/SizeThatFits but draws a much smaller NSStepper-style control
+			// centered in that box. Measure the drawn control instead so layouts don't reserve
+			// empty space around it. See MapMacIdiomFrame for the matching arrange adjustment.
+			if (VirtualView is IStepper virtualView && TryGetMacIdiomDrawnSize(PlatformView, out _, out var drawnSize))
+			{
+				result = new Size(
+					ViewHandlerExtensions.ResolveConstraints(drawnSize.Width, virtualView.Width, virtualView.MinimumWidth, virtualView.MaximumWidth),
+					ViewHandlerExtensions.ResolveConstraints(drawnSize.Height, virtualView.Height, virtualView.MinimumHeight, virtualView.MaximumHeight));
+			}
+
 			// iOS 26 Liquid Glass workaround: UIStepper renders its glass pill visually beyond
 			// its logical frame (Layer.MasksToBounds = false). All UIKit size APIs —
 			// IntrinsicContentSize, SizeThatFits, and AlignmentRectInsets — still report the
@@ -67,6 +79,68 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			return result;
+		}
+
+		static void MapMacIdiomFrame(IStepperHandler handler, IStepper stepper, object? args)
+		{
+			ViewHandler.MapFrame(handler, stepper, args);
+
+			// On the Mac idiom, UIStepper draws its control centered in a fixed-size (94×32) visual
+			// element anchored at the bounds origin, regardless of the bounds size MAUI arranges it to.
+			// Shift the bounds origin so that visual element is centered in the arranged bounds;
+			// otherwise a stepper arranged to its drawn size renders outside of its slot.
+			// Touches are tracked in bounds coordinates, so hit-testing follows the drawn control.
+			if (handler.PlatformView is UIStepper platformView && TryGetMacIdiomDrawnSize(platformView, out var visualFrame, out _))
+			{
+				var bounds = platformView.Bounds;
+				var x = visualFrame.GetMidX() - bounds.Width / 2;
+				var y = visualFrame.GetMidY() - bounds.Height / 2;
+
+				if (bounds.X != x || bounds.Y != y)
+				{
+					platformView.Bounds = new CGRect(x, y, bounds.Width, bounds.Height);
+				}
+			}
+		}
+
+		// Returns the frame of the Mac idiom UIStepper's visual element and the size of the control it
+		// actually draws. The visual element hosts a single view whose SizeThatFits reports the drawn
+		// size. Returns false on other idioms, or if the private hierarchy isn't the expected shape.
+		static bool TryGetMacIdiomDrawnSize(UIStepper? platformView, out CGRect visualFrame, out CGSize drawnSize)
+		{
+			visualFrame = CGRect.Empty;
+			drawnSize = CGSize.Empty;
+
+			if (!OperatingSystem.IsMacCatalyst() || platformView is null
+				|| UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Mac)
+			{
+				return false;
+			}
+
+			var subviews = platformView.Subviews;
+			if (subviews.Length != 1)
+			{
+				return false;
+			}
+
+			var visualElement = subviews[0];
+			var hostedViews = visualElement.Subviews;
+			if (hostedViews.Length != 1)
+			{
+				return false;
+			}
+
+			var visualSize = visualElement.Bounds.Size;
+			var fits = hostedViews[0].SizeThatFits(visualSize);
+
+			if (fits.Width <= 0 || fits.Height <= 0 || fits.Width > visualSize.Width || fits.Height > visualSize.Height)
+			{
+				return false;
+			}
+
+			visualFrame = visualElement.Frame;
+			drawnSize = fits;
+			return true;
 		}
 
 		protected override void ConnectHandler(UIStepper platformView)

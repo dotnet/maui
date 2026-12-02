@@ -455,7 +455,7 @@ public static class KeyboardAutoManagerScroll
 		// but the cursor location on the editor is scrolled below the visible section
 		if (View is UITextView && IsKeyboardShowing && cursorRect.Y >= viewRectInWindow.GetMaxY())
 		{
-			move = viewRectInWindow.Bottom - (nfloat)bottomBoundary;
+			move = (nfloat)Math.Max(0, viewRectInWindow.Bottom - (nfloat)bottomBoundary);
 		}
 
 		// scenario where we go into an editor with the "Next" keyboard button,
