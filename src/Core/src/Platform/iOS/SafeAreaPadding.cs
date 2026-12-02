@@ -43,9 +43,10 @@ internal readonly record struct SafeAreaPadding(double Left, double Right, doubl
 	}
 
 	// Floating-point noise on a value at a half pixel rounds to different pixels on alternate passes (#36975).
+	// The tolerance only covers that noise (~1e-13); a wider one would hide a slow drift across a pixel.
 	static bool EqualsAtPixelLevel(double value, double other, double scale)
 		=> RoundToPixel(value, scale) == RoundToPixel(other, scale)
-			|| Math.Abs(value - other) * scale < 0.01;
+			|| Math.Abs(value - other) * scale < 1e-6;
 
 	internal static bool IsNonZeroAtPixelLevel(double value, double scale) =>
 		RoundToPixel(value, scale) != 0;
