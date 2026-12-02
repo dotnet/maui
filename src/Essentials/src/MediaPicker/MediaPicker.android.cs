@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Media
 		const string MissingComponentActivityMessage =
 			"The current Activity must inherit from AndroidX.Activity.ComponentActivity (for example, Microsoft.Maui.MauiAppCompatActivity) and call Microsoft.Maui.ApplicationModel.Platform.Init(Activity, Bundle) in OnCreate.";
 
+		internal const string UseCameraOwnedVideoOutputSwitch = "Microsoft.Maui.MediaPicker.UseCameraOwnedVideoOutput";
+
 		public bool IsCaptureSupported
 			=> Application.Context?.PackageManager?.HasSystemFeature(PackageManager.FeatureCameraAny) ?? false;
 
@@ -115,7 +117,7 @@ namespace Microsoft.Maui.Media
 				else
 				{
 					capturePath = useActivityResultCapture
-						? await CaptureVideoWithActivityResultAsync((ComponentActivity)activity, options)
+						? await CaptureVideoWithActivityResultAsync((ComponentActivity)activity)
 						: await CaptureVideoAsync(captureIntent);
 				}
 
@@ -164,20 +166,21 @@ namespace Microsoft.Maui.Media
 			}
 		}
 
-		async Task<string> CaptureVideoWithActivityResultAsync(ComponentActivity launchingActivity, MediaPickerOptions options)
+		internal static (string Path, AndroidUri Uri) CreateVideoCaptureOutput(int sdkInt)
 		{
-			string capturePath = null;
-			var outputUri = AndroidUri.Empty;
-
+			var useCameraOwnedOutput = AppContext.TryGetSwitch(UseCameraOwnedVideoOutputSwitch, out var enabled) && enabled;
 			// Keep the .NET 10 workaround for Android 12's pending MediaStore ownership.
-			// On other versions, use the finalized video URI returned by the camera.
-			if (OperatingSystem.IsAndroidVersionAtLeast(31) && !OperatingSystem.IsAndroidVersionAtLeast(33))
-			{
-				var fileName = Guid.NewGuid().ToString("N") + FileExtensions.Mp4;
-				var captureFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, fileName);
-				capturePath = captureFile.AbsolutePath;
-				outputUri = FileProvider.GetUriForFile(captureFile);
-			}
+			if (useCameraOwnedOutput && sdkInt is not (31 or 32))
+				return (null, AndroidUri.Empty);
+
+			var fileName = Guid.NewGuid().ToString("N") + FileExtensions.Mp4;
+			using var captureFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, fileName);
+			return (captureFile.AbsolutePath, FileProvider.GetUriForFile(captureFile));
+		}
+
+		static async Task<string> CaptureVideoWithActivityResultAsync(ComponentActivity launchingActivity)
+		{
+			var (capturePath, outputUri) = CreateVideoCaptureOutput((int)global::Android.OS.Build.VERSION.SdkInt);
 
 			var pendingOperation = await MediaPickerRecoveryManager.BeginOperationWithRecoveryAsync(
 				RecoveredMediaPickerResultKind.CaptureVideo,

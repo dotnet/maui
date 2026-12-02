@@ -262,6 +262,12 @@ namespace Microsoft.Maui.Media
 		///   <item><description><b>Windows</b>: Not supported. This property is ignored on Windows. The captured media is saved to a
 		///   temporary cache folder and the user can save it manually.</description></item>
 		/// </list>
+		/// <para>On Android, apps using an AndroidX ComponentActivity can opt in to camera-owned video
+		/// output by calling <c>AppContext.SetSwitch("Microsoft.Maui.MediaPicker.UseCameraOwnedVideoOutput", true)</c>
+		/// before capturing video. This can help with camera apps that do not write to the app-provided
+		/// file. Android 12 and 12L keep app-owned output even when the switch is set.
+		/// In camera-owned mode, the camera app may save its own gallery entry even when this property
+		/// is <see langword="false"/>. Setting it to <see langword="true"/> can add a second gallery entry.</para>
 		/// </remarks>
 		public bool SaveToGallery { get; set; } = false;
 	}
