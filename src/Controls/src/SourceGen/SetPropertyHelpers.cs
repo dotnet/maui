@@ -1308,27 +1308,29 @@ static class SetPropertyHelpers
 
 		if (syntax is InvocationExpressionSyntax
 			{
-				Expression: MemberAccessExpressionSyntax { Name: IdentifierNameSyntax methodName } methodAccess,
-				ArgumentList.Arguments.Count: 0
-			}
+				Expression: MemberAccessExpressionSyntax { Name: IdentifierNameSyntax methodName } methodAccess
+			} invocation
 			&& GetBindBackReceiverType(methodAccess.Expression, dataType, context, compilation) is { } receiverType)
 		{
-			return GetBindBackMethodReturnType(receiverType, methodName.Identifier.ValueText, context);
+			return GetBindBackMethodReturnType(receiverType, methodName.Identifier.ValueText, invocation.ArgumentList.Arguments.Count, context);
 		}
 
 		return syntax is MemberAccessExpressionSyntax ? GetBindBackReceiverType(syntax, dataType, context, compilation) : null;
 	}
 
-	static ITypeSymbol? GetBindBackMethodReturnType(ITypeSymbol receiverType, string methodName, SourceGenContext? context)
+	static ITypeSymbol? GetBindBackMethodReturnType(ITypeSymbol receiverType, string methodName, int argumentCount, SourceGenContext? context)
 	{
-		// Prefer a parameterless overload over omitted optional/params arguments on the same type.
-		// Across declaring types, only infer when the potentially applicable members agree.
+		// With arguments, consider every overload that could match the count; leave argument
+		// conversions and overload ranking to the compiler.
 		var candidates = receiverType.GetAllMembers(methodName, context)
 			.Where(member => member is not IMethodSymbol method
-				|| (method.Arity == 0 && method.Parameters.All(p => p.IsOptional || p.IsParams)))
+				|| (argumentCount == 0
+					? method.Arity == 0 && method.Parameters.All(p => p.IsOptional || p.IsParams)
+					: argumentCount >= method.Parameters.Count(p => !p.IsOptional && !p.IsParams)
+						&& (argumentCount <= method.Parameters.Length || method.Parameters.LastOrDefault()?.IsParams == true)))
 			.ToArray();
 		if (candidates.Length == 0 || candidates.Any(member => member is not IMethodSymbol
-			{ IsStatic: false, MethodKind: MethodKind.Ordinary, ReturnsVoid: false, ReturnType.TypeKind: not TypeKind.Error }))
+			{ IsStatic: false, MethodKind: MethodKind.Ordinary, Arity: 0, ReturnsVoid: false, ReturnType.TypeKind: not TypeKind.Error }))
 			return null;
 
 		var methods = candidates.Cast<IMethodSymbol>();
@@ -1336,8 +1338,9 @@ static class SetPropertyHelpers
 		if (methods.All(method => SymbolEqualityComparer.Default.Equals(method.ReturnType, first.ReturnType)))
 			return first.ReturnType;
 
+		// Prefer a parameterless overload over omitted optional/params arguments on the same type.
 		// A non-public method may not participate in lookup from the generated class.
-		if (!methods.All(method => method.DeclaredAccessibility == Accessibility.Public
+		if (argumentCount != 0 || !methods.All(method => method.DeclaredAccessibility == Accessibility.Public
 			&& SymbolEqualityComparer.Default.Equals(method.ContainingType, first.ContainingType)))
 			return null;
 

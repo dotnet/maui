@@ -24,6 +24,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	public string GetName() => _name;
 	public int GetOverloadedName(int unused = 0) => 0;
 	public string GetOverloadedName() => _name;
+	public int GetOverloadedName<T>() => 0;
 	public void SetName(int value) => throw new System.InvalidOperationException();
 	public void SetName(string value) => _name = value;
 	public void SetName(int value, int other) { }
@@ -70,6 +71,7 @@ $"""
 	[InlineData("{Name ?? 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? Name : 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? GetName() : 'Unknown', BindBack=SetName}")]
+	[InlineData("{Name == 'John' ? Name.Substring(0) : 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? GetOverloadedName() : 'Unknown', BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? 'Unknown' : (GetName())!, BindBack=SetName}")]
 	[InlineData("{Name == 'John' ? default : Name, BindBack=SetName}")]
@@ -104,6 +106,7 @@ $"""
 	[InlineData("{Name == 'John' ? default : default, BindBack=SetAlternateName}", "SetAlternateName")]
 	[InlineData("{Name == 'John' ? Name : Count, BindBack=SetObject}", "SetObject")]
 	[InlineData("{Name == 'John' ? GetName() : Count, BindBack=SetObject}", "SetObject")]
+	[InlineData("{Name == 'John' ? Name.Substring(0) : Count, BindBack=SetObject}", "SetObject")]
 	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter(string markup, string setter)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
