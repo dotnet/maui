@@ -59,6 +59,7 @@ namespace Test
 		public string Name { get; set; } = "";
 		public dynamic? Dynamic { get; set; }
 		public System.Collections.ObjectModel.ObservableCollection<Item> Items { get; set; } = new();
+		public System.Collections.ObjectModel.ObservableCollection<Item> GetItems() => Items;
 		public System.Collections.Generic.Dictionary<string, Item> Lookup { get; set; } = new();
 		public System.Collections.Generic.List<System.Collections.Generic.List<Item>> Nested { get; set; } = new();
 		public System.Collections.Generic.List<string> Names { get; set; } = new();
@@ -235,6 +236,17 @@ namespace Test
 		Assert.Contains("__listeners.Listen(__source, \"Items\");", output, StringComparison.Ordinal);
 		Assert.Contains("__listeners.Listen(__source, \"Count\");", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("__listeners.Listen(__source, \"Name\");", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("(Items)[0].Name", "Name")]
+	[InlineData("GetItems()[0].Name + Count", "Count")]
+	public void IndexedListenerReceiversCompile(string expression, string observedProperty)
+	{
+		var (result, output) = RunGenerator(CreateXaml(expression), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain("__source[0]", output, StringComparison.Ordinal);
+		Assert.Matches($"__listeners\\.Listen\\(__\\w+, \"{observedProperty}\"\\);", output);
 	}
 
 	[Fact]

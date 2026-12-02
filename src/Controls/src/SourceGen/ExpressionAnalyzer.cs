@@ -610,20 +610,6 @@ internal static class ExpressionAnalyzer
 
 		foreach (var memberAccess in memberAccesses)
 		{
-			// A conditional's relative path is handled with its receiver, but arguments have independent roots.
-			var pathRoot = memberAccess;
-			while (pathRoot is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax or ConditionalAccessExpressionSyntax)
-			{
-				pathRoot = pathRoot switch
-				{
-					MemberAccessExpressionSyntax member => member.Expression,
-					ElementAccessExpressionSyntax element => element.Expression,
-					ConditionalAccessExpressionSyntax conditional => conditional.Expression,
-					_ => pathRoot
-				};
-			}
-			if (pathRoot is MemberBindingExpressionSyntax or ElementBindingExpressionSyntax)
-				continue;
 			var chain = BuildPropertyChain(memberAccess);
 			if (chain.Count > 0)
 			{
@@ -687,44 +673,48 @@ internal static class ExpressionAnalyzer
 	internal static List<string> BuildPropertyChain(ExpressionSyntax expression, bool preserveConditionalAccess = false)
 	{
 		var chain = new List<string>();
-		if (expression.DescendantNodesAndSelf().Any(node =>
-			node is ElementAccessExpressionSyntax element && !IsSupportedIndex(element.ArgumentList)
-			|| node is ElementBindingExpressionSyntax binding && !IsSupportedIndex(binding.ArgumentList)))
-			return chain;
-		switch (expression)
-		{
-			case MemberAccessExpressionSyntax member:
-				chain.AddRange(BuildPropertyChain(member.Expression, preserveConditionalAccess));
-				chain.Add(member.Name.Identifier.Text);
-				break;
-			case IdentifierNameSyntax identifier:
-				chain.Add(identifier.Identifier.Text);
-				break;
-			case AliasQualifiedNameSyntax alias:
-				chain.Add(alias.ToString());
-				break;
-			case ElementAccessExpressionSyntax element when IsSupportedIndex(element.ArgumentList):
-				chain.AddRange(BuildPropertyChain(element.Expression, preserveConditionalAccess));
-				chain.Add(element.ArgumentList.ToString());
-				break;
-			case ConditionalAccessExpressionSyntax conditional:
-				chain.AddRange(BuildPropertyChain(conditional.Expression, preserveConditionalAccess));
-				var whenNotNull = BuildPropertyChain(conditional.WhenNotNull, preserveConditionalAccess);
-				if (preserveConditionalAccess && whenNotNull.Count > 0)
-					whenNotNull[0] = "?" + whenNotNull[0];
-				chain.AddRange(whenNotNull);
-				break;
-			case MemberBindingExpressionSyntax member:
-				chain.Add(member.Name.Identifier.Text);
-				break;
-			case ElementBindingExpressionSyntax element when IsSupportedIndex(element.ArgumentList):
-				chain.Add(element.ArgumentList.ToString());
-				break;
-			case PostfixUnaryExpressionSyntax suppression when suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression):
-				chain.AddRange(BuildPropertyChain(suppression.Operand, preserveConditionalAccess));
-				break;
-		}
+		if (!Append(expression, relative: false))
+			chain.Clear();
 		return chain;
+
+		bool Append(ExpressionSyntax node, bool relative)
+		{
+			switch (node)
+			{
+				case MemberAccessExpressionSyntax member when Append(member.Expression, relative):
+					chain.Add(member.Name.Identifier.Text);
+					return true;
+				case IdentifierNameSyntax identifier when !relative:
+					chain.Add(identifier.Identifier.Text);
+					return true;
+				case AliasQualifiedNameSyntax alias when !relative:
+					chain.Add(alias.ToString());
+					return true;
+				case ElementAccessExpressionSyntax element when IsSupportedIndex(element.ArgumentList) && Append(element.Expression, relative):
+					chain.Add(element.ArgumentList.ToString());
+					return true;
+				case ConditionalAccessExpressionSyntax conditional when Append(conditional.Expression, relative):
+					var first = chain.Count;
+					if (!Append(conditional.WhenNotNull, relative: true))
+						return false;
+					if (preserveConditionalAccess)
+						chain[first] = "?" + chain[first];
+					return true;
+				case MemberBindingExpressionSyntax member when relative:
+					chain.Add(member.Name.Identifier.Text);
+					return true;
+				case ElementBindingExpressionSyntax element when relative && IsSupportedIndex(element.ArgumentList):
+					chain.Add(element.ArgumentList.ToString());
+					return true;
+				case PostfixUnaryExpressionSyntax suppression when suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+					return Append(suppression.Operand, relative);
+				case ParenthesizedExpressionSyntax parenthesized:
+					// Listeners can safely skip owners that are absent, even across a parenthesis boundary.
+					return Append(parenthesized.Expression, relative);
+				default:
+					return false;
+			}
+		}
 	}
 
 	/// <summary>
