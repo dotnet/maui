@@ -543,7 +543,7 @@ Failed UI result IDs can be collected from the public
 result-detail and attachment APIs. Earlier reports used the
 asset-only `review-tests-assets-v2` branch (and previously `review-tests-assets`);
 those branches and their commit-pinned image URLs remain intact. The full `/review`
-still publishes through its existing asset branch. The standalone failure-analysis
+links to the `drop-deep-uitests` artifact for snapshot diffs. The standalone failure-analysis
 publisher/merger scripts have been removed. Missing images do not establish a failure's cause.
 
 ## Platform mismatch
