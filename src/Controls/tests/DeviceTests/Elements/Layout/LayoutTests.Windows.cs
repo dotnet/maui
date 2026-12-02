@@ -48,6 +48,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CustomStackRetainsOverlapUnlessClippingIsRequested()
+		{
+			SetupLayoutBuilder();
+
+			var first = new Grid { HeightRequest = 120, VerticalOptions = LayoutOptions.Start };
+			var second = new Grid { HeightRequest = 20 };
+			var stack = new CustomVerticalStack
+			{
+				HeightRequest = 80,
+				Spacing = -60,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var size = new global::Windows.Foundation.Size(80, 80);
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(size);
+				panel.Arrange(slot);
+
+				Assert.True(first.Frame.Bottom > panel.ActualHeight);
+				Assert.Equal(80d, second.Frame.Bottom);
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				panel.Measure(size);
+				panel.Arrange(slot);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		sealed class CustomVerticalStack : StackBase
+		{
+			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.VerticalStackLayoutManager(this);
+		}
+
+		[Fact]
 		public async Task StackWithoutSizeRequestsDoesNotClipOverflow()
 		{
 			SetupLayoutBuilder();
