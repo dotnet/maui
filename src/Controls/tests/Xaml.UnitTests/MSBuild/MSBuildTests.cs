@@ -426,7 +426,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 						}
 
 						XamlIncrementalHotReloadHandler.UpdateApplication(Array.Empty<Type>());
-						Invoke("OnUpdateApplied", [Array.Empty<Type>(), 2, 1, 2, TimeSpan.FromMilliseconds(5)]);
+						Invoke("OnUpdateApplied", [Array.Empty<Type>(), 2, 1, 2, TimeSpan.FromMilliseconds(5), null]);
 						Invoke("OnUpdateFailed", [typeof(string), new object(), new InvalidOperationException("fixture"), 2]);
 
 						if (!Observed.SetEquals(Properties.Keys))
