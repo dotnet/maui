@@ -205,6 +205,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 
 	[Theory]
 	[InlineData("((NameTask))", true)]
+	[InlineData("(NameTask)!", true)]
 	[InlineData("Flag ? NameTask : (OtherTask)", true)]
 	[InlineData("Flag ? NameTask : default", true)]
 	[InlineData("Flag ? (default) : NameTask", true)]

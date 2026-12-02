@@ -1378,20 +1378,21 @@ static class SetPropertyHelpers
 			return null;
 
 		// The semantic probe cannot see observable properties emitted by sibling generators.
-		var unwrapped = Unwrap(syntax);
-		if (unwrapped is not ConditionalExpressionSyntax && !unwrapped.IsKind(SyntaxKind.CoalesceExpression) && syntax is not ParenthesizedExpressionSyntax)
+		var outer = Unwrap(syntax, preserveParentheses: true);
+		var unwrapped = Unwrap(outer);
+		if (unwrapped is not ConditionalExpressionSyntax && !unwrapped.IsKind(SyntaxKind.CoalesceExpression) && outer is not ParenthesizedExpressionSyntax)
 			return null;
 
 		var type = ResolveMemberExpression(unwrapped);
 		return CSharpExpressionHelpers.GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
 
-		static ExpressionSyntax Unwrap(ExpressionSyntax expression)
+		static ExpressionSyntax Unwrap(ExpressionSyntax expression, bool preserveParentheses = false)
 		{
 			while (true)
 			{
 				switch (expression)
 				{
-					case ParenthesizedExpressionSyntax parenthesized:
+					case ParenthesizedExpressionSyntax parenthesized when !preserveParentheses:
 						expression = parenthesized.Expression;
 						break;
 					case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
