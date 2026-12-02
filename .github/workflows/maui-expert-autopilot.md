@@ -1261,7 +1261,9 @@ The PR head is checked out on `work_branch`.
    explain why in your comment. Read the full PR diff with `git diff <merge_base>..HEAD`.
 2. **Two models, two independent candidates.** Write the item list to `/tmp/gh-aw/autopilot/items.md`.
    Create one worktree per model: `git worktree add --detach /tmp/gh-aw/autopilot/<name> HEAD` for
-   `sol` and `mai`.
+   `sol` and `mai`. Run each `git worktree add` as its own shell call. Don't chain it with commands
+   outside the bash allowlist (for example `command`, `which` or `rg`); one such command denies the
+   whole call. If a shell call is denied, retry it with allowlisted commands only before reporting a blocker.
    - Delegate to the `autopilot-mai-fixer` agent (worktree `mai`) in `propose` mode.
    - Fix the items yourself in `sol`, independently. Don't read the other candidates before yours is finished.
    Each candidate ends with `CANDIDATE.md` in its worktree.

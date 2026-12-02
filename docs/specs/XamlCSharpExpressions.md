@@ -57,6 +57,12 @@ If the target property is bindable and the expression can be matched as a Bindin
 
 This is equivalent to `{Binding Username}` but with compile-time type checking. The path is resolved against the `x:DataType`.
 
+SourceGen can infer a binding context type from statically known same-file sources and binding
+paths. It can also infer item-template types from an `ItemsSource`; for grouped controls, the
+grouping setting must be an explicit literal. When a type cannot be proven, binding markup
+falls back to reflection. Set `x:DataType="{x:Null}"` on a binding or enclosing scope to opt out
+of compiled binding inference.
+
 **Conflict (MAUIX2008):** If the identifier exists on both the page and BindingContext, an error is emitted. See [Disambiguation](#disambiguation) for resolution options.
 
 **3. Local Access**
@@ -280,6 +286,31 @@ Use `.` prefix to explicitly reference a member on the BindingContext:
 
 This is useful when both page and BindingContext have a property with the same name.
 
+### Named XAML element as a binding source
+
+An expression can start with an `x:Name` in the accessible XAML namescope. The generator creates a
+binding whose source is that element, so it observes both changes to the element's
+`BindingContext` and changes along the remaining property path:
+
+```xml
+<ContentPage x:Name="Root" x:DataType="local:PageViewModel">
+  <CollectionView ItemsSource="{Binding Items}">
+    <CollectionView.ItemTemplate>
+      <DataTemplate>
+        <Button CommandParameter="{Root.BindingContext.SelectedProduct}" />
+      </DataTemplate>
+    </CollectionView.ItemTemplate>
+  </CollectionView>
+</ContentPage>
+```
+
+The referenced element must have a resolvable type. Paths through `BindingContext` use a
+string-based binding because the runtime context may differ from the declared type. An
+`x:DataType="{x:Null}"` scope also uses string-based bindings for named-element paths.
+This is a SourceGen C# expression, not a new `Binding` markup-extension grammar. Use
+`{Binding}` (or `{Binding .}`) to pass the current `BindingContext` object, such as the current
+item in a `DataTemplate`.
+
 ### Member Conflict (MAUIX2008)
 
 When `{Foo}` exists on both the page and BindingContext:
@@ -483,6 +514,7 @@ There are no dedicated ABP-specific diagnostics yet. Invalid ABP expressions cur
 | Force expression | `{= Foo}` |
 | Force page member | `{this.Foo}` |
 | Force BindingContext | `{.Foo}` |
+| Bind through a named element | `{Root.BindingContext.SelectedProduct}` |
 | Read attached from self | `{this.(Grid.Row)}` |
 | Read attached from element | `{myBtn.(Grid.Row)}` |
 | Read prefixed attached property | `{this.(ios:Page.UseSafeArea)}` |
