@@ -148,10 +148,7 @@ namespace Microsoft.Maui.Platform
 		{
 			try
 			{
-				var uri = new Uri(url ?? string.Empty);
-				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
-				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
-				var safeFullUri = new Uri(safeHostUri, safeRelativeUri);
+				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
 				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headers);
 
 				if (_handler.TryGetTarget(out var handler))

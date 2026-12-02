@@ -17,6 +17,12 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			new KeyValuePair<string, string>[] { new("Authorization", token), new("X-Tenant", "42"), new("Accept", "text/html") };
 
 		[Theory]
+		[InlineData("https://example.test:8443//path/to/page?x=a%2Fb#section", "https://example.test:8443//path/to/page?x=a%2Fb#section")]
+		[InlineData("https://reader@example.test/path", "https://example.test/path")]
+		public void AbsoluteRequestUriPreservesAuthorityAndOmitsUserInfo(string url, string expected) =>
+			Assert.Equal(expected, WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri);
+
+		[Theory]
 		[InlineData("https://api.example.com/account", "https://api.example.com/other?x=1", true)]
 		[InlineData("https://api.example.com/account", "https://API.Example.com:443/", true)]
 		[InlineData("https://api.example.com/account", "https://evil.net/", false)]
