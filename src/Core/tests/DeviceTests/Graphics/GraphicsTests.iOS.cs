@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Hosting;
 using Xunit;
@@ -38,18 +37,13 @@ public partial class GraphicsTests
 	[Fact]
 	public async Task ConfigureFontsMakesRegisteredFontsAvailableToCanvas()
 	{
-		var builder = MauiApp.CreateBuilder(useDefaults: false);
-		builder.ConfigureFonts(fonts => fonts.AddEmbeddedResourceFont(GetType().Assembly, "dokdo_regular.ttf", "configured-dokdo"));
-		using var app = builder.Build();
 		var previous = FontExtensions.FontNameResolver;
 
 		try
 		{
-			foreach (var service in app.Services.GetServices<IMauiInitializeService>())
-			{
-				if (service is FontsMauiAppBuilderExtensions.FontInitializer)
-					service.Initialize(app.Services);
-			}
+			var builder = MauiApp.CreateBuilder(useDefaults: false);
+			builder.ConfigureFonts(fonts => fonts.AddEmbeddedResourceFont(GetType().Assembly, "dokdo_regular.ttf", "configured-dokdo"));
+			using var app = builder.Build();
 
 			var familyName = await InvokeOnMainThreadAsync(() =>
 			{

@@ -220,18 +220,13 @@ public partial class GraphicsTests : TestBase
 	[Fact]
 	public void ConfigureFontsMakesRegisteredFontsAvailableToCanvas()
 	{
-		var builder = MauiApp.CreateBuilder(useDefaults: false);
-		builder.ConfigureFonts(fonts => fonts.AddEmbeddedResourceFont(GetType().Assembly, "dokdo_regular.ttf", "configured-dokdo"));
-		using var app = builder.Build();
 		var previous = FontExtensions.TypefaceResolver;
 
 		try
 		{
-			foreach (var service in app.Services.GetServices<IMauiInitializeService>())
-			{
-				if (service is FontsMauiAppBuilderExtensions.FontInitializer)
-					service.Initialize(app.Services);
-			}
+			var builder = MauiApp.CreateBuilder(useDefaults: false);
+			builder.ConfigureFonts(fonts => fonts.AddEmbeddedResourceFont(GetType().Assembly, "dokdo_regular.ttf", "configured-dokdo"));
+			using var app = builder.Build();
 
 			var expected = app.Services.GetRequiredService<IFontManager>().GetTypeface(Font.OfSize("configured-dokdo", 0, enableScaling: false));
 			var actual = new Microsoft.Maui.Graphics.Font("configured-dokdo").ToTypeface();
