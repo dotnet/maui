@@ -3,11 +3,12 @@ using System;
 using Android.Content;
 using Android.Views;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup
+	public class ItemContentView : ViewGroup, IConstrainedWidthLayoutHost
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;

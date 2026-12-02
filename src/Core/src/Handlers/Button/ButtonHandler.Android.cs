@@ -5,6 +5,7 @@ using Android.Graphics.Drawables;
 using Android.Views;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using Microsoft.Maui.Primitives;
 using AView = Android.Views.View;
 
@@ -54,7 +55,6 @@ namespace Microsoft.Maui.Handlers
 				return desiredSize;
 			}
 
-			// Auto columns and content-sized parents must keep the native width and its matching wrapped height.
 			int column = grid.GetColumn(button);
 			if (grid.GetColumnSpan(button) != 1 ||
 				(grid.ColumnDefinitions.Count > 0 &&
@@ -75,6 +75,13 @@ namespace Microsoft.Maui.Handlers
 			int widthSpec = context.CreateMeasureSpec(arrangedWidth, button.Width, button.MinimumWidth, button.MaximumWidth);
 			int width = AView.MeasureSpec.GetSize(widthSpec);
 			if (AView.MeasureSpec.GetMode(widthSpec) != MeasureSpecMode.AtMost || width <= maxWidth)
+			{
+				return desiredSize;
+			}
+
+			// Fill alone does not guarantee a Grid's width in a content-sized parent.
+			if (grid.Handler is not IPlatformViewHandler gridHandler ||
+				(gridHandler.ContainerView ?? gridHandler.PlatformView)?.Parent is not IConstrainedWidthLayoutHost)
 			{
 				return desiredSize;
 			}

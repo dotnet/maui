@@ -18,9 +18,10 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ButtonTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task WrappedButtonPreservesContentSizedLayout(bool useAutoColumn)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task WrappedButtonPreservesContentSizedLayout(bool useAutoColumn, bool nestStarGrid)
 		{
 			var button = new Button
 			{
@@ -48,12 +49,16 @@ namespace Microsoft.Maui.DeviceTests
 					var stack = new VerticalStackLayout
 					{
 						HorizontalOptions = LayoutOptions.Center,
-						Children = { button }
 					};
+					stack.Children.Add(nestStarGrid ? new Grid { Children = { button } } : button);
 					layoutManager = new VerticalStackLayoutManager(stack);
 				}
 
+				var platformButton = GetPlatformButton(handler);
+				var maxWidth = (int)platformButton.Context.ToPixels(150);
+				platformButton.SetMaxWidth(maxWidth);
 				var naturalSize = handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+				Assert.Equal(platformButton.Context.FromPixels(maxWidth), naturalSize.Width);
 				var size = layoutManager.Measure(naturalSize.Width * 2, double.PositiveInfinity);
 
 				Assert.Equal(naturalSize.Width, size.Width, precision: 2);
