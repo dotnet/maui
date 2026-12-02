@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Platform
 
 		string? _pendingUrl;
 		int _loadVersion;
+		int? _pendingUrlLoadVersion;
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -150,6 +151,8 @@ namespace Microsoft.Maui.Platform
 
 		internal int BeginLoad() => ++_loadVersion;
 
+		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
+
 		internal bool IsCurrentLoad(WebViewHandler handler, IWebView view, int version) =>
 			_loadVersion == version &&
 			ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view);
@@ -173,6 +176,7 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
+				_pendingUrlLoadVersion = version;
 				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
 				if (!IsCurrentLoad(handler, view, version))
 					return;
@@ -202,6 +206,11 @@ namespace Microsoft.Maui.Platform
 			catch (Exception exc)
 			{
 				handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
+			}
+			finally
+			{
+				if (_pendingUrlLoadVersion == version)
+					_pendingUrlLoadVersion = null;
 			}
 		}
 

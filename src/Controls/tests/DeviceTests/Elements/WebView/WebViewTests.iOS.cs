@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -13,6 +14,29 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
+		[Fact]
+		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("first page"));
+			var url = $"{server.Origin}/start";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie("MauiStartup", "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				Assert.Null(handler.PlatformView.Url);
+				webView.Reload();
+
+				await loaded;
+				await AssertPageTextAsync(webView, "first page");
+				Assert.Single(server.RequestsFor("/start"));
+			});
+		}
+
 		[Fact]
 		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
 		{

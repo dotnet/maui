@@ -94,11 +94,14 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var mauiWebView = platformView as MauiWKWebView;
+			var url = mauiWebView?.CurrentUrl;
+			// A native reload cannot replace the first URL load while it is still waiting for cookies.
+			if (mauiWebView is not null && url is null && mauiWebView.HasPendingUrlLoad)
+				return;
+
 			var version = mauiWebView?.BeginLoad() ?? 0;
 			try
 			{
-				var url = mauiWebView?.CurrentUrl;
-
 				if (url != null)
 					await platformHandler.SyncPlatformCookiesAsync(url);
 			}
