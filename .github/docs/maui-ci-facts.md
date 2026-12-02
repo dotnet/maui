@@ -455,6 +455,24 @@ otherwise production-release validation reports missing signing certificates
 on these analysis-only copies. This classification does not disable `APIScan@2`
 or change signing and validation of the actual release artifacts.
 
+### Banned P/Invokes
+
+The `Pack Windows` job runs the step `Check packages for banned P/Invokes` after it
+has created the packages (after `Pack & Publish` in `maui-pr`). It runs
+`eng/scripts/Assert-NoBannedPInvokes.ps1` on
+`artifacts/packages/<configuration>/Shipping` and fails when an assembly in a
+package imports a C function from `eng/BannedCApis.txt` with P/Invoke. The step
+log lists the assembly (its path shows the target framework), type, method and
+entry point.
+
+- A violation is a real finding, not infrastructure. Don't rerun the job. Remove
+  the import or use a managed alternative.
+- The step also fails when it finds no package, no managed assembly or no
+  P/Invoke at all, or can't read an assembly. Then the packages are incomplete or
+  the script no longer reads them, so fix that instead of ignoring the failure.
+- It reads P/Invoke declarations only. Function pointers and functions looked up
+  at run time (`NativeLibrary.GetExport`, `GetProcAddress`, `dlsym`) are not seen.
+
 ### CodeQL for the compiled languages
 
 The official pipeline scans C# and Java in the `CodeQL` stage (job `CodeQL
