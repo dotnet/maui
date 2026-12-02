@@ -8,6 +8,7 @@
         <Entry x:Name="methodExpressionEntry" Text="{GetName(), BindBack=SetName}" />
         <Entry x:Name="propertyExpressionEntry" Text="{Name, BindBack=SetName}" />
         <Entry x:Name="bindingEntry" Text="{Binding Name, BindBack=SetName}" />
+        <Entry x:Name="methodBindingEntry" Text="{Binding GetName(), BindBack=SetName}" />
         <Entry x:Name="oneWayToSourceBindingEntry" Text="{Binding Name, Mode=OneWayToSource, BindBack=SetName}" />
     </VerticalStackLayout>
 </ContentPage>

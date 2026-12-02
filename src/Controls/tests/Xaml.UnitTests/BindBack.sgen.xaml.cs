@@ -39,7 +39,10 @@ public partial class BindBack : ContentPage
 		public void TargetChangesAreWrittenBackThroughTheBindBackMethod()
 		{
 			var vm = new BindBackViewModel();
-			var page = new BindBack(XamlInflator.SourceGen) { BindingContext = vm };
+			var oneWayToSourceVm = new BindBackViewModel();
+			var page = new BindBack(XamlInflator.SourceGen);
+			page.oneWayToSourceBindingEntry.BindingContext = oneWayToSourceVm;
+			page.BindingContext = vm;
 			Assert.Equal("John", page.methodExpressionEntry.Text);
 			Assert.Equal("John", page.propertyExpressionEntry.Text);
 			Assert.Equal("John", page.bindingEntry.Text);
@@ -57,8 +60,14 @@ public partial class BindBack : ContentPage
 			Assert.Equal("Jim", vm.Name);
 			Assert.Equal("Jim", page.methodExpressionEntry.Text);
 
+			Assert.Equal("Jim", page.methodBindingEntry.Text);
+			page.methodBindingEntry.Text = "Jack";
+			Assert.Equal("Jack", vm.Name);
+			Assert.Equal("Jack", page.bindingEntry.Text);
+
 			page.oneWayToSourceBindingEntry.Text = "Jill";
-			Assert.Equal("Jill", vm.Name);
+			Assert.Equal("Jill", oneWayToSourceVm.Name);
+			Assert.Equal("Jack", vm.Name);
 		}
 
 		[Fact]

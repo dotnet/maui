@@ -97,6 +97,7 @@ $"""
 	[Theory]
 	[InlineData("{Binding Name, BindBack=SetName}")]
 	[InlineData("{Binding Path=Name, Mode=TwoWay, BindBack=SetName}")]
+	[InlineData("{Binding GetName(), BindBack=SetName}")]
 	public void Binding_WithBindBack_GeneratesSetterCallingMethod(string markup)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
