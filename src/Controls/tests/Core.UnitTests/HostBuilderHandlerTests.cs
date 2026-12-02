@@ -65,15 +65,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void UnregisteredContentInterfaceImplementersResolveDefaultHandlers(bool useCoreDefaults)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void UnregisteredContentInterfaceImplementersResolveDefaultHandlers(bool useCoreDefaults, bool useMauiApp)
 		{
 			var contentButtonType = NSubstitute.Substitute.For<IContentButton>().GetType();
 			var contentViewType = NSubstitute.Substitute.For<IContentView>().GetType();
-			using var mauiApp = MauiApp.CreateBuilder(useDefaults: useCoreDefaults)
-				.UseMauiApp<ApplicationStub>()
-				.Build();
+			var builder = MauiApp.CreateBuilder(useDefaults: useCoreDefaults);
+			if (useMauiApp)
+				builder.UseMauiApp<ApplicationStub>();
+			else
+				builder.ConfigureMauiHandlers(handlers => handlers.AddMauiControlsHandlers());
+
+			using var mauiApp = builder.Build();
 			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
 
 			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(contentButtonType));
@@ -307,15 +313,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			using var mauiApp = builder
 				.ConfigureMauiHandlers(handlers =>
 				{
-					var registrationCount = handlers.Count;
 					Assert.Same(handlers, handlers.AddMauiControlsHandlers());
-					Assert.Equal(registrationCount, handlers.Count);
 
 #pragma warning disable RS0030 // This test verifies compatibility with type-based handler registrations.
 					handlers.TryAddHandler(typeof(Button), typeof(ButtonHandlerStub));
 #pragma warning restore RS0030
 
-					registrationCount = handlers.Count;
+					var registrationCount = handlers.Count;
 					Assert.Same(handlers, handlers.AddMauiControlsHandlers());
 					Assert.Equal(registrationCount, handlers.Count);
 				})
@@ -325,6 +329,101 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var expectedHandlerType = useControlsDefaults ? typeof(ButtonHandler) : typeof(ButtonHandlerStub);
 			Assert.Equal(expectedHandlerType, handlers.GetHandlerType(typeof(Button)));
 			Assert.Equal(expectedHandlerType, handlers.GetHandler(typeof(Button)).GetType());
+		}
+
+		[Theory]
+		[InlineData(typeof(IContentButton), typeof(ContentButtonHandler))]
+		[InlineData(typeof(IContentView), typeof(ContentViewHandler))]
+		[InlineData(typeof(TemplatedView), typeof(ContentViewHandler))]
+		[InlineData(typeof(ContentPresenter), typeof(ContentViewHandler))]
+		[InlineData(typeof(TitleBar), typeof(ContentViewHandler))]
+		public void AddMauiControlsHandlersRegistersContentDefaultsWithoutUseMauiApp(Type viewType, Type handlerType)
+		{
+			using var mauiApp = MauiApp.CreateBuilder(useDefaults: false)
+				.ConfigureMauiHandlers(handlers => handlers.AddMauiControlsHandlers())
+				.Build();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.Same(handlerType, handlers.GetHandlerType(viewType));
+			Assert.IsType(handlerType, handlers.GetHandler(viewType));
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void AddMauiControlsHandlersPreservesContentOverrides(bool registerBeforeDefaults, bool useFactory)
+		{
+			using var mauiApp = MauiApp.CreateBuilder(useDefaults: false)
+				.ConfigureMauiHandlers(handlers =>
+				{
+					void AddOverrides()
+					{
+						if (useFactory)
+						{
+							handlers.AddHandler<IContentButton>(static _ => new ButtonHandlerStub());
+							handlers.AddHandler<IContentView>(static _ => new ButtonHandlerStub());
+						}
+						else
+						{
+#pragma warning disable RS0030 // GetHandlerType can only report type-based registrations.
+							handlers.AddHandler<IContentButton, ButtonHandlerStub>();
+							handlers.AddHandler<IContentView, ButtonHandlerStub>();
+#pragma warning restore RS0030
+						}
+					}
+
+					if (registerBeforeDefaults)
+						AddOverrides();
+					handlers.AddMauiControlsHandlers();
+					if (!registerBeforeDefaults)
+						AddOverrides();
+					handlers.AddMauiControlsHandlers();
+				})
+				.Build();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			foreach (var viewType in new[] { typeof(IContentButton), typeof(IContentView) })
+			{
+				Assert.Same(useFactory ? null : typeof(ButtonHandlerStub), handlers.GetHandlerType(viewType));
+				Assert.IsType<ButtonHandlerStub>(handlers.GetHandler(viewType));
+			}
+		}
+
+		[Fact]
+		public void AddMauiControlsHandlersRestoresRemovedContentDefaults()
+		{
+			using var mauiApp = MauiApp.CreateBuilder(useDefaults: false)
+				.ConfigureMauiHandlers(handlers => handlers.AddMauiControlsHandlers())
+				.Build();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+			var collection = handlers.GetCollection();
+
+			collection.RemoveAll(typeof(IContentButton));
+			collection.RemoveAll(typeof(IContentView));
+			Assert.Null(handlers.GetHandlerType(typeof(IContentButton)));
+			Assert.Null(handlers.GetHandlerType(typeof(IContentView)));
+
+			Assert.Same(collection, collection.AddMauiControlsHandlers());
+			Assert.Same(typeof(ContentButtonHandler), handlers.GetHandlerType(typeof(IContentButton)));
+			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(typeof(IContentButton)));
+			Assert.Same(typeof(ContentViewHandler), handlers.GetHandlerType(typeof(IContentView)));
+			Assert.IsType<ContentViewHandler>(handlers.GetHandler(typeof(IContentView)));
+		}
+
+		[Fact]
+		public void UseMauiAppFactoryRegistersContentDefaults()
+		{
+			using var mauiApp = MauiApp.CreateBuilder(useDefaults: false)
+				.UseMauiApp<ApplicationStub>(static _ => new ApplicationStub())
+				.Build();
+			var handlers = mauiApp.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			Assert.Same(typeof(ContentButtonHandler), handlers.GetHandlerType(typeof(IContentButton)));
+			Assert.IsType<ContentButtonHandler>(handlers.GetHandler(typeof(IContentButton)));
+			Assert.Same(typeof(ContentViewHandler), handlers.GetHandlerType(typeof(IContentView)));
+			Assert.IsType<ContentViewHandler>(handlers.GetHandler(typeof(IContentView)));
 		}
 
 		[Theory]
