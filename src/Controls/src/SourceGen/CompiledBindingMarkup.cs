@@ -228,6 +228,11 @@ internal struct CompiledBindingMarkup
 			propertyFlags |= BindingPropertyFlags.TargetNullValue;
 		var hasConverterCulture = !isTemplateBinding && _node.HasProperty("ConverterCulture");
 
+		var hasMode = _node.Properties.TryGetValue("Mode", out INode modeNode);
+		var literalMode = modeNode is ValueNode { Value: string modeText } ? NormalizeLiteralMode(modeText) : null;
+		if (!hasMode || literalMode is not null)
+			ReportIfSourceNotWritable(binding, sourceType, literalMode);
+
 		//Generate the complete inline binding creation method
 		using var stringWriter = new StringWriter();
 		using var code = new IndentedTextWriter(stringWriter, "\t");
@@ -273,11 +278,10 @@ internal struct CompiledBindingMarkup
 		bool generateSetter = false;
 		bool generateShouldUseSetter = false;
 		bool isOneTime = false;
-		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
+		if (hasMode)
 		{
-			if (modeNode is ValueNode { Value: string literalMode })
+			if (literalMode is string mode)
 			{
-				var mode = NormalizeLiteralMode(literalMode);
 				isOneTime = mode == "OneTime";
 				generateSetter = mode switch
 				{
@@ -288,8 +292,6 @@ internal struct CompiledBindingMarkup
 					"OneTime" => false,
 					_ => true, // unknown mode, be safe and generate the setter
 				};
-
-				ReportIfSourceNotWritable(binding, sourceType, mode);
 			}
 			else
 			{
@@ -309,8 +311,6 @@ internal struct CompiledBindingMarkup
 			// does not make any sense.
 			generateSetter = binding.SetterOptions.IsWritable;
 			generateShouldUseSetter = false;
-
-			ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");

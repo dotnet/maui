@@ -36,7 +36,7 @@ public partial class TestPage : ContentPage
 }
 """;
 
-	string Generate(string body)
+	string Generate(string body, string? expectedDiagnostic = null)
 	{
 		var xaml =
 $"""
@@ -55,7 +55,14 @@ $"""
 </ContentPage>
 """;
 		var (result, generated) = RunGenerator(xaml, Code);
-		Assert.Empty(result.Diagnostics);
+		if (expectedDiagnostic is null)
+			Assert.Empty(result.Diagnostics);
+		else
+		{
+			var diagnostic = Assert.Single(result.Diagnostics);
+			Assert.Equal("MAUIG2046", diagnostic.Id);
+			Assert.Contains(expectedDiagnostic, diagnostic.GetMessage(), System.StringComparison.Ordinal);
+		}
 		return generated!;
 	}
 
@@ -118,9 +125,9 @@ $"""
 	}
 
 	[Fact]
-	public void BindingToReadOnlyPathConvertsWithoutCheckingTheMode()
+	public void BindingToReadOnlyPathConvertsAndReportsTwoWayDiagnostic()
 	{
-		var generated = Generate("""<Slider Value="{Binding ReadOnlyCount}" />""");
+		var generated = Generate("""<Slider Value="{Binding ReadOnlyCount}" />""", "TwoWay (default for Slider.Value)");
 
 		Assert.Contains("getter: source => ((double)(source.ReadOnlyCount), true),", generated, System.StringComparison.Ordinal);
 		Assert.DoesNotContain("DefaultBindingMode", generated, System.StringComparison.Ordinal);
