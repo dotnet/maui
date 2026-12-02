@@ -1379,7 +1379,7 @@ static class SetPropertyHelpers
 
 		// The semantic probe cannot see observable properties emitted by sibling generators.
 		var unwrapped = Unwrap(syntax);
-		if (unwrapped is not ConditionalExpressionSyntax && syntax is not ParenthesizedExpressionSyntax)
+		if (unwrapped is not ConditionalExpressionSyntax && !unwrapped.IsKind(SyntaxKind.CoalesceExpression) && syntax is not ParenthesizedExpressionSyntax)
 			return null;
 
 		var type = ResolveMemberExpression(unwrapped);
@@ -1403,15 +1403,22 @@ static class SetPropertyHelpers
 			}
 		}
 
-		ITypeSymbol? ResolveMemberExpression(ExpressionSyntax expression, bool isConditionalArm = false)
+		ITypeSymbol? ResolveMemberExpression(ExpressionSyntax expression, bool isOperand = false)
 		{
 			expression = Unwrap(expression);
 			if (expression is ConditionalExpressionSyntax conditional)
 			{
 				// Don't guess at implicit conversions or a target type for unlike arms.
-				var whenTrue = ResolveMemberExpression(conditional.WhenTrue, isConditionalArm: true);
-				var whenFalse = ResolveMemberExpression(conditional.WhenFalse, isConditionalArm: true);
+				var whenTrue = ResolveMemberExpression(conditional.WhenTrue, isOperand: true);
+				var whenFalse = ResolveMemberExpression(conditional.WhenFalse, isOperand: true);
 				return SymbolEqualityComparer.Default.Equals(whenTrue, whenFalse) ? whenTrue : null;
+			}
+
+			if (expression is BinaryExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceExpression))
+			{
+				var left = ResolveMemberExpression(coalesce.Left, isOperand: true);
+				var right = ResolveMemberExpression(coalesce.Right, isOperand: true);
+				return left is { IsReferenceType: true } && SymbolEqualityComparer.Default.Equals(left, right) ? left : null;
 			}
 
 			const string sourcePrefix = "__source.";
@@ -1421,7 +1428,7 @@ static class SetPropertyHelpers
 
 			var memberType = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
 			// Walking the chain doesn't account for lifting a value type through conditional access.
-			return isConditionalArm && memberType is { IsValueType: true } &&
+			return isOperand && memberType is { IsValueType: true } &&
 				expression.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax)
 				? null
 				: memberType;

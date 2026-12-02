@@ -208,6 +208,9 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("Flag ? NameTask : (OtherTask)", true)]
 	[InlineData("(Flag ? NameTask : OtherTask)!", true)]
 	[InlineData("Flag ? NameTask : CountTask", false)]
+	[InlineData("NameTask ?? OtherTask", true)]
+	[InlineData("NameTask ?? (Flag ? OtherTask : NameTask)", true)]
+	[InlineData("NameTask ?? (object)CountTask", false)]
 	public void SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload(string expression, bool isAsync)
 	{
 		static string PageXaml(string expression) => $$"""
