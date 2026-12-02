@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static IPropertyMapper<IImageButton, IImageButtonHandler> Mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageMapper)
 		{
+			[nameof(IButton.Menu)] = MapMenu,
 			[nameof(IButtonStroke.StrokeThickness)] = MapStrokeThickness,
 			[nameof(IButtonStroke.StrokeColor)] = MapStrokeColor,
 			[nameof(IButtonStroke.CornerRadius)] = MapCornerRadius,
@@ -39,6 +40,7 @@ namespace Microsoft.Maui.Handlers
 		};
 
 		ImageSourcePartLoader? _imageSourcePartLoader;
+		ButtonMenu? _menu;
 
 		public virtual ImageSourcePartLoader SourceLoader =>
 			_imageSourcePartLoader ??= new ImageSourcePartLoader(new ImageButtonImageSourcePartSetter(this));
@@ -73,6 +75,20 @@ namespace Microsoft.Maui.Handlers
 		PlatformView IImageButtonHandler.PlatformView => PlatformView;
 
 		ImageSourcePartLoader IImageHandler.SourceLoader => SourceLoader;
+
+		/// <summary>Maps the image button's primary-action menu.</summary>
+		/// <param name="handler">The image button handler.</param>
+		/// <param name="button">The image button.</param>
+		public static void MapMenu(IImageButtonHandler handler, IImageButton button)
+		{
+			if (handler is ImageButtonHandler buttonHandler)
+			{
+				buttonHandler._menu?.Dispose();
+				buttonHandler._menu = null;
+				if (button.Menu is { } menu)
+					buttonHandler._menu = new ButtonMenu(handler, menu);
+			}
+		}
 
 		partial class ImageButtonImageSourcePartSetter : ImageSourcePartSetter<IImageButtonHandler>
 		{

@@ -7,6 +7,9 @@ Microsoft.Maui.Handlers.IContentButtonHandler
 Microsoft.Maui.Handlers.IContentButtonHandler.PlatformView.get -> Google.Android.Material.Card.MaterialCardView!
 Microsoft.Maui.Handlers.IContentButtonHandler.VirtualView.get -> Microsoft.Maui.IContentButton!
 Microsoft.Maui.IContentButton
+Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
+static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
+static Microsoft.Maui.Handlers.ImageButtonHandler.MapMenu(Microsoft.Maui.Handlers.IImageButtonHandler! handler, Microsoft.Maui.IImageButton! button) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.ConnectHandler(Google.Android.Material.Card.MaterialCardView! platformView) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.CreatePlatformView() -> Google.Android.Material.Card.MaterialCardView!
 override Microsoft.Maui.Handlers.ContentButtonHandler.DisconnectHandler(Google.Android.Material.Card.MaterialCardView! platformView) -> void

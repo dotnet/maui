@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
 				{
 					ad.Handler = null;
-					ViewCompat.SetAccessibilityDelegate(platformView, null);
+					ViewCompat.SetAccessibilityDelegate(platformView, ad.WrappedDelegate);
 				}
 			}
 
@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView == null)
 				return;
 
-			AccessibilityDelegateCompat? accessibilityDelegate = null;
+			MauiAccessibilityDelegateCompat? accessibilityDelegate = null;
 			if (handler.PlatformView is View viewPlatform)
 				accessibilityDelegate = ViewCompat.GetAccessibilityDelegate(viewPlatform) as MauiAccessibilityDelegateCompat;
 
@@ -175,7 +175,8 @@ namespace Microsoft.Maui.Handlers
 			// the use of our MauiAccessibilityDelegateCompat
 			if (!string.IsNullOrWhiteSpace(hint) ||
 				!string.IsNullOrWhiteSpace(desc) ||
-				!string.IsNullOrWhiteSpace(view.AutomationId))
+				!string.IsNullOrWhiteSpace(view.AutomationId) ||
+				view is IButton { Menu: not null })
 			{
 				if (accessibilityDelegate == null)
 				{
@@ -199,7 +200,8 @@ namespace Microsoft.Maui.Handlers
 			}
 			else if (accessibilityDelegate != null)
 			{
-				ViewCompat.SetAccessibilityDelegate(platformView, null);
+				ViewCompat.SetAccessibilityDelegate(platformView, accessibilityDelegate.WrappedDelegate);
+				accessibilityDelegate.Handler = null;
 			}
 		}
 
