@@ -45,19 +45,21 @@ internal static class WindowsTestCommandLine
 		try
 		{
 			var result = new string[Math.Max(0, count - 1)];
+			// SAFETY: CommandLineToArgvW returned an array of count pointers to null-terminated UTF-16 strings, valid until LocalFree.
 			for (var index = 1; index < count; index++)
-				result[index - 1] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(pointer, index * IntPtr.Size))!;
+				result[index - 1] = unsafe (Marshal.PtrToStringUni(Marshal.ReadIntPtr(pointer, index * IntPtr.Size)))!;
 			return result;
 		}
 		finally
 		{
-			LocalFree(pointer);
+			// SAFETY: pointer is the non-null argv block allocated by CommandLineToArgvW above and is freed exactly once.
+			_ = unsafe (LocalFree(pointer));
 		}
 	}
 
 	[DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-	static extern IntPtr CommandLineToArgvW(string commandLine, out int argumentCount);
+	static safe extern IntPtr CommandLineToArgvW(string commandLine, out int argumentCount);
 
 	[DllImport("kernel32.dll")]
-	static extern IntPtr LocalFree(IntPtr memory);
+	static unsafe extern IntPtr LocalFree(IntPtr memory);
 }

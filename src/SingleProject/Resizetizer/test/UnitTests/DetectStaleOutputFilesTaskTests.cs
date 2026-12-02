@@ -549,7 +549,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[System.Runtime.InteropServices.DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-		static extern int Chmod(string path, int mode);
+		static safe extern int Chmod(string path, int mode);
 
 		static bool IsCaseSensitiveVolume(string directory)
 		{

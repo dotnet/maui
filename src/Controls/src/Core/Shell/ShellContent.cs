@@ -749,10 +749,6 @@ namespace Microsoft.Maui.Controls
 			{
 				queryPropertyAttributable.ApplyQueryProperties(query, oldQuery);
 			}
-			else if (content.GetType().IsDefined(typeof(QueryPropertyAttribute), inherit: true))
-			{
-				QueryPropertyConversion.ThrowQueryPropertySourceGenerationFailure(content.GetType());
-			}
 
 			ClearQueryIfAppliedToPage(query, content);
 

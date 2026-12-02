@@ -238,9 +238,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			base.Dispose(disposing);
 		}
 
+		internal static Func<Context, IShellContext, IShellSearchView> SearchViewFactory { get; set; }
+
 		protected virtual IShellSearchView GetSearchView(Context context)
 		{
-			return new ShellSearchView(context, ShellContext);
+			var factory = SearchViewFactory ?? throw new InvalidOperationException("A SearchHandler must be created before its search view.");
+			return factory(context, ShellContext);
 		}
 
 		protected async virtual void OnNavigateBack()
@@ -396,8 +399,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnSearchHandlerPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName == SearchHandler.SearchBoxVisibilityProperty.PropertyName ||
-				e.PropertyName == SearchHandler.IsSearchEnabledProperty.PropertyName)
+			// Reading the bindable properties would root SearchHandler's static constructor.
+			if (e.PropertyName == nameof(SearchHandler.SearchBoxVisibility) ||
+				e.PropertyName == nameof(SearchHandler.IsSearchEnabled))
 			{
 				UpdateToolbarItems();
 			}

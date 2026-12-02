@@ -216,12 +216,12 @@ jobs:
             await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
               description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
             await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
-  # If this model fails, MAI Code 2 still selects. An agent can emit its proposal and then
-  # exit non-zero; the proposal is still handed over in that case, so only hand over without one
-  # when nothing was dispatched.
+  # If this model fails, or finishes without proposing, MAI Code 2 still selects. An agent can emit its
+  # proposal and then exit non-zero; the proposal is still handed over in that case, so only hand over
+  # without one when nothing was dispatched.
   run-tests-fallback:
     needs: [pre_activation, activation, agent, run_selected_ui_tests]
-    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && needs.agent.result == 'failure' && needs.run_selected_ui_tests.result != 'success' }}
+    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && (needs.agent.result == 'failure' || needs.agent.result == 'success') && needs.run_selected_ui_tests.result != 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

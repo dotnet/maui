@@ -66,6 +66,56 @@ public class SimpleTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public void PackagedQueryPropertyGeneratorLoadsWithBindingInterceptorsSetting(string bindingInterceptorsSupport)
+	{
+		SetTestIdentifier(bindingInterceptorsSupport);
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+
+		Assert.True(DotnetInternal.New("mauilib", projectDir, DotNetCurrent, output: _output),
+			$"Unable to create template mauilib. Check test output for errors.");
+		File.WriteAllText(Path.Combine(projectDir, "QueryPropertyModel.cs"), """
+			using Microsoft.Maui.Controls;
+
+			namespace PackagedAnalyzerConsumer;
+
+			[QueryProperty(nameof(Value), "value")]
+			public partial class QueryPropertyModel
+			{
+				public string Value { get; set; } = "";
+			}
+
+			public static class BindingConsumer
+			{
+				public static void Bind(Label target) =>
+					target.SetBinding(Label.TextProperty, static (BindingModel model) => model.Text);
+			}
+
+			public sealed class BindingModel
+			{
+				public string Text { get; set; } = "";
+			}
+			""");
+
+		var buildProps = BuildProps;
+		var generatedFilesDirectory = Path.Combine(projectDir, "obj", "generated");
+		buildProps.Add($"_MauiBindingInterceptorsSupport={bindingInterceptorsSupport}");
+		buildProps.Add("UseSharedCompilation=false");
+		buildProps.Add("EmitCompilerGeneratedFiles=true");
+		buildProps.Add($"CompilerGeneratedFilesOutputPath={generatedFilesDirectory}");
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: DotNetCurrent, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
+			$"Project {Path.GetFileName(projectFile)} failed to build with _MauiBindingInterceptorsSupport={bindingInterceptorsSupport}.");
+		var generatedFiles = Directory.GetFiles(generatedFilesDirectory, "*.g.cs", SearchOption.AllDirectories);
+		Assert.Single(generatedFiles, path => path.EndsWith("QueryProperties.g.cs", StringComparison.Ordinal));
+		Assert.Equal(
+			bool.Parse(bindingInterceptorsSupport),
+			generatedFiles.Any(path => Path.GetFileName(path).StartsWith("BindingSourceGen-", StringComparison.Ordinal)));
+	}
+
+	[Theory]
 	[InlineData("maui")]
 	[InlineData("maui-blazor")]
 	[InlineData("mauilib")]
