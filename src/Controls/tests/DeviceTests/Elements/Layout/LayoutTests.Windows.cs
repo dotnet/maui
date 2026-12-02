@@ -92,6 +92,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task WrappedLabelDoesNotRenderOverStackSibling()
+		{
+			SetupLayoutBuilder();
+
+			var label = new Label
+			{
+				Text = "MAUI controls can be displayed as the root view or added dynamically at runtime. " +
+					"This text wraps across several lines and needs more space than the stack provides.",
+				TextColor = Colors.Red,
+				FontSize = 24,
+				LineBreakMode = LineBreakMode.WordWrap
+			};
+			var stack = new StackLayout
+			{
+				HeightRequest = 80,
+				BackgroundColor = Colors.LightPink,
+				// Keep the sibling's background from hiding leaked text.
+				ZIndex = 1,
+				Children = { label }
+			};
+			var sibling = new Grid { HeightRequest = 80, BackgroundColor = Colors.White };
+			var root = new VerticalStackLayout
+			{
+				WidthRequest = 200,
+				HeightRequest = 160,
+				Children = { stack, sibling }
+			};
+
+			await AttachAndRun(root, async (LayoutHandler handler) =>
+			{
+				using var bitmap = await handler.PlatformView.ToBitmap(MauiContext);
+				Assert.True(label.Height > stack.Height);
+				await bitmap.AssertContainsColor(Colors.Red,
+					rect => new RectF(0, 0, rect.Width, rect.Height / 2));
+				await bitmap.AssertDoesNotContainColor(Colors.Red,
+					rect => new RectF(0, rect.Height / 2 + 1, rect.Width, rect.Height / 2 - 1));
+			});
+		}
+
 		[Theory]
 		[InlineData(true, false, 1098)]
 		[InlineData(false, true, 1110)]
