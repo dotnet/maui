@@ -206,6 +206,11 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("((NameTask))", true)]
 	[InlineData("Flag ? NameTask : (OtherTask)", true)]
+	[InlineData("Flag ? NameTask : null", true)]
+	[InlineData("Flag ? (null) : NameTask", true)]
+	[InlineData("Flag ? DeferredValue : null", false)]
+	[InlineData("Flag ? null : DeferredValue", false)]
+	[InlineData("Flag ? Name : null", false)]
 	[InlineData("(Flag ? NameTask : OtherTask)!", true)]
 	[InlineData("Flag ? NameTask : CountTask", false)]
 	[InlineData("NameTask ?? OtherTask", true)]
@@ -240,6 +245,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 					private Task<string> _otherTask = Task.FromResult("other");
 					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
 					private Task<int> _countTask = Task.FromResult(1);
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private ValueTask<string>? _deferredValue = new ValueTask<string>("value");
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private string _name = "ready";
 				}
 				public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
 			}
@@ -253,6 +262,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 					public Task<string> NameTask => _nameTask;
 					public Task<string> OtherTask => _otherTask;
 					public Task<int> CountTask => _countTask;
+					public ValueTask<string>? DeferredValue => _deferredValue;
+					public string Name => _name;
 				}
 			}
 			""";

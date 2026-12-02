@@ -1408,9 +1408,16 @@ static class SetPropertyHelpers
 			expression = Unwrap(expression);
 			if (expression is ConditionalExpressionSyntax conditional)
 			{
+				var trueArm = Unwrap(conditional.WhenTrue);
+				var falseArm = Unwrap(conditional.WhenFalse);
+				var whenTrue = ResolveMemberExpression(trueArm, isOperand: true);
+				var whenFalse = ResolveMemberExpression(falseArm, isOperand: true);
+				if (trueArm.IsKind(SyntaxKind.NullLiteralExpression) && whenFalse is { IsReferenceType: true })
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.NullLiteralExpression) && whenTrue is { IsReferenceType: true })
+					return whenTrue;
+
 				// Don't guess at implicit conversions or a target type for unlike arms.
-				var whenTrue = ResolveMemberExpression(conditional.WhenTrue, isOperand: true);
-				var whenFalse = ResolveMemberExpression(conditional.WhenFalse, isOperand: true);
 				return SymbolEqualityComparer.Default.Equals(whenTrue, whenFalse) ? whenTrue : null;
 			}
 
