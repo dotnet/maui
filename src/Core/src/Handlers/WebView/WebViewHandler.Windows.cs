@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(WebView2 platformView)
 		{
+			(platformView as MauiWebView)?.Connect();
 			_proxy.Connect(this, platformView);
 			base.ConnectHandler(platformView);
 			_navigationResult = WebNavigationResult.Success;
@@ -50,6 +51,7 @@ namespace Microsoft.Maui.Handlers
 
 		void Disconnect(WebView2 platformView)
 		{
+			(platformView as MauiWebView)?.Disconnect();
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
 			if (platformView.CoreWebView2 is not null)
@@ -233,7 +235,7 @@ namespace Microsoft.Maui.Handlers
 			await SyncPlatformCookies(url);
 		}
 
-		internal async Task SyncPlatformCookies(string url)
+		internal async Task SyncPlatformCookies(string url, Func<bool>? isCurrentLoad = null)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -250,13 +252,18 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			await InitialCookiePreloadIfNecessary(url);
+			await InitialCookiePreloadIfNecessary(url, isCurrentLoad);
+			if (isCurrentLoad?.Invoke() == false)
+				return;
+
 			var cookies = myCookieJar.GetCookies(uri);
 
 			if (cookies is null)
 				return;
 
 			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			if (isCurrentLoad?.Invoke() == false)
+				return;
 
 			foreach (Cookie cookie in cookies)
 			{
@@ -273,7 +280,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task InitialCookiePreloadIfNecessary(string url)
+		async Task InitialCookiePreloadIfNecessary(string url, Func<bool>? isCurrentLoad)
 		{
 			var myCookieJar = VirtualView.Cookies;
 
@@ -282,7 +289,7 @@ namespace Microsoft.Maui.Handlers
 
 			var uri = new Uri(url);
 
-			if (!_loadedCookies.Add(uri.Host))
+			if (_loadedCookies.Contains(uri.Host))
 				return;
 
 			var cookies = myCookieJar.GetCookies(uri);
@@ -290,6 +297,8 @@ namespace Microsoft.Maui.Handlers
 			if (cookies is not null)
 			{
 				var existingCookies = await GetCookiesFromPlatformStore(url);
+				if (isCurrentLoad?.Invoke() == false || !_loadedCookies.Add(uri.Host))
+					return;
 
 				if (existingCookies.Count == 0)
 					return;

@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Platform
 	public partial class MauiWebView : WebView2, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		readonly WeakReference<WebViewHandler> _handler;
+		int _loadVersion;
+		bool _disconnected;
 
 		[Obsolete("Constructor is no longer used, please use an overloaded version.")]
 #pragma warning disable CS8618
@@ -50,6 +52,10 @@ namespace Microsoft.Maui.Platform
 
 		public async void LoadHtml(string? html, string? baseUrl)
 		{
+			var version = ++_loadVersion;
+			if (_disconnected)
+				return;
+
 			var mapBaseDirectory = false;
 			if (string.IsNullOrEmpty(baseUrl))
 			{
@@ -58,6 +64,9 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
+			if (!IsCurrentLoad(version))
+				return;
+
 			var coreWebView = GetCoreWebView2ForNavigation();
 			if (coreWebView is null)
 				return;
@@ -82,13 +91,20 @@ namespace Microsoft.Maui.Platform
 		async void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) =>
 			await LoadUrlAsync(url, headers);
 
-		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
+		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
+			var version = ++_loadVersion;
+			if (_disconnected)
+				return;
+
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 
 			if (IsLocalAppDirUrl(url ?? string.Empty))
 			{
 				await EnsureCoreWebView2Async();
+				if (!IsCurrentLoad(version))
+					return;
+
 				var coreWebView = GetCoreWebView2ForNavigation();
 				if (coreWebView is null)
 					return;
@@ -110,11 +126,16 @@ namespace Microsoft.Maui.Platform
 				if (handler is not null && headers is { Count: > 0 } && !IsUriWithLocalScheme(uri))
 				{
 					await EnsureCoreWebView2Async();
+					if (!IsCurrentLoad(version))
+						return;
+
 					var coreWebView = GetCoreWebView2ForNavigation();
 					if (coreWebView is null)
 						return;
 
-					await handler.SyncPlatformCookies(uri.AbsoluteUri);
+					await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version));
+					if (!IsCurrentLoad(version))
+						return;
 
 					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
 					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
@@ -126,7 +147,10 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					if (handler is not null)
-						await handler.SyncPlatformCookies(uri.AbsoluteUri);
+						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version));
+
+					if (!IsCurrentLoad(version))
+						return;
 
 					handler?.RequestHeaders.BeginOtherNavigation();
 					Source = uri;
@@ -136,6 +160,19 @@ namespace Microsoft.Maui.Platform
 			{
 				Debug.WriteLine(nameof(MauiWebView), $"Failed to load: {uri} {exc}");
 			}
+		}
+
+		bool IsCurrentLoad(int version) =>
+			!_disconnected && _loadVersion == version &&
+			(_handler is null || (_handler.TryGetTarget(out var handler) &&
+				ReferenceEquals(handler.PlatformView, this) && handler.VirtualView is not null));
+
+		internal void Connect() => _disconnected = false;
+
+		internal void Disconnect()
+		{
+			_disconnected = true;
+			++_loadVersion;
 		}
 
 		/// <summary>
