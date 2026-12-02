@@ -19,6 +19,14 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables MAUI specific diagnostics, like VisualDiagnostics and BindingDiagnostics. Defaults to EnableDiagnostics |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
 
+## Behavior switches
+
+The following switches opt in to behavior changes. They are off by default.
+
+| MSBuild Property Name | AppContext Setting | Description |
+|-|-|-|
+| MauiiOSRetainIdleWrapperViews | Microsoft.Maui.RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled | iOS and Mac Catalyst only. When enabled, the stock `WrapperView` is kept after the last `Clip` or `Shadow` is cleared, which avoids reparenting the platform view when these properties toggle frequently (for example in scrolling lists). See [MauiiOSRetainIdleWrapperViews](#mauiiosretainidlewrapperviews). |
+
 ## Runtime settings
 
 The following runtime settings accept values other than `true` or `false`.
@@ -191,3 +199,18 @@ The switch is configured for all MAUI Core and Controls apps, including regular 
 **Warning**: Manually setting this property in optimized builds (where `Optimize=true`) will trigger build warning MA002. Set `MauiDisableAspireValidation=true` only when the optimized Aspire configuration is intentional.
 
 **Trimming Behavior**: When `_EnableMauiAspire=false` and trimming is enabled, the .NET trimmer can eliminate MAUI Aspire-related code paths, reducing the final application size and potentially improving performance in production scenarios.
+
+## MauiiOSRetainIdleWrapperViews
+
+On iOS and Mac Catalyst, setting `Clip` or `Shadow` on a view wraps its platform view in a `WrapperView`. By default, clearing the last of these properties removes the wrapper again and moves the platform view back to its original parent. When `Clip` or `Shadow` toggle often, each swap reparents the native view and forces layout and Core Animation work.
+
+When this switch is enabled, a stock `WrapperView` stays in place, without a mask or shadow, until the handler disconnects:
+
+```xml
+<PropertyGroup>
+  <MauiiOSRetainIdleWrapperViews>true</MauiiOSRetainIdleWrapperViews>
+</PropertyGroup>
+```
+
+This changes observable values. After `Clip`/`Shadow` are cleared, `IViewHandler.HasContainer` stays `true`, `ContainerView` stays set, and `ToPlatform()` keeps returning the `WrapperView` instead of the platform view. Setting `handler.HasContainer = false` still removes the wrapper. Handlers whose container is a `WrapperView` subclass always remove it.
+
