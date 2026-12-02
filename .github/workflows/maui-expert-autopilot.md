@@ -171,8 +171,7 @@ on:
             return;
           }
 
-          // Unresolved review threads from trusted reviewers (maintainers, the MAUI expert reviewer, MauiBot,
-          // Copilot code review) that maui-expert-autopilot has not answered yet, on any head, outdated or not.
+          // Unresolved threads from trusted reviewers that maui-expert-autopilot hasn't answered, on any head.
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -236,8 +235,7 @@ on:
                 // A test run that could not complete before this /review autopilot started: run the tests again.
                 stage = 'tests';
               } else {
-                // A test run that could not complete again (CI outage) does not block the result: conflicts, findings and
-                // review threads were handled before this point, and the maintainer can re-run the tests.
+                // A test run that could not complete again (CI outage) does not block the result.
                 const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
@@ -311,8 +309,7 @@ on:
           }
           // opus_run is still accepted from earlier runs; no Opus candidate is requested.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
-          // On a comment, gh-aw checks out the PR head after setup, which would undo the round's own checkout (the
-          // conflict merge). Run the fix round as a dispatch instead.
+          // On a comment, gh-aw re-checks out the PR head, undoing the conflict merge: dispatch the fix round.
           if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
           core.setOutput('opus_run', opusRun);
           core.info(`#${number} @ ${head.slice(0, 7)}: ${stage}${source ? ` (${source}, round ${Math.max(round, 1)})` : ''}, on behalf of @${requester}.`);
@@ -347,16 +344,17 @@ on:
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
 
-          // Fixes and conflict merges go to the PR itself. gh-aw pushes plain commits to this repository's PR
-          // branches. publish_direct pushes, with the maintainer push token, the commits for a fork PR (when its
-          // author allows edits by maintainers and its branch isn't the fork's default branch) and conflict merges
-          // (which bring in the base's workflow changes). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
+          // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
+          // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the
+          // whole branch). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
           const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
           const hasPushToken = process.env.HAS_PUSH_TOKEN === 'true';
           const pushable = !fork || (hasPushToken && pr.maintainer_can_modify && !!pr.head.repo &&
             pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref);
           const isFork = !pushable || (conflicting && !hasPushToken);
-          const publish = isFork ? 'follow_up_pr' : (fork || conflicting) ? 'workflow' : 'push_to_pull_request_branch';
+          const outsideSrc = stage === 'fix' && !fork && !conflicting && hasPushToken &&
+            (await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename));
+          const publish = isFork ? 'follow_up_pr' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
           core.setOutput('publish', publish);
           core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
           core.setOutput('stage', stage);
@@ -1274,7 +1272,8 @@ The PR head is checked out on `work_branch`.
    contributor's commits. Remove the two worktrees.
 6. **Publish.** `publish` in the context file says how:
    - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
-   - `workflow` (a fork PR whose author allows edits by maintainers, or a conflicts merge): commit on `work_branch`
+   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/`,
+     or a conflicts merge): commit on `work_branch`
      and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
      checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
      what you committed.
