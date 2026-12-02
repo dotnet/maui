@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Platform
 		static WKProcessPool? SharedPool;
 
 		string? _pendingUrl;
+		int _loadVersion;
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -101,6 +102,7 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadHtml(string? html, string? baseUrl)
 		{
+			InvalidatePendingLoad();
 			if (html != null)
 			{
 				// Use the provided baseUrl, or fall back to the app bundle path so that
@@ -144,30 +146,41 @@ namespace Microsoft.Maui.Platform
 			return new NSUrl(baseUrl, true);
 		}
 
+		internal void InvalidatePendingLoad() => BeginLoad();
+
+		internal int BeginLoad() => ++_loadVersion;
+
+		internal bool IsCurrentLoad(WebViewHandler handler, IWebView view, int version) =>
+			_loadVersion == version &&
+			ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view);
+
 		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
+			var version = BeginLoad();
+			if (!_handler.TryGetTarget(out var handler) ||
+				!ReferenceEquals(handler.PlatformView, this) || handler.VirtualView is not { } view)
+				return;
+
 			try
 			{
 				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
 				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headers);
 
-				if (_handler.TryGetTarget(out var handler))
+				if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
+					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
 				{
-					if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
-						!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
-					{
-						return;
-					}
-
-					await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
-
-					// WebKit removes Authorization on a redirect to another origin, but keeps the other headers:
-					// MauiWebViewNavigationDelegate.DecidePolicy keeps all of them on the origin of url.
-					if (headers is { Count: > 0 })
-						handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headers);
-					else
-						handler.RequestHeaders.BeginOtherNavigation();
+					return;
 				}
+
+				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+				if (!IsCurrentLoad(handler, view, version))
+					return;
+
+				// WebKit removes Authorization on a redirect to another origin, but keeps the other headers.
+				if (headers is { Count: > 0 })
+					handler.RequestHeaders.BeginRequest(safeFullUri.AbsoluteUri, headers);
+				else
+					handler.RequestHeaders.BeginOtherNavigation();
 
 				LoadRequest(request);
 			}
@@ -177,19 +190,17 @@ namespace Microsoft.Maui.Platform
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url))
+				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version))
 				{
 					if (!LoadFile(url))
 					{
-						if (_handler.TryGetTarget(out var handler))
-							handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
+						handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
 					}
 				}
 			}
 			catch (Exception exc)
 			{
-				if (_handler.TryGetTarget(out var handler))
-					handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
+				handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
 			}
 		}
 

@@ -23,6 +23,12 @@ namespace Microsoft.Maui.Handlers
 		protected override WKWebView CreatePlatformView() =>
 			new MauiWKWebView(this);
 
+		private protected override void OnDisconnecting()
+		{
+			(PlatformView as MauiWKWebView)?.InvalidatePendingLoad();
+			base.OnDisconnecting();
+		}
+
 		public static void MapWKUIDelegate(IWebViewHandler handler, IWebView webView)
 		{
 			if (handler is WebViewHandler platformHandler)
@@ -39,6 +45,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
+			(handler.PlatformView as MauiWKWebView)?.InvalidatePendingLoad();
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
@@ -81,14 +88,16 @@ namespace Microsoft.Maui.Handlers
 		public static async void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
 			var platformHandler = handler as WebViewHandler;
-			if (platformHandler == null)
+			if (platformHandler == null || handler.PlatformView is not { } platformView)
 			{
 				return;
 			}
 
+			var mauiWebView = platformView as MauiWKWebView;
+			var version = mauiWebView?.BeginLoad() ?? 0;
 			try
 			{
-				var url = ((MauiWKWebView)handler.PlatformView).CurrentUrl;
+				var url = mauiWebView?.CurrentUrl;
 
 				if (url != null)
 					await platformHandler.SyncPlatformCookiesAsync(url);
@@ -98,13 +107,17 @@ namespace Microsoft.Maui.Handlers
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Syncing Existing Cookies Failed");
 			}
 
-			if (handler.PlatformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+			if (!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, webView) ||
+				(mauiWebView is not null && !mauiWebView.IsCurrentLoad(platformHandler, webView, version)))
+				return;
+
+			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
 			if (platformHandler.ReloadWithRequestHeaders())
 				return;
 
-			handler.PlatformView?.UpdateReload(webView);
+			platformView.UpdateReload(webView);
 		}
 
 		public static void MapEval(IWebViewHandler handler, IWebView webView, object? arg)
