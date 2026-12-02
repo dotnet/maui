@@ -763,6 +763,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(location, shell.CurrentState.Location.ToString());
 		}
 
+		[Fact]
+		public async Task OrdinaryPlatformDismissalRaisesNavigatingBeforeModalPopping()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/ModalTestPage");
+			var modal = Assert.Single(window.Navigation.ModalStack);
+			var events = new List<string>();
+			shell.Navigating += (_, _) => events.Add("Navigating");
+			window.ModalPopping += (_, _) => events.Add("ModalPopping");
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal, approveBeforeNavigation: false);
+
+			Assert.Equal(new[] { "Navigating", "ModalPopping" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+		}
+
 		public ShellModalTests()
 		{
 

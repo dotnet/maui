@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public void DidDismiss(UIPresentationController _)
 		{
 			if (_modal?.VirtualView is Page page && page.Window is Window window)
-				window.ModalNavigationManager.OnPlatformModalDismissedAsync(page).FireAndForget();
+				window.ModalNavigationManager.OnPlatformModalDismissedAsync(page, approveBeforeNavigation: _bottomSheet is not null).FireAndForget();
 		}
 
 		[Export("sheetPresentationControllerDidChangeSelectedDetentIdentifier:")]

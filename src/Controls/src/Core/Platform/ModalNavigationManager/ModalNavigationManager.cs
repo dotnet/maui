@@ -622,7 +622,7 @@ namespace Microsoft.Maui.Controls.Platform
 		/// The modal is popped like any other. If navigation code cancels the pop, the modal is presented again so that what is
 		/// on screen keeps matching the modal stack. A notification for a page that is no longer a modal is ignored.
 		/// </remarks>
-		internal async Task OnPlatformModalDismissedAsync(Page modal)
+		internal async Task OnPlatformModalDismissedAsync(Page modal, bool approveBeforeNavigation = true)
 		{
 			if (!_modalPages.TryGetValue(modal, out var request))
 			{
@@ -666,15 +666,16 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 #endif
 
-			// Asked before anything is popped: Shell would otherwise unwind a NavigationPage inside the modal first.
-			bool canceled = _window.OnModalPopping(modal);
-			if (canceled)
-				_window.OnPopCanceled();
-			else
-				_approvedModalPop = modal;
-
 			try
 			{
+				// For native bottom sheets, ask before Shell unwinds a NavigationPage inside the sheet.
+				// Ordinary iOS modals keep raising Shell.Navigating before Window.ModalPopping.
+				bool canceled = approveBeforeNavigation && _window.OnModalPopping(modal);
+				if (canceled)
+					_window.OnPopCanceled();
+				else if (approveBeforeNavigation)
+					_approvedModalPop = modal;
+
 				if (!canceled && _window.Page is Shell shell && shell.CurrentItem?.CurrentItem is ShellSection section)
 				{
 					// The modal might host a NavigationPage, so popping isn't enough: build the location Shell has once the
