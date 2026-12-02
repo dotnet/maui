@@ -127,12 +127,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			var mainPage = new NavigationPage(new ContentPage());
 
-			await CreateHandlerAndAddToWindow<IWindowHandler>(mainPage, async (handler) =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(mainPage, (handler) =>
 			{
 				var windowRootViewContainer = (WPanel)handler.PlatformView.Content;
-				Assert.Empty(windowRootViewContainer.Children.OfType<W2DGraphicsView>());
-				var diagnostics = mainPage.Window.VisualDiagnosticsOverlay;
-				Assert.True(diagnostics.AddAdorner(mainPage, false));
 				var overlayView =
 					windowRootViewContainer
 						.Children
@@ -141,8 +138,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.NotNull(overlayView);
 				Assert.Equal(overlayView, windowRootViewContainer.Children.Last());
-				await AssertEventually(() => overlayView.Content is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true });
-				diagnostics.RemoveAdorners();
+				return Task.CompletedTask;
 			});
 		}
 

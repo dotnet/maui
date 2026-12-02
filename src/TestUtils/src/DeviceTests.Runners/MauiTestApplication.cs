@@ -164,11 +164,8 @@ class MauiTestApplication : Application
 				{
 					const MiniDumpType flags = MiniDumpType.WithFullMemory | MiniDumpType.WithHandleData |
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
-					// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
-					// exception, user-stream and callback pointers are all null.
-					var written = unsafe (MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
-						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
-					if (!written)
+					if (!MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
 					{
 						var error = Marshal.GetLastPInvokeError();
 						throw new Win32Exception(error, $"MiniDumpWriteDump failed with 0x{error:X8}.");
@@ -197,13 +194,13 @@ class MauiTestApplication : Application
 	[DllImport("dbghelp.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool MiniDumpWriteDump(IntPtr process, int processId,
+	static extern bool MiniDumpWriteDump(IntPtr process, int processId,
 		Microsoft.Win32.SafeHandles.SafeFileHandle file, MiniDumpType dumpType,
 		IntPtr exceptionParameters, IntPtr userStreams, IntPtr callback);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static safe extern uint GetGuiResources(IntPtr process, uint flags);
+	static extern uint GetGuiResources(IntPtr process, uint flags);
 #endif
 
 #if MACCATALYST
@@ -212,21 +209,16 @@ class MauiTestApplication : Application
 	// complete reliably, so activate the app like 'open' (and XHarness) did.
 	static void ActivateCatalystApplication()
 	{
-		// SAFETY: NSApplication is a valid class, sharedApplication returns the process-lifetime singleton (or nil,
-		// which is checked), and both signatures match the selectors' Objective-C types.
-		unsafe
-		{
-			var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
-			if (application != IntPtr.Zero)
-				void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
-		}
+		var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+		if (application != IntPtr.Zero)
+			void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
 	}
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+	static extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
+	static extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
 #endif
 
 #if IOS || MACCATALYST

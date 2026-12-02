@@ -5,39 +5,18 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.View"/> that displays text.</summary>
 	[ContentProperty(nameof(Text))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-#if ANDROID
-	[LabelHandler]
-#else
-	[ElementHandler(typeof(LabelHandler))]
-#endif
 	public partial class Label : View, IFontElement, ITextElement, ITextAlignmentElement, ILineHeightElement, IElementConfiguration<Label>, IDecorableTextElement, IPaddingElement, ILabel
 	{
-#if ANDROID
-		internal sealed class LabelHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType()
-			{
-				if (RuntimeFeature.IsMaterial3Enabled)
-					return typeof(LabelHandler2);
-
-				return typeof(LabelHandler);
-			}
-		}
-#endif
-
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
@@ -124,9 +103,6 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="LineHeight"/>.</summary>
 		public static readonly BindableProperty LineHeightProperty = LineHeightElement.LineHeightProperty;
-
-		/// <summary>Bindable property for <see cref="IsTextSelectable"/>.</summary>
-		public static readonly BindableProperty IsTextSelectableProperty = BindableProperty.Create(nameof(IsTextSelectable), typeof(bool), typeof(Label), false);
 
 		/// <summary>Bindable property for <see cref="MaxLines"/>.</summary>
 		public static readonly BindableProperty MaxLinesProperty = BindableProperty.Create(nameof(MaxLines), typeof(int), typeof(Label), -1,
@@ -283,16 +259,6 @@ namespace Microsoft.Maui.Controls
 		{
 			get { return (double)GetValue(LineHeightProperty); }
 			set { SetValue(LineHeightProperty, value); }
-		}
-
-		/// <summary>Gets or sets a value that indicates whether the user can select the text of the <see cref="Microsoft.Maui.Controls.Label"/>, for example to copy it. The default value is <see langword="false"/>. This is a bindable property.</summary>
-		/// <remarks>
-		/// On Android, the native text view does not apply <see cref="Microsoft.Maui.LineBreakMode"/> truncation (an ellipsis) to selectable text.
-		/// </remarks>
-		public bool IsTextSelectable
-		{
-			get => (bool)GetValue(IsTextSelectableProperty);
-			set => SetValue(IsTextSelectableProperty, value);
 		}
 
 		/// <summary>Gets or sets the maximum number of lines allowed in the <see cref="Microsoft.Maui.Controls.Label"/>.</summary>
@@ -573,12 +539,6 @@ namespace Microsoft.Maui.Controls
 		{
 			var debugText = DebuggerDisplayHelpers.GetDebugText(nameof(Text), Text);
 			return $"{base.GetDebuggerDisplay()}, {debugText}";
-		}
-
-		internal override bool TrySetValue(string text)
-		{
-			Text = text;
-			return true;
 		}
 	}
 }

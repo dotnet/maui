@@ -6,9 +6,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -25,27 +23,8 @@ namespace Microsoft.Maui.Controls
 	/// The visual representation is similar to an <see cref="Entry"/>, but displays a picker interface instead of a keyboard.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-#if ANDROID
-	[PickerHandler]
-#else
-	[ElementHandler(typeof(PickerHandler))]
-#endif
 	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker
 	{
-#if ANDROID
-		internal sealed class PickerHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType()
-			{
-				if (RuntimeFeature.IsMaterial3Enabled)
-					return typeof(PickerHandler2);
-
-				return typeof(PickerHandler);
-			}
-		}
-#endif
-
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
@@ -59,25 +38,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="TitleColor"/>.</summary>
 		public static readonly BindableProperty TitleColorProperty =
 			BindableProperty.Create(nameof(TitleColor), typeof(Color), typeof(Picker), default(Color));
-
-		/// <summary>Bindable property for <see cref="PresentationMode"/>.</summary>
-		public static readonly BindableProperty PresentationModeProperty =
-			BindableProperty.Create(nameof(PresentationMode), typeof(PickerPresentationMode), typeof(Picker), PickerPresentationMode.Default,
-				validateValue: (bindable, value) => value is PickerPresentationMode.Default or PickerPresentationMode.Menu);
-
-		/// <summary>Gets or sets how choices are presented. This is a bindable property.</summary>
-		/// <remarks>
-		/// The default preserves the platform's existing presentation. Menu uses a native anchored
-		/// menu on iOS and Mac Catalyst, an anchored list on Android, and the existing dropdown on Windows.
-		/// Menu contents use native system styling.
-		/// On iOS and Mac Catalyst before 17.4, menus can only be opened through user interaction;
-		/// programmatic opening with IsOpen or Focus requires 17.4 or later.
-		/// </remarks>
-		public PickerPresentationMode PresentationMode
-		{
-			get => (PickerPresentationMode)GetValue(PresentationModeProperty);
-			set => SetValue(PresentationModeProperty, value);
-		}
 
 		/// <summary>Bindable property for <see cref="SelectedIndex"/>.</summary>
 		public static readonly BindableProperty SelectedIndexProperty =

@@ -1,13 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
     <AssemblyName>Microsoft.Maui.UnitTests</AssemblyName>
     <IsPackable>false</IsPackable>
     <MauiTestProject>true</MauiTestProject>
+    <!--
+      NOTE: Keep this project on C# 9 to avoid changes in overload resolution, test failures:
+      CanAddMultipleEventsViaMultipleConfigureLifecycleEvents, CanAddMultipleEventsViaBuilder, EventsFireExactlyOnce
+    -->
+    <LangVersion>9.0</LangVersion>
     <!-- Mirrors Core.csproj: lets HandlerInstrumentationTests compile/run when the instrumented Core is built. -->
     <DefineConstants Condition="'$(MauiEnableHandlerInstrumentation)' == 'true'">$(DefineConstants);HANDLER_INSTRUMENTATION</DefineConstants>
   </PropertyGroup>
@@ -75,6 +79,21 @@
     <EmbeddedResource Include="..\..\..\Controls\src\Core\Compatibility\iOS\Resources\StringResources.tr.resx" Link="Resources\StringResources.tr.resx" />
     <EmbeddedResource Include="..\..\..\Controls\src\Core\Compatibility\iOS\Resources\StringResources.zh-Hans.resx" Link="Resources\StringResources.zh-Hans.resx" />
     <EmbeddedResource Include="..\..\..\Controls\src\Core\Compatibility\iOS\Resources\StringResources.zh-Hant.resx" Link="Resources\StringResources.zh-Hant.resx" />
+
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\ErrorMessages.resx" Link="Resources\ErrorMessages.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.cs.resx" Link="Resources\ErrorMessages.cs.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.de.resx" Link="Resources\ErrorMessages.de.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.es.resx" Link="Resources\ErrorMessages.es.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.fr.resx" Link="Resources\ErrorMessages.fr.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.it.resx" Link="Resources\ErrorMessages.it.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.ja.resx" Link="Resources\ErrorMessages.ja.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.ko.resx" Link="Resources\ErrorMessages.ko.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.pl.resx" Link="Resources\ErrorMessages.pl.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.pt-BR.resx" Link="Resources\ErrorMessages.pt-BR.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.ru.resx" Link="Resources\ErrorMessages.ru.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.tr.resx" Link="Resources\ErrorMessages.tr.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.zh-Hans.resx" Link="Resources\ErrorMessages.zh-Hans.resx" />
+    <EmbeddedResource Include="..\..\..\Controls\src\Build.Tasks\xlf\ErrorMessages.zh-Hant.resx" Link="Resources\ErrorMessages.zh-Hant.resx" />
 
     <EmbeddedResource Include="..\..\..\Controls\src\SourceGen\MauiGResources.resx" Link="Resources\MauiGResources.resx" />
     <EmbeddedResource Include="..\..\..\Controls\src\SourceGen\xlf\MauiGResources.cs.resx" Link="Resources\MauiGResources.cs.resx" />

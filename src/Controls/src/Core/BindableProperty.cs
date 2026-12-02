@@ -151,8 +151,10 @@ namespace Microsoft.Maui.Controls
 			{ typeof(Easing), new Maui.Converters.EasingTypeConverter() },
 			{ typeof(Maui.Graphics.Color), new ColorTypeConverter() },
 			{ typeof(ImageSource), new ImageSourceConverter() },
+#if NET6_0_OR_GREATER
 			{ typeof(DateTime), new DateTimeTypeConverter() },
 			{ typeof(TimeSpan), new TimeSpanTypeConverter() }
+#endif
 		};
 
 		internal static readonly Dictionary<Type, IValueConverter> KnownIValueConverters = new Dictionary<Type, IValueConverter>
@@ -246,8 +248,6 @@ namespace Microsoft.Maui.Controls
 		public Type ReturnType { get; }
 
 		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
-
-		internal int ImplicitStyleRemovalOrder { get; set; }
 
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 

@@ -18,7 +18,6 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -27,31 +26,8 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Items))]
 	[DebuggerTypeProxy(typeof(ShellDebugView))]
-#if IOS || MACCATALYST
-	[ShellHandler]
-#elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellHandler))]
-#endif
 	public partial class Shell : Page, IShellController, IPropertyPropagationController, IPageContainer<Page>, IFlyoutView
 	{
-#if IOS || MACCATALYST
-		/// <summary>
-		/// Selects the Shell handler on Apple platforms. Only the handler selected by the
-		/// <c>UseiOSShellHandler</c> feature switch is preserved by the trimmer.
-		/// </summary>
-		internal sealed class ShellHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType()
-			{
-				if (RuntimeFeature.IsiOSShellHandlerEnabled)
-					return typeof(Handlers.ShellHandler);
-
-				return typeof(Handlers.Compatibility.ShellRenderer);
-			}
-		}
-#endif
-
 		/// <summary>
 		/// The currently presented page.
 		/// </summary>
@@ -121,14 +97,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Controls the <see cref = "Shell" /> search functionality.
 		/// </summary>
-		/// <remarks>
-		/// The property's <see cref="BindableProperty.ReturnType"/> is <see cref="ISearchHandlerController"/> so that
-		/// platform search views can be trimmed from apps that never create a <see cref="SearchHandler"/>.
-		/// Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
-		/// </remarks>
 		public static readonly BindableProperty SearchHandlerProperty =
-			BindableProperty.CreateAttached("SearchHandler", typeof(ISearchHandlerController), typeof(Shell), null, BindingMode.OneTime,
-				validateValue: static (bindable, value) => value is null or SearchHandler,
+			BindableProperty.CreateAttached("SearchHandler", typeof(SearchHandler), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanged: OnSearchHandlerPropertyChanged);
 
 		static void OnSearchHandlerPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -1465,8 +1435,15 @@ namespace Microsoft.Maui.Controls
 		NavigationType _pendingNavigationType;
 
 		/// <summary>Initializes a new instance of the <see cref="Shell"/> class.</summary>
-		// Preserve MenuShellItem's public properties for string-based bindings in flyout item templates.
-		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MenuShellItem))]
+		// Preserve MenuShellItem which is reached through event-driven and interface-dispatch
+		// code paths that the trimmer cannot statically trace.
+		// The IL2026/IL2111/IL3050 diagnostics originate from the TypeConverter base class hierarchy
+		// (ShellItemConverter : TypeConverter) whose inherited members like GetProperties/GetEditor
+		// carry RequiresUnreferencedCode. These base methods are never called by MAUI.
+		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MenuShellItem))]
+		[UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
+		[UnconditionalSuppressMessage("Trimming", "IL2111:ReflectionToDynamicallyAccessedMembers", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
+		[UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
 		public Shell()
 		{
 			Toolbar = new ShellToolbar(this);
