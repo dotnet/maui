@@ -69,7 +69,9 @@ The loop stops when:
 Whenever a step fails, the loop posts a status comment that pings the maintainer who commented `/review autopilot`,
 links the run, and shows the error lines from the failed jobs in a collapsed **Error** section:
 
-- **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable, or that stops at a checkpoint before both candidates finish, counts as failed.
+- **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
+  a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
+  The agent reports these blockers with `MAUI_AUTOPILOT_INCOMPLETE` and the existing one-retry limit still applies.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 
@@ -96,7 +98,8 @@ Stopping the loop, for any reason, removes all `s/autopilot-*` labels, and a new
 The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 
 1. **Propose.** GPT-6.2 Sol, in the main agent, and MAI Code 2, through the in-workflow `autopilot-mai-fixer`
-   agent, each fix the items independently in their own worktree.
+   agent, each fix the items independently in their own worktree. The main agent waits for the helper's completed
+   result; a timed-out wait reporting `Running` is not a finished candidate or a reason to abandon the round.
 2. **Cross-examine.** Each model reviews the other candidate as an adversary (bugs, missed cases, weak tests,
    changes beyond the item), then revises its own candidate. It fixes what the other found and adopts a better idea
    from the other candidate when there is one. There is one critique round.
@@ -105,6 +108,9 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
    the unit tests it can and commits one commit per item.
 
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
+Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
+initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
+An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
 
