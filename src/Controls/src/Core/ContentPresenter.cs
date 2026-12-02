@@ -53,8 +53,20 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public View Content
 		{
-			get { return GetValue((BindableProperty<View>)ContentProperty); }
-			set { SetValue((BindableProperty<View>)ContentProperty, value); }
+			get
+			{
+				// The shipped field is writable and may contain a legacy BindableProperty.
+				var property = ContentProperty;
+				return property is BindableProperty<View> typedProperty ? GetValue(typedProperty) : (View)GetValue(property);
+			}
+			set
+			{
+				var property = ContentProperty;
+				if (property is BindableProperty<View> typedProperty)
+					SetValue(typedProperty, value);
+				else
+					SetValue(property, value);
+			}
 		}
 
 		object IContentView.Content => Content;
