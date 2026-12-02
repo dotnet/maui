@@ -189,6 +189,7 @@ public class MethodCallTests
 	[InlineData("vm.Pick(vm.Number).Text")]
 	[InlineData("vm.Pick(vm.Child?.Number).Text")]
 	[InlineData("vm.Pick(vm.Pick(vm.Number).Number).Text")]
+	[InlineData("vm.Pick(vm.Read(System.DayOfWeek.Monday).Number).Text")]
 	[InlineData("vm.Read<int?>(vm.Child?.Number).Text")]
 	[InlineData("vm.Read<double>(double.NaN).Text")]
 	[InlineData("vm.Read<double>(double.PositiveInfinity).Text")]

@@ -324,7 +324,9 @@ public class PathParser
 	{
 		// Argument reads are emitted outside the caller's type. Do not silently use a captured
 		// value, a static member, or an inaccessible accessor instead of a source dependency.
-		foreach (var node in expression.DescendantNodesAndSelf())
+		// Nested method arguments are checked by HandleInvocationExpression, which also
+		// recognizes constants there. Indexer arguments still need the path checks here.
+		foreach (var node in expression.DescendantNodesAndSelf(static node => node is not ArgumentListSyntax))
 		{
 			if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
 			{
