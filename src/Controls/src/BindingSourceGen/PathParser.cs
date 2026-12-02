@@ -6,6 +6,8 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 internal class PathParser
 {
+	private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
+		.WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 	private readonly GeneratorSyntaxContext _context;
 	private readonly bool _enabledNullable;
 	private readonly bool _updatedMemorySafetyRules;
@@ -176,18 +178,60 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleInvocationExpression(InvocationExpressionSyntax invocation)
 	{
-		if (invocation.ArgumentList.Arguments.Count != 0
-			|| _context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol
+		if (_context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol
 			{
 				MethodKind: MethodKind.Ordinary,
 				IsStatic: false,
-				Parameters.Length: 0,
 				ReturnsVoid: false,
 				ReturnsByRef: false,
 				ReturnsByRefReadonly: false,
 			} method)
 		{
 			return HandleDefaultCase();
+		}
+
+		if (method.Parameters.Length != invocation.ArgumentList.Arguments.Count
+			|| method.Parameters.Any(static p => p.RefKind != RefKind.None || p.IsParams || !IsClosedAndNameable(p.Type)))
+		{
+			return HandleDefaultCase();
+		}
+
+		var arguments = new List<MethodArgument>();
+		for (int i = 0; i < method.Parameters.Length; i++)
+		{
+			var argument = invocation.ArgumentList.Arguments[i];
+			if (argument.NameColon is not null || argument.RefKindKeyword != default
+				|| _context.SemanticModel.GetConversion(argument.Expression).IsUserDefined)
+			{
+				return HandleDefaultCase();
+			}
+
+			var parameterType = method.Parameters[i].Type.ToDisplayString(TypeFormat);
+			var constant = _context.SemanticModel.GetConstantValue(argument.Expression);
+			if (constant.HasValue)
+			{
+				var constantType = _context.SemanticModel.GetTypeInfo(argument.Expression).Type;
+				if (constantType is not null && !IsClosedAndNameable(constantType))
+				{
+					return HandleDefaultCase();
+				}
+				arguments.Add(new MethodArgument(parameterType, default,
+					FormatConstant(constant.Value, constantType)));
+				continue;
+			}
+
+			if (!IsRootedArgumentPath(argument.Expression))
+			{
+				return HandleDefaultCase();
+			}
+
+			var argumentPath = ParsePath(argument.Expression);
+			if (argumentPath.HasDiagnostics)
+			{
+				return argumentPath;
+			}
+
+			arguments.Add(new MethodArgument(parameterType, new EquatableArray<IPathPart>(argumentPath.Value.ToArray())));
 		}
 
 		var result = invocation.Expression switch
@@ -213,15 +257,82 @@ internal class PathParser
 			_ => throw new InvalidOperationException(),
 		};
 		var typeArguments = method.IsGenericMethod
-			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>"
+			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(TypeFormat)))}>"
 			: string.Empty;
 		var part = new MethodCall(
 			name,
 			method.ReturnType.CreateTypeDescription(_enabledNullable),
-			typeArguments);
+			typeArguments,
+			new EquatableArray<MethodArgument>(arguments.ToArray()));
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	private static string FormatConstant(object? value, ITypeSymbol? type)
+	{
+		if (value is null)
+		{
+			return "null";
+		}
+
+		var literal = value switch
+		{
+			float number when float.IsNaN(number) => "float.NaN",
+			float number when float.IsPositiveInfinity(number) => "float.PositiveInfinity",
+			float number when float.IsNegativeInfinity(number) => "float.NegativeInfinity",
+			double number when double.IsNaN(number) => "double.NaN",
+			double number when double.IsPositiveInfinity(number) => "double.PositiveInfinity",
+			double number when double.IsNegativeInfinity(number) => "double.NegativeInfinity",
+			float number => SyntaxFactory.Literal(number).Text,
+			double number => SyntaxFactory.Literal(number).Text,
+			decimal number => SyntaxFactory.Literal(number).Text,
+			long number => SyntaxFactory.Literal(number).Text,
+			ulong number => SyntaxFactory.Literal(number).Text,
+			uint number => SyntaxFactory.Literal(number).Text,
+			_ => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)
+				?? throw new NotSupportedException($"Unsupported constant type: {value.GetType()}"),
+		};
+		// Preserve boxing and overload semantics, including enum and small integral constants.
+		return type is null ? literal : $"({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})";
+	}
+
+	private bool IsRootedArgumentPath(ExpressionSyntax expression)
+	{
+		// Argument reads are emitted outside the caller's type. Do not silently use a captured
+		// value, a static member, or an inaccessible accessor instead of a source dependency.
+		foreach (var node in expression.DescendantNodesAndSelf())
+		{
+			if (node is CastExpressionSyntax or BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression }
+				&& _context.SemanticModel.GetTypeInfo(node).Type is { } castType && !IsClosedAndNameable(castType))
+			{
+				return false;
+			}
+
+			if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+			{
+				var symbol = _context.SemanticModel.GetSymbolInfo(node).Symbol;
+				if (symbol is not null && (symbol.IsStatic || !symbol.IsGetterAccessible()))
+				{
+					return false;
+				}
+			}
+		}
+
+		return expression switch
+		{
+			IdentifierNameSyntax identifier => _context.SemanticModel.GetSymbolInfo(identifier).Symbol is IParameterSymbol parameter
+				&& parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction },
+			MemberAccessExpressionSyntax member => IsRootedArgumentPath(member.Expression),
+			ElementAccessExpressionSyntax element => IsRootedArgumentPath(element.Expression),
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member } => IsRootedArgumentPath(member.Expression),
+			ConditionalAccessExpressionSyntax conditional => IsRootedArgumentPath(conditional.Expression),
+			ParenthesizedExpressionSyntax parenthesized => IsRootedArgumentPath(parenthesized.Expression),
+			CastExpressionSyntax cast => IsRootedArgumentPath(cast.Expression),
+			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => IsRootedArgumentPath(binary.Left),
+			UnsafeExpressionSyntax unsafeExpression => IsRootedArgumentPath(unsafeExpression.Expression),
+			_ => false,
+		};
 	}
 
 	// Generated code lives outside the user's type, so type arguments must not reference

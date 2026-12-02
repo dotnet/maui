@@ -303,6 +303,26 @@ When `{Foo}` matches both a markup extension (`FooExtension`) and a property (`F
 
 This is extremely unlikely in practice—it requires a property name that exactly matches a markup extension name without its `Extension` suffix.
 
+## Method Argument Dependencies
+
+Arguments that read the binding source are observed independently. For example:
+
+```xml
+<Label Text="{= Format(Person.Name, Settings.Culture)}" />
+<Label Text="{= Format(Person?.Name, Settings?.Culture)}" />
+```
+
+Changing either leaf property or replacing `Person` or `Settings` re-evaluates
+`Format`. A null argument path does not prevent the other argument paths from
+being observed. Replaced objects are unsubscribed; constants do not add
+subscriptions. Methods should be side-effect-free because bindings can evaluate
+them more than once.
+
+The same argument dependencies are supported by compiled
+`SetBinding`/`Binding.Create` lambdas, for example
+`static (ViewModel vm) => vm.Format(vm.Person?.Name, vm.Settings?.Culture)`.
+Method-internal dependencies are not inferred.
+
 ## Two-Way Binding
 
 Simple property paths support two-way binding automatically:

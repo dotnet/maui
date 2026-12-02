@@ -120,62 +120,117 @@ public static class BindingCodeWriter
 	/// <returns>The number of parts at the start of the path whose values the subscriber reads.</returns>
 	public static int AppendSubscriber(IndentedTextWriter writer, BindingInvocationDescription binding)
 	{
-		var positions = GetListenerPositions(binding);
+		var paths = new List<EquatableArray<IPathPart>> { binding.Path };
+		AddArgumentPaths(binding.Path, paths);
+		var groups = paths.Select(path => GetListenerPositions(binding with { Path = path })).ToArray();
 		var statements = new List<string>();
 		var prefixLength = 0;
 		var locals = 0;
-		foreach (var position in positions)
+		var exit = groups.Length > 1 ? "break;" : "return;";
+		for (int group = 0; group < groups.Length; group++)
 		{
-			if (position.PrefixLength == 0)
+			if (groups.Length > 1)
 			{
-				if (position.Listen)
+				statements.Add("do {");
+				if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
 				{
-					statements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+					statements.Add("if (source is null) break;");
+				}
+			}
+
+			foreach (var position in groups[group])
+			{
+				if (position.PrefixLength == 0)
+				{
+					if (position.Listen)
+					{
+						statements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+					}
+
+					continue;
 				}
 
-				continue;
+				if (group == 0)
+				{
+					prefixLength = Math.Max(prefixLength, position.PrefixLength);
+				}
+				if (position.Listen && position.Kind == ValueKind.Value)
+				{
+					statements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
+				}
+				else if (position.Listen)
+				{
+					var local = $"part{++locals}";
+					statements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) {exit}");
+					statements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
+				}
+				else if (position.Kind == ValueKind.Value)
+				{
+					statements.Add($"_ = {position.Expression};");
+				}
+				else
+				{
+					statements.Add($"if ({NullableExpression(position)} is null) {exit}");
+				}
 			}
 
-			prefixLength = Math.Max(prefixLength, position.PrefixLength);
-			if (position.Listen && position.Kind == ValueKind.Value)
+			if (groups.Length > 1)
 			{
-				statements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
-			}
-			else if (position.Listen)
-			{
-				var local = $"part{++locals}";
-				statements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
-				statements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
-			}
-			else if (position.Kind == ValueKind.Value)
-			{
-				statements.Add($"_ = {position.Expression};");
-			}
-			else
-			{
-				statements.Add($"if ({NullableExpression(position)} is null) return;");
+				statements.Add("} while (false);");
 			}
 		}
 
-		writer.WriteLine($"listenerCount: {positions.Count},");
+		writer.WriteLine($"listenerCount: {groups.Sum(static positions => positions.Count)},");
 		if (statements.Count == 0)
 		{
 			writer.Write("subscriber: null");
 			return 0;
 		}
 
+		static void AddArgumentPaths(EquatableArray<IPathPart> path, List<EquatableArray<IPathPart>> paths)
+		{
+			foreach (var part in path)
+			{
+				if ((part is ConditionalAccess conditional ? conditional.Part : part) is not MethodCall method
+					|| method.Arguments.Length == 0)
+				{
+					continue;
+				}
+
+				foreach (var argument in method.Arguments)
+				{
+					if (argument.Constant is null)
+					{
+						if (!paths.Contains(argument.Path))
+						{
+							paths.Add(argument.Path);
+						}
+						AddArgumentPaths(argument.Path, paths);
+					}
+				}
+			}
+		}
+
 		writer.WriteLine($"subscriber: static ({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>");
 		writer.WriteLine("{");
 		writer.Indent++;
 
-		if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
+		if (groups.Length == 1 && GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
 		{
 			writer.WriteLine("if (source is null) return;");
 		}
 
 		foreach (var statement in statements)
 		{
+			if (statement == "} while (false);")
+			{
+				writer.Indent--;
+			}
 			writer.WriteLine(statement);
+			if (statement == "do {")
+			{
+				writer.Indent++;
+			}
 		}
 
 		writer.Indent--;

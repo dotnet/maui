@@ -523,6 +523,9 @@ internal static class ExpressionAnalyzer
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
 
+				if (identifier.Parent is MemberBindingExpressionSyntax)
+					continue;
+
 				// Skip if it's part of a global:: alias-qualified name
 				if (identifier.Parent is AliasQualifiedNameSyntax)
 					continue;
@@ -598,11 +601,22 @@ internal static class ExpressionAnalyzer
 			}
 		}
 
+		// Conditional argument paths are not MemberAccessExpressionSyntax chains. Observe their
+		// receivers and leaves independently, just as for non-conditional argument paths.
+		foreach (var conditional in root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>())
+		{
+			if (conditional.Ancestors().Any(static node => node is ArgumentSyntax)
+				&& TryBuildArgumentChain(conditional, out var chain))
+			{
+				AddHandlersForChain(handlers, chain, sourceParameterName);
+			}
+		}
+
 		// Handle bare identifiers (e.g., just "Name") that are not part of a member access or alias qualifier
 		foreach (var identifier in identifiers)
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+			if (identifier.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or AliasQualifiedNameSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation
@@ -623,6 +637,31 @@ internal static class ExpressionAnalyzer
 
 		// Deduplicate handlers (same parent + property)
 		return DeduplicateHandlers(handlers);
+	}
+
+	private static bool TryBuildArgumentChain(ExpressionSyntax expression, out List<string> chain)
+	{
+		chain = new List<string>();
+		switch (expression)
+		{
+			case IdentifierNameSyntax identifier:
+				chain.Add(identifier.Identifier.Text);
+				return true;
+			case MemberBindingExpressionSyntax member:
+				chain.Add(member.Name.Identifier.Text);
+				return true;
+			case MemberAccessExpressionSyntax member when TryBuildArgumentChain(member.Expression, out chain):
+				chain.Add(member.Name.Identifier.Text);
+				return true;
+			case ConditionalAccessExpressionSyntax conditional when TryBuildArgumentChain(conditional.Expression, out chain)
+				&& TryBuildArgumentChain(conditional.WhenNotNull, out var suffix):
+				chain.AddRange(suffix);
+				return true;
+			case ParenthesizedExpressionSyntax parenthesized:
+				return TryBuildArgumentChain(parenthesized.Expression, out chain);
+			default:
+				return false;
+		}
 	}
 
 	/// <summary>

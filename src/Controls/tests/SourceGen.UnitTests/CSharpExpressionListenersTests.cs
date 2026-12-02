@@ -1,5 +1,10 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
+using Microsoft.Maui.Dispatching;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -31,6 +36,7 @@ namespace Test
 		public int Count { get; set; }
 		public string Name { get; set; } = "";
 		public dynamic? Dynamic { get; set; }
+		public string Format(string? first, string? second) => first + second;
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
 
@@ -107,6 +113,118 @@ namespace Test
 		AssertSubscriber("{= Name.Length}", 2,
 			"__listeners.Listen(__source, \"Name\");",
 			"try { _ = __source.Name; } catch (global::System.Exception) { }");
+	}
+
+	[Fact]
+	public void MethodArgumentsObserveIndependentPaths()
+	{
+		AssertSubscriber("{= Format(First.Name, Second.Name)}", 4,
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part1;",
+			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Name\");",
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part2;",
+			"try { __part2 = __source.Second; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");");
+	}
+
+	[Theory]
+	[InlineData("{= Format(First?.Name, Second?.Name)}")]
+	[InlineData("{= Format(First?.Name, First?.Name) + Format(Second?.Name, '')}")]
+	public void ConditionalMethodArgumentsObserveReceiversAndLeaves(string expression)
+	{
+		// Name also exists on ViewModel, but the leaves belong to the arguments, not to the root.
+		AssertSubscriber(expression, 4,
+			"__listeners.Listen(__source, \"First\");",
+			"object? __part1;",
+			"try { __part1 = __source.First; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Name\");",
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part2;",
+			"try { __part2 = __source.Second; } catch (global::System.Exception) { __part2 = null; }",
+			"__listeners.Listen(__part2, \"Name\");");
+	}
+
+	[Theory]
+	[InlineData("{= Format(First?.Name, Second?.Name)}")]
+	public void ArgumentChangesRefreshAndRewireGeneratedBinding(string expression)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:test="clr-namespace:Test"
+			             x:Class="Test.TestPage" x:DataType="test:Model">
+			    <Label Text="{{expression}}" />
+			</ContentPage>
+			""";
+		const string code = """
+			#nullable enable
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model : INotifyPropertyChanged
+			{
+				public Model? First { get; set; }
+				public Model? Second { get; set; }
+				public string Name { get; set; } = "";
+				public string Format(string? first, string? second) => first + ":" + second;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var first = new Model { Name = "A" };
+					var second = new Model { Name = "en" };
+					var source = new Model { First = first, Second = second };
+					var page = new TestPage { BindingContext = source };
+					var label = (Label)page.Content;
+					var values = new string?[8];
+					values[0] = label.Text;
+					first.Name = "B"; first.Raise("Name"); values[1] = label.Text;
+					second.Name = "fr"; second.Raise("Name"); values[2] = label.Text;
+					source.First = null; source.Raise("First"); values[3] = label.Text;
+					second.Name = "de"; second.Raise("Name"); values[4] = label.Text;
+					source.First = new Model { Name = "C" }; source.Raise("First"); values[5] = label.Text;
+					first.Name = "Detached"; first.Raise("Name"); values[6] = label.Text;
+					label.RemoveBinding(Label.TextProperty);
+					second.Name = "Removed"; second.Raise("Name"); values[7] = label.Text;
+					return values;
+				}
+			}
+			""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ArgumentDependencies_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
+		Assert.Empty(result.Diagnostics);
+		using var stream = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		var assembly = Assembly.Load(stream.ToArray());
+		var previous = DispatcherProvider.Current;
+		DispatcherProvider.SetCurrent(new ImmediateDispatcher());
+		try
+		{
+			var values = Assert.IsType<string?[]>(assembly.GetType("Test.TestPage")!.GetMethod("Run")!.Invoke(null, null));
+			Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de"], values);
+		}
+		finally
+		{
+			DispatcherProvider.SetCurrent(previous);
+		}
+	}
+
+	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
+	{
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => false;
+		public bool Dispatch(Action action) { action(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
 	}
 
 	void AssertSubscriber(string expression, int listenerCount, params string[] statements)
