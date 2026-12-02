@@ -183,14 +183,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public void StackReportsStandardOrientationOnlyIfManagerOwnsIt(bool managerOwnsStack)
+		[InlineData(true, false, false)]
+		[InlineData(false, false, null)]
+		[InlineData(true, true, null)]
+		public void StackReportsStandardOrientationOnlyForItsExactManagerType(
+			bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
 		{
 			var stack = new VerticalStackLayout();
 			var managerStack = managerOwnsStack ? stack : new VerticalStackLayout();
+			VerticalStackLayoutManager manager = useDerivedManager
+				? new DerivedVerticalStackLayoutManager(managerStack)
+				: new VerticalStackLayoutManager(managerStack);
 			var factory = Substitute.For<ILayoutManagerFactory>();
-			factory.CreateLayoutManager(stack).Returns(new VerticalStackLayoutManager(managerStack));
+			factory.CreateLayoutManager(stack).Returns(manager);
 			var context = SetupContext(factory);
 
 			var handler = Substitute.For<IViewHandler>();
@@ -198,7 +203,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			stack.Handler = handler;
 			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
 
-			Assert.Equal<bool?>(managerOwnsStack ? false : null, ((IStackLayoutOrientation)stack).IsHorizontal);
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		sealed class DerivedVerticalStackLayoutManager(VerticalStackLayout stack) : VerticalStackLayoutManager(stack)
+		{
 		}
 
 		class NullLayoutManagerFactory : Controls.ILayoutManagerFactory
