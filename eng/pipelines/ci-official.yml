@@ -61,6 +61,13 @@ parameters:
     demands:
       - ImageOverride -equals $(AcesMacImageOverride)
     os: macOS
+- name: LinuxPool
+  type: object
+  default:
+    name: NetCore1ESPool-Internal
+    demands:
+      - ImageOverride -equals 1es-ubuntu-2204
+    os: linux
 
 resources:
   repositories:
@@ -239,6 +246,38 @@ extends:
               - task: CodeQL3000Finalize@0
                 displayName: CodeQL Finalize
                 condition: always()
+
+    # CodeQL for the compiled languages (C# and Java) without a build, in the same builds as the CodeQL stage above.
+    # In build mode none CodeQL only reads the source files. There is nothing to provision or compile, so this stage
+    # does not depend on any other stage, and a failed Pack stage cannot stop it.
+    # The databases are less complete than the ones from a build: there is no generated code (for example the output
+    # of the XAML source generator), and the types that come from the platform workloads are unresolved.
+    - ${{ if and(in(variables['Build.Reason'], 'Schedule', 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
+      - stage: CodeQLNoBuild
+        displayName: CodeQL (no build)
+        dependsOn: []
+        jobs:
+        - job: nobuild_Linux
+          displayName: CodeQL Linux (no build)
+          pool: ${{ parameters.LinuxPool }}
+          timeoutInMinutes: 120
+          steps:
+          - checkout: self
+            fetchDepth: 1
+            clean: true
+
+          # Enabled is needed because variables.yml sets Codeql.Enabled to false. In build mode none, Initialize creates
+          # the databases and Finalize uploads them, so nothing runs between the two.
+          - task: CodeQL3000Init@0
+            displayName: CodeQL Initialize
+            inputs:
+              Enabled: true
+              BuildIdentifier: CodeQL_nobuild_Linux
+              BuildMode: none
+              Language: csharp,java
+
+          - task: CodeQL3000Finalize@0
+            displayName: CodeQL Finalize
 
     # Localization with OneLocBuild. Only run on official builds for handoff branches.
     - ${{ if ne(variables['Build.Reason'], 'PullRequest') }}:
