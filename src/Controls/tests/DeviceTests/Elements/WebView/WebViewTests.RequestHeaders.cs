@@ -24,6 +24,31 @@ namespace Microsoft.Maui.DeviceTests
 
 #if WINDOWS
 		[Fact]
+		public async Task DirectRequestDelegateSnapshotsHeadersBeforeInitialization()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				Assert.Null(handler.PlatformView.CoreWebView2);
+				var loaded = WaitForNavigatedAsync(webView, url);
+				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
+				headers.Clear();
+				await loaded;
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
+		[Fact]
 		public async Task FirstHeaderBearingRequestAlsoSendsCookies()
 		{
 			SetupBuilder();

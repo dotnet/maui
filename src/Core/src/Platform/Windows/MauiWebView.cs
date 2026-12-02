@@ -97,6 +97,7 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected)
 				return;
 
+			var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 
 			if (IsLocalAppDirUrl(url ?? string.Empty))
@@ -123,7 +124,7 @@ namespace Microsoft.Maui.Platform
 
 			try
 			{
-				if (handler is not null && headers is { Count: > 0 } && !IsUriWithLocalScheme(uri))
+				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
 					await EnsureCoreWebView2Async();
 					if (!IsCurrentLoad(version))
@@ -141,7 +142,7 @@ namespace Microsoft.Maui.Platform
 					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
 					// redirects to any origin, and removing them in NavigationStarting does not stop that.
 					handler.EnsureRequestHeaderEvents(coreWebView);
-					handler.RequestHeaders.BeginRequest(uri.AbsoluteUri, headers);
+					handler.RequestHeaders.BeginRequest(uri.AbsoluteUri, headerSnapshot);
 					coreWebView.Navigate(uri.AbsoluteUri);
 				}
 				else
