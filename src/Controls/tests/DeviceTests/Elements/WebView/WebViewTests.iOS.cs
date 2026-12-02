@@ -38,6 +38,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReloadOfCurrentPageDoesNotDiscardPendingCookieBackedSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await firstLoaded;
+				webView.Cookies = new CookieContainer();
+				webView.Cookies.Add(new Uri(secondUrl), new Cookie("MauiReload", "ready", "/"));
+
+				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Reload();
+
+				await secondLoaded;
+				await AssertPageTextAsync(webView, "/second");
+			});
+		}
+
+		[Fact]
 		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
 		{
 			SetupBuilder();

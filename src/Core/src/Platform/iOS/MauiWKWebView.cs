@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Platform
 
 		string? _pendingUrl;
 		int _loadVersion;
+		int _reloadVersion;
 		int? _pendingUrlLoadVersion;
 		readonly List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)> _headerNavigations = new();
 		readonly WeakReference<WebViewHandler> _handler;
@@ -156,11 +157,19 @@ namespace Microsoft.Maui.Platform
 			_headerNavigations.Clear();
 		}
 
-		internal int BeginLoad() => ++_loadVersion;
+		int BeginLoad()
+		{
+			++_reloadVersion;
+			return ++_loadVersion;
+		}
+
+		internal int BeginReload() => ++_reloadVersion;
+
+		internal bool IsCurrentReload(int version) => _reloadVersion == version;
 
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
 
-		internal bool IsCurrentLoad(WebViewHandler handler, IWebView view, int version) =>
+		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version) =>
 			_loadVersion == version &&
 			ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view);
 
@@ -168,7 +177,8 @@ namespace Microsoft.Maui.Platform
 		{
 			var version = BeginLoad();
 			if (!_handler.TryGetTarget(out var handler) ||
-				!ReferenceEquals(handler.PlatformView, this) || handler.VirtualView is not { } view)
+				((IElementHandler)handler).VirtualView is not IWebView view ||
+				!IsCurrentLoad(handler, view, version))
 				return;
 
 			try
@@ -188,6 +198,8 @@ namespace Microsoft.Maui.Platform
 				if (!IsCurrentLoad(handler, view, version))
 					return;
 
+				// Reloading the previous page may not supersede this Source once it can navigate.
+				++_reloadVersion;
 				if (headerSnapshot is not null)
 					LoadRequestWithHeaders(handler, request, headerSnapshot);
 				else
@@ -201,6 +213,7 @@ namespace Microsoft.Maui.Platform
 				// local file loading here and see if that works:
 				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version))
 				{
+					++_reloadVersion;
 					if (!LoadFile(url))
 					{
 						handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");

@@ -87,10 +87,14 @@ namespace Microsoft.Maui.Handlers
 			scrollView.UpdateFlowDirectionForScrollView(webView);
 		}
 
-		public static async void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
+		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg) =>
+			ReloadAsync(handler, webView).FireAndForget(handler);
+
+		static async Task ReloadAsync(IWebViewHandler handler, IWebView webView)
 		{
 			var platformHandler = handler as WebViewHandler;
-			if (platformHandler == null || handler.PlatformView is not { } platformView)
+			IElementHandler elementHandler = handler;
+			if (platformHandler == null || elementHandler.PlatformView is not WKWebView platformView)
 			{
 				return;
 			}
@@ -101,7 +105,7 @@ namespace Microsoft.Maui.Handlers
 			if (mauiWebView is not null && url is null && mauiWebView.HasPendingUrlLoad)
 				return;
 
-			var version = mauiWebView?.BeginLoad() ?? 0;
+			var version = mauiWebView?.BeginReload() ?? 0;
 			try
 			{
 				if (url != null)
@@ -112,8 +116,8 @@ namespace Microsoft.Maui.Handlers
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Syncing Existing Cookies Failed");
 			}
 
-			if (!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, webView) ||
-				(mauiWebView is not null && !mauiWebView.IsCurrentLoad(platformHandler, webView, version)))
+			if (!ReferenceEquals(elementHandler.PlatformView, platformView) || !ReferenceEquals(elementHandler.VirtualView, webView) ||
+				(mauiWebView is not null && !mauiWebView.IsCurrentReload(version)))
 				return;
 
 			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
