@@ -453,7 +453,35 @@ internal struct CompiledBindingMarkup
 				p = p.Trim();
 			}
 
-			if (p.Length > 0)
+			if (p.EndsWith("()", StringComparison.Ordinal))
+			{
+				var methodName = p.Substring(0, p.Length - 2).Trim();
+				var method = FindBindableMethod(previousPartType, methodName);
+				if (method is null)
+				{
+					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
+					return false;
+				}
+
+				var resultType = method.ReturnType;
+				isNullable |= resultType.IsTypeNullable(enabledNullable: true);
+
+				IPathPart methodCall = new MethodCall(methodName, resultType.CreateTypeDescription(enabledNullable: true));
+				if (previousPartIsNullable)
+				{
+					methodCall = new ConditionalAccess(methodCall);
+					isNullable = true;
+				}
+
+				bindingPathParts.Add(methodCall);
+
+				// A method result cannot be assigned.
+				setterOptions = new SetterOptions(IsWritable: false, AcceptsNullValue: false);
+
+				previousPartType = resultType;
+				previousPartIsNullable = resultType.CanBeNullAtRuntime();
+			}
+			else if (p.Length > 0)
 			{
 				// Try to find property or infer from RelayCommand method or ObservableProperty attribute
 				if (!previousPartType.TryGetProperty(p, _context, out var property, out var currentPropertyType, out var isAssumedWritable)
@@ -696,6 +724,11 @@ internal struct CompiledBindingMarkup
 		// For self-bindings (empty path), propertyType remains as sourceType
 		propertyType = previousPartType;
 
+		if (setterOptions is { IsWritable: true } && WritesIntoValueTypeMethodResult(bindingPathParts))
+		{
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+
 		// Apply nullable annotation if any part of the path introduces nullability
 		// For reference types, mark as nullable so the TypedBinding signature is correct
 		// For value types, we don't mark as nullable here because GenerateGetterExpression
@@ -707,6 +740,41 @@ internal struct CompiledBindingMarkup
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
 		return true;
+	}
+
+	// Same rules as method calls in compiled SetBinding/Binding.Create lambdas: an accessible,
+	// ordinary, non-generic, parameterless instance method returning a value.
+	IMethodSymbol? FindBindableMethod(ITypeSymbol type, string name)
+	{
+		var compilation = _context.Compilation;
+		return type.GetAllMethods(name, _context).FirstOrDefault(m =>
+			m is
+			{
+				MethodKind: MethodKind.Ordinary,
+				IsStatic: false,
+				IsGenericMethod: false,
+				Parameters.Length: 0,
+				ReturnsVoid: false,
+				ReturnsByRef: false,
+				ReturnsByRefReadonly: false,
+			}
+			&& compilation.IsSymbolAccessibleWithin(m, compilation.Assembly));
+	}
+
+	// Assigning through a value-type method result would only mutate a temporary copy.
+	static bool WritesIntoValueTypeMethodResult(List<IPathPart> path)
+	{
+		for (int i = path.Count - 2; i >= 0; i--)
+		{
+			var part = path[i] is ConditionalAccess conditional ? conditional.Part : path[i];
+			if (part is MethodCall { ResultType.IsValueType: true })
+				return true;
+
+			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
+				return false;
+		}
+
+		return false;
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)
@@ -752,6 +820,7 @@ internal struct CompiledBindingMarkup
 			{
 				(true, MemberAccess memberAccess) => new ConditionalAccess(memberAccess),
 				(true, IndexAccess indexAccess) => new ConditionalAccess(indexAccess),
+				(true, MethodCall methodCall) => new ConditionalAccess(methodCall),
 				_ => part,
 			};
 	}

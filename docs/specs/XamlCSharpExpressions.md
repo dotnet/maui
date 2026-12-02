@@ -336,6 +336,18 @@ Simple property paths support two-way binding automatically:
 
 Complex expressions (operators, method calls) cannot generate a setter and are one-way only.
 
+## Method Call Change Notification
+
+Like [WinUI x:Bind function bindings](https://learn.microsoft.com/windows/apps/develop/data-binding/function-bindings), a method call is re-evaluated when its receiver raises `PropertyChanged` with the method's name (or a null/empty name). Members of a parameterless method's result are observed on the result:
+
+| Expression | Listens to |
+|------------|------------|
+| `{= GetDisplayName()}` | `GetDisplayName` on the source |
+| `{= User.GetName()}` | `User` on the source, `GetName` on `User` |
+| `{= ReadUser().Name}` | `ReadUser` on the source, `Name` on the result of `ReadUser()` |
+
+Compiled `{Binding}` paths and compiled `SetBinding`/`Binding.Create` lambdas behave the same way. A `{Binding}` path segment can call an accessible, non-generic, parameterless instance method that returns a value, e.g. `{Binding ReadUser().Name}`. Other calls report MAUIG2045 and fall back to a runtime binding. A method result is not writable, but a writable member of a returned reference type is.
+
 ## Diagnostics
 
 | Code | Severity | Description |

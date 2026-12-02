@@ -1205,4 +1205,88 @@ public class Inner
 		Assert.Contains("if (source.Model is {} p0", generated, StringComparison.Ordinal);
 		Assert.Contains("p1.Name = value!;", generated, StringComparison.Ordinal);
 	}
+
+	const string MethodCallCode =
+"""
+#nullable enable
+using System;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public Item Item { get; set; } = new Item();
+	public Item ReadItem() => Item;
+	public int ReadCount() => 0;
+	public Point ReadPoint() => default;
+	public string Format(string value) => value;
+	public void Reset() { }
+}
+
+public class Item
+{
+	public string Name { get; set; } = "";
+}
+
+public struct Point
+{
+	public int X { get; set; }
+}
+""";
+
+	static string MethodCallXaml(string binding) =>
+$$"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestPage">
+	<Entry Text="{{binding}}"/>
+</ContentPage>
+""";
+
+	[Fact]
+	public void MethodCallInPathIsCompiledAndRefreshedByNotificationNamedAfterTheMethod()
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml("{Binding ReadItem().Name, Mode=TwoWay}"), MethodCallCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("getter: source => (source.ReadItem()?.Name, true),", generated, StringComparison.Ordinal);
+		Assert.Contains("listeners.Listen(source, \"ReadItem\");", generated, StringComparison.Ordinal);
+		Assert.Contains("listeners.Listen(part1, \"Name\");", generated, StringComparison.Ordinal);
+		// A member of a returned reference type is assignable.
+		Assert.Contains("if (source.ReadItem() is {} p0)", generated, StringComparison.Ordinal);
+		Assert.Contains("p0.Name = value!;", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{Binding ReadCount(), Mode=TwoWay}")]
+	[InlineData("{Binding ReadPoint().X, Mode=TwoWay}")]
+	public void MethodResultIsNotWritable(string binding)
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
+
+		Assert.Equal("MAUIG2046", Assert.Single(result.Diagnostics).Id);
+		Assert.NotNull(generated);
+		Assert.Contains("listeners.Listen(source, \"", generated, StringComparison.Ordinal);
+		Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("= value", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{Binding Format()}")]
+	[InlineData("{Binding Reset()}")]
+	[InlineData("{Binding Missing()}")]
+	public void UnsupportedMethodCallInPathIsNotCompiled(string binding)
+	{
+		var (result, _) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
+
+		Assert.Equal("MAUIG2045", Assert.Single(result.Diagnostics).Id);
+	}
 }

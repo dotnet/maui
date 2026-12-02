@@ -25,6 +25,7 @@ namespace Test
 	public class Item : INotifyPropertyChanged
 	{
 		public string Name { get; set; } = "";
+		public string Describe() => Name;
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
 
@@ -37,6 +38,7 @@ namespace Test
 		public string Name { get; set; } = "";
 		public dynamic? Dynamic { get; set; }
 		public string Format(string? first, string? second) => first + second;
+		public Item ReadItem() => Second;
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
 
@@ -225,6 +227,34 @@ namespace Test
 		public bool Dispatch(Action action) { action(); return true; }
 		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+	}
+
+	[Fact]
+	public void MethodCallIsRefreshedByNotificationNamedAfterTheMethod()
+	{
+		// Like WinUI x:Bind function bindings and compiled SetBinding lambdas.
+		AssertSubscriber("{= ReadItem()}", 1,
+			"__listeners.Listen(__source, \"ReadItem\");");
+	}
+
+	[Fact]
+	public void MemberOfMethodResultIsObservedOnTheResult()
+	{
+		AssertSubscriber("{= ReadItem().Name}", 2,
+			"__listeners.Listen(__source, \"ReadItem\");",
+			"object? __part1;",
+			"try { __part1 = __source.ReadItem(); } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Name\");");
+	}
+
+	[Fact]
+	public void MethodCallOnMemberIsObservedOnTheMember()
+	{
+		AssertSubscriber("{= Second.Describe()}", 2,
+			"__listeners.Listen(__source, \"Second\");",
+			"object? __part1;",
+			"try { __part1 = __source.Second; } catch (global::System.Exception) { __part1 = null; }",
+			"__listeners.Listen(__part1, \"Describe\");");
 	}
 
 	void AssertSubscriber(string expression, int listenerCount, params string[] statements)
