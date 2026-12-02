@@ -595,7 +595,8 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 				PersistedPhotoProcessingOptions.Default);
 
 			SimulateProcessRecreation();
-			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(CancellationToken.None);
+			using var cancellationTokenSource = new CancellationTokenSource();
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(cancellationTokenSource.Token);
 			Assert.Equal(1, GetPendingWaiterCount());
 			request.DispatchOrphanedResult(callbackResult);
 
@@ -631,7 +632,8 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 				PersistedPhotoProcessingOptions.Default);
 
 			SimulateProcessRecreation();
-			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(CancellationToken.None);
+			using var cancellationTokenSource = new CancellationTokenSource();
+			var waitTask = MediaPicker.WaitForRecoveredMediaPickerResultsAsync(cancellationTokenSource.Token);
 			Assert.Equal(1, GetPendingWaiterCount());
 			request.DispatchOrphanedResult(callbackResult);
 
