@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	public class StackLayout : StackBase, IStackLayout, IStackLayoutOrientation
 	{
-		bool IStackLayoutOrientation.IsHorizontal => Orientation == StackOrientation.Horizontal;
+		bool? IStackLayoutOrientation.IsHorizontal =>
+			_layoutManager is StackLayoutManager manager &&
+			manager.GetType() == typeof(StackLayoutManager) &&
+			ReferenceEquals(manager.Stack, this) ? Orientation == StackOrientation.Horizontal : null;
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
 		public static readonly BindableProperty OrientationProperty = BindableProperty.Create(nameof(Orientation), typeof(StackOrientation), typeof(StackLayout), StackOrientation.Vertical,

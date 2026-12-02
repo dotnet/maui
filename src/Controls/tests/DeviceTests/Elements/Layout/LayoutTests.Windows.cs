@@ -86,6 +86,46 @@ namespace Microsoft.Maui.DeviceTests
 			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.VerticalStackLayoutManager(this);
 		}
 
+		[Fact]
+		public async Task BuiltInStackSubclassWithCustomManagerRetainsOverlapUnlessClippingIsRequested()
+		{
+			SetupLayoutBuilder();
+
+			var first = new Grid { WidthRequest = 120, HorizontalOptions = LayoutOptions.Start };
+			var second = new Grid { WidthRequest = 20, HorizontalOptions = LayoutOptions.Start };
+			var stack = new VerticalStackWithHorizontalManager
+			{
+				WidthRequest = 80,
+				Spacing = -60,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var size = new global::Windows.Foundation.Size(80, 80);
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(size);
+				panel.Arrange(slot);
+
+				Assert.True(first.Frame.Right > panel.ActualWidth);
+				Assert.Equal(60d, second.Frame.Left);
+				Assert.Equal(80d, second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				panel.Measure(size);
+				panel.Arrange(slot);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		sealed class VerticalStackWithHorizontalManager : VerticalStackLayout
+		{
+			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.HorizontalStackLayoutManager(this);
+		}
+
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]

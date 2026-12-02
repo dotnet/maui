@@ -182,6 +182,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(4321, result.Height);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void StackReportsStandardOrientationOnlyIfManagerOwnsIt(bool managerOwnsStack)
+		{
+			var stack = new VerticalStackLayout();
+			var managerStack = managerOwnsStack ? stack : new VerticalStackLayout();
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(new VerticalStackLayoutManager(managerStack));
+			var context = SetupContext(factory);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal<bool?>(managerOwnsStack ? false : null, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
 		class NullLayoutManagerFactory : Controls.ILayoutManagerFactory
 		{
 			public ILayoutManager? CreateLayoutManager(Layout layout)

@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly StackLayout _stackLayout;
 
+		internal StackLayout Stack => _stackLayout;
+
 		public StackLayoutManager(StackLayout stackLayout)
 		{
 			_stackLayout = stackLayout;
