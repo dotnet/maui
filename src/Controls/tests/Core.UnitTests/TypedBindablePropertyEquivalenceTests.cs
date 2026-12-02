@@ -99,6 +99,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				e.Triggers.Add(new Trigger(typeof(Pair)) { Property = VisualElement.IsEnabledProperty, Value = false, Setters = { Set(p, 0.1) } });
 				e.IsEnabled = false; snap(); set(0.5); snap(); set(0.55); snap(); e.IsEnabled = true; snap(); set(0.6); snap();
 			},
+			// Four specificities at once: values below the two highest are removed and promoted again in every order.
+			["StyleManualTriggerAndHandler"] = (e, p, set, snap) =>
+			{
+				e.Style = new Style(typeof(Pair)) { Setters = { Set(p, 0.3) } };
+				e.Triggers.Add(new Trigger(typeof(Pair)) { Property = VisualElement.IsEnabledProperty, Value = false, Setters = { Set(p, 0.1) } });
+				set(0.5); e.IsEnabled = false; snap();
+				e.ClearValue(p); snap();
+				set(0.55); e.Style = null; snap();
+				e.Style = new Style(typeof(Pair)) { Setters = { Set(p, 0.35) } }; e.IsEnabled = true; snap();
+				((IElementController)e).SetValueFromRenderer(p, 0.4); snap();
+				e.ClearValue(p); snap(); e.Style = null; snap();
+			},
 			["FromHandlerThenManual"] = (e, p, set, snap) =>
 			{
 				((IElementController)e).SetValueFromRenderer(p, 0.4); snap(); set(0.8); snap(); set(0.85); e.ClearValue(p); snap();

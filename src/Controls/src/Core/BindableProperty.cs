@@ -266,7 +266,7 @@ namespace Microsoft.Maui.Controls
 
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 
-		internal CreateDefaultValueDelegate DefaultValueCreator { get; }
+		internal CreateDefaultValueDelegate DefaultValueCreator { get; private set; }
 
 		internal BindingPropertyChangedDelegate PropertyChanged { get; private set; }
 
@@ -461,6 +461,28 @@ namespace Microsoft.Maui.Controls
 
 		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
 		private protected readonly bool IsStrict;
+
+		// BindableProperty<T>: the object pipeline invokes the untyped callbacks, which adapt to the typed ones. The delegates
+		// are created here and bound to the overrides, so no instantiation carries the delegate construction.
+		private protected void UseTypedCallbacks(bool validate, bool propertyChanged, bool propertyChanging, bool coerce, bool defaultValueCreator)
+		{
+			if (validate)
+				ValidateValue = ValidateTypedValue;
+			if (propertyChanged)
+				PropertyChanged = OnTypedPropertyChanged;
+			if (propertyChanging)
+				PropertyChanging = OnTypedPropertyChanging;
+			if (coerce)
+				CoerceValue = CoerceTypedValue;
+			if (defaultValueCreator)
+				DefaultValueCreator = CreateTypedDefaultValue;
+		}
+
+		private protected virtual bool ValidateTypedValue(BindableObject bindable, object value) => true;
+		private protected virtual void OnTypedPropertyChanged(BindableObject bindable, object oldValue, object newValue) { }
+		private protected virtual void OnTypedPropertyChanging(BindableObject bindable, object oldValue, object newValue) { }
+		private protected virtual object CoerceTypedValue(BindableObject bindable, object value) => value;
+		private protected virtual object CreateTypedDefaultValue(BindableObject bindable) => null;
 
 		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
 
