@@ -1118,9 +1118,27 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			// Only now do we look up the value - on demand
-			object value = resolver(key);
+			object value = key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
+				? MergeNotifiedStyleClasses(this.GetMergedStyleClassResource(key), resolver(key))
+				: resolver(key);
 			if (value == null)
 			{
+				// Only style bases opt in: existing dynamic resources continue to keep their
+				// value when a key stops resolving.
+				if ((firstProperty.AcceptsNullResourceUpdates ||
+					otherChangedResources?.Exists(static resource => resource.Item1.AcceptsNullResourceUpdates) == true) &&
+					this.TryGetResource(key, out var resolved) && resolved is null)
+				{
+					if (firstProperty.AcceptsNullResourceUpdates)
+						OnResourceChanged(firstProperty, null, firstSpecificity);
+					if (otherChangedResources is not null)
+					{
+						foreach (var (property, specificity) in otherChangedResources)
+							if (property.AcceptsNullResourceUpdates)
+								OnResourceChanged(property, null, specificity);
+					}
+				}
+
 				if ((firstProperty.ImplicitStyleRemovalOrder > 0 ||
 					otherChangedResources?.Exists(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0) == true) &&
 					OnImplicitStyleResourcesRemoved(new[] { key }))
@@ -1142,6 +1160,27 @@ namespace Microsoft.Maui.Controls
 					_bindableResources.Add(bindableObject);
 				SetInheritedBindingContext(bindableObject, BindingContext);
 			}
+		}
+
+		static object MergeNotifiedStyleClasses(object merged, object notified)
+		{
+			// MainPage can receive application resource notifications before it has an application parent.
+			if (merged is IList<Style> localStyles && notified is IList<Style> notifiedStyles)
+			{
+				List<Style> combined = null;
+				foreach (var style in notifiedStyles)
+				{
+					if (!(combined ?? localStyles).Contains(style))
+					{
+						combined ??= new List<Style>(localStyles);
+						combined.Add(style);
+					}
+				}
+
+				return combined ?? localStyles;
+			}
+
+			return merged ?? notified;
 		}
 
 		void NotifyVisualStateChangedListeners(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
@@ -1216,8 +1255,22 @@ namespace Microsoft.Maui.Controls
 			specificities[specificity] = key;
 			DynamicResources[property] = specificities;
 			_dynamicResourceKeys?.Add(key);
-			if (this.TryGetResource(key, out var value))
-				OnResourceChanged(property, value, specificity);
+
+			object value;
+			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+			{
+				value = this.GetMergedStyleClassResource(key);
+				if (value is null && !this.TryGetResource(key, out value))
+				{
+					return;
+				}
+			}
+			else if (!this.TryGetResource(key, out value))
+			{
+				return;
+			}
+
+			OnResourceChanged(property, value, specificity);
 		}
 
 		internal event EventHandler ParentSet;
