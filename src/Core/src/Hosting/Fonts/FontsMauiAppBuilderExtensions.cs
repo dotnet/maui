@@ -23,6 +23,12 @@ namespace Microsoft.Maui.Hosting
 		/// <summary>
 		/// Configures the <see cref="MauiAppBuilder"/> with a specified delegate <paramref name="configureDelegate"/> to register fonts in the application.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, registered font aliases take precedence over native font names when drawing or measuring text
+		/// with the built-in Graphics canvases. Set the <c>Microsoft.Maui.Graphics.UseNativeWindowsFontNames</c>
+		/// AppContext switch to <see langword="true"/> before building the app to retain native lookup for canvas text.
+		/// This switch does not affect font resolution in MAUI controls.
+		/// </remarks>
 		/// <param name="builder">The <see cref="MauiAppBuilder"/> to configure.</param>
 		/// <param name="configureDelegate">A configuration delegate that can register fonts in the provided <see cref="IFontCollection"/>.</param>
 		/// <returns>The configured <see cref="MauiAppBuilder"/>.</returns>
