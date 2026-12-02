@@ -219,6 +219,54 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public async Task IndependentlyCanceledTaskReportsFailureButRemovingBindingDoesNot()
+	{
+		var source = new TaskCompletionSource<string>();
+		var pending = new TaskCompletionSource<string>();
+		var task = source.Task;
+		CancellationToken bindingToken = default;
+		var binding = new TypedBinding<Model, string>(
+			asyncGetter: (_, token) => { bindingToken = token; return task; }, 0, null)
+		{ FallbackValue = "fallback" };
+		var failures = new List<string>();
+		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) =>
+		{
+			if (ReferenceEquals(args.Binding, binding))
+				failures.Add(args.Message);
+		};
+		var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+		AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+		BindingDiagnostics.BindingFailed += onFailure;
+		try
+		{
+			var target = new MockBindable { BindingContext = new Model() };
+			target.SetBinding(ValueProperty, binding);
+			source.SetCanceled();
+			await _dispatcher.WaitForDelivery();
+			_dispatcher.Drain();
+			Assert.False(bindingToken.IsCancellationRequested);
+			Assert.Equal("fallback", target.GetValue(ValueProperty));
+			Assert.StartsWith("Exception thrown from asynchronous binding:", Assert.Single(failures), StringComparison.Ordinal);
+
+			task = pending.Task;
+			target.BindingContext = new Model();
+			var stoppedToken = bindingToken;
+			Assert.False(stoppedToken.IsCancellationRequested);
+			target.RemoveBinding(ValueProperty);
+			Assert.True(stoppedToken.IsCancellationRequested);
+			Assert.False(pending.Task.IsCompleted);
+			pending.SetCanceled();
+			_dispatcher.Drain();
+			Assert.Single(failures);
+		}
+		finally
+		{
+			BindingDiagnostics.BindingFailed -= onFailure;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+		}
+	}
+
+	[Fact]
 	public void ClonesHaveIndependentSubscriptions()
 	{
 		var first = new Values();
