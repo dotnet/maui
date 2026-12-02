@@ -22,6 +22,26 @@ namespace Microsoft.Maui.DeviceTests
 				.LastOrDefault(dialog => dialog.IsShowing);
 
 		[Fact]
+		public async Task ReplacingWindowPageReleasesSheetHandler()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(sheet.Content);
+				Assert.NotNull(sheet.Handler);
+
+				window.Page = new ContentPage();
+
+				await AssertEventually(() => sheet.Handler is null && !IsBottomSheetOnScreen(window));
+			});
+		}
+
+		[Fact]
 		public async Task DialogBackPopsDetailsBeforeDismissingSheet()
 		{
 			var sheet = new NavigationPage(new ContentPage());

@@ -120,10 +120,9 @@ namespace Microsoft.Maui.Controls.Platform
 					.MakeScoped(layoutInflater: inflater, fragmentManager: ChildFragmentManager, registerNewNavigationRoot: true);
 
 				_navigationRootManager = modalContext.GetNavigationRootManager();
+				_navigationRootManager.RootViewChanged += OnRootViewChanged;
 				if (!_navigationRootManager.Connect(_modal, modalContext))
 					throw new InvalidOperationException("A modal navigation root must be initialized synchronously.");
-
-				_connectedHandler = _modal.Handler;
 
 				var rootView = _navigationRootManager.RootView ??
 					throw new InvalidOperationException("Root view not initialized");
@@ -287,8 +286,22 @@ namespace Microsoft.Maui.Controls.Platform
 				_dismissed.TrySetResult();
 			}
 
+			void OnRootViewChanged(object? sender, EventArgs e)
+			{
+				if (_modal?.Handler is { MauiContext: { } context } handler &&
+					ReferenceEquals(context.GetNavigationRootManager(), _navigationRootManager))
+				{
+					_connectedHandler = handler;
+					if (_navigationRootManager is not null)
+						_navigationRootManager.RootViewChanged -= OnRootViewChanged;
+				}
+			}
+
 			void DetachFromPage()
 			{
+				if (_navigationRootManager is not null)
+					_navigationRootManager.RootViewChanged -= OnRootViewChanged;
+
 				if (_behavior is not null && _sheetCallback is not null)
 					_behavior.RemoveBottomSheetCallback(_sheetCallback);
 
@@ -309,7 +322,7 @@ namespace Microsoft.Maui.Controls.Platform
 				DetachFromPage();
 
 				// The page may already be presented again, with another handler, if it was pushed again right after it was dismissed.
-				if (_modal is not null && ReferenceEquals(_modal.Handler, _connectedHandler))
+				if (_modal is not null && _connectedHandler is not null && ReferenceEquals(_modal.Handler, _connectedHandler))
 				{
 					if (_modal.Toolbar?.Handler is not null)
 						_modal.Toolbar.Handler = null;
