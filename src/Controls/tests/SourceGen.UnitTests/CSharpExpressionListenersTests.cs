@@ -257,6 +257,72 @@ namespace Test
 		Assert.Equal(["Before", "After"], values);
 	}
 
+	[Theory]
+	[InlineData("First?.Children[0].Name", "First!.ReplaceChildren(replacement);")]
+	[InlineData("First?.ReadItem().Name", "First!.ReplaceItem(replacement);")]
+	public void ArgumentOwnerNotificationRewiresTheLeaf(string path, string replace)
+	{
+		var values = RunGeneratedScenario(BindingXaml($"{{= Format({path})}}"), $$"""
+			#nullable enable
+			using System.Collections.ObjectModel;
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Item : BindableObject
+			{
+				public Item(string name) => Name = name;
+				public string Name { get; private set; }
+				public void Rename(string value) { Name = value; OnPropertyChanged(nameof(Name)); }
+			}
+			public class CustomItems : BindableObject
+			{
+				Item _item;
+				public CustomItems(Item item) => _item = item;
+				[IndexerName("Entry")]
+				public Item this[int index] => _item;
+				public void Replace(Item item) { _item = item; OnPropertyChanged("Entry[0]"); }
+			}
+			public class Holder : BindableObject
+			{
+				Item _item;
+				public Holder(Item item) { _item = item; Children = [item]; }
+				public Item[] Children { get; private set; }
+				public Item ReadItem() => _item;
+				public void ReplaceChildren(Item item) { Children = [item]; OnPropertyChanged(nameof(Children)); }
+				public void ReplaceItem(Item item) { _item = item; OnPropertyChanged(nameof(ReadItem)); }
+			}
+			public class Model
+			{
+				public Model(Item item) { Items = [item]; Custom = new(item); First = new(item); }
+				public ObservableCollection<Item> Items { get; }
+				public CustomItems Custom { get; }
+				public Holder? First { get; }
+				public string? Format(string? name) => name;
+				public void Replace(Item replacement) { {{replace}} }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var original = new Item("A");
+					var source = new Model(original);
+					var page = new TestPage { BindingContext = source };
+					var label = (Label)page.Content;
+					var initial = label.Text;
+					original.Rename("B");
+					var firstChange = label.Text;
+					var replacement = new Item("C");
+					source.Replace(replacement);
+					var afterReplacement = label.Text;
+					replacement.Rename("D");
+					return new[] { initial, firstChange, afterReplacement, label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["A", "B", "C", "D"], values);
+	}
+
 	static string BindingXaml(string expression) => $$"""
 		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 		             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"

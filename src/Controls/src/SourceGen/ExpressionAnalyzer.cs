@@ -682,12 +682,19 @@ internal static class ExpressionAnalyzer
 				return true;
 			case ParenthesizedExpressionSyntax parenthesized:
 				return TryBuildArgumentChain(parenthesized.Expression, out chain);
-			case InvocationExpressionSyntax invocation:
-				chain = BuildPropertyChain(invocation);
-				return chain.Count > 0;
-			case ElementAccessExpressionSyntax element:
-				chain = BuildPropertyChain(element);
-				return chain.Count > 0;
+			case InvocationExpressionSyntax { Expression: SimpleNameSyntax method } invocation:
+				chain.Add(method + invocation.ArgumentList.ToString());
+				return true;
+			case InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax method } invocation:
+				chain.Add(method.Name + invocation.ArgumentList.ToString());
+				return true;
+			case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax method } invocation
+				when TryBuildArgumentChain(method.Expression, out chain):
+				chain.Add(method.Name + invocation.ArgumentList.ToString());
+				return true;
+			case ElementAccessExpressionSyntax element when TryBuildArgumentChain(element.Expression, out chain):
+				chain.Add(element.ArgumentList.ToString());
+				return true;
 			case ElementBindingExpressionSyntax element:
 				chain.Add(element.ArgumentList.ToString());
 				return true;
