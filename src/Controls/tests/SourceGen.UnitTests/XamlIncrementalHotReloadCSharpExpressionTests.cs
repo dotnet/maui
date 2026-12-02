@@ -181,8 +181,10 @@ public partial class TestPage : ContentPage
 	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
 	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
+	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
+	[InlineData("{IsActive ? GetText() : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
 	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType)
 	{

@@ -1305,9 +1305,53 @@ static class SetPropertyHelpers
 				return compilation.GetSpecialType(specialType);
 		}
 
+		if (syntax is InvocationExpressionSyntax
+			{
+				Expression: MemberAccessExpressionSyntax { Name: IdentifierNameSyntax methodName } methodAccess,
+				ArgumentList.Arguments.Count: 0
+			}
+			&& GetBindBackReceiverType(methodAccess.Expression, dataType, context, compilation) is { } receiverType)
+		{
+			return GetBindBackMethodReturnType(receiverType, methodName.Identifier.ValueText, context);
+		}
+
+		return syntax is MemberAccessExpressionSyntax ? GetBindBackReceiverType(syntax, dataType, context, compilation) : null;
+	}
+
+	static ITypeSymbol? GetBindBackMethodReturnType(ITypeSymbol receiverType, string methodName, SourceGenContext? context)
+	{
+		// Prefer a parameterless overload over omitted optional/params arguments on the same type.
+		// Across declaring types, only infer when the potentially applicable members agree.
+		var candidates = receiverType.GetAllMembers(methodName, context)
+			.Where(member => member is not IMethodSymbol method
+				|| (method.Arity == 0 && method.Parameters.All(p => p.IsOptional || p.IsParams)))
+			.ToArray();
+		if (candidates.Length == 0 || candidates.Any(member => member is not IMethodSymbol
+			{ IsStatic: false, MethodKind: MethodKind.Ordinary, ReturnsVoid: false, ReturnType.TypeKind: not TypeKind.Error }))
+			return null;
+
+		var methods = candidates.Cast<IMethodSymbol>();
+		var first = (IMethodSymbol)candidates[0];
+		if (methods.All(method => SymbolEqualityComparer.Default.Equals(method.ReturnType, first.ReturnType)))
+			return first.ReturnType;
+
+		// A non-public method may not participate in lookup from the generated class.
+		if (!methods.All(method => method.DeclaredAccessibility == Accessibility.Public
+			&& SymbolEqualityComparer.Default.Equals(method.ContainingType, first.ContainingType)))
+			return null;
+
+		var parameterless = methods.Where(method => method.Parameters.Length == 0).Take(2).ToArray();
+		return parameterless.Length == 1 ? parameterless[0].ReturnType : null;
+	}
+
+	static ITypeSymbol? GetBindBackReceiverType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		const string source = "__source";
+		if (syntax is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == source)
+			return dataType;
 		if (syntax is MemberAccessExpressionSyntax)
 		{
-			const string sourcePrefix = "__source.";
+			const string sourcePrefix = source + ".";
 			var path = syntax.ToString();
 			if (path.StartsWith(sourcePrefix, StringComparison.Ordinal))
 				return ResolveExpressionType(path.Substring(sourcePrefix.Length), dataType, context, compilation);
