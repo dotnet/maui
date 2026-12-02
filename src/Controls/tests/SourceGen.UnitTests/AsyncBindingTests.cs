@@ -203,15 +203,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(expected, label.Text);
 	}
 
-	[Fact]
-	public void ParenthesizedSiblingGeneratedPropertyUnwrapsDuringInitializationAndHotReload()
+	[Theory]
+	[InlineData("((NameTask))", true)]
+	[InlineData("Flag ? NameTask : (OtherTask)", true)]
+	[InlineData("(Flag ? NameTask : OtherTask)!", true)]
+	[InlineData("Flag ? NameTask : CountTask", false)]
+	public void SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload(string expression, bool isAsync)
 	{
-		const string xaml = """
+		static string PageXaml(string expression) => $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 				xmlns:test="clr-namespace:Test"
 				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{= ((NameTask))}" />
+				<Label Text="{= {{expression}}}" />
 			</ContentPage>
 			""";
 		const string code = """
@@ -226,8 +230,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			{
 				public partial class VM
 				{
+					public bool Flag { get; set; }
 					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
 					private Task<string> _nameTask = Task.FromResult("ready");
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private Task<string> _otherTask = Task.FromResult("other");
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private Task<int> _countTask = Task.FromResult(1);
 				}
 				public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
 			}
@@ -239,17 +248,20 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				public partial class VM
 				{
 					public Task<string> NameTask => _nameTask;
+					public Task<string> OtherTask => _otherTask;
+					public Task<int> CountTask => _countTask;
 				}
 			}
 			""";
-		using var harness = new XamlHotReloadTestHarness(nameof(ParenthesizedSiblingGeneratedPropertyUnwrapsDuringInitializationAndHotReload),
+		using var harness = new XamlHotReloadTestHarness(nameof(SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload),
 			"Test.TestPage", code);
-		var generation = harness.GenerateAllowingDiagnostics(xaml, xaml.Replace("((NameTask))", "(NameTask)", StringComparison.Ordinal));
+		var generation = harness.GenerateAllowingDiagnostics(PageXaml(expression), PageXaml($"({expression})"));
 
-		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[0].InitializeComponentSource!, StringComparison.Ordinal);
-		Assert.Contains("asyncGetter:", generation[0].InitializeComponentSource!, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
-		Assert.Contains("asyncGetter:", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		var bindingType = isAsync ? "TypedBinding<global::Test.VM, string>" : "TypedBinding<global::Test.VM, object>";
+		Assert.Contains(bindingType, generation[0].InitializeComponentSource!, StringComparison.Ordinal);
+		Assert.Equal(isAsync, generation[0].InitializeComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
+		Assert.Contains(bindingType, generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		Assert.Equal(isAsync, generation[1].UpdateComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
 		// Sibling output is present in the final compilation, not in XamlGenerator's input.
 		harness.Compile(generation[0] with { PageSource = code + siblingOutput });
 		harness.Compile(generation[1] with { PageSource = code + siblingOutput });

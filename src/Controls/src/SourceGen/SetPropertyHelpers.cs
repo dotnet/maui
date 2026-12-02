@@ -1072,7 +1072,7 @@ static class SetPropertyHelpers
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation)
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation)
-			?? ResolveParenthesizedAsyncMemberType(analysis, dataTypeSymbol, context: null, compilation);
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context: null, compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
 		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
@@ -1147,7 +1147,7 @@ static class SetPropertyHelpers
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context)
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation)
-			?? ResolveParenthesizedAsyncMemberType(analysis, dataTypeSymbol, context, context.Compilation);
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context, context.Compilation);
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 		var (asyncKind, asyncResultType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(expressionType);
 		var asyncResultTypeName = asyncResultType?.ToFQDisplayString();
@@ -1366,27 +1366,66 @@ static class SetPropertyHelpers
 		return currentType;
 	}
 
-	static ITypeSymbol? ResolveParenthesizedAsyncMemberType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	static ITypeSymbol? ResolveAsyncMemberExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
 		var expression = analysis.TransformedExpression;
-		if (!expression.TrimStart().StartsWith("(", StringComparison.Ordinal))
+		// Avoid parsing simple paths again when they do not have a type.
+		if (!expression.TrimStart().StartsWith("(", StringComparison.Ordinal) && !expression.Contains("?"))
 			return null;
 
 		var syntax = SyntaxFactory.ParseExpression(expression);
-		if (syntax.ContainsDiagnostics || syntax is not ParenthesizedExpressionSyntax)
-			return null;
-
-		while (syntax is ParenthesizedExpressionSyntax parenthesized)
-			syntax = parenthesized.Expression;
-
-		const string sourcePrefix = "__source.";
-		var chain = syntax.ToString();
-		if (!chain.StartsWith(sourcePrefix, StringComparison.Ordinal))
+		if (syntax.ContainsDiagnostics)
 			return null;
 
 		// The semantic probe cannot see observable properties emitted by sibling generators.
-		var type = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
+		var unwrapped = Unwrap(syntax);
+		if (unwrapped is not ConditionalExpressionSyntax && syntax is not ParenthesizedExpressionSyntax)
+			return null;
+
+		var type = ResolveMemberExpression(unwrapped);
 		return CSharpExpressionHelpers.GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+
+		static ExpressionSyntax Unwrap(ExpressionSyntax expression)
+		{
+			while (true)
+			{
+				switch (expression)
+				{
+					case ParenthesizedExpressionSyntax parenthesized:
+						expression = parenthesized.Expression;
+						break;
+					case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+						expression = postfix.Operand;
+						break;
+					default:
+						return expression;
+				}
+			}
+		}
+
+		ITypeSymbol? ResolveMemberExpression(ExpressionSyntax expression, bool isConditionalArm = false)
+		{
+			expression = Unwrap(expression);
+			if (expression is ConditionalExpressionSyntax conditional)
+			{
+				// Don't guess at implicit conversions or a target type for unlike arms.
+				var whenTrue = ResolveMemberExpression(conditional.WhenTrue, isConditionalArm: true);
+				var whenFalse = ResolveMemberExpression(conditional.WhenFalse, isConditionalArm: true);
+				return SymbolEqualityComparer.Default.Equals(whenTrue, whenFalse) ? whenTrue : null;
+			}
+
+			const string sourcePrefix = "__source.";
+			var chain = expression.ToString();
+			if (!chain.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				return null;
+
+			var memberType = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
+			// Walking the chain doesn't account for lifting a value type through conditional access.
+			return isConditionalArm && memberType is { IsValueType: true } &&
+				expression.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax)
+				? null
+				: memberType;
+		}
 	}
 
 	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts)
