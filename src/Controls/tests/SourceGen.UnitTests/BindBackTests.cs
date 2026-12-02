@@ -44,6 +44,11 @@ public class PlainView : ContentView
 	public string? Plain { get; set; }
 }
 
+public interface IBaseSetter { void SetName(string value); }
+public interface ILeftSetter : IBaseSetter { }
+public interface IRightSetter : IBaseSetter { }
+public interface IPerson : ILeftSetter, IRightSetter { string Name { get; } }
+
 [XamlProcessing(XamlInflator.SourceGen)]
 public partial class BindBackPage : ContentPage
 {
@@ -51,14 +56,14 @@ public partial class BindBackPage : ContentPage
 }
 """;
 
-	static string Page(string entry) =>
+	static string Page(string entry, string dataType = "PersonViewModel") =>
 $"""
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:TestApp"
              x:Class="TestApp.BindBackPage"
-             x:DataType="local:PersonViewModel">
+             x:DataType="local:{dataType}">
     {entry}
 </ContentPage>
 """;
@@ -91,6 +96,19 @@ $"""
 
 		Assert.Contains("__CreateBinding(", output!, StringComparison.Ordinal);
 		Assert.Contains("(__source, __value) => __source.SetActive(__value)", output!, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("SetName", true)]
+	[InlineData("Missing", false)]
+	public void Expression_WithBindBack_LooksUpInheritedInterfaceSetter(string method, bool found)
+	{
+		var (result, output) = RunGenerator(Page($"<Entry Text=\"{{Name, BindBack={method}}}\" />", "IPerson"), CodeBehind, assertNoCompilationErrors: found);
+
+		if (found)
+			Assert.Contains("(__source, __value) => __source.SetName(__value)", output!, StringComparison.Ordinal);
+		else
+			Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
 	}
 
 	[Fact]

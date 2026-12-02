@@ -1525,23 +1525,32 @@ static class SetPropertyHelpers
 	{
 		for (ITypeSymbol? type = sourceType; type is not null; type = type.BaseType)
 		{
-			foreach (var member in type.GetMembers(methodName))
-			{
-				if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
-					&& method.Parameters[0].RefKind == RefKind.None
-					&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
-				{
-					bindBackMethod = method;
-					return true;
-				}
-			}
+			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod))
+				return true;
 		}
 
 		if (sourceType.TypeKind == TypeKind.Interface)
 		{
 			foreach (var iface in sourceType.AllInterfaces)
-				if (TryGetBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
+				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
 					return true;
+		}
+
+		bindBackMethod = null;
+		return false;
+	}
+
+	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	{
+		foreach (var member in type.GetMembers(methodName))
+		{
+			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
+				&& method.Parameters[0].RefKind == RefKind.None
+				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
+			{
+				bindBackMethod = method;
+				return true;
+			}
 		}
 
 		bindBackMethod = null;
