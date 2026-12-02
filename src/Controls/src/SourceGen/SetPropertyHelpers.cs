@@ -242,6 +242,7 @@ static class SetPropertyHelpers
 		var delegateType = context.Compilation.GetTypeByMetadataName("System.Func`1")!.Construct(returnType);
 		bool runtimeKey = resourceKeyExpression is null;
 		string? runtimeTarget = null;
+		Dictionary<ElementNode, string>? clonedIds = null;
 		if (runtimeKey)
 		{
 			// Run only the constructor to get the key. Defer setters and other properties to the factory.
@@ -262,9 +263,21 @@ static class SetPropertyHelpers
 			resourceKeyExpression = $"{runtimeTarget}.FullName!";
 
 			// Reuse the evaluated type for each instance without evaluating the markup again.
+			var originalElements = new Queue<ElementNode>();
+			node.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode original)
+					originalElements.Enqueue(original);
+			}), node.Parent);
 			node = (ElementNode)node.Clone();
+			clonedIds = [];
+			node.Accept(new XamlNodeVisitor((child, parent) =>
+			{
+				child.Parent = parent;
+				if (child is ElementNode clone && context.TryGetNodeId(originalElements.Dequeue(), out var id))
+					clonedIds.Add(clone, id);
+			}), keyProbe.Parent);
 			node.Properties.Remove(targetTypeName);
-			node.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), keyProbe.Parent);
 		}
 		if (runtimeKey)
 			useLocalFactory = true;
@@ -289,7 +302,8 @@ static class SetPropertyHelpers
 				context.ProjectItem,
 				context.ReportDiagnostic)
 			{
-				ParentContext = context
+				ParentContext = context,
+				NodeIds = clonedIds
 			};
 
 			// First pass: Create all values (node and its descendants) using CreateValuesVisitor

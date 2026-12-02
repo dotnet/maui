@@ -139,11 +139,11 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 
 	public bool TryGetNodeId(ElementNode node, out string nodeId)
 	{
-		if (ParentContext != null)
-			return ParentContext.TryGetNodeId(node, out nodeId);
-
 		if (NodeIds != null && NodeIds.TryGetValue(node, out nodeId!))
 			return true;
+
+		if (ParentContext != null)
+			return ParentContext.TryGetNodeId(node, out nodeId);
 
 		nodeId = string.Empty;
 		return false;

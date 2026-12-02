@@ -200,6 +200,52 @@ public class Maui39983Tests
 		public class RuntimeTypeExtension : TypeExtension { }
 		""";
 
+	[MetadataUpdateFact]
+	public void RuntimeKeyedStyle_UpdatesAlreadyRealizedTemplateContent()
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string text) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <Style TargetType="{local:ViewTarget}" x:Shared="False">
+				        <Setter Property="ContentView.ControlTemplate">
+				            <ControlTemplate>
+				                <Label Text="{{text}}" />
+				            </ControlTemplate>
+				        </Setter>
+				    </Style>
+				</ResourceDictionary>
+				""", LazyRD: true),
+		};
+		const string extension = """
+			namespace Test39983;
+			public class ViewTargetExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
+			{
+				public global::System.Type ProvideValue(global::System.IServiceProvider provider)
+					=> typeof(global::Microsoft.Maui.Controls.ContentView);
+				object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider)
+					=> ProvideValue(provider);
+			}
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(RuntimeKeyedStyle_UpdatesAlreadyRealizedTemplateContent),
+			"Test39983.Styles", DictionarySource, extension);
+		var generations = harness.GenerateDocuments(Snapshot("Before"), Snapshot("After"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var style = Assert.IsType<Style>(dictionary[typeof(ContentView).FullName!]);
+			var template = Assert.IsType<ControlTemplate>(Assert.Single(style.Setters).Value);
+			var label = Assert.IsType<Label>(template.CreateContent());
+			Assert.Equal("Before", label.Text);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Equal("After", label.Text);
+		});
+	}
+
 	[Theory]
 	[InlineData("false", true)]
 	[InlineData("false", false)]
