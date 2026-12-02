@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		#region UseDefaultPadding
 		/// <summary>Bindable property for <see cref="UseDefaultPadding"/>.</summary>
-		public static readonly BindableProperty UseDefaultPaddingProperty = BindableProperty.Create("UseDefaultPadding", typeof(bool), typeof(Button), false);
+		public static readonly BindableProperty UseDefaultPaddingProperty = BindableProperty<bool>.CreateCompatible("UseDefaultPadding", typeof(Button), false);
 
 		/// <summary>Returns a Boolean value that tells whether the default padding will be used.</summary>
 		/// <param name="element">The Android button for which to get the padding behavior.</param>
 		/// <returns>A Boolean value that tells whether the default padding will be used.</returns>
 		public static bool GetUseDefaultPadding(BindableObject element)
 		{
-			return (bool)element.GetValue(UseDefaultPaddingProperty);
+			return element.GetValue((BindableProperty<bool>)UseDefaultPaddingProperty);
 		}
 
 		/// <summary>Sets whether the button uses Android's default padding.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true"/> to use default padding; otherwise, <see langword="false"/>.</param>
 		public static void SetUseDefaultPadding(BindableObject element, bool value)
 		{
-			element.SetValue(UseDefaultPaddingProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)UseDefaultPaddingProperty, value);
 		}
 
 		/// <summary>Returns <see langword="true"/> if the button will use the default padding. Otherwise, returns <see langword="false"/>.</summary>
@@ -49,14 +49,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 
 		#region UseDefaultShadow
 		/// <summary>Bindable property for <see cref="UseDefaultShadow"/>.</summary>
-		public static readonly BindableProperty UseDefaultShadowProperty = BindableProperty.Create("UseDefaultShadow", typeof(bool), typeof(Button), false);
+		public static readonly BindableProperty UseDefaultShadowProperty = BindableProperty<bool>.CreateCompatible("UseDefaultShadow", typeof(Button), false);
 
 		/// <summary>Returns a Boolean value that tells whether the default shadow will be used.</summary>
 		/// <param name="element">The Android button for which to get the shadow behavior.</param>
 		/// <returns>A Boolean value that tells whether the default shadow will be used.</returns>
 		public static bool GetUseDefaultShadow(BindableObject element)
 		{
-			return (bool)element.GetValue(UseDefaultShadowProperty);
+			return element.GetValue((BindableProperty<bool>)UseDefaultShadowProperty);
 		}
 
 		/// <summary>Sets whether the button uses Android's default elevation shadow.</summary>
@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true"/> to use default shadow; otherwise, <see langword="false"/>.</param>
 		public static void SetUseDefaultShadow(BindableObject element, bool value)
 		{
-			element.SetValue(UseDefaultShadowProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)UseDefaultShadowProperty, value);
 		}
 
 		/// <summary>Returns <see langword="true"/> if the button will use the default shadow. Otherwise, returns <see langword="false"/>.</summary>
@@ -89,16 +89,16 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region RippleColor
 
 		/// <summary>Bindable property for attached property <c>RippleColor</c>.</summary>
-		public static readonly BindableProperty RippleColorProperty = BindableProperty.Create("RippleColor", typeof(Color), typeof(Button), default);
+		public static readonly BindableProperty RippleColorProperty = BindableProperty<Color>.CreateCompatible("RippleColor", typeof(Button), default);
 
 		public static Color GetRippleColor(BindableObject element)
 		{
-			return (Color)element.GetValue(RippleColorProperty);
+			return element.GetValue((BindableProperty<Color>)RippleColorProperty);
 		}
 
 		public static void SetRippleColor(BindableObject element, Color value)
 		{
-			element.SetValue(RippleColorProperty, value);
+			element.SetValue((BindableProperty<Color>)RippleColorProperty, value);
 		}
 
 		public static Color GetRippleColor(this IPlatformElementConfiguration<Android, FormsElement> config)

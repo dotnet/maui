@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Application
 	{
 		/// <summary>Bindable property for attached property <c>UseBezelInteraction</c>.</summary>
-		public static readonly BindableProperty UseBezelInteractionProperty = BindableProperty.Create("UseBezelInteraction", typeof(bool), typeof(FormsElement), true);
+		public static readonly BindableProperty UseBezelInteractionProperty = BindableProperty<bool>.CreateCompatible("UseBezelInteraction", typeof(FormsElement), true);
 
 		/// <summary>Gets the value that indicates whether bezel interaction is enabled.</summary>
 		/// <param name="element">The element whose bezel interaction setting to get.</param>
 		/// <returns><see langword="true"/> if bezel interaction is enabled; otherwise, <see langword="false"/>.</returns>
 		public static bool GetUseBezelInteraction(BindableObject element)
 		{
-			return (bool)element.GetValue(UseBezelInteractionProperty);
+			return element.GetValue((BindableProperty<bool>)UseBezelInteractionProperty);
 		}
 
 		/// <summary>Sets a value that indicates whether bezel interaction is enabled.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value"><see langword="true"/> to enable bezel interaction; otherwise, <see langword="false"/>.</param>
 		public static void SetUseBezelInteraction(BindableObject element, bool value)
 		{
-			element.SetValue(UseBezelInteractionProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)UseBezelInteractionProperty, value);
 		}
 
 		/// <summary>Gets the value that indicates whether bezel interaction is enabled.</summary>
@@ -47,14 +47,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>OverlayContent</c>.</summary>
-		public static readonly BindableProperty OverlayContentProperty = BindableProperty.CreateAttached("OverlayContent", typeof(View), typeof(FormsElement), default(View));
+		public static readonly BindableProperty OverlayContentProperty = BindableProperty<View>.CreateCompatible("OverlayContent", typeof(FormsElement), default(View));
 
 		/// <summary>Gets the overlay content view for the application.</summary>
 		/// <param name="application">The application whose overlay content to get.</param>
 		/// <returns>The overlay content view.</returns>
 		public static View GetOverlayContent(BindableObject application)
 		{
-			return (View)application.GetValue(OverlayContentProperty);
+			return application.GetValue((BindableProperty<View>)OverlayContentProperty);
 		}
 
 		/// <summary>Sets the overlay content view for the application.</summary>
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The overlay content view.</param>
 		public static void SetOverlayContent(BindableObject application, View value)
 		{
-			application.SetValue(OverlayContentProperty, value);
+			application.SetValue((BindableProperty<View>)OverlayContentProperty, value);
 		}
 
 		/// <summary>Gets the overlay content view for the application.</summary>
@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		}
 
 		/// <summary>Bindable property key for the read-only attached property <c>ActiveBezelInteractionElement</c>.</summary>
-		public static readonly BindablePropertyKey ActiveBezelInteractionElementPropertyKey = BindableProperty.CreateAttachedReadOnly("ActiveBezelInteractionElement", typeof(Element), typeof(FormsElement), default(Element));
+		public static readonly BindablePropertyKey ActiveBezelInteractionElementPropertyKey = BindableProperty<Element>.CreateReadOnlyCompatible("ActiveBezelInteractionElement", typeof(FormsElement), default(Element));
 
 		/// <summary>Gets the element that currently handles bezel interaction.</summary>
 		/// <param name="application">The application whose active bezel interaction element to get.</param>
@@ -100,7 +100,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static void SetActiveBezelInteractionElement(BindableObject application, Element value)
 		{
-			application.SetValue(ActiveBezelInteractionElementPropertyKey, value);
+			application.SetValueTyped<Element>(ActiveBezelInteractionElementPropertyKey, value);
 		}
 
 		/// <summary>Gets the element that currently handles bezel interaction.</summary>
