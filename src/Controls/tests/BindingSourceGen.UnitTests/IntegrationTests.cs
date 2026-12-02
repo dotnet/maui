@@ -2302,7 +2302,10 @@ public class IntegrationTests
 	[InlineData("flag ? BindingMode.TwoWay : default", false)]
 	[InlineData("flag switch { true => static (s, value) => s.Value = value, _ => static (s, value) => s.Value = -value }", true)]
 	[InlineData("flag switch { true => BindingMode.TwoWay, _ => default }", false)]
-	public void GenerateSetBindingWithBranchingArgumentOnXamlGeneratedReceiver(string argument, bool hasBindBack)
+	[InlineData("null!", true)]
+	[InlineData("((null)!)", true)]
+	[InlineData("default", false)]
+	public void GenerateSetBindingWithPositionalArgumentOnXamlGeneratedReceiver(string argument, bool hasBindBack)
 	{
 		var source = $$"""
 			using Microsoft.Maui.Controls;

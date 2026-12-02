@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
@@ -121,8 +122,8 @@ internal class InvocationParser
 		}
 
 		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
-		// named bindBack argument, or a delegate in the position right after the getter, where the other overloads take
-		// a BindingMode.
+		// named bindBack argument, or an expression in the position right after the getter that selects the delegate
+		// overload rather than the BindingMode overload.
 		var arguments = invocation.ArgumentList.Arguments;
 		if (arguments.Any(a => a.NameColon?.Name.Identifier.Text == BindBackParameterName))
 		{
@@ -140,10 +141,19 @@ internal class InvocationParser
 
 	private bool IsBindBackDelegate(ExpressionSyntax expression, CancellationToken t)
 	{
-		while (expression is ParenthesizedExpressionSyntax parenthesized)
-			expression = parenthesized.Expression;
+		while (true)
+		{
+			if (expression is ParenthesizedExpressionSyntax parenthesized)
+				expression = parenthesized.Expression;
+			else if (expression is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+				expression = suppression.Operand;
+			else
+				break;
+		}
 
-		if (expression is AnonymousFunctionExpressionSyntax)
+		// Null can select the delegate overload but cannot convert to BindingMode. A bare default
+		// can convert to either and must keep selecting the existing BindingMode overload.
+		if (expression is AnonymousFunctionExpressionSyntax || expression.IsKind(SyntaxKind.NullLiteralExpression))
 		{
 			return true;
 		}
