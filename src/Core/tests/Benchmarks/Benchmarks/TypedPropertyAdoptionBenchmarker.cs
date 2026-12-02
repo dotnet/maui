@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		}
 
 		Label _label;
+		Label _readLabel;
 		Label _observedLabel;
 		Slider _boundSlider;
 		Slider _twoWaySlider;
@@ -53,6 +54,13 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		{
 			DispatcherProvider.SetCurrent(new BindablePropertyLegacyBenchmarker.InlineDispatcherProvider());
 			_label = new Label();
+			_readLabel = new Label
+			{
+				LineHeight = 1.5,
+				MaxLines = 4,
+				HorizontalTextAlignment = TextAlignment.Center,
+				CharacterSpacing = 0.5,
+			};
 
 			_observedLabel = new Label();
 			_observedLabel.PropertyChanged += (sender, e) =>
@@ -125,8 +133,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			double sum = 0;
 			for (int i = 0; i < Iterations; i++)
 			{
-				sum += (double)_label.GetValue(Label.LineHeightProperty) + (int)_label.GetValue(Label.MaxLinesProperty)
-					+ (int)(TextAlignment)_label.GetValue(Label.HorizontalTextAlignmentProperty) + (double)_label.GetValue(Label.CharacterSpacingProperty);
+				sum += (double)_readLabel.GetValue(Label.LineHeightProperty) + (int)_readLabel.GetValue(Label.MaxLinesProperty)
+					+ (int)(TextAlignment)_readLabel.GetValue(Label.HorizontalTextAlignmentProperty) + (double)_readLabel.GetValue(Label.CharacterSpacingProperty);
 			}
 			return sum;
 		}
