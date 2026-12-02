@@ -140,7 +140,7 @@ namespace Microsoft.Maui.Platform
 					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
 					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
 					// redirects to any origin, and removing them in NavigationStarting does not stop that.
-					EnsureRequestHeaderEvents(coreWebView);
+					handler.EnsureRequestHeaderEvents(coreWebView);
 					handler.RequestHeaders.BeginRequest(uri.AbsoluteUri, headers);
 					coreWebView.Navigate(uri.AbsoluteUri);
 				}
@@ -189,43 +189,10 @@ namespace Microsoft.Maui.Platform
 			if (handler.RequestHeaders.GetReloadHeaders(url) is not { } headers)
 				return false;
 
+			handler.EnsureRequestHeaderEvents(coreWebView);
 			handler.RequestHeaders.BeginRequest(url, headers);
 			coreWebView.Navigate(url);
 			return true;
-		}
-
-		CoreWebView2? _requestHeaderEventsSource;
-
-		void EnsureRequestHeaderEvents(CoreWebView2 coreWebView)
-		{
-			if (ReferenceEquals(_requestHeaderEventsSource, coreWebView))
-				return;
-
-			_requestHeaderEventsSource = coreWebView;
-			coreWebView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
-			coreWebView.WebResourceRequested += OnDocumentRequested;
-			coreWebView.ContentLoading += OnContentLoading;
-		}
-
-		void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
-		{
-			// Other filters added by the app can bring the page's resources here too.
-			if (args.ResourceContext != CoreWebView2WebResourceContext.Document ||
-				_handler is null || !_handler.TryGetTarget(out var handler) ||
-				handler.RequestHeaders.GetPendingHeaders(args.Request.Uri) is not { } headers)
-			{
-				return;
-			}
-
-			foreach (var header in headers)
-				args.Request.Headers.SetHeader(header.Key, header.Value);
-		}
-
-		// The new top-level document is committed, after any redirect.
-		void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
-		{
-			if (_handler is not null && _handler.TryGetTarget(out var handler))
-				handler.RequestHeaders.OnCommitted(sender.Source);
 		}
 
 		CoreWebView2? GetCoreWebView2ForNavigation()

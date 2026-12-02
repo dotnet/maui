@@ -367,13 +367,19 @@ namespace Microsoft.Maui.Handlers
 		internal void ProcessCoreWebView2Initialized(WebView2 sender, Exception? exception) =>
 			_proxy.ProcessCoreWebView2Initialized(sender, exception);
 
+		internal void EnsureRequestHeaderEvents(CoreWebView2 webView) =>
+			_proxy.EnsureRequestHeaderEvents(webView);
+
 		class WebView2Proxy
 		{
 			WeakReference<Window>? _window;
 			WeakReference<WebViewHandler>? _handler;
+			WeakReference<CoreWebView2>? _requestHeaderEventsSource;
 
 			Window? Window => _window is not null && _window.TryGetTarget(out var w) ? w : null;
 			WebViewHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
+			CoreWebView2? RequestHeaderEventsSource =>
+				_requestHeaderEventsSource is not null && _requestHeaderEventsSource.TryGetTarget(out var core) ? core : null;
 
 			public void Connect(WebViewHandler handler, WebView2 platformView)
 			{
@@ -390,6 +396,7 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(WebView2 platformView)
 			{
 				platformView.CoreWebView2Initialized -= OnCoreWebView2Initialized;
+				DisconnectRequestHeaderEvents();
 
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
 				{
@@ -407,6 +414,48 @@ namespace Microsoft.Maui.Handlers
 
 				_handler = null;
 				_window = null;
+			}
+
+			public void EnsureRequestHeaderEvents(CoreWebView2 webView)
+			{
+				if (Handler is null || ReferenceEquals(RequestHeaderEventsSource, webView))
+					return;
+
+				DisconnectRequestHeaderEvents();
+				webView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+				webView.WebResourceRequested += OnDocumentRequested;
+				webView.ContentLoading += OnContentLoading;
+				_requestHeaderEventsSource = new(webView);
+			}
+
+			void DisconnectRequestHeaderEvents()
+			{
+				if (RequestHeaderEventsSource is not { } webView)
+					return;
+
+				_requestHeaderEventsSource = null;
+				webView.WebResourceRequested -= OnDocumentRequested;
+				webView.ContentLoading -= OnContentLoading;
+				webView.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+			}
+
+			void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
+			{
+				if (!ReferenceEquals(sender, RequestHeaderEventsSource) ||
+					args.ResourceContext != CoreWebView2WebResourceContext.Document ||
+					Handler?.RequestHeaders.GetPendingHeaders(args.Request.Uri) is not { } headers)
+				{
+					return;
+				}
+
+				foreach (var header in headers)
+					args.Request.Headers.SetHeader(header.Key, header.Value);
+			}
+
+			void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
+			{
+				if (ReferenceEquals(sender, RequestHeaderEventsSource))
+					Handler?.RequestHeaders.OnCommitted(sender.Source);
 			}
 
 			void OnWindowClosed(object sender, WindowEventArgs args)
