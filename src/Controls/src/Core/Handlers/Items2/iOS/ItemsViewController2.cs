@@ -262,6 +262,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.ViewDidLayoutSubviews();
 
 			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
+
+			if (IsHorizontal
+				&& ItemsView is StructuredItemsView
+				&& CollectionView is { } collectionView
+				&& collectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+			{
+				// Let UIKit self-size a visible footer before moving it outside the viewport.
+				if (collectionView.Window is not null
+					&& collectionView.Bounds.Width > 0
+					&& collectionView.Bounds.Height > 0)
+				{
+					layout.MarkLaidOut();
+				}
+
+				LayoutEmptyView();
+			}
 		}
 
 		void InvalidateLayoutIfItemsMeasureChanged()
@@ -606,7 +622,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_emptyViewDisplayed)
 			{
-				return _emptyUIView.Frame.Size.ToSize();
+				var size = _emptyUIView.Frame.Size.ToSize();
+				if (IsHorizontal && ItemsView is StructuredItemsView)
+				{
+					size.Width = Math.Max(size.Width, CollectionView.CollectionViewLayout.CollectionViewContentSize.Width);
+				}
+
+				return size;
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -780,6 +802,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_emptyUIView.RemoveFromSuperview();
 
 			_emptyViewDisplayed = false;
+
+			if (IsHorizontal)
+			{
+				LayoutEmptyView();
+			}
 		}
 
 		void TearDownEmptyView()
