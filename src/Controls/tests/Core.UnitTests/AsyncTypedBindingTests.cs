@@ -82,6 +82,35 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.Equal("initial", target.GetValue(ValueProperty));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task OneWayMultiBindingDeliversDelayedOneTimeChild(bool nested)
+	{
+		var completion = new TaskCompletionSource<string>();
+		BindingBase child = new TypedBinding<Model, string>(asyncGetter: (_, _) => completion.Task, 0, null)
+		{
+			Mode = BindingMode.OneTime,
+			FallbackValue = "pending",
+		};
+		if (nested)
+			child = new MultiBinding { Mode = BindingMode.OneWay, Bindings = [child], StringFormat = "inner {0}" };
+
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, new MultiBinding
+		{
+			Mode = BindingMode.OneWay,
+			Bindings = [child],
+			StringFormat = "outer {0}",
+		});
+		Assert.Equal(nested ? "outer inner pending" : "outer pending", target.GetValue(ValueProperty));
+
+		completion.SetResult("ready");
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal(nested ? "outer inner ready" : "outer ready", target.GetValue(ValueProperty));
+	}
+
 	[Fact]
 	public async Task TaskCompletionIsDispatchedAndSupersededWaitIsCancelled()
 	{
