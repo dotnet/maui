@@ -813,6 +813,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public async Task PlatformDismissalDoesNotPopModalPushedWhileUnwindingDetails()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage");
+			var sheet = new TestNavigationPage(setforMaui: true, root: new ContentPage());
+			BottomSheet.SetIsEnabled(sheet, true);
+			await shell.Navigation.PushModalAsync(sheet, false);
+			await sheet.PushAsync(new ContentPage(), false);
+			var covering = new ContentPage();
+			Task push = null;
+			sheet.Popped += (_, _) => push = window.Navigation.PushModalAsync(covering, false);
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.NotNull(push);
+			await push;
+			Assert.Same(covering, Assert.Single(window.Navigation.ModalStack));
+		}
+
 		public ShellModalTests()
 		{
 

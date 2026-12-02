@@ -222,6 +222,9 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
+				if (shellNavigationParameters.DismissalStillApplies?.Invoke() == false)
+					return;
+
 				// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
 				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
 					nextActiveSection != null &&
@@ -230,7 +233,7 @@ namespace Microsoft.Maui.Controls
 					modalStackPreBuilt = true;
 
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
+					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
 						return;
 				}
 
@@ -296,7 +299,7 @@ namespace Microsoft.Maui.Controls
 									currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
 							}
 
-							if (!await currentShellSection.PopModalStackToPage(null, animate))
+							if (!await currentShellSection.PopModalStackToPage(null, animate, shellNavigationParameters.DismissalStillApplies))
 								return;
 						}
 					}
@@ -332,7 +335,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping))
+					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
 						return;
 				}
 

@@ -349,7 +349,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Func<bool> dismissalStillApplies)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -464,6 +464,9 @@ namespace Microsoft.Maui.Controls
 						{
 							while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
 							{
+								if (dismissalStillApplies?.Invoke() == false)
+									return false;
+
 								bool isAnimated = animate ?? IsNavigationAnimated(navStack[navStack.Count - 1]);
 
 								// Allow appearing events when the next page is the requested destination.
@@ -478,6 +481,8 @@ namespace Microsoft.Maui.Controls
 								else
 								{
 									await Navigation.ModalStack[Navigation.ModalStack.Count - 1].Navigation.PopAsync(isAnimated);
+									if (dismissalStillApplies?.Invoke() == false)
+										return false;
 								}
 
 								navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
@@ -560,8 +565,11 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null)
 		{
+			if (dismissalStillApplies?.Invoke() == false)
+				return false;
+
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
 			if (globalRoutes == null || globalRoutes.Count == 0)
@@ -574,7 +582,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping))
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, dismissalStillApplies))
 				return false;
 
 			List<Page> modalPageStacks = new List<Page>();
@@ -990,7 +998,7 @@ namespace Microsoft.Maui.Controls
 				Task.CompletedTask;
 		}
 
-		internal async Task<bool> PopModalStackToPage(Page page, bool? animated)
+		internal async Task<bool> PopModalStackToPage(Page page, bool? animated, Func<bool> dismissalStillApplies = null)
 		{
 			try
 			{
@@ -998,6 +1006,9 @@ namespace Microsoft.Maui.Controls
 				int modalStackCount = Navigation.ModalStack.Count;
 				for (int i = 0; i < modalStackCount; i++)
 				{
+					if (dismissalStillApplies?.Invoke() == false)
+						return false;
+
 					if (Navigation.ModalStack.Count == 0)
 						break;
 
