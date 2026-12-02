@@ -9,7 +9,6 @@ using W2DCanvas = Microsoft.Maui.Graphics.Win2D.W2DCanvas;
 
 namespace Microsoft.Maui.DeviceTests;
 
-[Collection(nameof(GraphicsFontResolverCollection))]
 public partial class GraphicsTests
 {
 	const string DokdoFontFamily = "ms-appx:///dokdo_regular.ttf#Dokdo";
@@ -118,9 +117,4 @@ public partial class GraphicsTests
 				FontExtensions.FontFamilyResolver = previousResolver;
 			}
 		});
-}
-
-[CollectionDefinition(nameof(GraphicsFontResolverCollection), DisableParallelization = true)]
-public class GraphicsFontResolverCollection
-{
 }

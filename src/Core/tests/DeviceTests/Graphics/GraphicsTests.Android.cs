@@ -273,6 +273,41 @@ public partial class GraphicsTests : TestBase
 			}
 		});
 
+	[Fact]
+	public Task NativeAndroidFontNamesSwitchPreservesCollidingFamily() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const string switchName = "Microsoft.Maui.Graphics.UseNativeAndroidFontNames";
+			const string nativeFamily = "cursive";
+			AppContext.TryGetSwitch(switchName, out var previousSwitch);
+			var previousResolver = FontExtensions.TypefaceResolver;
+
+			try
+			{
+				var registrar = new FontRegistrar(new EmbeddedFontLoader());
+				registrar.Register("dokdo_regular.ttf", nativeFamily);
+				var manager = new FontManager(registrar);
+				var font = new Microsoft.Maui.Graphics.Font(nativeFamily);
+				var dokdo = manager.GetTypeface(Font.OfSize(nativeFamily, 0, enableScaling: false));
+				var native = global::Android.Graphics.Typeface.Create(nativeFamily, global::Android.Graphics.TypefaceStyle.Normal);
+				Assert.NotEqual(native, dokdo);
+
+				AppContext.SetSwitch(switchName, false);
+				GraphicsFontResolver.Install(registrar, manager);
+				Assert.Equal(dokdo, font.ToTypeface());
+
+				AppContext.SetSwitch(switchName, true);
+				GraphicsFontResolver.Install(registrar, manager);
+				Assert.Equal(native, font.ToTypeface());
+				Assert.Equal(dokdo, manager.GetTypeface(Font.OfSize(nativeFamily, 0, enableScaling: false)));
+			}
+			finally
+			{
+				FontExtensions.TypefaceResolver = previousResolver;
+				AppContext.SetSwitch(switchName, previousSwitch);
+			}
+		});
+
 	static float Measure(IFont font)
 	{
 		using var paint = new global::Android.Graphics.Paint { TextSize = 40 };

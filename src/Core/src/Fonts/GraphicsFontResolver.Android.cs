@@ -7,11 +7,21 @@ namespace Microsoft.Maui
 {
 	static partial class GraphicsFontResolver
 	{
-		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager) =>
+		internal const string UseNativeAndroidFontNamesSwitch = "Microsoft.Maui.Graphics.UseNativeAndroidFontNames";
+
+		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager)
+		{
+			if (AppContext.TryGetSwitch(UseNativeAndroidFontNamesSwitch, out var useNativeNames) && useNativeNames)
+			{
+				Graphics.Platform.FontExtensions.TypefaceResolver = null;
+				return;
+			}
+
 			Graphics.Platform.FontExtensions.TypefaceResolver = font =>
 				fontRegistrar.GetFont(font.Name) is not null && fontManager.Value is IFontManager manager
 					? manager.GetTypeface(ToFont(font))
 					: null;
+		}
 
 		internal static Font ToFont(GraphicsIFont font)
 		{

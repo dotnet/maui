@@ -27,7 +27,10 @@ namespace Microsoft.Maui.Hosting
 		/// On Windows, registered font aliases take precedence over native font names when drawing or measuring text
 		/// with the built-in Graphics canvases. Set the <c>Microsoft.Maui.Graphics.UseNativeWindowsFontNames</c>
 		/// AppContext switch to <see langword="true"/> before building the app to retain native lookup for canvas text.
-		/// This switch does not affect font resolution in MAUI controls.
+		/// <para>On Android, registered aliases can take precedence over native canvas font names such as <c>cursive</c>.
+		/// Set <c>Microsoft.Maui.Graphics.UseNativeAndroidFontNames</c> to <see langword="true"/> before building the
+		/// app to use only native canvas font lookup.</para>
+		/// These AppContext switches do not affect font resolution in MAUI controls.
 		/// </remarks>
 		/// <param name="builder">The <see cref="MauiAppBuilder"/> to configure.</param>
 		/// <param name="configureDelegate">A configuration delegate that can register fonts in the provided <see cref="IFontCollection"/>.</param>
