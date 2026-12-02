@@ -249,6 +249,132 @@ public class MethodCallTests
 		Assert.Equal(["Initial", expected], values);
 	}
 
+	[Theory]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay));")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), bindBack: Person.Write, mode: BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.Name, static (vm, name) => vm.SetName(name));")]
+	public void BindBackGeneratesDelegateSetter(string call)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+			var label = new Label();
+			{{call}}
+
+			public class Person
+			{
+				public string Name { get; set; } = "";
+				public string GetName() => Name;
+				public void SetName(string name) => Name = name;
+				public static void Write(Person person, string name) => person.Name = name;
+			}
+			""");
+
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.NotNull(result.Binding);
+		Assert.True(result.Binding.HasBindBack);
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains("bindBack", StringComparison.Ordinal));
+		Assert.Contains("global::System.Action<global::Person, string> bindBack,", code, StringComparison.Ordinal);
+		Assert.Contains("setter = bindBack;", code, StringComparison.Ordinal);
+		Assert.DoesNotContain("Cannot set value on the source object.", code, StringComparison.Ordinal);
+		Assert.DoesNotContain("source.Name = value", code, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BindingsWithoutBindBackAreUnchanged()
+	{
+		var result = SourceGenHelpers.Run("""
+			using Microsoft.Maui.Controls;
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), BindingMode.TwoWay);
+
+			public class Person
+			{
+				public string GetName() => "";
+			}
+			""");
+
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.NotNull(result.Binding);
+		Assert.False(result.Binding.HasBindBack);
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains("Cannot set value", StringComparison.Ordinal));
+		Assert.DoesNotContain("bindBack", code, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0});")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0}));")]
+	public void BindBackWritesTargetValuesThroughSetter(string call)
+	{
+		var values = RunScenario($$"""
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+
+			public class Person : INotifyPropertyChanged
+			{
+				string _name = "Initial";
+				public string GetName() => _name;
+				public void SetName(string name)
+				{
+					_name = name;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(GetName)));
+				}
+				public event PropertyChangedEventHandler? PropertyChanged;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var twoWay = new Person();
+					var label = new Label { BindingContext = twoWay };
+					{{string.Format(System.Globalization.CultureInfo.InvariantCulture, call, "TwoWay")}}
+					var initial = label.Text;
+					label.Text = "Edited";
+					var written = twoWay.GetName();
+					twoWay.SetName("FromSource");
+					var refreshed = label.Text;
+
+					var toSource = new Person();
+					label = new Label { BindingContext = toSource, Text = "Pushed" };
+					{{string.Format(System.Globalization.CultureInfo.InvariantCulture, call, "OneWayToSource")}}
+					var pushed = toSource.GetName();
+
+					return new[] { initial, written, refreshed, pushed };
+				}
+			}
+			""");
+		Assert.Equal(["Initial", "Edited", "FromSource", "Pushed"], values);
+	}
+
+	[Fact]
+	public void BindBackRejectsNullDelegate()
+	{
+		var values = RunScenario("""
+			using Microsoft.Maui.Controls;
+
+			public class Person
+			{
+				public string GetName() => "";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					try
+					{
+						Binding.Create(static (Person p) => p.GetName(), (System.Action<Person, string>)null!);
+						return new string?[] { "no exception" };
+					}
+					catch (System.ArgumentNullException e)
+					{
+						return new[] { e.ParamName };
+					}
+				}
+			}
+			""");
+		Assert.Equal(["bindBack"], values);
+	}
+
 	static string?[] RunScenario(string source)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))

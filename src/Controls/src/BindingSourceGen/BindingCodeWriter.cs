@@ -306,6 +306,12 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			if (binding.HasBindBack)
+			{
+				AppendLine("global::System.ArgumentNullException.ThrowIfNull(bindBack);");
+				AppendBlankLine();
+			}
+
 			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
 			if (unsafeBody)
 			{
@@ -331,7 +337,11 @@ public static class BindingCodeWriter
 			Indent();
 
 			Append("setter = ");
-			if (binding.SetterOptions.IsWritable)
+			if (binding.HasBindBack)
+			{
+				AppendLine("bindBack;");
+			}
+			else if (binding.SetterOptions.IsWritable)
 			{
 				AppendSetterLambda(binding);
 			}
@@ -406,8 +416,13 @@ public static class BindingCodeWriter
 					""");
 			}
 
+			AppendLine($"global::System.Func<{binding.SourceType}, {binding.PropertyType}> getter,");
+			if (binding.HasBindBack)
+			{
+				AppendLine($"global::System.Action<{binding.SourceType}, {binding.PropertyType}> bindBack,");
+			}
+
 			AppendLines($$"""
-				global::System.Func<{{binding.SourceType}}, {{binding.PropertyType}}> getter,
 				global::Microsoft.Maui.Controls.BindingMode mode = global::Microsoft.Maui.Controls.BindingMode.Default,
 				global::Microsoft.Maui.Controls.IValueConverter? converter = null,
 				object? converterParameter = null,

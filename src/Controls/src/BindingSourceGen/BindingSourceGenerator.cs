@@ -252,8 +252,14 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
+		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
+		if (hasBindBack)
+		{
+			// The bindBack delegate writes the value; the getter's path is never assigned.
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -268,7 +274,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true,
-			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
+			HasBindBack: hasBindBack);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{

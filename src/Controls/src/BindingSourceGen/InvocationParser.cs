@@ -72,7 +72,7 @@ internal class InvocationParser
 				|| methodSymbol.Name != "SetBinding"
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
-				|| methodSymbol.Parameters.Length != 9
+				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && methodSymbol.Parameters[2].Name == BindBackParameterName))
 				|| methodSymbol.ContainingType?.Name != "BindableObjectExtensions"
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -106,5 +106,43 @@ internal class InvocationParser
 		}
 
 		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
+	}
+
+	internal const string BindBackParameterName = "bindBack";
+
+	/// <summary>
+	/// Whether the invocation calls the overload with a <c>bindBack</c> setter delegate after the getter.
+	/// </summary>
+	internal bool HasBindBack(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	{
+		if (_context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol methodSymbol)
+		{
+			return methodSymbol.Parameters.Any(p => p.Name == BindBackParameterName);
+		}
+
+		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
+		// named bindBack argument, or a delegate in the position right after the getter, where the other overloads take
+		// a BindingMode.
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Any(a => a.NameColon?.Name.Identifier.Text == BindBackParameterName))
+		{
+			return true;
+		}
+
+		var bindBackIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
+		if (arguments.Count <= bindBackIndex || arguments[bindBackIndex].NameColon is not null)
+		{
+			return false;
+		}
+
+		var expression = arguments[bindBackIndex].Expression;
+		if (expression is AnonymousFunctionExpressionSyntax)
+		{
+			return true;
+		}
+
+		var symbolInfo = _context.SemanticModel.GetSymbolInfo(expression, t);
+		return (expression is not InvocationExpressionSyntax && (symbolInfo.Symbol is IMethodSymbol || symbolInfo.CandidateSymbols.Any(s => s is IMethodSymbol)))
+			|| _context.SemanticModel.GetTypeInfo(expression, t).Type?.TypeKind == TypeKind.Delegate;
 	}
 }
