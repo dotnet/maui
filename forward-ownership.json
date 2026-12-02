@@ -5,7 +5,7 @@
   "sourceBranch": "net11",
   "targetBranch": "main",
   "headBranch": "automation/forward-servicing-fixes",
-  "sourceSha": "21244b4c634c61e9560255f344bee0a22d6f28f4",
-  "previousHeadSha": "aa6ef25749c84acca15942d54b54550914a14689",
+  "sourceSha": "502309303ed596bc3ac7a344882f88b75601d320",
+  "previousHeadSha": "21244b4c634c61e9560255f344bee0a22d6f28f4",
   "stateSha256": "1e881ab046c400cddb513330e5940b5fa7315ee82b4ff4b9611d76e30138e1dc"
 }
