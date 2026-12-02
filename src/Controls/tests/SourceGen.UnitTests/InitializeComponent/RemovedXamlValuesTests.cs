@@ -175,6 +175,43 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData(ReportDiagnostic.Suppress)]
+	[InlineData(ReportDiagnostic.Warn)]
+	public void RemovedValues_IgnoreRoslynDiagnosticOptions(ReportDiagnostic reportDiagnostic)
+	{
+		const string xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<Label FontSize="Large" HorizontalOptions="FillAndExpand" />
+</ContentPage>
+""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(DefaultCodeBehind, cancellationToken: TestContext.Current.CancellationToken));
+		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
+			compilation.Options.SpecificDiagnosticOptions
+				.SetItem("MAUIX2025", reportDiagnostic)
+				.SetItem("MAUIX2026", reportDiagnostic)));
+
+		var additionalFile = new AdditionalXamlFile(
+			Path.Combine(Environment.CurrentDirectory, "Test.xaml"),
+			xaml,
+			RelativePath: "Test.xaml",
+			ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml");
+
+		var driver = CSharpGeneratorDriver.Create([new XamlGenerator().AsSourceGenerator()])
+			.AddAdditionalTexts([additionalFile.Text])
+			.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(additionalFile));
+
+		driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics, cancellationToken: TestContext.Current.CancellationToken);
+
+		Assert.Equal(DiagnosticSeverity.Error, Assert.Single(diagnostics, d => d.Id == "MAUIX2025").Severity);
+		Assert.Equal(DiagnosticSeverity.Error, Assert.Single(diagnostics, d => d.Id == "MAUIX2026").Severity);
+	}
+
+	[Theory]
 	[InlineData("StartAndExpand")]
 	[InlineData("CenterAndExpand")]
 	[InlineData("EndAndExpand")]

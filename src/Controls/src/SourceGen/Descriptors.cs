@@ -412,7 +412,8 @@ namespace Microsoft.Maui.Controls.SourceGen
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ObsoleteFontSizeMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Error,
-			isEnabledByDefault: true);
+			isEnabledByDefault: true,
+			customTags: [WellKnownDiagnosticTags.NotConfigurable]);
 
 		public static DiagnosticDescriptor UnsupportedLayoutOptionsExpansion = new DiagnosticDescriptor(
 			id: "MAUIX2026",
@@ -420,7 +421,8 @@ namespace Microsoft.Maui.Controls.SourceGen
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.UnsupportedLayoutOptionsExpansionMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Error,
-			isEnabledByDefault: true);
+			isEnabledByDefault: true,
+			customTags: [WellKnownDiagnosticTags.NotConfigurable]);
 
 		public static DiagnosticDescriptor QueryPropertyConflictsWithIQueryAttributable = new DiagnosticDescriptor(
 			id: "MAUI1201",
