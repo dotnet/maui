@@ -80,9 +80,82 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			_formsEmptyView?.Arrange(new Rect(0, 0, finalSize.Width, finalSize.Height));
+			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _formsEmptyView, finalSize);
 
 			return base.ArrangeOverride(finalSize);
+		}
+
+		internal static void ArrangeEmptyView(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
+			View formsEmptyView, global::Windows.Foundation.Size finalSize)
+		{
+			var margin = new Microsoft.UI.Xaml.Thickness();
+			bool horizontal = ScrollViewer.GetVerticalScrollMode(listView) == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+
+			if (emptyViewContentControl is not null
+				&& emptyViewContentControl.Visibility == WVisibility.Visible
+				&& scrollViewer?.Content is ItemsPresenter presenter
+				&& listView.ItemsPanelRoot is Panel panel
+				&& (listView.Header is not null || listView.Footer is not null)
+				&& TryGetHeaderFooterExtents(presenter, panel, horizontal, out double header, out double footer))
+			{
+				var padding = presenter.Padding;
+
+				if (horizontal)
+				{
+					margin.Left = padding.Left + header;
+					margin.Right = padding.Right + footer;
+				}
+				else
+				{
+					margin.Top = padding.Top + header;
+					margin.Bottom = padding.Bottom + footer;
+				}
+			}
+
+			if (emptyViewContentControl is not null && emptyViewContentControl.Margin != margin)
+			{
+				emptyViewContentControl.Margin = margin;
+			}
+
+			formsEmptyView?.Arrange(new Rect(0, 0,
+				Math.Max(0, finalSize.Width - margin.Left - margin.Right),
+				Math.Max(0, finalSize.Height - margin.Top - margin.Bottom)));
+		}
+
+		// EmptyView is an overlay outside the ItemsPresenter. Reserve its native header/footer extents,
+		// including templates, without moving their content or changing the items panel.
+		static bool TryGetHeaderFooterExtents(ItemsPresenter presenter, Panel panel, bool horizontal, out double header, out double footer)
+		{
+			header = footer = 0;
+			bool foundPanel = false;
+			int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(presenter);
+
+			for (int i = 0; i < count; i++)
+			{
+				if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(presenter, i) is not UIElement child)
+				{
+					continue;
+				}
+
+				if (ReferenceEquals(child, panel))
+				{
+					foundPanel = true;
+					continue;
+				}
+
+				double extent = horizontal ? child.DesiredSize.Width : child.DesiredSize.Height;
+
+				if (foundPanel)
+				{
+					footer += extent;
+				}
+				else
+				{
+					header += extent;
+				}
+			}
+
+			return foundPanel;
 		}
 
 		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
