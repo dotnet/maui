@@ -632,6 +632,11 @@ assessment is not made incomplete by gh-aw execution limits.
 Use `safeoutputs` CLI discovery for `submit_pull_request_review`, then emit
 exactly one call with `event: "COMMENT"`, a placeholder body, and structured
 `data: {"findings": <exact findings array>, "review_state": <exact state>}`.
+Pass the whole call as one JSON object on stdin, so `data` stays an object:
+`safeoutputs submit_pull_request_review . <<'JSON'` followed by
+`{"event": "COMMENT", "body": "...", "data": {...}}` and `JSON`. Never use a
+`--data` flag: flag values arrive as strings, gh-aw rejects the call
+("'data' must be an object") and the whole review is lost.
 Do not choose a target, commit, repo, marker, or summary. Do not call inline
 comment, add-comment, noop, label, approve, request-changes, or direct GitHub
 publication tools. This structured call is an internal transport envelope,

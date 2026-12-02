@@ -53,6 +53,11 @@ This guidance assumes:
 - Build tasks are compiled (`Microsoft.Maui.BuildTasks.slnf` built successfully)
 - Correct .NET SDK version installed (verify with `dotnet --version` against `global.json`)
 
+In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
+errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
+before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
+and never symlink packs from other worktrees or edit `global.json`.
+
 ### Platform-Specific Requirements
 
 - **Android**: OpenJDK 17 + Android SDK (install via `android` command after `dotnet tool restore`)
@@ -105,8 +110,8 @@ Platform-specific files use naming conventions to control compilation:
 
 ### Sample Projects
 
-- `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
-- `src/Controls/samples/Maui.Controls.Sample.Sandbox` - Empty project for testing/reproduction
+- `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
+- `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
 - `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
@@ -277,7 +282,17 @@ git add .
 git commit -m "Fix: Description of the change"
 ```
 1. **STOP and ask the user** before pushing: "Changes are committed locally. Would you like me to push these changes to the PR?"
-2. Exception: If the user's instructions explicitly include pushing, proceed without asking.
+2. Exception: If the user's instructions explicitly include pushing (for example "push and open a PR"), proceed without asking; this overrides every ask-before-pushing rule in this section.
+
+**Stacked branches:** before debugging a failure on a branch stacked on another PR, merge the latest base branch. The fix may already be there; do not re-fix it independently.
+
+**PR assessment:** after pushing new commits, refresh the Agent assessment's `Assessed revision` to the new head SHA (and reassess) rather than leaving a stale revision.
+
+### Agent tool tips
+
+- Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
+- The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
+- `write_agent`/`read_agent` work only with background agents; sync task results are final.
 
 ### Documentation
 - Update XML documentation for public APIs
