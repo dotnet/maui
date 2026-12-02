@@ -781,6 +781,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(window.Navigation.ModalStack);
 		}
 
+		[Theory]
+		[InlineData("..", false)]
+		[InlineData("..", true)]
+		[InlineData("//NewRoute/Section/Content/ContentPage/SomeCustomPage/LifeCyclePage", true)]
+		public async Task ShellRouteStopsWhenModalPopIsCanceled(string route, bool cancel)
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/BottomSheetTestPage");
+			var modal = Assert.Single(window.Navigation.ModalStack);
+			var location = shell.CurrentState.Location.ToString();
+			var stack = shell.Navigation.NavigationStack.ToArray();
+			int popping = 0;
+			window.ModalPopping += (_, e) => { popping++; e.Cancel = cancel; };
+
+			await shell.GoToAsync(route).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(1, popping);
+			Assert.Equal<Page>(stack, shell.Navigation.NavigationStack);
+			if (cancel)
+			{
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Equal(location, shell.CurrentState.Location.ToString());
+			}
+			else
+			{
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.NotEqual(location, shell.CurrentState.Location.ToString());
+			}
+		}
+
 		public ShellModalTests()
 		{
 

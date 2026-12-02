@@ -142,6 +142,7 @@ namespace Microsoft.Maui.Controls
 			using var transitionScope = new Animations.ShellTransitionScope(_shell, shellNavigationParameters.PageTransition);
 
 			_accumulateNavigatedEvents = true;
+			bool completed = false;
 			try
 			{
 				var uri = navigationRequest.Request.FullUri;
@@ -229,7 +230,8 @@ namespace Microsoft.Maui.Controls
 					modalStackPreBuilt = true;
 
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-					await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
+						return;
 				}
 
 				if (shellItem != null)
@@ -294,7 +296,8 @@ namespace Microsoft.Maui.Controls
 									currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
 							}
 
-							await currentShellSection.PopModalStackToPage(null, animate);
+							if (!await currentShellSection.PopModalStackToPage(null, animate))
+								return;
 						}
 					}
 
@@ -304,11 +307,12 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							return;
 					}
 					else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
 						navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
@@ -318,16 +322,18 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							return;
 					}
 				}
 				else
 				{
-					await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping))
+						return;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -336,17 +342,16 @@ namespace Microsoft.Maui.Controls
 					await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
 				(_shell as IShellController).UpdateCurrentState(source);
+				completed = true;
 			}
-			catch
+			finally
 			{
 				// A failed navigation (e.g. the page constructor threw) must not leave the manager
 				// accumulating events, or later navigations stop raising Navigating (#30190).
 				_accumulateNavigatedEvents = false;
-				_accumulatedEvent = null;
-				throw;
+				if (!completed)
+					_accumulatedEvent = null;
 			}
-
-			_accumulateNavigatedEvents = false;
 
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
