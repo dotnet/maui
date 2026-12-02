@@ -15,11 +15,18 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace TestApp;
 
+public readonly record struct Counter(int Value)
+{
+	public static Counter operator -(Counter value) => new(-value.Value);
+	public static Counter operator +(Counter value, int offset) => new(value.Value + offset);
+}
+
 public class PersonViewModel : INotifyPropertyChanged
 {
 	string _name = "John";
 	public string Name => _name;
 	public int Count => _name.Length;
+	public Counter CountValue => new(Count);
 	public bool IsActive => true;
 	public string GetName() => _name;
 	public int GetOverloadedName(int unused = 0) => 0;
@@ -30,6 +37,7 @@ public class PersonViewModel : INotifyPropertyChanged
 	public void SetName(int value, int other) { }
 	public void SetCount(string value) => throw new System.InvalidOperationException();
 	public void SetCount(int value) { }
+	public void SetCount(Counter value) { }
 	public void SetActive(string value) => throw new System.InvalidOperationException();
 	public void SetActive(bool value) { }
 	public void SetFormatted(System.FormattableString value) { }
@@ -54,6 +62,7 @@ public interface IPerson : ILeftSetter, IRightSetter { string Name { get; } }
 public partial class BindBackPage : ContentPage
 {
 	public BindBackPage() => InitializeComponent();
+	private int Offset => 1;
 }
 """;
 
@@ -115,9 +124,13 @@ $"""
 
 	[Theory]
 	[InlineData("{Name == 'John' ? (Count) : 0, BindBack=SetCount}")]
+	[InlineData("{IsActive ? -Count : 0, BindBack=SetCount}")]
+	[InlineData("{IsActive ? 0 : Count + 1, BindBack=SetCount}")]
+	[InlineData("{IsActive ? -CountValue : CountValue + 1, BindBack=SetCount}")]
+	[InlineData("{IsActive ? -this.Offset : 0, BindBack=SetCount}")]
 	[InlineData("{= -Count, BindBack=SetCount}")]
 	[InlineData("{= +Count, BindBack=SetCount}")]
-	public void Expression_WithBindBack_InfersNumericGetter(string markup)
+	public void Expression_WithBindBack_InfersCountGetterType(string markup)
 	{
 		var (_, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);
 
@@ -130,6 +143,8 @@ $"""
 	[InlineData("{Name == 'John' ? Name : Count, BindBack=SetObject}", "SetObject")]
 	[InlineData("{Name == 'John' ? GetName() : Count, BindBack=SetObject}", "SetObject")]
 	[InlineData("{Name == 'John' ? Name.Substring(0) : Count, BindBack=SetObject}", "SetObject")]
+	[InlineData("{IsActive ? -Count : Name, BindBack=SetObject}", "SetObject")]
+	[InlineData("{IsActive ? Count + 1 : Name, BindBack=SetObject}", "SetObject")]
 	public void Expression_WithBindBack_PreservesTargetTypedConditionalGetter(string markup, string setter)
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{markup}\" />"), CodeBehind);

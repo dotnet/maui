@@ -1090,7 +1090,7 @@ static class SetPropertyHelpers
 		ITypeSymbol? setterType = null;
 		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
 			setterType = bindBackMethod!.Parameters[0].Type;
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, rootType, null, compilation);
 		if (!inferGetterType)
 			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
@@ -1174,7 +1174,7 @@ static class SetPropertyHelpers
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context);
 		var setterType = bindBackMethod?.Parameters[0].Type;
-		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
 			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
@@ -1251,12 +1251,12 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static bool ShouldInferBindBackGetterType(ITypeSymbol? setterType, string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	static bool ShouldInferBindBackGetterType(ITypeSymbol? setterType, ExpressionAnalysisResult analysis, ITypeSymbol dataType, INamedTypeSymbol? rootType, SourceGenContext? context, Compilation compilation)
 	{
 		if (setterType is null)
 			return false;
 
-		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(expression));
+		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
 		if (syntax is InterpolatedStringExpressionSyntax)
 		{
 			// These conversions apply to the interpolation itself, not to its natural string type.
@@ -1274,11 +1274,68 @@ static class SetPropertyHelpers
 				|| syntax.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "__source");
 		}
 
+		if (syntax is ConditionalExpressionSyntax conditional && HasConditionalOperatorArm(conditional)
+			&& CheckConditionalNaturalType(conditional, analysis.Captures, dataType, rootType, compilation) is { } hasNaturalType)
+			return hasNaturalType;
+
 		return syntax is InvocationExpressionSyntax
 			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
 			or BinaryExpressionSyntax
 			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
 			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null;
+	}
+
+	static bool HasConditionalOperatorArm(ConditionalExpressionSyntax syntax)
+		=> IsOperatorArm(syntax.WhenTrue) || IsOperatorArm(syntax.WhenFalse);
+
+	static bool IsOperatorArm(ExpressionSyntax syntax)
+		=> UnwrapBindBackGetter(syntax) switch
+		{
+			PrefixUnaryExpressionSyntax or BinaryExpressionSyntax => true,
+			ConditionalExpressionSyntax conditional => HasConditionalOperatorArm(conditional),
+			_ => false,
+		};
+
+	static bool? CheckConditionalNaturalType(ConditionalExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation)
+	{
+		if (rootType is null)
+			return null;
+
+		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
+			.OfType<TypeDeclarationSyntax>().FirstOrDefault(node => compilation.ContainsSyntaxTree(node.SyntaxTree));
+		if (declaration is null)
+			return null;
+
+		// Bind the entire conditional without a target type so Roslyn applies operator overloads,
+		// numeric promotions and constant conversions in the same class as the generated getter.
+		var probeName = "__MauiBindBackTypeProbe";
+		while (rootType.Name == probeName || !rootType.GetMembers(probeName).IsEmpty)
+			probeName += "_";
+
+		var capturesCode = string.Join("\n", captures.Select(capture => $"var {capture.CaptureVariable} = this.{capture.InvocationExpression};"));
+		var probe = SyntaxFactory.ParseMemberDeclaration($$"""
+			private void {{probeName}}({{dataType.ToFQDisplayString()}} __source)
+			{
+				{{capturesCode}}
+				var __mauiBindBackValue = (
+					{{syntax}}
+				);
+			}
+			""");
+		if (probe is not MethodDeclarationSyntax { Body.Statements.Count: > 0 } method || method.ContainsDiagnostics)
+			return null;
+
+		var marker = new SyntaxAnnotation();
+		var tree = declaration.SyntaxTree;
+		var probeTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(declaration, declaration.AddMembers(probe.WithAdditionalAnnotations(marker))), tree.Options);
+		var model = compilation.ReplaceSyntaxTree(tree, probeTree).GetSemanticModel(probeTree);
+		var probeBody = ((MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single()).Body!;
+		if (probeBody.Statements.Last() is not LocalDeclarationStatementSyntax local
+			|| local.Declaration.Variables.FirstOrDefault()?.Initializer?.Value is not { } initializer)
+			return null;
+
+		return model.GetTypeInfo(initializer).Type is { TypeKind: not TypeKind.Error }
+			&& !model.GetDiagnostics(probeBody.Span).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	}
 
 	static bool CanUseNumericConstantConversion(ITypeSymbol type)

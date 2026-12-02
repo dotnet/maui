@@ -34,11 +34,18 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace TestApp;
 
+public readonly record struct Counter(int Value)
+{
+	public static Counter operator -(Counter value) => new(-value.Value);
+	public static Counter operator +(Counter value, int offset) => new(value.Value + offset);
+}
+
 public class TestViewModel : INotifyPropertyChanged
 {
 	public string FirstName { get; set; } = "John";
 	public string LastName { get; set; } = "Doe";
 	public int Count { get; set; } = 42;
+	public Counter CountValue => new(Count);
 	public bool IsActive { get; set; } = true;
 	public string? NullableValue { get; set; }
 	public decimal Price { get; set; } = 9.99m;
@@ -51,6 +58,7 @@ public class TestViewModel : INotifyPropertyChanged
 	public void SetActive(bool value) { }
 	public void SetCount(string value) { }
 	public void SetCount(int value) { }
+	public void SetCount(Counter value) { }
 	public void SetFormatted(FormattableString value) { }
 	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -192,10 +200,15 @@ public partial class TestPage : ContentPage
 	[InlineData("{$'Hello {LastName}', BindBack=SetText}", "SetText", true)]
 	[InlineData("{= -Count, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{= +Count, BindBack=SetCount}", "SetCount", true)]
+	[InlineData("{IsActive ? -Count : 0, BindBack=SetCount}", "SetCount", true)]
+	[InlineData("{IsActive ? 0 : Count + 1, BindBack=SetCount}", "SetCount", true)]
+	[InlineData("{IsActive ? -CountValue : CountValue + 1, BindBack=SetCount}", "SetCount", true)]
 	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? GetText() : 0, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? LastName.Substring(0) : 0, BindBack=SetObject}", "SetObject", false)]
+	[InlineData("{IsActive ? -Count : LastName, BindBack=SetObject}", "SetObject", false)]
+	[InlineData("{IsActive ? Count + 1 : LastName, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
 	[InlineData("{$'Hello {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
 	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType, string explicitType = "object")
