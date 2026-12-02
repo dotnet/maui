@@ -372,7 +372,7 @@ internal static class ExpressionAnalyzer
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
-				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
+				var rootIdent = (dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource).TrimEnd('?');
 				if (rootIdent.EndsWith("()", StringComparison.Ordinal))
 					return MemberResolver.HasMember(dataType, rootIdent.Substring(0, rootIdent.Length - 2), includeMethods: true, compilation);
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
@@ -427,7 +427,7 @@ internal static class ExpressionAnalyzer
 		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'));
+		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.').Select(segment => segment.TrimEnd('?')));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -593,6 +593,13 @@ internal static class ExpressionAnalyzer
 		// - (vm => vm.User, "Address")
 		// - (vm => vm.User.Address, "City")
 
+		foreach (var conditionalAccess in root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>())
+		{
+			if (conditionalAccess.Parent is ConditionalAccessExpressionSyntax parent && parent.WhenNotNull == conditionalAccess)
+				continue;
+			CollectConditionalHandlers(conditionalAccess, null, handlers, sourceParameterName);
+		}
+
 		foreach (var memberAccess in memberAccesses)
 		{
 			var chain = BuildPropertyChain(memberAccess);
@@ -606,7 +613,7 @@ internal static class ExpressionAnalyzer
 		foreach (var identifier in identifiers)
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+			if (identifier.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or AliasQualifiedNameSyntax)
 				continue;
 
 			// A bare method call refreshes when a notification names the method (like WinUI x:Bind function bindings)
@@ -631,6 +638,54 @@ internal static class ExpressionAnalyzer
 
 		// Deduplicate handlers (same parent + property)
 		return DeduplicateHandlers(handlers);
+	}
+
+	private static void CollectConditionalHandlers(ConditionalAccessExpressionSyntax access, List<string>? receiver, List<BindingHandler> handlers, string sourceParameterName)
+	{
+		var chain = new List<string>();
+		if (!AppendConditionalPath(access.Expression, receiver, chain))
+			return;
+
+		AddHandlersForChain(handlers, chain, sourceParameterName);
+		// Keep the conditional operator in each deeper owner expression, including for nullable structs.
+		chain[chain.Count - 1] += "?";
+		if (access.WhenNotNull is ConditionalAccessExpressionSyntax nested)
+		{
+			CollectConditionalHandlers(nested, chain, handlers, sourceParameterName);
+			return;
+		}
+
+		var leaf = new List<string>();
+		if (AppendConditionalPath(access.WhenNotNull, chain, leaf))
+			AddHandlersForChain(handlers, leaf, sourceParameterName);
+	}
+
+	private static bool AppendConditionalPath(ExpressionSyntax expression, List<string>? receiver, List<string> chain)
+	{
+		switch (expression)
+		{
+			case IdentifierNameSyntax identifier:
+				chain.Add(identifier.Identifier.Text);
+				return true;
+			case ParenthesizedExpressionSyntax parenthesized:
+				return AppendConditionalPath(parenthesized.Expression, receiver, chain);
+			case MemberBindingExpressionSyntax { Name: IdentifierNameSyntax bindingName } when receiver is not null:
+				chain.AddRange(receiver);
+				chain.Add(bindingName.Identifier.Text);
+				return true;
+			case MemberAccessExpressionSyntax { Name: IdentifierNameSyntax memberName } member:
+				if (!AppendConditionalPath(member.Expression, receiver, chain))
+					return false;
+				chain.Add(memberName.Identifier.Text);
+				return true;
+			case InvocationExpressionSyntax invocation when invocation.ArgumentList.Arguments.Count == 0:
+				if (!AppendConditionalPath(invocation.Expression, receiver, chain))
+					return false;
+				chain[chain.Count - 1] += "()";
+				return true;
+			default:
+				return false;
+		}
 	}
 
 	/// <summary>
@@ -699,6 +754,9 @@ internal static class ExpressionAnalyzer
 			}
 			else
 			{
+				// Conditional chains are built with their explicit receivers above.
+				if (current is MemberBindingExpressionSyntax or ConditionalAccessExpressionSyntax)
+					return new List<string>();
 				break;
 			}
 		}
@@ -735,8 +793,9 @@ internal static class ExpressionAnalyzer
 		for (int i = 0; i < chain.Count; i++)
 		{
 			var segment = chain[i];
-			var propertyName = segment.EndsWith("()", StringComparison.Ordinal) ? segment.Substring(0, segment.Length - 2) : segment;
-			handlers.Add(new BindingHandler(parentPath, propertyName));
+			var member = segment.TrimEnd('?');
+			var propertyName = member.EndsWith("()", StringComparison.Ordinal) ? member.Substring(0, member.Length - 2) : member;
+			handlers.Add(new BindingHandler(parentPath.TrimEnd('?'), propertyName));
 
 			// Build up the parent path for the next level
 			parentPath = parentPath + "." + segment;

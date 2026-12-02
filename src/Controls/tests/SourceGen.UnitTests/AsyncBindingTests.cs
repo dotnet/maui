@@ -154,12 +154,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
 	[InlineData("{= Child?.Value}", null, "0")]
 	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
+	[InlineData("{= Child?.Stream}", null, "ready")]
+	[InlineData("{= Wrapper?.Child.Stream}", null, "ready")]
 	public void MissingAsyncReceiverRestoresOnChildChange(string expression, string? missing, string expected)
 		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: false);
 
 	[MetadataUpdateTheory]
 	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
 	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
+	[InlineData("{= Child?.Stream}", null, "ready")]
+	[InlineData("{= Wrapper?.Child.Stream}", null, "ready")]
 	public void HotReloadedBindingRestoresMissingAsyncReceiver(string expression, string? missing, string expected)
 		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: true);
 
@@ -183,21 +187,31 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public class VM : INotifyPropertyChanged
 			{
 				public ChildModel? Child { get; private set; }
+				public ChildWrapper? Wrapper => Child is { } child ? new ChildWrapper(child) : null;
 				public event PropertyChangedEventHandler? PropertyChanged;
 				public void SetChild(bool present)
 				{
 					Child = present ? new ChildModel() : null;
 					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child)));
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Wrapper)));
 				}
+				public void ReplaceStream() => Child!.ReplaceStream();
 			}
-			public class ChildModel
+			public readonly record struct ChildWrapper(ChildModel Child);
+			public class ChildModel : INotifyPropertyChanged
 			{
 				public ValueTask<int> Value => default;
-				public Values Stream => default;
+				public Values Stream { get; private set; } = new("ready");
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void ReplaceStream()
+				{
+					Stream = new("replacement");
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Stream)));
+				}
 			}
-			public readonly struct Values : IObservable<string>, IDisposable
+			public readonly struct Values(string value) : IObservable<string>, IDisposable
 			{
-				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
+				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext(value); return this; }
 				public void Dispose() { }
 			}
 			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
@@ -241,6 +255,11 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(missing, label.Text);
 		setChild.Invoke(model, [true]);
 		Assert.Equal(expected, label.Text);
+		if (expected == "ready")
+		{
+			modelType.GetMethod("ReplaceStream")!.Invoke(model, null);
+			Assert.Equal("replacement", label.Text);
+		}
 		setChild.Invoke(model, [false]);
 		Assert.Equal(missing, label.Text);
 		setChild.Invoke(model, [true]);
