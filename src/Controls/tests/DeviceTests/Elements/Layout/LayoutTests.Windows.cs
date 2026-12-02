@@ -47,6 +47,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task StackWithoutSizeRequestsDoesNotClipOverflow()
+		{
+			SetupLayoutBuilder();
+
+			var child = new Grid { HeightRequest = 120 };
+			var stack = new StackLayout
+			{
+				// The overlap lets the total desired height fit while the first child extends past it.
+				Spacing = -60,
+				IsClippedToBounds = false,
+				Children = { child, new Grid { HeightRequest = 20 } }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				panel.Measure(new global::Windows.Foundation.Size(80, 80));
+				panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+
+				Assert.True(child.Frame.Bottom > panel.ActualHeight);
+				Assert.Null(panel.Clip);
+			});
+		}
+
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]
