@@ -4088,7 +4088,8 @@ static class CSharpExpressionHelpers
 	/// <summary>Resolves the result type of a compound expression when it produces an async leaf.</summary>
 	internal static ITypeSymbol? ResolveAsyncExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
 	{
-		var rootSyntax = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax().SyntaxTree.GetRoot();
+		var pageDeclaration = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as TypeDeclarationSyntax;
+		var rootSyntax = pageDeclaration?.SyntaxTree.GetRoot();
 		var usings = rootSyntax is CompilationUnitSyntax unit ? string.Join("\n", unit.Usings) : string.Empty;
 		var namespaceName = MemberResolver.GetContainingNamespace(rootType);
 		var namespaceStart = namespaceName is null ? string.Empty : $"namespace {namespaceName} {{";
@@ -4098,17 +4099,34 @@ static class CSharpExpressionHelpers
 		var captures = hasCaptures
 			? string.Join("\n", analysis.Captures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
 			: string.Empty;
+		var probe = $$"""
+			static object? __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source{{rootParameter}})
+			{
+				{{captures}}
+				return {{analysis.TransformedExpression}};
+			}
+			""";
+		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
+			&& SyntaxFactory.ParseMemberDeclaration(probe, options: pageDeclaration.SyntaxTree.Options) is MethodDeclarationSyntax method)
+		{
+			// Bind as a member of the page, just like the generated binding getter.
+			var marker = new SyntaxAnnotation();
+			var updatedRoot = rootSyntax!.ReplaceNode(pageDeclaration, pageDeclaration.AddMembers(method.WithAdditionalAnnotations(marker)));
+			var scopedTree = pageDeclaration.SyntaxTree.WithRootAndOptions(updatedRoot, pageDeclaration.SyntaxTree.Options);
+			var scopedCompilation = compilation.ReplaceSyntaxTree(pageDeclaration.SyntaxTree, scopedTree);
+			var scopedProbe = (MethodDeclarationSyntax)scopedTree.GetRoot().GetAnnotatedNodes(marker).Single();
+			var expression = (scopedProbe.Body?.Statements.LastOrDefault() as ReturnStatementSyntax)?.Expression;
+			var scopedType = expression is null ? null : scopedCompilation.GetSemanticModel(scopedTree).GetTypeInfo(expression).Type;
+			return GetAsyncExpressionLeaf(scopedType).Kind is not null ? scopedType : null;
+		}
+
 		var source = $$"""
 			#nullable enable
 			{{usings}}
 			{{namespaceStart}}
 			internal static class __MauiAsyncExpressionType
 			{
-				static object? Read({{dataType.ToFQDisplayString()}} __source{{rootParameter}})
-				{
-					{{captures}}
-					return {{analysis.TransformedExpression}};
-				}
+				{{probe}}
 			}
 			{{namespaceEnd}}
 			""";

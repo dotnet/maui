@@ -32,6 +32,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("IObservable<string>", "new Values()", "{= Value}", "observableGetter:")]
 	[InlineData("IObservable<string>", "new Values()", "{= (Value)}", "observableGetter:")]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Read()}", "asyncGetter:")]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Loader.Load(Value)}", "asyncGetter:")]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{Binding Read()}", "asyncGetter:")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{Binding Read()}", ".AsTask()")]
 	[InlineData("IObservable<string>", "new Values()", "{Binding Read()}", "observableGetter:")]
@@ -60,6 +61,11 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public partial class TestPage : ContentPage
 			{
+				static class Loader
+				{
+					public static Task<string> Load(Task<string> value) => value;
+				}
+
 				{{type}}? Cached => default;
 				public TestPage() => InitializeComponent();
 			}
@@ -104,6 +110,44 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				compilation.GetTypeByMetadataName("Test.VM")!, compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
 			Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
 		}
+	}
+
+	[MetadataUpdateFact]
+	public void HotReloadedBindingUnwrapsPageNestedHelperResult()
+	{
+		static string PageXaml(string text) => $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:test="clr-namespace:Test"
+				x:Class="Test.TestPage" x:DataType="test:VM">
+				<Label Text="{{text}}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class VM { public string Value => "ready"; }
+			public partial class TestPage : ContentPage
+			{
+				static class Loader
+				{
+					public static Task<string> Load(string value) => Task.FromResult(value);
+				}
+				public TestPage() => InitializeComponent();
+			}
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadedBindingUnwrapsPageNestedHelperResult), "Test.TestPage", code);
+		var generation = harness.Generate(PageXaml("initial"), PageXaml("{= Loader.Load(Value)}"));
+		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		Assert.Contains("asyncGetter:", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			page.BindingContext = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!);
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal("ready", Assert.IsType<Label>(page.Content).Text);
+		});
 	}
 
 	[Theory]
