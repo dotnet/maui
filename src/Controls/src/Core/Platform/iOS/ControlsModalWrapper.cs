@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Foundation;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
@@ -82,6 +83,11 @@ namespace Microsoft.Maui.Controls.Platform
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		public void DidDismiss(UIPresentationController _)
 		{
+			if (_modal is null)
+			{
+				return;
+			}
+
 			var window = (_modal?.VirtualView as Page)?.Window;
 			if (window?.Page is Shell shell)
 			{
@@ -200,7 +206,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override UIViewController ChildViewControllerForStatusBarStyle()
 		{
-			return ChildViewControllers.Last();
+			return ChildViewControllers.LastOrDefault() ?? base.ChildViewControllerForStatusBarStyle()!;
+		}
+
+		internal void DetachModal()
+		{
+			if (_modal?.VirtualView is Page modalPage)
+			{
+				modalPage.PropertyChanged -= OnModalPagePropertyChanged;
+			}
+
+			if (_modal?.ViewController is UIViewController controller && controller.ParentViewController == this)
+			{
+				controller.WillMoveToParentViewController(null);
+				controller.ViewIfLoaded?.RemoveFromSuperview();
+				controller.RemoveFromParentViewController();
+			}
+
+			_modal = null;
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
@@ -212,7 +235,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateBackgroundColor()
 		{
-			if (_isDisposed)
+			if (_isDisposed || _modal is null)
 				return;
 
 			if (ModalPresentationStyle == UIKit.UIModalPresentationStyle.FullScreen)

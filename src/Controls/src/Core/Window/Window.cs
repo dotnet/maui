@@ -492,6 +492,14 @@ namespace Microsoft.Maui.Controls
 #endif
 		}
 
+#if IOS || MACCATALYST
+		internal void RemoveModalPageForRootChange(Page modalPage)
+		{
+			_visualChildren.Remove(modalPage);
+			RemoveLogicalChild(modalPage);
+		}
+#endif
+
 		internal bool OnModalPopping(Page modalPage)
 		{
 			var args = new ModalPoppingEventArgs(modalPage);
@@ -672,6 +680,12 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPageChanging(BindableObject bindable, object oldValue, object newValue)
 		{
+#if IOS || MACCATALYST
+			if (newValue is Page newPage)
+			{
+				((Window)bindable).ModalNavigationManager.PrepareModalPageForRoot(newPage);
+			}
+#endif
 			if (oldValue is Page oldPage)
 			{
 #if ANDROID

@@ -703,6 +703,14 @@ namespace Microsoft.Maui.Controls.Platform
 				CurrentPage?.SendAppearing();
 			}
 
+#if IOS || MACCATALYST
+			// The modal may have become the window root during its Appearing event.
+			if (_window.Page == modal && !_modalPages.TryGetValue(modal, out _))
+			{
+				return;
+			}
+#endif
+
 			bool isPlatformReady = IsModalReady;
 			if (isPlatformReady && !syncing)
 			{

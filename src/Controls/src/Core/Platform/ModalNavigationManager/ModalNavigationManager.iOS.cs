@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		// the background so we don't care if it becomes inactive
 		bool _platformActivated;
 		bool _waitForModalToFinish;
+		bool _waitForRootPromotionDismissal;
 
 		partial void InitializePlatform()
 		{
@@ -49,10 +50,84 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal void PrepareModalPageForRoot(Page page)
+		{
+			if (!_modalPages.TryGetValue(page, out _))
+				return;
+
+			if (!_platformModalPages.Contains(page))
+			{
+				_modalPages.Remove(page);
+				_window.RemoveModalPageForRootChange(page);
+				return;
+			}
+
+			if (page.Handler is not IPlatformViewHandler { ViewController.ParentViewController: ControlsModalWrapper wrapper })
+			{
+				return;
+			}
+
+			var modalPages = new List<Page>(_modalPages.Pages);
+			var platformPages = new List<(Page Page, IElementHandler? Handler)>();
+			foreach (var modal in _platformModalPages)
+			{
+				platformPages.Add((modal, modal.Handler));
+			}
+
+			var firstController = (_platformModalPages[0].Handler as IPlatformViewHandler)?.ViewController;
+			var presenter = (firstController?.ParentViewController as ControlsModalWrapper)?.PresentingViewController;
+			var dismissalFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			_waitForRootPromotionDismissal = true;
+			_waitForModalToFinishTask = Task.WhenAll(_waitForModalToFinishTask, dismissalFinished.Task);
+
+			void DismissalCompleted()
+			{
+				try
+				{
+					wrapper.Dispose();
+					foreach (var (modal, handler) in platformPages)
+					{
+						if (modal != page && modal.RealParent is null && modal.Handler == handler)
+							DisposeHelpers.DisposeModalAndChildHandlers(modal);
+					}
+				}
+				catch (Exception exception)
+				{
+					_waitForRootPromotionDismissal = false;
+					dismissalFinished.TrySetException(exception);
+					throw;
+				}
+
+				_waitForRootPromotionDismissal = false;
+				dismissalFinished.SetResult();
+				SyncModalStackWhenPlatformIsReady();
+			}
+
+			try
+			{
+				ClearModalPages(xplat: true, platform: true);
+				wrapper.DetachModal();
+
+				foreach (var modal in modalPages)
+					_window.RemoveModalPageForRootChange(modal);
+
+				if (presenter is null)
+					DismissalCompleted();
+				else
+					presenter.DismissViewController(false, DismissalCompleted);
+			}
+			catch (Exception exception)
+			{
+				_waitForRootPromotionDismissal = false;
+				dismissalFinished.TrySetException(exception);
+				throw;
+			}
+		}
+
 		Task SyncModalStackWhenPlatformIsReadyCoreAsync() =>
 			SyncPlatformModalStackAsync();
 
-		bool IsModalPlatformReadyCore => _platformActivated && !_waitForModalToFinish;
+		bool IsModalPlatformReadyCore => _platformActivated && !_waitForModalToFinish && !_waitForRootPromotionDismissal;
 
 		void OnPlatformWindowHandlerChanging(object? sender, HandlerChangingEventArgs e)
 		{
