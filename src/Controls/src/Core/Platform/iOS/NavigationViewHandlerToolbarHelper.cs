@@ -574,7 +574,9 @@ namespace Microsoft.Maui.Controls
             }
 
             _defaultAccessibilityHint ??= uiBarButtonItem.AccessibilityHint;
-            uiBarButtonItem.AccessibilityHint = (string?)element.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? _defaultAccessibilityHint;
+            uiBarButtonItem.AccessibilityHint = SemanticProperties.GetHint(element)
+                ?? (string?)element.GetValue(AutomationProperties.LegacyHelpTextProperty)
+                ?? _defaultAccessibilityHint;
         }
 
         static void SetAccessibilityLabel(UIBarButtonItem? uiBarButtonItem, Element? element)
@@ -585,7 +587,9 @@ namespace Microsoft.Maui.Controls
             }
 
             _defaultAccessibilityLabel ??= uiBarButtonItem.AccessibilityLabel;
-            uiBarButtonItem.AccessibilityLabel = (string?)element.GetValue(AutomationProperties.LegacyNameProperty) ?? _defaultAccessibilityLabel;
+            uiBarButtonItem.AccessibilityLabel = SemanticProperties.GetDescription(element)
+                ?? (string?)element.GetValue(AutomationProperties.LegacyNameProperty)
+                ?? _defaultAccessibilityLabel;
         }
 #pragma warning restore CS0618
 
