@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (templateChanging)
 			{
-				View.SetValue(StructuredItemsView.IsItemTemplateRootProperty, true);
+				View.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
 			}
 
 			itemsView.AddLogicalChild(View);
