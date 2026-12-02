@@ -187,54 +187,14 @@ void ExecuteTests(string project, string device, string appPackageName, string r
 {
 	CleanResults(resultsDir);
 
-	var testApp = GetTestApplications(project, device, config, tfm, "").FirstOrDefault();
-
-	if (string.IsNullOrEmpty(appPackageName))
-	{
-		var appFile = new FilePath(testApp);
-		appFile = appFile.GetFilenameWithoutExtension();
-		appPackageName = appFile.FullPath.Replace("-Signed", "");
-	}
-	if (string.IsNullOrEmpty(instrumentation))
-	{
-		instrumentation = appPackageName + ".TestInstrumentation";
-	}
-
-	Information("Test App: {0}", testApp);
-	Information("Test App Package Name: {0}", appPackageName);
 	Information("Test Results Directory: {0}", resultsDir);
-
 	PrepareDevice(waitDevice);
-
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ArgumentCustomization = args => args.Append("run xharness android test " +
-			$"--app=\"{testApp}\" " +
-			$"--package-name=\"{appPackageName}\" " +
-			$"--instrumentation=\"{instrumentation}\" " +
-			$"--device-arch=\"{deviceArch}\" " +
-			$"--output-directory=\"{resultsDir}\" " +
-			$"--verbosity=\"Debug\" ")
-	};
-
-	bool testsFailed = true;
-	try
-	{
-		DotNetTool("tool", settings);
-		testsFailed = false;
-	}
-	finally
-	{
-		if (testsFailed)
-		{
-			// uncomment if you want to copy the test app to the results directory for any reason
-			// CopyFile(testApp, new DirectoryPath(resultsDir).CombineWithFilePath(new FilePath(testApp).GetFilename()));
-		}
-
-		HandleTestResults(resultsDir, testsFailed, false);
-	}
-
+	var rid = deviceArch == "x86_64" ? "android-x64" : deviceArch == "x86" ? "android-x86" :
+		deviceArch == "armeabi-v7a" ? "android-arm" : "android-arm64";
+	var selectedDevice = !string.IsNullOrEmpty(DEVICE_UDID) ? DEVICE_UDID :
+		EnvironmentVariable("DEVICE_UDID") ?? EnvironmentVariable("ANDROID_SERIAL");
+	RunNativeTestWithLocalDotNet(project, config, tfm, rid, "android", testFilter, selectedDevice,
+		resultsDir, toolPath, useCoreClr);
 	Information("Testing completed.");
 }
 
@@ -306,6 +266,86 @@ void EnsureDeviceForUITestAttempt(string project, string app, string appPackageN
 {
 	if (RestartEmulatorIfNotBooted("reinstalling the app before running UI tests"))
 		ExecutePrepareUITests(project, app, appPackageName, device, resultsDir, binDir, config, tfm, rid, ver, toolPath, instrumentation, headless);
+
+	var settings = new AdbToolSettings { SdkRoot = androidSdkRoot };
+	if (!string.IsNullOrEmpty(DEVICE_UDID))
+		settings.Serial = DEVICE_UDID;
+	EnsureStatusBarCoversDisplayCutout(settings);
+}
+
+// Emulator skins with a display cutout (e.g. pixel_3_xl) re-apply their resource overlays when the user
+// unlocks after boot. SystemUI sometimes keeps the status bar height it computed before its own emulation
+// overlay was re-applied, leaving the status bar shorter than the cutout for the whole run (84px instead of
+// 171px on pixel_3_xl). Screenshot comparisons crop the status bar by its reported height, so every
+// screenshot then mismatches its baseline. Re-applying the SystemUI overlay makes SystemUI recompute it.
+void EnsureStatusBarCoversDisplayCutout(AdbToolSettings settings)
+{
+	const string enabledPrefix = "[x] ";
+	var overlays = SafeAdbShell("cmd overlay list com.android.systemui", settings)
+		.Select(line => line.Trim())
+		.Where(line => line.StartsWith(enabledPrefix + "com.android.systemui.emulation.", StringComparison.Ordinal))
+		.Select(line => line.Substring(enabledPrefix.Length))
+		.ToArray();
+	if (overlays.Length == 0)
+		return;
+
+	var cutoutTop = GetDisplayCutoutTop(settings);
+	var statusBarHeight = GetStatusBarWindowHeight(settings);
+	Information("Status bar height: {0}px; display cutout top: {1}px ({2}).", statusBarHeight, cutoutTop, string.Join(", ", overlays));
+	if (cutoutTop <= 0 || statusBarHeight < 0 || statusBarHeight >= cutoutTop)
+		return;
+
+	Warning("The status bar is shorter than the display cutout; re-applying {0}.", string.Join(", ", overlays));
+	foreach (var overlay in overlays)
+	{
+		SafeAdbShell($"cmd overlay disable {overlay}", settings);
+		SafeAdbShell($"cmd overlay enable {overlay}", settings);
+	}
+
+	for (var waited = 1; waited <= 30; waited++)
+	{
+		System.Threading.Thread.Sleep(1000);
+		statusBarHeight = GetStatusBarWindowHeight(settings);
+		if (statusBarHeight >= cutoutTop)
+		{
+			Information("Status bar height is {0}px after {1} seconds.", statusBarHeight, waited);
+			return;
+		}
+	}
+
+	Warning("The status bar is still {0}px, shorter than the {1}px display cutout; Android screenshot comparisons may fail.", statusBarHeight, cutoutTop);
+}
+
+int GetDisplayCutoutTop(AdbToolSettings settings)
+{
+	// Rect.toString() is "Rect(left, top - right, bottom)".
+	foreach (var line in SafeAdbShell("dumpsys display", settings))
+	{
+		var match = System.Text.RegularExpressions.Regex.Match(line, @"DisplayCutout\{insets=Rect\(-?\d+, (-?\d+) - -?\d+, -?\d+\)");
+		if (match.Success)
+			return int.Parse(match.Groups[1].Value);
+	}
+	return -1;
+}
+
+int GetStatusBarWindowHeight(AdbToolSettings settings)
+{
+	var inStatusBarWindow = false;
+	foreach (var line in SafeAdbShell("dumpsys window windows", settings))
+	{
+		if (System.Text.RegularExpressions.Regex.IsMatch(line, @"Window\{[^}]*\}:"))
+		{
+			inStatusBarWindow = System.Text.RegularExpressions.Regex.IsMatch(line, @"Window\{[^}]* StatusBar\}:");
+			continue;
+		}
+		if (!inStatusBarWindow)
+			continue;
+
+		var match = System.Text.RegularExpressions.Regex.Match(line, @" frame=\[-?\d+,(-?\d+)\]\[-?\d+,(-?\d+)\]");
+		if (match.Success)
+			return int.Parse(match.Groups[2].Value) - int.Parse(match.Groups[1].Value);
+	}
+	return -1;
 }
 
 bool RestartEmulatorIfNotBooted(string nextStep)
@@ -663,27 +703,11 @@ void InstallApk(string testApp, string testAppPackageName, string testResultsDir
 	PrepareDevice(deviceBootWait);
 
 	//install apk on the emulator or device
-	Information("Install with xharness: {0}", testApp);
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ArgumentCustomization = args =>
-		{
-			args.Append("run xharness android install " +
-						$"--app=\"{testApp}\" " +
-						$"--package-name=\"{testAppPackageName}\" " +
-						$"--output-directory=\"{testResultsDirectory}\" " +
-						$"--verbosity=\"Debug\" ");
-
-			//if we specify a device we need to pass it to xharness
-			if (!string.IsNullOrEmpty(DEVICE_UDID))
-			{
-				args.Append($"--device-id=\"{DEVICE_UDID}\" ");
-			}
-
-			return args;
-		}
-	};
+	Information("Install APK: {0}", testApp);
+	var installArguments = new ProcessArgumentBuilder();
+	if (!string.IsNullOrEmpty(DEVICE_UDID))
+		installArguments.Append("-s").AppendQuoted(DEVICE_UDID);
+	installArguments.Append("install").Append("-r").AppendQuoted(testApp);
 
     Information("Use the Android emulators in a headless mode:");
     SetEnvironmentVariable("HEADLESS", headless.ToString());
@@ -715,7 +739,10 @@ void InstallApk(string testApp, string testAppPackageName, string testResultsDir
 		SetEnvironmentVariable("PLATFORM_VERSION", realApi);
 	}
 
-	DotNetTool("tool", settings);
+	var exitCode = StartProcess(System.IO.Path.Combine(androidSdkRoot, "platform-tools",
+		IsRunningOnWindows() ? "adb.exe" : "adb"), new ProcessSettings { Arguments = installArguments });
+	if (exitCode != 0)
+		throw new InvalidOperationException($"APK installation failed with exit code {exitCode}.");
 }
 
 void GetDevices(string version, string toolPath)
@@ -746,15 +773,8 @@ void GetDevices(string version, string toolPath)
 		}
 	}
 
-	//this will fail if there are no devices with this api attached
-	var settings = new DotNetToolSettings
-	{
-		DiagnosticOutput = true,
-		ToolPath = toolPath,
-		ArgumentCustomization = args => args.Append("run xharness android device " +
-		$"--api-version=\"{version}\" ")
-	};
-	DotNetTool("tool", settings);
+	if (string.IsNullOrEmpty(DEVICE_UDID))
+		throw new InvalidOperationException($"No Android device was found for API version {version}.");
 }
 
 IEnumerable<string> SafeAdbShell(string command, AdbToolSettings settings, int timeoutSeconds = AdbCommandTimeoutSeconds)

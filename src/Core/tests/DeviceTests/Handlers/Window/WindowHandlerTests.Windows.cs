@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Windows.Graphics;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.DeviceTests
@@ -159,6 +161,97 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(page.Content);
 				Assert.Empty(page.Children);
 			});
+		}
+
+		[Theory]
+		[InlineData(AppTheme.Light, AppTheme.Dark)]
+		[InlineData(AppTheme.Dark, AppTheme.Light)]
+		public async Task WindowTitleForegroundUpdatesWhenUserAppThemeChanges(AppTheme initialTheme, AppTheme changedTheme)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var app = Application.Current;
+				var originalTheme = app.UserAppTheme;
+				try
+				{
+					app.UserAppTheme = initialTheme;
+					var window = new Window(new ContentPage())
+					{
+						Title = "Issue 40066"
+					};
+
+					await RunWindowTest(window, async handler =>
+					{
+						var root = Assert.IsType<WindowRootView>(handler.MauiContext.GetNavigationRootManager().RootView);
+						await AssertEventually(() => root.AppTitle is { IsLoaded: true },
+							message: "The native window title did not load.");
+
+						var title = root.AppTitle;
+						Assert.Equal(window.Title, title.Text);
+						Assert.Equal(WVisibility.Visible, title.Visibility);
+						Assert.True(title.ActualWidth > 0 && title.ActualHeight > 0);
+
+						// Check the displayed title's brush, not just the root's theme or foreground.
+						var initialColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
+						app.UserAppTheme = changedTheme;
+						await AssertEventually(() =>
+							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color != initialColor,
+							message: $"Issue 40066: window title foreground did not update from {initialTheme} to {changedTheme}.");
+						var changedColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
+						Assert.NotEqual(initialColor, changedColor);
+
+						app.UserAppTheme = initialTheme;
+						await AssertEventually(() =>
+							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color == initialColor,
+							message: $"Issue 40066: window title foreground did not return from {changedTheme} to {initialTheme}.");
+						Assert.Equal(initialColor, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color);
+					});
+				}
+				finally
+				{
+					app.UserAppTheme = originalTheme;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task UnloadedWindowRootViewCanBeCollected()
+		{
+			var reference = await InvokeOnMainThreadAsync(CreateAndUnloadWindowRootView);
+			await AssertionExtensions.WaitForGC(reference);
+		}
+
+		static async Task<WeakReference> CreateAndUnloadWindowRootView()
+		{
+			var root = new WindowRootView();
+			var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			root.Loaded += (_, _) => loaded.TrySetResult();
+			root.Unloaded += (_, _) => unloaded.TrySetResult();
+			var window = new UI.Xaml.Window { Content = root };
+			window.Closed += (_, _) => closed.TrySetResult();
+			try
+			{
+				window.Activate();
+				await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(root.IsLoaded);
+				Assert.NotNull(root.AppTitleBarContainer);
+				Assert.NotNull(root.AppTitleBarContentControl);
+
+				window.Content = null;
+				await unloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(root.IsLoaded);
+			}
+			finally
+			{
+				window.Close();
+			}
+
+			await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			var reference = new WeakReference(root);
+			root = null;
+			return reference;
 		}
 
 		void MovePlatformWindow(UI.Xaml.Window window, Rect rect)
