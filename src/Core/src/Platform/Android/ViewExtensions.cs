@@ -11,6 +11,7 @@ using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Content;
 using AndroidX.Core.View;
+using AndroidX.RecyclerView.Widget;
 using Kotlin;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Graphics;
@@ -415,19 +416,19 @@ namespace Microsoft.Maui.Platform
 
 		public static void InvalidateMeasure(this AView platformView, IView view)
 		{
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateWidth(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Width into account during the layout
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateHeight(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateMinimumHeight(this AView platformView, IView view)
@@ -436,7 +437,7 @@ namespace Microsoft.Maui.Platform
 
 			var value = (int)platformView.Context!.ToPixels(min);
 			platformView.SetMinimumHeight(value);
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateMinimumWidth(this AView platformView, IView view)
@@ -445,18 +446,40 @@ namespace Microsoft.Maui.Platform
 
 			var value = (int)platformView.Context!.ToPixels(min);
 			platformView.SetMinimumWidth(value);
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateMaximumHeight(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
-			PlatformInterop.RequestLayoutIfNeeded(platformView);
+			platformView.RequestLayoutIfNeeded();
 		}
 
 		public static void UpdateMaximumWidth(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
+			platformView.RequestLayoutIfNeeded();
+		}
+
+		internal static void RequestLayoutIfNeeded(this AView platformView)
+		{
+			// RecyclerView also lays out items while scrolling, outside a view-tree layout pass.
+			for (var parent = platformView.Parent; parent is AView parentView; parent = parentView.Parent)
+			{
+				if (parentView is RecyclerView { IsComputingLayout: true })
+				{
+					platformView.Post(() =>
+					{
+						if (platformView.IsAlive())
+						{
+							platformView.RequestLayoutIfNeeded();
+							System.Diagnostics.Debug.WriteLine("RequestLayoutIfNeeded posted to platform view.");
+						}
+					});
+					return;
+				}
+			}
+
 			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 

@@ -3,6 +3,7 @@ using System;
 using Android.Content;
 using Android.Views;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -220,7 +221,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (this.IsAlive())
 			{
-				PlatformInterop.RequestLayoutIfNeeded(this);
+				this.RequestLayoutIfNeeded();
 			}
 			else if (sender is VisualElement ve)
 			{

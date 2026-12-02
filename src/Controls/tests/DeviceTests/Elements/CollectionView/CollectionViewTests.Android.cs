@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content;
@@ -488,6 +489,94 @@ namespace Microsoft.Maui.DeviceTests
 				var nextLooperTurn = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 				MauiContext.Context.GetActivity().Window.DecorView.Post(() => nextLooperTurn.SetResult(true));
 				await nextLooperTurn.Task.WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
+		[Fact]
+		public async Task Issue30481CollectionViewProgressWidthUpdatesAfterScrolling()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
+			}));
+
+			const int itemCount = 24;
+			const int lastPosition = itemCount - 1;
+			var items = new ObservableCollection<Issue30481Item>(
+				Enumerable.Range(0, itemCount).Select(index => new Issue30481Item(index, 50)));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 144,
+				WidthRequest = 200,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var row = new Grid { HeightRequest = 40 };
+					row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+					row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(80)));
+
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, nameof(Issue30481Item.JobNumber));
+					row.Add(label);
+
+					var progressBar = new Issue30481ProgressView
+					{
+						HeightRequest = 20,
+						WidthRequest = 80,
+						VerticalOptions = LayoutOptions.Center
+					};
+					progressBar.SetBinding(Issue30481ProgressView.ValueProperty, nameof(Issue30481Item.Percent));
+					Grid.SetColumn(progressBar, 1);
+					row.Add(progressBar);
+
+					return row;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertProgressWidth(0, 40);
+
+				for (var i = 0; i < items.Count; i++)
+					items[i].Percent = i % 2 == 0 ? 25 : 75;
+
+				await AssertProgressWidth(0, 20);
+				await AssertProgressWidth(1, 60);
+
+				await InvokeOnMainThreadAsync(() => recyclerView.ScrollToPosition(lastPosition));
+				await AssertEventually(
+					() => recyclerView.FindViewHolderForAdapterPosition(lastPosition) is TemplatedItemViewHolder,
+					timeout: 5000,
+					message: "The last CollectionView item did not appear after scrolling.");
+				await AssertProgressWidth(lastPosition, 60);
+
+				await InvokeOnMainThreadAsync(() => recyclerView.ScrollToPosition(0));
+				await AssertProgressWidth(0, 20);
+				await AssertProgressWidth(1, 60);
+
+				async Task AssertProgressWidth(int position, double expectedWidth)
+				{
+					await AssertEventually(() =>
+					{
+						if (recyclerView.FindViewHolderForAdapterPosition(position) is not TemplatedItemViewHolder holder ||
+							holder.View is not Grid row ||
+							row.Children.Count < 2 ||
+							row.Children[1] is not Issue30481ProgressView progressBar)
+						{
+							return false;
+						}
+
+						return System.Math.Abs(progressBar.Progress.Width - expectedWidth) < 1;
+					},
+					timeout: 5000,
+					message: $"Progress width for item {position} did not reach {expectedWidth}.");
+				}
 			});
 		}
 
@@ -1346,6 +1435,71 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public TestRecyclerEmptyView(Context context) : base(context)
 			{
+			}
+		}
+
+		class Issue30481Item : INotifyPropertyChanged
+		{
+			double _percent;
+
+			public Issue30481Item(int index, double percent)
+			{
+				JobNumber = $"J {index}";
+				_percent = percent;
+			}
+
+			public string JobNumber { get; }
+
+			public double Percent
+			{
+				get => _percent;
+				set
+				{
+					if (_percent == value)
+						return;
+
+					_percent = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Percent)));
+				}
+			}
+
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+
+		class Issue30481ProgressView : ContentView
+		{
+			public static readonly BindableProperty ValueProperty =
+				BindableProperty.Create(nameof(Value), typeof(double), typeof(Issue30481ProgressView), 0d,
+					propertyChanged: (bindable, _, _) => ((Issue30481ProgressView)bindable).UpdateProgressWidth());
+
+			public Issue30481ProgressView()
+			{
+				var grid = new Grid();
+				grid.Add(new BoxView { Color = Colors.Gray, HorizontalOptions = LayoutOptions.Fill });
+				Progress = new BoxView { Color = Colors.Green, HorizontalOptions = LayoutOptions.Start };
+				grid.Add(Progress);
+				Content = grid;
+			}
+
+			public BoxView Progress { get; }
+
+			public double Value
+			{
+				get => (double)GetValue(ValueProperty);
+				set => SetValue(ValueProperty, value);
+			}
+
+			protected override void OnPropertyChanged(string? propertyName = null)
+			{
+				base.OnPropertyChanged(propertyName);
+				if (propertyName == nameof(Width))
+					UpdateProgressWidth();
+			}
+
+			void UpdateProgressWidth()
+			{
+				if (Width > 0)
+					Progress.WidthRequest = Width * Value / 100;
 			}
 		}
 
