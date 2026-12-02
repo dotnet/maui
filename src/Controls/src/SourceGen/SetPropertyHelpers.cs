@@ -1412,6 +1412,10 @@ static class SetPropertyHelpers
 				var falseArm = Unwrap(conditional.WhenFalse);
 				var whenTrue = ResolveMemberExpression(trueArm, isOperand: true);
 				var whenFalse = ResolveMemberExpression(falseArm, isOperand: true);
+				if (trueArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenTrue;
 				if (trueArm.IsKind(SyntaxKind.NullLiteralExpression) && whenFalse is { IsReferenceType: true })
 					return whenFalse;
 				if (falseArm.IsKind(SyntaxKind.NullLiteralExpression) && whenTrue is { IsReferenceType: true })

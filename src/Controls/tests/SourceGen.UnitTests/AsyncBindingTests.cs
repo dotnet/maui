@@ -206,6 +206,11 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("((NameTask))", true)]
 	[InlineData("Flag ? NameTask : (OtherTask)", true)]
+	[InlineData("Flag ? NameTask : default", true)]
+	[InlineData("Flag ? (default) : NameTask", true)]
+	[InlineData("Flag ? Value : default", true)]
+	[InlineData("Flag ? default : Value", true)]
+	[InlineData("Flag ? default : Name", false)]
 	[InlineData("Flag ? NameTask : null", true)]
 	[InlineData("Flag ? (null) : NameTask", true)]
 	[InlineData("Flag ? DeferredValue : null", false)]
@@ -246,6 +251,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
 					private Task<int> _countTask = Task.FromResult(1);
 					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+					private ValueTask<string> _value = new ValueTask<string>("value");
+					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
 					private ValueTask<string>? _deferredValue = new ValueTask<string>("value");
 					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
 					private string _name = "ready";
@@ -262,6 +269,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 					public Task<string> NameTask => _nameTask;
 					public Task<string> OtherTask => _otherTask;
 					public Task<int> CountTask => _countTask;
+					public ValueTask<string> Value => _value;
 					public ValueTask<string>? DeferredValue => _deferredValue;
 					public string Name => _name;
 				}
@@ -269,15 +277,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			""";
 		using var harness = new XamlHotReloadTestHarness(nameof(SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload),
 			"Test.TestPage", code);
-		var generation = harness.GenerateAllowingDiagnostics(PageXaml(expression), PageXaml($"({expression})"));
+		var generation = harness.GenerateAllowingDiagnostics(PageXaml("Name"), PageXaml(expression));
 
 		var bindingType = isAsync ? "TypedBinding<global::Test.VM, string>" : "TypedBinding<global::Test.VM, object>";
-		Assert.Contains(bindingType, generation[0].InitializeComponentSource!, StringComparison.Ordinal);
-		Assert.Equal(isAsync, generation[0].InitializeComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
+		Assert.Contains(bindingType, generation[1].InitializeComponentSource!, StringComparison.Ordinal);
+		Assert.Equal(isAsync, generation[1].InitializeComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
 		Assert.Contains(bindingType, generation[1].UpdateComponentSource!, StringComparison.Ordinal);
 		Assert.Equal(isAsync, generation[1].UpdateComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
 		// Sibling output is present in the final compilation, not in XamlGenerator's input.
-		harness.Compile(generation[0] with { PageSource = code + siblingOutput });
 		harness.Compile(generation[1] with { PageSource = code + siblingOutput });
 	}
 
