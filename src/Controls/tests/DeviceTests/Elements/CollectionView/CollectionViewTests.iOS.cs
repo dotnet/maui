@@ -1564,5 +1564,181 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(exception);
 			});
 		}
+
+		[Fact(DisplayName = "Vertical grid estimates unmeasured items with the measured item height")]
+		public async Task VerticalGridEstimatesUnmeasuredItemsWithMeasuredHeight()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 200 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				// This item is far from the visible area, so it only has the estimated height
+				await AssertEventually(() => nativeCollectionView.CollectionViewLayout
+					.LayoutAttributesForItem(NSIndexPath.FromItemSection(299, 0))?.Frame.Height == 200);
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridRefreshesEstimateWhenVisibleItemsGrow()
+		{
+			SetupBuilder();
+
+			const double initialHeight = 80;
+			const double grownHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = initialHeight })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				using var firstItem = NSIndexPath.FromItemSection(0, 0);
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == initialHeight,
+					message: "The initial item height should become the estimate for unmeasured items.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var cell = Assert.IsType<TemplatedCell2>(nativeCollectionView.CellForItem(firstItem));
+					var item = Assert.IsType<Grid>(cell.PlatformHandler?.VirtualView);
+					item.HeightRequest = grownHeight;
+				});
+
+				await AssertEventually(() => nativeCollectionView.CellForItem(firstItem)?.Frame.Height == grownHeight,
+					message: "The visible cell must remeasure after growing.");
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == grownHeight,
+					message: "Growing visible items should refresh the estimate used by unmeasured items.");
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridShowsAllColumnsWhenScrollingBack()
+		{
+			SetupBuilder();
+
+			const int span = 3;
+			const double itemHeight = 200;
+			var items = Enumerable.Range(1, 150).Select(i => $"Item {i}").ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(span, ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight, VerticalTextAlignment = TextAlignment.Center };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				using var distantItem = NSIndexPath.FromItemSection(120, 0);
+
+				bool ShowsFirstRow()
+				{
+					var visibleItems = nativeCollectionView.IndexPathsForVisibleItems;
+					for (int column = 0; column < span; column++)
+					{
+						var indexPath = visibleItems.FirstOrDefault(path => path.Section == 0 && path.Item == column);
+						if (indexPath is null ||
+							nativeCollectionView.CellForItem(indexPath) is not TemplatedCell2 cell ||
+							cell.PlatformHandler?.VirtualView is not Label label || label.Text != items[column])
+						{
+							return false;
+						}
+					}
+
+					return true;
+				}
+
+				await AssertEventually(ShowsFirstRow, message: "All three columns should display before scrolling.");
+				var firstItem = nativeCollectionView.IndexPathsForVisibleItems.First(path => path.Section == 0 && path.Item == 0);
+				var firstCell = nativeCollectionView.CellForItem(firstItem);
+				var returnOffset = new CGPoint((double)nativeCollectionView.ContentOffset.X, (double)firstCell.Frame.Top + itemHeight / 2);
+
+				nativeCollectionView.ScrollToItem(distantItem, UICollectionViewScrollPosition.Top, false);
+				await AssertEventually(() => nativeCollectionView.IndexPathsForVisibleItems.Any(path => path.Item >= 120) &&
+					!nativeCollectionView.IndexPathsForVisibleItems.Any(path => path.Item < span),
+					message: "Scrolling down should move the first row off screen.");
+
+				// Return directly to a partial row, where a 30-point placeholder would be above the viewport.
+				nativeCollectionView.SetContentOffset(returnOffset, false);
+				await AssertEventually(ShowsFirstRow, message: "All three columns should display their original content after scrolling back.");
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridDoesNotUseHeaderHeightAsItemEstimate()
+		{
+			SetupBuilder();
+
+			const double headerHeight = 300;
+			const double defaultEstimate = 30;
+			const double tallItemHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Repeat(20d, 150).Concat(Enumerable.Repeat(tallItemHeight, 150)).ToArray(),
+				Header = new Grid { HeightRequest = headerHeight },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Grid();
+					item.SetBinding(VisualElement.HeightRequestProperty, ".");
+					return item;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				UICollectionViewLayoutAttributes headerAttributes = null;
+				await AssertEventually(() =>
+				{
+					headerAttributes = layout.LayoutAttributesForElementsInRect(nativeCollectionView.Bounds)?
+						.FirstOrDefault(attributes => attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView &&
+							attributes.Frame.Height == headerHeight);
+					return headerAttributes is not null;
+				}, message: "The header must be measured before checking the item estimate.");
+
+				// Exercise the supplementary callback even if UIKit doesn't deliver it during this layout pass.
+				layout.ShouldInvalidateLayout(headerAttributes, headerAttributes);
+				layout.InvalidateLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+				// Only short items have been seen, so an incorrectly learned header height cannot be overwritten.
+				Assert.Equal(defaultEstimate, (double?)layout.LayoutAttributesForItem(distantItem)?.Frame.Height);
+
+				using var tallItem = NSIndexPath.FromItemSection(180, 0);
+				nativeCollectionView.ScrollToItem(tallItem, UICollectionViewScrollPosition.Top, false);
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == tallItemHeight,
+					message: "The first eligible item measurement should replace the default estimate.");
+			});
+		}
 	}
 }

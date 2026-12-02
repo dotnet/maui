@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	const float DefaultEstimatedSize = 30f;
+	const float ItemHeightTolerance = 0.001f;
+
 	internal static void PerformItemsUpdate(UICollectionView collectionView, Action<UICollectionView> update)
 	{
 		if (collectionView.CollectionViewLayout is CustomUICollectionViewCompositionalLayout { KeepsFirstItemInView: true } layout &&
@@ -226,15 +230,21 @@ internal static class LayoutFactory2
 			layoutConfiguration.InterSectionSpacing = new NFloat(mainAxisSpacing);
 		}
 
+		// The native layout retains the section provider, which must not hold the layout strongly
+		var layoutReference = new WeakReference<CustomUICollectionViewCompositionalLayout?>(null);
 		var layout = new CustomUICollectionViewCompositionalLayout(snapInfo, groupingInfo, headerFooterInfo, (sectionIndex, environment) =>
 		{
+			var rowHeight = layoutReference.TryGetTarget(out var currentLayout) && currentLayout?.MeasuredItemHeight > 0
+				? NSCollectionLayoutDimension.CreateEstimated(currentLayout.MeasuredItemHeight)
+				: null;
+
 			// Each item has a size
-			var itemSize = NSCollectionLayoutSize.Create(itemWidth, itemHeight);
+			var itemSize = NSCollectionLayoutSize.Create(itemWidth, rowHeight ?? itemHeight);
 			// Create the item itself from the size
 			var item = NSCollectionLayoutItem.Create(layoutSize: itemSize);
 
 			// Each group of items (for grouped collections) has a size
-			var groupSize = NSCollectionLayoutSize.Create(groupWidth, groupHeight);
+			var groupSize = NSCollectionLayoutSize.Create(groupWidth, rowHeight ?? groupHeight);
 
 			// Create the group
 			// If vertical list, we want the group to layout horizontally (eg: grid columns go left to right)
@@ -286,6 +296,9 @@ internal static class LayoutFactory2
 			return section;
 		}, layoutConfiguration, itemsLayout);
 
+		layoutReference.SetTarget(layout);
+		layout.TracksItemHeight = scrollDirection == UICollectionViewScrollDirection.Vertical && columns > 1;
+
 		return layout;
 	}
 
@@ -298,9 +311,9 @@ internal static class LayoutFactory2
 			// Fill the width
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Dynamic (estimate required)
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			linearItemsLayout.ItemSpacing,
 			null,
 			linearItemsLayout);
@@ -313,10 +326,10 @@ internal static class LayoutFactory2
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = linearItemsLayout.SnapPointsType, SnapAligment = linearItemsLayout.SnapPointsAlignment },
 			// Dynamic, estimated width
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			// Fill the height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			linearItemsLayout.ItemSpacing,
 			null,
@@ -331,11 +344,11 @@ internal static class LayoutFactory2
 			// Width is the number of columns
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f / gridItemsLayout.Span),
 			// Height is dynamic, estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			// Group spans all columns, full width for vertical
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Group is dynamic height for vertical
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			gridItemsLayout.VerticalItemSpacing,
 			gridItemsLayout.HorizontalItemSpacing,
 			gridItemsLayout.Span,
@@ -349,11 +362,11 @@ internal static class LayoutFactory2
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = gridItemsLayout.SnapPointsType, SnapAligment = gridItemsLayout.SnapPointsAlignment },
 			// Item width is estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			// Item height is number of rows
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f / gridItemsLayout.Span),
 			// Group width is dynamic for horizontal
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
 			// Group spans all rows, full height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			gridItemsLayout.VerticalItemSpacing,
@@ -590,8 +603,13 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		bool _itemHeightInvalidationPending;
 		bool _keepFirstItemInViewDuringUpdate;
 		WeakReference<CustomUICollectionViewCompositionalLayout>? _pendingFirstItemUpdate;
+
+		internal bool TracksItemHeight { get; set; }
+
+		internal nfloat MeasuredItemHeight { get; private set; }
 
 		internal bool KeepsFirstItemInView => _groupingInfo is not null &&
 			_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView;
@@ -602,6 +620,41 @@ internal static class LayoutFactory2
 			_itemsLayout = itemsLayout;
 			_groupingInfo = groupingInfo;
 			_headerFooterInfo = headerFooterInfo;
+		}
+
+		public override bool ShouldInvalidateLayout(UICollectionViewLayoutAttributes preferredAttributes, UICollectionViewLayoutAttributes originalAttributes)
+		{
+			// Cells which are still at a smaller estimate than their row siblings can end up outside
+			// the visible area while scrolling back, and UIKit doesn't create them (#34538).
+			var height = preferredAttributes.Size.Height;
+			if (TracksItemHeight &&
+				preferredAttributes.RepresentedElementCategory == UICollectionElementCategory.Cell &&
+				height > DefaultEstimatedSize &&
+				height - MeasuredItemHeight > ItemHeightTolerance &&
+				double.IsFinite((double)height))
+			{
+				MeasuredItemHeight = height;
+
+				// The section provider only picks up the new estimate on a full invalidation.
+				// Coalesce measurements from the same pass so every subsequent invalidation
+				// sees a height at least as large as the previous one and converges.
+				if (!_itemHeightInvalidationPending)
+				{
+					_itemHeightInvalidationPending = true;
+					DispatchQueue.MainQueue.DispatchAsync(RefreshItemHeightEstimate);
+				}
+			}
+
+			return base.ShouldInvalidateLayout(preferredAttributes, originalAttributes);
+		}
+
+		void RefreshItemHeightEstimate()
+		{
+			_itemHeightInvalidationPending = false;
+			if (CollectionView is not null)
+			{
+				InvalidateLayout();
+			}
 		}
 
 		public override void PrepareLayout()
