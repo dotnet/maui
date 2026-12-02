@@ -71,7 +71,8 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
 
 - **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
   a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
-  The agent reports these blockers with `MAUI_AUTOPILOT_INCOMPLETE` and the existing one-retry limit still applies.
+  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. If the retry is also
+  incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 
@@ -88,6 +89,7 @@ the loop moves:
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
+| `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
 
 Stopping the loop, for any reason, removes all `s/autopilot-*` labels, and a new `/review autopilot` replaces

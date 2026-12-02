@@ -610,12 +610,13 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false;
+              let rateLimited = false, registryDown = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
                   if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
@@ -627,7 +628,7 @@ jobs:
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -654,12 +655,14 @@ jobs:
             // The round fixed nothing: replace the agent's explanation with a final Stopped comment and hide
             // the earlier status comments, so the PR ends with one visible result.
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const finishNoop = async failed => {
+            const finishNoop = async (failed, incomplete) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
               const bot = all.filter(c => c.user?.login === 'github-actions[bot]');
               const note = bot.filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
-              const summary = failed
+              const summary = incomplete
+                ? '❌ The fix round could not complete. Review the blocker before restarting Autopilot.'
+                : failed
                 ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
                 : process.env.SOURCE === 'conflicts'
                 ? '❌ The merge conflicts with the base branch could not be resolved automatically. Resolve them, then comment `/review autopilot` to continue.'
@@ -687,14 +690,21 @@ jobs:
               if (jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
-                const agent = data.jobs.find(j => j.name === 'agent');
-                if (!agent) return '';
-                const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: agent.id })).data);
-                const outage = log.match(/Failed to get response from the AI model; retried[^\n"]{0,200}/);
-                if (outage) return outage[0];
-                const noop = [...log.matchAll(/"message":"((?:[^"\\]|\\.)*)","type":"noop"/g)].pop()?.[1] || '';
-                return /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop) ? noop.slice(0, 300) : '';
-              } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); return ''; }
+                const readLog = async name => {
+                  const job = data.jobs.find(j => j.name === name);
+                  if (!job) return '';
+                  try {
+                    return String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
+                  } catch (e) { core.warning(`Could not read the ${name} log: ${e.message}`); return ''; }
+                };
+                // Ingestion can truncate the agent's JSON; read the message accepted by the safe-output job.
+                const safeLog = await readLog('safe_outputs');
+                const noop = [...safeLog.matchAll(/^\S+Z\s+✓ Recorded noop message: ([^\r\n]*)/gm)].pop()?.[1] || '';
+                if (/\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop))
+                  return noop.slice(0, 300);
+                const agentLog = await readLog('agent');
+                return agentLog.match(/Failed to get response from the AI model; retried[^\n"]{0,200}/)?.[0] || '';
+              } catch (e) { core.warning(`Could not list workflow jobs: ${e.message}`); return ''; }
             };
             const incomplete = await incompleteRound();
             const failed = jobFailed || !!incomplete;
@@ -702,6 +712,17 @@ jobs:
             const errors = jobFailed ? await collectErrors() : { text: incomplete.replace(/```/g, "'''"), rateLimited: false };
             const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
             const loopStart = process.env.LOOP_START || '';
+            // The agent's container images could not be pulled: the round never started, so wait for ghcr.io like a rate limit.
+            if (failed && !rateLimited && process.env.AGENT_RESULT === 'failure' && errors.registryDown && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-waiting-for-registry', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the container registry (ghcr.io) to recover' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-registry'] });
+              await reportError(number, 'Waiting for the container registry', 'The fix round could not pull its container images from ghcr.io, so it never started. The loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-registry' });
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: ghcr.io unavailable; trying again.`);
+            }
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
@@ -765,7 +786,7 @@ jobs:
               }
               await stop();
               if (pr.state === 'open') {
-                await finishNoop(failed);
+                await finishNoop(failed, incomplete);
                 await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
                   description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
                 await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
