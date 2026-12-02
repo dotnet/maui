@@ -68,6 +68,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(BottomSheetDetent.Height(250), converter.ConvertFromInvariantString("250"));
 		}
 
+		[Theory]
+		[InlineData(0.123456, "12.3456%")]
+		[InlineData(0.000001, "0.0001%")]
+		public void PreciseFractionRoundTrips(double fraction, string text)
+		{
+			var converter = new BottomSheetDetentTypeConverter();
+			var detent = BottomSheetDetent.Fraction(fraction);
+
+			Assert.Equal(text, converter.ConvertToInvariantString(detent));
+			Assert.Equal(detent, converter.ConvertFromInvariantString(detent.ToString()));
+		}
+
 		[Fact]
 		public void ConverterIgnoresCulture()
 		{

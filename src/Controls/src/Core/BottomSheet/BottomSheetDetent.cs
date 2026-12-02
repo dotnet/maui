@@ -123,7 +123,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The XAML form of the detent.</returns>
 		public override string ToString() => Kind switch
 		{
-			BottomSheetDetentKind.Fraction => (Value * 100).ToString("0.###", CultureInfo.InvariantCulture) + "%",
+			BottomSheetDetentKind.Fraction => (Value * 100).ToString("0.####", CultureInfo.InvariantCulture) + "%",
 			BottomSheetDetentKind.Height => Value.ToString(CultureInfo.InvariantCulture),
 			_ => Kind.ToString(),
 		};
