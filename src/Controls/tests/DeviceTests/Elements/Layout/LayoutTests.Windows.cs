@@ -76,6 +76,77 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackPreservesNegativeSpacingOverlapWhenContentFits(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var first = new Grid
+			{
+				HeightRequest = vertical ? 120 : 40,
+				WidthRequest = vertical ? 40 : 120,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var second = new Grid { HeightRequest = 20, WidthRequest = 20 };
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = 80,
+				WidthRequest = 80,
+				Spacing = -60,
+				IsClippedToBounds = false,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				stack.Spacing = -50;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+
+				stack.Spacing = -60;
+				if (vertical)
+					first.WidthRequest = 120;
+				else
+					first.HeightRequest = 120;
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Right : first.Frame.Bottom);
+				Assert.NotNull(panel.Clip);
+
+				if (vertical)
+					first.WidthRequest = 40;
+				else
+					first.HeightRequest = 40;
+
+				stack.Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0);
+				Arrange();
+				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
+				Assert.NotNull(panel.Clip);
+
+				stack.Padding = new Thickness(0);
+				stack.IsClippedToBounds = true;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation)
 		{
 			SetupLayoutBuilder();
