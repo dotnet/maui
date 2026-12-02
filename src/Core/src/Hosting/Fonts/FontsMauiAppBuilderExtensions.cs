@@ -27,7 +27,8 @@ namespace Microsoft.Maui.Hosting
 		/// On Windows, registered font aliases take precedence over native font names when drawing or measuring text
 		/// with the built-in Graphics canvases. Set the <c>Microsoft.Maui.Graphics.UseNativeWindowsFontNames</c>
 		/// AppContext switch to <see langword="true"/> before building the app to retain native lookup for canvas text.
-		/// <para>On Android, registered aliases can take precedence over native canvas font names such as <c>cursive</c>.
+		/// <para>On Android, registered aliases can take precedence over native canvas font names such as <c>cursive</c>,
+		/// but Android font resources still take priority.
 		/// Set <c>Microsoft.Maui.Graphics.UseNativeAndroidFontNames</c> to <see langword="true"/> before building the
 		/// app to use only native canvas font lookup.</para>
 		/// <para>On iOS and Mac Catalyst, registered aliases can take precedence over native canvas font face names

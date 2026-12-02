@@ -34,13 +34,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (string.IsNullOrEmpty(font.Name))
 				return Typeface.DefaultFromStyle(GetStyle(font));
 
-			if (TypefaceResolver?.Invoke(font) is Typeface resolved)
-				return resolved;
-
 			var context = AApplication.Context;
 			Typeface typeface = null;
 
-			// Fonts can be resources in API 26+
+			// Preserve Android font resources, which the MAUI font manager does not load.
 			if (OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
 				var id = context.Resources.GetIdentifier(font.Name, "font", context.PackageName);
@@ -48,6 +45,9 @@ namespace Microsoft.Maui.Graphics.Platform
 				if (id > 0)
 					typeface = context.Resources?.GetFont(id);
 			}
+
+			if (typeface == null && TypefaceResolver?.Invoke(font) is Typeface resolved)
+				return resolved;
 
 			// Next, we can try to load from an asset
 			if (typeface == null)

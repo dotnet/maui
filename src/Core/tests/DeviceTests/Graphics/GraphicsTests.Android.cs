@@ -308,6 +308,38 @@ public partial class GraphicsTests : TestBase
 			}
 		});
 
+	[Fact]
+	public Task RegisteredAndroidResourceFontKeepsNativeLookup() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+				return;
+
+			const string name = "graphics_resource_only";
+			var context = global::Android.App.Application.Context;
+			var resources = context.Resources!;
+			var id = resources.GetIdentifier(name, "font", context.PackageName);
+			Assert.NotEqual(0, id);
+			var expected = resources.GetFont(id);
+
+			var previous = FontExtensions.TypefaceResolver;
+			try
+			{
+				var registrar = new FontRegistrar(new EmbeddedFontLoader());
+				registrar.Register(name + ".ttf", name);
+				var manager = new FontManager(registrar);
+				Assert.NotEqual(expected, manager.GetTypeface(Font.OfSize(name, 0, enableScaling: false)));
+
+				GraphicsFontResolver.Install(registrar, manager);
+				Assert.NotNull(FontExtensions.TypefaceResolver);
+				Assert.Equal(expected, new Microsoft.Maui.Graphics.Font(name).ToTypeface());
+			}
+			finally
+			{
+				FontExtensions.TypefaceResolver = previous;
+			}
+		});
+
 	static float Measure(IFont font)
 	{
 		using var paint = new global::Android.Graphics.Paint { TextSize = 40 };
