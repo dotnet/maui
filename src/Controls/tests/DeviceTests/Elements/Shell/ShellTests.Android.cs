@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
+using AndroidX.AppCompat.App;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -12,6 +13,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Shape;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -24,10 +26,145 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AActivity = Android.App.Activity;
+using AActivityAttribute = Android.App.ActivityAttribute;
+using ABundle = Android.OS.Bundle;
+using AIntent = Android.Content.Intent;
 using AView = Android.Views.View;
+using ShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[Category(TestCategory.Shell)]
+	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)]
+	public class ShellStoppedStartupTests : ControlsHandlerTestBase
+	{
+		static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(15);
+
+		[Fact]
+		public Task FirstPageLoadsWhenShellAttachesWhileActivityIsStopped()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var activity = await ShellStoppedStartupActivity.LaunchAsync(MauiContext.Context.GetActivity());
+				ShellStoppedStartupActivity cover = null;
+				Window window = null;
+				IServiceScope scope = null;
+				try
+				{
+					var manager = activity.SupportFragmentManager;
+					Assert.Empty(manager.Fragments);
+
+					var label = new Label { Text = "Shell content" };
+					var page = new ContentPage { Content = label };
+					var shell = new Shell { Items = { page } };
+					window = new Window(shell);
+					var context = MauiContext.MakeWindowScope(activity, out scope);
+					activity.SetWindowHandler(window, context);
+
+					var handler = Assert.IsType<ShellHandler>(shell.Handler);
+					Assert.Empty(manager.Fragments);
+					Assert.False(handler.PlatformView.IsAttachedToWindow);
+
+					cover = await ShellStoppedStartupActivity.LaunchAsync(activity);
+					Assert.True(await activity.ContentAttachedWhileStateSaved.Task.WaitAsync(StartupTimeout));
+					cover.Finish();
+
+					await activity.ResumedAgain.Task.WaitAsync(StartupTimeout);
+					Assert.False(manager.IsStateSaved);
+					await OnLoadedAsync(label, StartupTimeout);
+					Assert.True(((AView)label.Handler.PlatformView).IsAttachedToWindow);
+					Assert.NotEmpty(manager.Fragments);
+				}
+				finally
+				{
+					cover?.Finish();
+					window?.Handler?.DisconnectHandler();
+					activity.Finish();
+					scope?.Dispose();
+				}
+			});
+		}
+	}
+
+	[AActivityAttribute(Theme = "@style/Maui.MainTheme.NoActionBar", Exported = false)]
+	public class ShellStoppedStartupActivity : AppCompatActivity
+	{
+		static TaskCompletionSource<ShellStoppedStartupActivity> _launch;
+		AView _heldContent;
+		bool _hasResumed;
+
+		internal TaskCompletionSource<bool> ContentAttachedWhileStateSaved { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal TaskCompletionSource ResumedAgain { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal static async Task<ShellStoppedStartupActivity> LaunchAsync(AActivity host)
+		{
+			var launch = new TaskCompletionSource<ShellStoppedStartupActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_launch = launch;
+			try
+			{
+				using var intent = new AIntent(host, typeof(ShellStoppedStartupActivity));
+				host.StartActivity(intent);
+				return await launch.Task.WaitAsync(TimeSpan.FromSeconds(15));
+			}
+			finally
+			{
+				_launch = null;
+			}
+		}
+
+		protected override void OnCreate(ABundle savedInstanceState)
+		{
+			base.OnCreate(savedInstanceState);
+			// Give the activity a window hierarchy while the MAUI root is held back.
+			base.SetContentView(new AView(this));
+		}
+
+		protected override void OnPostResume()
+		{
+			base.OnPostResume();
+			if (_hasResumed)
+			{
+				ResumedAgain.TrySetResult();
+			}
+			else
+			{
+				_hasResumed = true;
+				_launch?.TrySetResult(this);
+			}
+		}
+
+		public override void SetContentView(AView view) => _heldContent = view;
+
+		protected override void OnStop()
+		{
+			base.OnStop();
+
+			if (_heldContent is not { } view)
+				return;
+
+			_heldContent = null;
+			view.ViewAttachedToWindow += OnContentAttached;
+			base.SetContentView(view);
+
+			void OnContentAttached(object sender, AView.ViewAttachedToWindowEventArgs args)
+			{
+				view.ViewAttachedToWindow -= OnContentAttached;
+				ContentAttachedWhileStateSaved.TrySetResult(SupportFragmentManager.IsStateSaved);
+			}
+		}
+	}
+
 	[Category(TestCategory.Shell)]
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
