@@ -344,7 +344,14 @@ internal static class ExpressionAnalyzer
 		}
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
-		var handlers = ExtractHandlers(transformedExpression, sourceParameterName);
+		var handlers = ExtractHandlers(transformedExpression, sourceParameterName, dataType is null ? null : chain =>
+		{
+			var owner = sourceParameterName;
+			foreach (var part in chain)
+				owner = AppendPathSegment(owner, part);
+			return SetPropertyHelpers.TryGetOwnerExpression(owner, dataType, context: null, compilation, out _, out var ownerType, sourceParameterName)
+				&& ownerType is { IsReferenceType: true };
+		});
 
 		// Filter handlers to only include:
 		// 1. Top-level handlers (parent == __source) where property exists on DataType.
@@ -584,8 +591,9 @@ internal static class ExpressionAnalyzer
 	/// </summary>
 	/// <param name="expression">The C# expression (e.g., "User.Address.City")</param>
 	/// <param name="sourceParameterName">The lambda parameter name (e.g., "__source")</param>
+	/// <param name="isReferenceReceiver">Checks whether a flattened conditional receiver is a reference type.</param>
 	/// <returns>List of handlers for INPC subscription</returns>
-	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source")
+	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source", Func<List<string>, bool>? isReferenceReceiver = null)
 	{
 		var handlers = new List<BindingHandler>();
 
@@ -609,7 +617,7 @@ internal static class ExpressionAnalyzer
 
 		foreach (var memberAccess in memberAccesses)
 		{
-			var chain = BuildPropertyChain(memberAccess, preserveConditionalAccess: true);
+			var chain = BuildPropertyChain(memberAccess, preserveConditionalAccess: true, isReferenceReceiver);
 			if (chain.Count > 0)
 			{
 				AddHandlersForChain(handlers, chain, sourceParameterName);
@@ -669,7 +677,7 @@ internal static class ExpressionAnalyzer
 	/// Builds a property chain from a member access expression.
 	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]).
 	/// </summary>
-	internal static List<string> BuildPropertyChain(ExpressionSyntax expression, bool preserveConditionalAccess = false)
+	internal static List<string> BuildPropertyChain(ExpressionSyntax expression, bool preserveConditionalAccess = false, Func<List<string>, bool>? isReferenceReceiver = null)
 	{
 		var chain = new List<string>();
 		if (!Append(expression, relative: false))
@@ -684,7 +692,8 @@ internal static class ExpressionAnalyzer
 					// These members can belong to the lifted nullable result, not the last member in the chain.
 					if (member.Name.Identifier.ValueText is "Value" or "HasValue"
 						&& member.Expression is ParenthesizedExpressionSyntax
-						&& chain.Any(static part => part.StartsWith("?", StringComparison.Ordinal)))
+						&& chain.Any(static part => part.StartsWith("?", StringComparison.Ordinal))
+						&& !(isReferenceReceiver?.Invoke(chain) ?? false))
 						return false;
 					chain.Add(member.Name.Identifier.Text);
 					return true;
@@ -751,15 +760,24 @@ internal static class ExpressionAnalyzer
 					: -Convert.ToInt64(((LiteralExpressionSyntax)((PrefixUnaryExpressionSyntax)argument).Operand).Token.Value, System.Globalization.CultureInfo.InvariantCulture);
 				handlers.Add(new BindingHandler(parentPath, "Item", propertyName));
 				handlers.Add(new BindingHandler(parentPath, $"Item[{index}]", propertyName));
-				parentPath += segment;
+				parentPath = AppendPathSegment(parentPath, segment);
 				continue;
 			}
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
-			parentPath += (isConditional ? "?." : ".") + propertyName;
+			parentPath = AppendPathSegment(parentPath, segment);
 		}
 	}
+
+	private static string AppendPathSegment(string path, string segment)
+		=> segment[0] switch
+		{
+			'[' => path + segment,
+			'?' when segment[1] == '[' => path + segment,
+			'?' => path + "?." + segment.Substring(1),
+			_ => path + "." + segment
+		};
 
 	/// <summary>
 	/// Removes duplicate handlers (same parent expression and property name).

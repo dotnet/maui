@@ -1299,9 +1299,8 @@ static class SetPropertyHelpers
 
 	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,
 	// which throws when there's no value.
-	static bool TryGetOwnerExpression(string parentExpression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string expression, out ITypeSymbol? ownerType)
+	internal static bool TryGetOwnerExpression(string parentExpression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string expression, out ITypeSymbol? ownerType, string source = "__source")
 	{
-		const string source = "__source";
 		expression = source;
 		ownerType = dataType;
 		if (!parentExpression.StartsWith(source + ".", StringComparison.Ordinal))

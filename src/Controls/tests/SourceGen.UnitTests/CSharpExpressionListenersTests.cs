@@ -44,6 +44,8 @@ namespace Test
 	public class Item : INotifyPropertyChanged
 	{
 		public string Name { get; set; } = "";
+		public string Value { get; set; } = "";
+		public bool HasValue { get; set; }
 		public string ReadOnlyName => Name;
 		public System.Collections.ObjectModel.ObservableCollection<Item> Children { get; set; } = new();
 		public event PropertyChangedEventHandler? PropertyChanged;
@@ -55,6 +57,7 @@ namespace Test
 		public Item? First { get; set; }
 		public Item Second { get; set; } = new Item();
 		public System.DateTime? Date { get; set; }
+		public System.Collections.Generic.List<System.DateTime?> NullableDates { get; set; } = new();
 		public int Count { get; set; }
 		public string Name { get; set; } = "";
 		public dynamic? Dynamic { get; set; }
@@ -259,12 +262,25 @@ namespace Test
 		Assert.Contains(expectedListener, output, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void ParenthesizedConditionalIndexerStillObservesItemChanges()
+	[Theory]
+	[InlineData("Name")]
+	[InlineData("Value")]
+	[InlineData("HasValue")]
+	public void ParenthesizedConditionalIndexerStillObservesItemChanges(string property)
 	{
-		var (result, output) = RunGenerator(CreateXaml("(Items?[0]).Name"), CodeBehind);
+		var (result, output) = RunGenerator(CreateXaml($"(Items?[0]).{property}"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
-		Assert.Matches("__listeners\\.Listen\\(__part\\d+, \"Name\"\\);", output);
+		Assert.Matches($"__listeners\\.Listen\\(__part\\d+, \"{property}\"\\);", output);
+	}
+
+	[Theory]
+	[InlineData("(NullableDates?[0]).Value.Year")]
+	[InlineData("(NullableDates?[0]).HasValue")]
+	public void ParenthesizedConditionalIndexerPreservesLiftedNullableAccess(string expression)
+	{
+		var (result, output) = RunGenerator(CreateXaml(expression), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain("= __source.NullableDates?[0].Value", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
