@@ -22,6 +22,28 @@ namespace Microsoft.Maui.DeviceTests
 				.LastOrDefault(dialog => dialog.IsShowing);
 
 		[Fact]
+		public async Task SolidBackgroundBrushColorsSheetSurfaceBeforeBackgroundColor()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+			sheet.BackgroundColor = Graphics.Colors.Red;
+			sheet.Background = new SolidColorBrush(Graphics.Colors.Blue);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				var dialog = RequireSheetDialog(sheet);
+				var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
+				var shape = Assert.IsType<Google.Android.Material.Shape.MaterialShapeDrawable>(surface?.Background);
+				Assert.Equal(Graphics.Colors.Blue.ToPlatform().ToArgb(), shape.FillColor?.DefaultColor);
+
+				await page.Navigation.PopModalAsync(false);
+			});
+		}
+
+		[Fact]
 		public async Task NearFullHeightMiddleDetentKeepsItsNativeOffset()
 		{
 			SetupBuilder();

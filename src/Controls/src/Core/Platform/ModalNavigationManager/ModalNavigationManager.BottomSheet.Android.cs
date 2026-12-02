@@ -598,7 +598,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				_themeFillColor ??= shape.FillColor;
 
-				var color = page.BackgroundColor ?? (page.Background as SolidColorBrush)?.Color;
+				var color = (((IView)page).Background as SolidColorBrush)?.Color;
 				shape.FillColor = color is null ? _themeFillColor : global::Android.Content.Res.ColorStateList.ValueOf(color.ToPlatform());
 			}
 
