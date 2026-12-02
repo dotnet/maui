@@ -69,7 +69,10 @@ namespace Microsoft.Maui.Handlers
 				return desiredSize;
 			}
 
-			int widthSpec = context.CreateMeasureSpec(widthConstraint, button.Width, button.MinimumWidth, button.MaximumWidth);
+			// The incoming constraint already excludes margins, but MaximumWidth includes them during arrange.
+			double arrangedWidth = Math.Max(0, Math.Min(widthConstraint,
+				button.MaximumWidth - button.Margin.HorizontalThickness));
+			int widthSpec = context.CreateMeasureSpec(arrangedWidth, button.Width, button.MinimumWidth, button.MaximumWidth);
 			int width = AView.MeasureSpec.GetSize(widthSpec);
 			if (AView.MeasureSpec.GetMode(widthSpec) != MeasureSpecMode.AtMost || width <= maxWidth)
 			{
