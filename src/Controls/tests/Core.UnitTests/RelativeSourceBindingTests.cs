@@ -670,6 +670,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Person", label.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void OneTimeTemplatedParentEvaluatesAfterFactoryReturns(bool typed)
+		{
+			var view = new ContentView { StyleId = "before" };
+			var label = new Label();
+			view.ControlTemplate = new ControlTemplate(() =>
+			{
+				BindTemplatedParentStyleId(label, typed, BindingMode.OneTime);
+				view.StyleId = "ready";
+				return label;
+			});
+
+			Assert.Equal("ready", label.Text);
+			view.StyleId = "after";
+			Assert.Equal("ready", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TemplatedParentUsesOwnerOfTemplateThatAttachesElement(bool typed)
+		{
+			var label = new Label();
+			var outer = new ContentView { StyleId = "outer" };
+			outer.ControlTemplate = new ControlTemplate(() =>
+			{
+				BindTemplatedParentStyleId(label, typed);
+				return new ContentView { StyleId = "inner", ControlTemplate = new ControlTemplate(() => label) };
+			});
+
+			Assert.Equal("inner", label.Text);
+		}
+
+		static void BindTemplatedParentStyleId(Label label, bool typed, BindingMode mode = BindingMode.Default)
+		{
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (Element element) => element.StyleId, mode, source: RelativeBindingSource.TemplatedParent);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), mode, source: RelativeBindingSource.TemplatedParent));
+		}
+
 		[Fact]
 		public void TemplatedParentBindingsInNestedTemplatesResolveToTheirTemplatedViews()
 		{

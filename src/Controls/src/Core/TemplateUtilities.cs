@@ -32,12 +32,6 @@ namespace Microsoft.Maui.Controls
 			return null;
 		}
 
-		// The templated view whose ControlTemplate content is being created. Bindings to the templated parent in the
-		// content are applied while it is built bottom-up, before its elements are in the tree: they resolve to it
-		// instead of waiting for each level of the content to get a parent.
-		[ThreadStatic]
-		static Element s_instantiatingTemplatedParent;
-
 		/// <summary>
 		/// Finds the templated parent of the element synchronously. Returns false if it can't be found until an
 		/// element of its ancestry gets a parent.
@@ -52,17 +46,9 @@ namespace Microsoft.Maui.Controls
 				var parent = current.RealParent;
 				if (parent is Application)
 					return true;
+				// A factory can pass the element to another template. Wait for the real ancestry.
 				if (parent is null)
-				{
-					// The element isn't in the tree yet. Content created by a ControlTemplate belongs to its templated
-					// view, unless it is presented by a ContentPresenter whose templated view is not known yet.
-					if (s_instantiatingTemplatedParent is not null && skipCount == 0)
-					{
-						templatedParent = s_instantiatingTemplatedParent;
-						return true;
-					}
 					return false;
-				}
 
 				if (parent is IControlTemplated { ControlTemplate: not null })
 				{
@@ -184,17 +170,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				var previousTemplatedParent = s_instantiatingTemplatedParent;
-				s_instantiatingTemplatedParent = (Element)bindable;
-				View content;
-				try
-				{
-					content = template.CreateContent() as View;
-				}
-				finally
-				{
-					s_instantiatingTemplatedParent = previousTemplatedParent;
-				}
+				var content = template.CreateContent() as View;
 				if (content == null)
 				{
 					throw new NotSupportedException("ControlTemplate must return a type derived from View.");
