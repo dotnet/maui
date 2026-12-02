@@ -679,10 +679,27 @@ jobs:
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
             // A failed threat detection skips publishing; count that like a failed agent.
-            const failed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
+            // A round that published nothing because a model was unavailable, or that ended at a checkpoint before
+            // both candidates finished, did not find nothing to fix: count it as a failed round so it is retried once.
+            const incompleteRound = async () => {
+              if (jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
+              try {
+                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
+                const agent = data.jobs.find(j => j.name === 'agent');
+                if (!agent) return '';
+                const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: agent.id })).data);
+                const outage = log.match(/Failed to get response from the AI model; retried[^\n"]{0,200}/);
+                if (outage) return outage[0];
+                const noop = [...log.matchAll(/"message":"((?:[^"\\]|\\.)*)","type":"noop"/g)].pop()?.[1] || '';
+                return /\b(checkpoint|still pending|not (yet )?(run|finished|complete|produced))\b/i.test(noop) ? noop.slice(0, 300) : '';
+              } catch (e) { core.warning(`Could not read the agent log: ${e.message}`); return ''; }
+            };
+            const incomplete = await incompleteRound();
+            const failed = jobFailed || !!incomplete;
             // A Copilot API rate limit (429) clears on its own; retrying at once just hits it again.
-            const errors = failed ? await collectErrors() : { text: '', rateLimited: false };
+            const errors = jobFailed ? await collectErrors() : { text: incomplete.replace(/```/g, "'''"), rateLimited: false };
             const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
             const loopStart = process.env.LOOP_START || '';
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.

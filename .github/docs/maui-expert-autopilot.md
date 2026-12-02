@@ -69,7 +69,7 @@ The loop stops when:
 Whenever a step fails, the loop posts a status comment that pings the maintainer who commented `/review autopilot`,
 links the run, and shows the error lines from the failed jobs in a collapsed **Error** section:
 
-- **Retrying**: a step failed once and is retried.
+- **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable, or that stops at a checkpoint before both candidates finish, counts as failed.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 
