@@ -160,17 +160,25 @@ namespace Microsoft.Maui.HotReload
 		static ConditionalWeakTable<ServiceDescriptor, ActivatedHandlerType> activatedHandlerTypes = new();
 		static readonly object handlerReplacementLock = new();
 
+		/// <summary>
+		/// Records the handler type activated from <paramref name="descriptor"/>, which a factory registration only reveals
+		/// on activation, and applies a pending Hot Reload replacement of that type when <paramref name="collection"/> is
+		/// the collection registered through <see cref="RegisterHandlers"/>.
+		/// </summary>
+		/// <returns><see langword="true"/> if a replacement was registered in <paramref name="collection"/>, so the caller
+		/// must resolve the view type again instead of returning the handler it activated.</returns>
 		[UnconditionalSuppressMessage("Trimming", "IL2026",
 			Justification = "Pending replacements are only populated by the trim-incompatible Hot Reload path.")]
 		[UnconditionalSuppressMessage("AOT", "IL3050",
 			Justification = "Pending replacements are only populated by the AOT-incompatible Hot Reload path.")]
-		internal static void RegisterHandlerType(ServiceDescriptor descriptor, Type handlerType)
+		internal static bool RegisterHandlerType(object collection, ServiceDescriptor descriptor, Type handlerType)
 		{
 			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
+				return false;
 
 			activatedHandlerTypes.GetValue(descriptor, static _ => new()).Type = handlerType;
-			ApplyPendingHandlerReplacement(descriptor.ServiceType, handlerType);
+			return ReferenceEquals(collection, HandlerService)
+				&& ApplyPendingHandlerReplacement(descriptor.ServiceType, handlerType);
 		}
 
 		/// <summary>

@@ -434,7 +434,8 @@ namespace Microsoft.Maui.UnitTests.Hosting
 				var initialHandler = mauiHandlersFactory.GetHandler(typeof(ViewStub));
 				var replacedHandler = mauiHandlersFactory.GetHandler(typeof(ViewStub));
 
-				Assert.IsType<ViewHandlerStub>(initialHandler);
+				// The factory only reveals its handler type on activation, which already returns the replacement.
+				Assert.IsType<AlternateViewHandlerStub>(initialHandler);
 				Assert.IsType<AlternateViewHandlerStub>(replacedHandler);
 			}
 			finally
@@ -507,6 +508,38 @@ namespace Microsoft.Maui.UnitTests.Hosting
 				var registrationCount = collection.Count;
 				MauiHotReloadHelper.RegisterHandlers(collection);
 				Assert.Equal(registrationCount, collection.Count);
+
+				// A factory registration only reveals its handler type on activation, so the first
+				// resolution must already return the replacement instead of the activated handler.
+				Assert.IsType<AlternateViewHandlerStub>(secondFactory.GetHandler(typeof(IButton)));
+				Assert.Equal(1, factoryCalls);
+				Assert.IsType<AlternateViewHandlerStub>(secondFactory.GetHandler(typeof(IButton)));
+				Assert.Same(typeof(AlternateViewHandlerStub), secondFactory.GetHandlerType(typeof(IButton)));
+				Assert.Equal(1, factoryCalls);
+			}
+			finally
+			{
+				MauiHotReloadHelper.Reset();
+			}
+		}
+
+		[Fact]
+		public void HotReloadDoesNotReplaceFactoryRegistrationOfUnregisteredCollection()
+		{
+			using var otherApp = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IViewStub>(_ => new ViewHandlerStub()))
+				.Build();
+			var otherFactory = otherApp.Services.GetRequiredService<IMauiHandlersFactory>();
+			using var activeApp = MauiApp.CreateBuilder().Build();
+			var activeCollection = activeApp.Services.GetRequiredService<IMauiHandlersFactory>().GetCollection();
+			MauiHotReloadHelper.RegisterHandlers(activeCollection);
+			try
+			{
+				MauiHotReloadHelper.RegisterHandlerReplacement(typeof(ViewHandlerStub).FullName!, typeof(AlternateViewHandlerStub));
+				var activeCount = activeCollection.Count;
+
+				Assert.IsType<ViewHandlerStub>(otherFactory.GetHandler(typeof(IViewStub)));
+				Assert.Equal(activeCount, activeCollection.Count);
 			}
 			finally
 			{
@@ -531,7 +564,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			static WeakReference RegisterActivatedHandlerType()
 			{
 				var descriptor = ServiceDescriptor.Transient(typeof(IViewStub), static _ => new ViewHandlerStub());
-				MauiHotReloadHelper.RegisterHandlerType(descriptor, typeof(ViewHandlerStub));
+				MauiHotReloadHelper.RegisterHandlerType(new object(), descriptor, typeof(ViewHandlerStub));
 				return new WeakReference(descriptor);
 			}
 		}

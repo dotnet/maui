@@ -138,9 +138,7 @@ namespace Microsoft.Maui.Hosting.Internal
 				&& exactDescriptor is not null
 				&& GetService(type, implementationFactoryServiceProvider) is IElementHandler exactHandler)
 			{
-				if (RuntimeFeature.IsHotReloadEnabled)
-					HotReload.MauiHotReloadHelper.RegisterHandlerType(exactDescriptor, exactHandler.GetType());
-				return exactHandler;
+				return GetReplacementHandler(type, exactDescriptor, exactHandler, implementationFactoryServiceProvider);
 			}
 
 			// Fetch the cache once: collections without a mutation version get a new one per request.
@@ -171,9 +169,7 @@ namespace Microsoft.Maui.Hosting.Internal
 				&& assignedDescriptor is not null
 				&& GetService(serviceType, implementationFactoryServiceProvider) is IElementHandler assignedHandler)
 			{
-				if (RuntimeFeature.IsHotReloadEnabled)
-					HotReload.MauiHotReloadHelper.RegisterHandlerType(assignedDescriptor, assignedHandler.GetType());
-				return assignedHandler;
+				return GetReplacementHandler(serviceType, assignedDescriptor, assignedHandler, implementationFactoryServiceProvider);
 			}
 
 			throw new HandlerNotFoundException($"Unable to find a {nameof(IElementHandler)} corresponding to {type}. Please register a handler for {type} using `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.AddHandler` or `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.TryAddHandler`");
@@ -217,6 +213,20 @@ namespace Microsoft.Maui.Hosting.Internal
 
 			return null;
 		}
+
+		/// <summary>
+		/// Returns <paramref name="handler"/>, activated from <paramref name="descriptor"/>, or its pending Hot Reload
+		/// replacement. A factory registration only reveals its handler type on activation, so a replacement pending
+		/// for that type is installed now and activated in place of the handler.
+		/// </summary>
+		IElementHandler GetReplacementHandler(Type serviceType, ServiceDescriptor descriptor, IElementHandler handler, IServiceProvider implementationFactoryServiceProvider) =>
+			RuntimeFeature.IsHotReloadEnabled
+				&& HotReload.MauiHotReloadHelper.RegisterHandlerType(InternalCollection, descriptor, handler.GetType())
+				&& InternalCollection.TryGetService(serviceType, out ServiceDescriptor? replacementDescriptor)
+				&& !ReferenceEquals(replacementDescriptor, descriptor)
+				&& GetService(serviceType, implementationFactoryServiceProvider) is IElementHandler replacementHandler
+					? replacementHandler
+					: handler;
 
 		/// <summary>
 		/// Installs a pending Hot Reload replacement of a handler resolved without a collection descriptor and
