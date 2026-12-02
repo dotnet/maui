@@ -106,6 +106,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
 	[InlineData("{= Child?.Value}", null, "0")]
+	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
 	public void MissingAsyncReceiverRestoresOnChildChange(string expression, string? missing, string expected)
 	{
 		var xaml = $$"""
@@ -118,6 +119,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			""";
 		const string code = """
 			#nullable enable
+			using System;
 			using System.ComponentModel;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
@@ -132,7 +134,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child)));
 				}
 			}
-			public class ChildModel { public ValueTask<int> Value => default; }
+			public class ChildModel
+			{
+				public ValueTask<int> Value => default;
+				public Values Stream => default;
+			}
+			public readonly struct Values : IObservable<string>, IDisposable
+			{
+				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
+				public void Dispose() { }
+			}
 			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
 			""";
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")

@@ -344,7 +344,7 @@ internal struct CompiledBindingMarkup
 		else
 		{
 			var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source",
-				preserveMissingValue: asyncKind == "ValueTask");
+				preserveMissingValue: true);
 			code.WriteLine(asyncKind switch
 			{
 				"Observable" => $"observableGetter: source => {getterExpression},",
