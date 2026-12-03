@@ -189,6 +189,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CollectionView2ScrollToAfterAddOverridesKeepItemsInView()
+		{
+			SetupBuilderCollectionView2();
+
+			var items = new ObservableCollection<string>();
+			for (int i = 0; i < 20; i++)
+			{
+				items.Add($"Item {i}");
+			}
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				}),
+				HeightRequest = 200
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var scrollViewer = handler.PlatformView.GetChildren<UI.Xaml.Controls.ScrollViewer>().First()!;
+
+				// An explicit ScrollTo issued after the add must win over the deferred KeepItemsInView scroll.
+				for (int i = 0; i < 3; i++)
+				{
+					items.Add($"Added {i}");
+					collectionView.ScrollTo(items.Count - 1, position: ScrollToPosition.End, animate: false);
+					await Task.Delay(100);
+				}
+
+				await AssertEventually(() => scrollViewer.ScrollableHeight > 0 &&
+					scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1);
+
+				// Without an explicit ScrollTo, KeepItemsInView still returns to the first item.
+				items.Add("Not scrolled");
+				await AssertEventually(() => scrollViewer.VerticalOffset < 1);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
