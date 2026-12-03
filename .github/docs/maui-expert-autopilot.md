@@ -76,6 +76,11 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
+- **Stopped because the base branch is broken**: when a build fails, the fix round first checks whether its own
+  change, the PR, or the base causes it, by running the same build at the merge base. If the base fails too, it opens
+  a minimal fix PR from `autopilot/base-fix-pr-<n>` into `main` (or `net11` for .NET 11 servicing bases), or names
+  an existing fix, and reports `MAUI_AUTOPILOT_BASE_BROKEN`. The loop stops without a retry, and the status comment
+  links the fix PR: merge it, then comment `/review autopilot` again.
 
 ### Labels show where the PR is
 

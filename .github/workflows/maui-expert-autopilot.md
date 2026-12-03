@@ -641,12 +641,14 @@ jobs:
             // The round fixed nothing: replace the agent's explanation with a final Stopped comment and hide
             // the earlier status comments, so the PR ends with one visible result.
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const finishNoop = async (failed, incomplete) => {
+            const finishNoop = async (failed, incomplete, baseFix) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
               const bot = all.filter(c => c.user?.login === 'github-actions[bot]');
               const note = bot.filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
-              const summary = incomplete
+              const summary = baseFix !== undefined
+                ? `❌ The build already fails on \`${current.base.ref}\`, not because of this PR. ${baseFix ? `Merge ${baseFix}` : 'Fix the base branch'}, then comment \`/review autopilot\` to run again.`
+                : incomplete
                 ? '❌ The fix round could not complete. Review the blocker before restarting Autopilot.'
                 : failed
                 ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
@@ -672,25 +674,23 @@ jobs:
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // A round that published nothing because a model was unavailable, or that ended at a checkpoint before
             // both candidates finished, did not find nothing to fix: count it as a failed round so it is retried once.
-            const incompleteRound = async () => {
-              if (jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
+            let jobs = null;
+            const readLog = async name => {
               try {
-                const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
-                const readLog = async name => {
-                  const job = data.jobs.find(j => j.name === name);
-                  if (!job) return '';
-                  try {
-                    return String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  } catch (e) { core.warning(`Could not read the ${name} log: ${e.message}`); return ''; }
-                };
-                // Ingestion can truncate the agent's JSON; read the message accepted by the safe-output job.
-                const safeLog = await readLog('safe_outputs');
-                const noop = [...safeLog.matchAll(/^\S+Z\s+✓ Recorded noop message: ([^\r\n]*)/gm)].pop()?.[1] || '';
-                if (/\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop))
-                  return noop.slice(0, 300);
-                const agentLog = await readLog('agent');
-                return agentLog.match(/Failed to get response from the AI model; retried[^\n"]{0,200}/)?.[0] || '';
-              } catch (e) { core.warning(`Could not list workflow jobs: ${e.message}`); return ''; }
+                jobs ??= (await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 })).data.jobs;
+                const job = jobs.find(j => j.name === name);
+                return job ? String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data) : '';
+              } catch (e) { core.warning(`Could not read the ${name} log: ${e.message}`); return ''; }
+            };
+            // Ingestion can truncate the agent's JSON; read the message accepted by the safe-output job.
+            const noop = jobFailed ? '' : [...(await readLog('safe_outputs')).matchAll(/^\S+Z\s+✓ Recorded noop message: ([^\r\n]*)/gm)].pop()?.[1] || '';
+            // The build fails on the base branch too: the agent opened (or found) a fix there, and the loop waits for it.
+            const baseBroken = /\bMAUI_AUTOPILOT_BASE_BROKEN\b/.test(noop);
+            const incompleteRound = async () => {
+              if (baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
+              if (/\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop))
+                return noop.slice(0, 300);
+              return (await readLog('agent')).match(/Failed to get response from the AI model; retried[^\n"]{0,200}/)?.[0] || '';
             };
             const incomplete = await incompleteRound();
             const failed = jobFailed || !!incomplete;
@@ -734,6 +734,16 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
               return core.info(`#${number}: the fix round failed; retrying once.`);
+            }
+            if (baseBroken) {
+              const { data: fixes } = await github.rest.pulls.list({ ...context.repo, state: 'open',
+                head: `${context.repo.owner}:autopilot/base-fix-pr-${number}`, per_page: 1 });
+              await stop();
+              await finishNoop(false, '', fixes[0] ? `#${fixes[0].number}` : '');
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
+                description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+              return core.info(`#${number}: the base branch is broken${fixes[0] ? `; fix in #${fixes[0].number}` : ''}. The loop stops.`);
             }
             if (retrying && !failed)
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-retrying' }).catch(() => {});
@@ -881,6 +891,15 @@ steps:
         echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
       fi
       echo "base_sha=$(git rev-parse "refs/remotes/origin/${BASE_REF}")" >> "${GITHUB_OUTPUT}"
+      # Where a fix for a build break already on the base goes: main, or net11 for .NET 11 servicing bases.
+      case "${BASE_REF}" in
+        main) BASE_FIX_BRANCH=main ;;
+        net11|candidate/11.*|inflight/11.*|release/11.*) BASE_FIX_BRANCH=net11 ;;
+        *) BASE_FIX_BRANCH="" ;;
+      esac
+      if [ -n "${BASE_FIX_BRANCH}" ] && [ "${BASE_FIX_BRANCH}" != "${BASE_REF}" ]; then
+        git fetch --no-tags origin "+refs/heads/${BASE_FIX_BRANCH}:refs/remotes/origin/${BASE_FIX_BRANCH}" || BASE_FIX_BRANCH=""
+      fi
       if [ "${IS_FORK}" = "true" ]; then
         WORK_BRANCH="autopilot/pr-${PR_NUMBER}"
       else
@@ -982,7 +1001,8 @@ steps:
         --arg mb "${MERGE_BASE}" --arg source "${SOURCE}" --arg round "${ROUND}" --arg loop_start "${LOOP_START}" \
         --arg title "${PR_TITLE}" --arg author "${PR_AUTHOR}" --arg merge "${MERGE_MODE}" --arg publish "${PUBLISH}" \
         --arg pr_head "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" --arg base_sha "${BASE_SHA}" \
-        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha}' \
+        --arg base_fix "${BASE_FIX_BRANCH}" \
+        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha, base_fix_branch: $base_fix}' \
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
 
@@ -1321,6 +1341,31 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `src/Core/src/HybridWebViewSourceGen/Core.HybridWebViewSourceGen.csproj`, then
    `dotnet test --project src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj --no-restore -p:TargetFrameworks=net12.0 --filter-class '<Class>'`.
    Device and UI tests can't run here; the loop runs them through `/review run-tests` later.
+   **When a build fails, find whose break it is before calling validation blocked.** Compare the error
+   locations with your candidate's diff and with the PR's (`git diff --name-only <merge_base>..HEAD`):
+   - in code your candidate changed: your bug. Fix the candidate.
+   - in code the PR changed, or caused by it: it becomes an item. Fix it like any other.
+   - anywhere else: run the same restore and build at the base, in
+     `git worktree add --detach /tmp/gh-aw/autopilot/base <merge_base>`. If it builds there, the PR causes it after
+     all: treat it as the PR's. If it fails there with the same error, **the base branch is broken**:
+     1. Check whether it is already fixed. `base_fix_branch` in the context file is where a fix goes (`main`, or
+        `net11` for .NET 11 servicing bases). Run the same build in
+        `git worktree add --detach /tmp/gh-aw/autopilot/basefix origin/<base_fix_branch>`, and search the open PRs into
+        `base_fix_branch` that change the failing file. When `base_fix_branch` builds or an open PR fixes it, don't open
+        another PR; name that fix instead. When `base_fix_branch` is empty, don't open a PR.
+     2. Otherwise fix it in `basefix` with the smallest change under `src/`, never by suppressing the diagnostic or
+        disabling an analyzer, and run the same build until it passes. Commit it on a new branch
+        `autopilot/base-fix-pr-<pr_number>` there (`git -C /tmp/gh-aw/autopilot/basefix switch -c <branch>`). Call
+        `create_pull_request` with that `branch` and `base` set to `base_fix_branch`. Title: `Fix the <diagnostic>
+        build break on <base_fix_branch>`. Body: first the note block that the trusted `copilot-instructions.md`
+        requires at the top of every PR, then the error and where it is, that it blocks MAUI Autopilot on
+        #<pr_number>, and the command that failed before the fix and passes after it.
+     3. Stop this round there: don't fix other items, publish to the PR, or reply to or resolve review threads.
+        Call `add_comment` once: the `**MAUI Autopilot** · round <round>` line, the error, the proof that it
+        fails at `merge_base` (the command), and the fix (the new PR from branch `autopilot/base-fix-pr-<pr_number>`,
+        or the existing fix and the branch it is missing from). Then call `noop` with a message starting
+        `MAUI_AUTOPILOT_BASE_BROKEN:` and one line on the break. The workflow stops the loop and asks for
+        `/review autopilot` once the fix is merged.
 5. **Commit** the chosen changes on `work_branch`, one commit per item, with a message naming the
    finding or failing test. Use `git add <paths>`, never `git add -A`. Do not rewrite or squash the
    contributor's commits. Remove the two worktrees.
