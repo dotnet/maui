@@ -110,7 +110,7 @@ dependencies. The pool is the `LinuxPool` parameter of `ci-official.yml`
 4. **The Windows scan needs `Pack macOS` and a `main` that compiles.** It
    downloads the artifacts of `Pack macOS`, and it compiles the product for
    every platform. When `Pack macOS` fails, for example when `main` doesn't
-   compile for iOS, it can't scan. That happened in the nightlies of
+   compile for iOS, it can't scan. That happened in the nightly builds of
    2026-12-02 and 2026-12-03. The Linux scan only reads the source files, so it
    scans whatever the state of `main` is, with less complete databases
    ([#41155]).
@@ -197,7 +197,7 @@ Common failures:
   scan.
 - [#40320]: the runtime manifest packages that `Pack macOS` publishes.
 - [#41155]: the `CodeQLNoBuild` stage (Linux). It scans without a build in the
-  same way as [dotnet/macios#27366](https://github.com/dotnet/macios/pull/27366).
+  same way as [`dotnet/macios#27366`](https://github.com/dotnet/macios/pull/27366).
 
 [#40320]: https://github.com/dotnet/maui/pull/40320
 [#40385]: https://github.com/dotnet/maui/pull/40385
