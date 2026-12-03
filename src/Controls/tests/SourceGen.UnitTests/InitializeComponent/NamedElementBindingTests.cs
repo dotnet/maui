@@ -275,7 +275,8 @@ public class ModelExtension : Microsoft.Maui.Controls.Xaml.IMarkupExtension<View
 """;
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ViewModel, int>", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.ViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("getter: source => ((source.Count).ToString(), true)", generated, StringComparison.Ordinal);
 
 		var page = CreatePage(xaml);
 		var layout = Assert.IsType<VerticalStackLayout>(page.Content);

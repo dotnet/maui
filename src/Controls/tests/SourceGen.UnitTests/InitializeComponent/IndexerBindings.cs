@@ -248,8 +248,9 @@ public class TestViewModel
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		Assert.NotNull(generated);
 
-		// Verify the generated TypedBinding uses int (the value type of Dictionary<string, int>)
-		Assert.Contains("TypedBinding<global::Test.TestViewModel, int>", generated, StringComparison.Ordinal);
+		// Verify the getter converts the int (the value type of Dictionary<string, int>) to the string of Label.Text
+		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("getter: source => ((source.Data?[\"key1\"] ?? default).ToString(), true)", generated, StringComparison.Ordinal);
 
 		// Verify the getter uses the indexer with string key and null-conditional access
 		Assert.Contains("source.Data?[\"key1\"]", generated, StringComparison.Ordinal);

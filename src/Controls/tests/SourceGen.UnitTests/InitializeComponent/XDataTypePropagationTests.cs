@@ -362,7 +362,7 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIG2045");
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Slider, double>", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Slider, string?>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("TypedBinding<global::Test.RootViewModel,", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}

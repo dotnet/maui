@@ -5,12 +5,12 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Microsoft.Maui.Controls.SourceGen;
+namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>
 /// Resolves the default binding mode of a BindableProperty at compile time, when it can be determined reliably.
 /// </summary>
-static class BindablePropertyDefaultBindingMode
+public static class BindablePropertyDefaultBindingMode
 {
 	const string ControlsAssemblyName = "Microsoft.Maui.Controls";
 
@@ -18,7 +18,7 @@ static class BindablePropertyDefaultBindingMode
 	// Initializers of referenced assemblies aren't available to the generator, so they're listed here.
 	// Keys are "<namespace>.<metadata type name>.<field name>", with '+' separating nested types.
 	// BindablePropertyDefaultBindingModeTests verifies this table against the runtime values.
-	internal static readonly IReadOnlyDictionary<string, string> KnownControlsDefaultModes = new Dictionary<string, string>
+	public static readonly IReadOnlyDictionary<string, string> KnownControlsDefaultModes = new Dictionary<string, string>
 	{
 		{ "Microsoft.Maui.Controls.BaseShellItem.IsCheckedProperty", "OneWayToSource" },
 		{ "Microsoft.Maui.Controls.BaseShellItem.WindowProperty", "OneWayToSource" },
@@ -97,15 +97,15 @@ static class BindablePropertyDefaultBindingMode
 	/// Returns "TwoWay" or "OneWayToSource" when the default binding mode of <paramref name="bindableProperty"/> is known
 	/// to update the source, "OneWay" or "OneTime" when it's known not to, and null when it can't be determined.
 	/// </summary>
-	public static string? Get(IFieldSymbol bindableProperty, SourceGenContext context)
+	public static string? Get(IFieldSymbol bindableProperty, Compilation compilation)
 	{
 		if (bindableProperty.ContainingAssembly?.Name == ControlsAssemblyName)
 			return KnownControlsDefaultModes.TryGetValue(GetKey(bindableProperty), out var mode) ? mode : "OneWay";
 
-		return GetFromSource(bindableProperty, context.Compilation, depth: 0);
+		return GetFromSource(bindableProperty, compilation, depth: 0);
 	}
 
-	internal static string GetKey(IFieldSymbol field)
+	public static string GetKey(IFieldSymbol field)
 	{
 		var type = field.ContainingType.OriginalDefinition;
 		var typeName = type.MetadataName;
@@ -136,12 +136,12 @@ static class BindablePropertyDefaultBindingMode
 		{
 			// XProperty = XPropertyKey.BindableProperty
 			case IPropertyReferenceOperation { Property.Name: "BindableProperty", Instance: IFieldReferenceOperation keyField }
-				when keyField.Field.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.BindablePropertyKey":
+				when keyField.Field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.Maui.Controls.BindablePropertyKey":
 				return GetFromSource(keyField.Field, compilation, depth + 1);
 
 			// BindableProperty.Create(...), CreateAttached(...), CreateReadOnly(...), CreateAttachedReadOnly(...)
 			case IInvocationOperation invocation
-				when invocation.TargetMethod.ContainingType.ToFQDisplayString() == "global::Microsoft.Maui.Controls.BindableProperty"
+				when invocation.TargetMethod.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.Maui.Controls.BindableProperty"
 					&& invocation.TargetMethod.Name.StartsWith("Create", System.StringComparison.Ordinal):
 				var argument = invocation.Arguments.FirstOrDefault(a => a.Parameter?.Name == "defaultBindingMode");
 				if (argument?.Value.ConstantValue is not { HasValue: true, Value: int value })

@@ -186,12 +186,14 @@ public partial class TargetTypeConversions : ContentPage
 			vm.Swatch = null;
 			Assert.Null(page.swatchBox.Background);
 
-			// TwoWay bindings still write back in the type of the source.
+			// TwoWay bindings write back in the type of the source, rounding as Convert.ChangeType does.
 			page.countEntry.Text = "7";
 			Assert.Equal(7, vm.Count);
 			page.slider.Value = 9;
 			Assert.Equal(9, vm.Count);
 			Assert.Equal("9", page.countLabel.Text);
+			page.slider.Value = 2.5;
+			Assert.Equal(2, vm.Count);
 		}
 
 		[Fact]
@@ -243,10 +245,11 @@ public partial class TargetTypeConversions : ContentPage
 			// The getter applies the string format.
 			Assert.Equal(typeof(string), BindingTargetType(page.formattedLabel, Label.TextProperty));
 
-			// A derived type needs no conversion; the write-back of TwoWay bindings takes the value of the source.
+			// A derived type needs no conversion. A TwoWay binding is converted when its value is converted back to the
+			// source by generated code; parsing the text of an Entry is left to the runtime.
 			Assert.Equal(typeof(List<string>), BindingTargetType(page.items, ItemsView.ItemsSourceProperty));
 			Assert.Equal(typeof(int), BindingTargetType(page.countEntry, Entry.TextProperty));
-			Assert.Equal(typeof(int), BindingTargetType(page.slider, Slider.ValueProperty));
+			Assert.Equal(typeof(double), BindingTargetType(page.slider, Slider.ValueProperty));
 		}
 
 		[Theory]

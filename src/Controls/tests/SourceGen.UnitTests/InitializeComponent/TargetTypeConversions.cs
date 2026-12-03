@@ -22,6 +22,14 @@ public class Item
 	public int ReadOnlyCount => Count;
 	public Color Swatch { get; set; } = Colors.Red;
 	public Hue Hue { get; set; }
+	public DayOfWeek Day { get; set; }
+}
+
+public class ModeView : View
+{
+	static readonly BindingMode s_mode = BindingMode.OneWay;
+	public static readonly BindableProperty LabelProperty = BindableProperty.Create(nameof(Label), typeof(string), typeof(ModeView), defaultBindingMode: s_mode);
+	public string Label { get => (string)GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
 }
 
 public struct Hue
@@ -113,15 +121,73 @@ $"""
 	}
 
 	[Fact]
-	public void BindingWithDefaultModeChecksThePropertyAtRuntime()
+	public void BindingWithDefaultModeTakesTheModeOfTheProperty()
 	{
 		var generated = Generate("""<BoxView Background="{Binding Swatch}" />""");
 
-		Assert.Contains("if (global::Microsoft.Maui.Controls.VisualElement.BackgroundProperty.DefaultBindingMode is global::Microsoft.Maui.Controls.BindingMode.OneWay or global::Microsoft.Maui.Controls.BindingMode.OneTime)", generated, System.StringComparison.Ordinal);
+		// VisualElement.Background is OneWay: only the converted binding is created.
 		Assert.Contains("TypedBinding<global::Test.Item, global::Microsoft.Maui.Controls.Brush?>(", generated, System.StringComparison.Ordinal);
 		Assert.Contains($"getter: source => (((source.Swatch) switch {{ global::Microsoft.Maui.Graphics.Color __xsgValue => {ColorToBrush}, _ => null }}), true),", generated, System.StringComparison.Ordinal);
-		// The binding can be TwoWay: it then writes back in the type of the source.
-		Assert.Contains("TypedBinding<global::Test.Item, global::Microsoft.Maui.Graphics.Color>(", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("DefaultBindingMode", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Item, global::Microsoft.Maui.Graphics.Color>(", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TargetValueConversion", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BindingWithADefaultModeOnlyKnownAtRuntimeChecksIt()
+	{
+		var generated = Generate("""<test:ModeView Label="{Binding Count}" />""");
+
+		// Text isn't parsed back by generated code: the binding is converted only when it doesn't update the source.
+		Assert.Contains("if (global::Test.ModeView.LabelProperty.DefaultBindingMode is global::Microsoft.Maui.Controls.BindingMode.OneWay or global::Microsoft.Maui.Controls.BindingMode.OneTime)", generated, System.StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.Item, string?>(", generated, System.StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.Item, int>(", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TwoWayBindingConvertsTheValueBack()
+	{
+		var generated = Generate("""<Slider Value="{Binding Count}" />""");
+
+		// Slider.Value is TwoWay: the setter converts the value back as Convert.ChangeType does.
+		Assert.Contains("TypedBinding<global::Test.Item, double>(", generated, System.StringComparison.Ordinal);
+		Assert.Contains("getter: source => ((double)(source.Count), true),", generated, System.StringComparison.Ordinal);
+		Assert.Contains("__xsgSourceValue = global::System.Convert.ToInt32(value);", generated, System.StringComparison.Ordinal);
+		Assert.Contains("source.Count = __xsgSourceValue;", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Item, int>(", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("DefaultBindingMode", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TwoWayBindingOfABrushOnlyWritesBackNull()
+	{
+		var generated = Generate("""<BoxView Background="{Binding Swatch, Mode=TwoWay}" />""");
+
+		// Convert.ChangeType has no conversion from a brush to a color.
+		Assert.Contains("TypedBinding<global::Test.Item, global::Microsoft.Maui.Controls.Brush?>(", generated, System.StringComparison.Ordinal);
+		Assert.Contains("if (value is not null)", generated, System.StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Graphics.Color __xsgSourceValue = null!;", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Item, global::Microsoft.Maui.Graphics.Color>(", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TwoWayBindingWithoutAConversionBackHasNoSetter()
+	{
+		var generated = Generate("""<Border Padding="{Binding Hue, Mode=TwoWay}" />""");
+
+		// Convert.ChangeType has no conversion from a Thickness: the runtime never updates the source.
+		Assert.Contains("TypedBinding<global::Test.Item, global::Microsoft.Maui.Thickness>(", generated, System.StringComparison.Ordinal);
+		Assert.Contains("setter: null,", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Item, global::Test.Hue>(", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ValueFormattedByTheRuntimeIsFormattedInTheGetter()
+	{
+		var generated = Generate("""<Label Text="{Binding Day}" />""");
+
+		Assert.Contains("getter: source => (((global::System.IFormattable)(source.Day)).ToString(null, global::System.Globalization.CultureInfo.CurrentUICulture), true),", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Item, global::System.DayOfWeek>(", generated, System.StringComparison.Ordinal);
 	}
 
 	[Fact]

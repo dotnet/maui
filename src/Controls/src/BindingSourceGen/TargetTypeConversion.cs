@@ -79,6 +79,121 @@ public static class TargetTypeConversion
 		}
 	}
 
+	/// <summary>
+	/// For a compiled binding whose source value has the static type <paramref name="fromType"/> and whose target property
+	/// has the type <paramref name="toType"/>, returns the conversion of the value to the target type in the getter, and
+	/// its counterpart when the binding writes back to its source, or <see langword="null"/> when the getter can't produce
+	/// what the runtime would.
+	/// </summary>
+	/// <remarks>
+	/// Besides the conversions of <see cref="TryConvert"/>, a <see cref="string"/> target takes the runtime's last resort
+	/// for any other value, <c>ToStringValueConverter</c>, when nothing before it applies: no implicit operator to string,
+	/// and no <c>[TypeConverter]</c> that the runtime uses instead when it doesn't look operators up with reflection.
+	/// </remarks>
+	public static BindingConversion? TryCreateBindingConversion(string expression, ITypeSymbol? fromType, ITypeSymbol? toType, Compilation compilation)
+	{
+		if (fromType is null || toType is null)
+			return null;
+
+		var kind = Classify(fromType, toType, compilation, out var op);
+		var from = fromType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName();
+		switch (kind)
+		{
+			case Kind.Numeric:
+				// Convert.ChangeType(value, sourceType, culture), which the runtime applies to the value of the target.
+				return new BindingConversion($"({toType.ToFQName()}){expression}", BindingWriteBack.Statements, $$"""
+					{{from}} __xsgSourceValue;
+					try
+					{
+						__xsgSourceValue = global::System.Convert.To{{GetConvertMethodSuffix(fromType)}}(value);
+					}
+					catch (global::System.Exception __xsgException) when (__xsgException is global::System.InvalidCastException or global::System.OverflowException)
+					{
+						return;
+					}
+					""");
+			case Kind.ToStringCall:
+				// Parsing a string back follows the rules of the runtime for text being typed: left to the runtime.
+				return new BindingConversion($"{expression}.ToString()", BindingWriteBack.Unsupported, null);
+			case Kind.UserDefined when TryConvert(expression, fromType, toType, compilation, forBinding: true) is string converted:
+				// Color to Brush: a null Brush becomes a null Color, as Convert.ChangeType has no conversion from a brush.
+				if (IsColorToBrush(fromType, toType))
+					return new BindingConversion(converted, BindingWriteBack.Statements, NullOnlyWriteBack(from));
+
+				// Convert.ChangeType has no conversion from a value of the target type, unless it is IConvertible.
+				return new BindingConversion(converted, toType.IsValueType && !ImplementsIConvertible(toType, compilation) ? BindingWriteBack.Never : BindingWriteBack.Unsupported, null);
+			case Kind.None when toType.SpecialType == SpecialType.System_String && IsToStringValueConverterSource(fromType, compilation):
+				var formattable = ImplementsInterface(fromType, compilation.GetTypeByMetadataName("System.IFormattable"));
+				string Format(string value) => formattable
+					? $"((global::System.IFormattable){value}).ToString(null, global::System.Globalization.CultureInfo.CurrentUICulture)"
+					: $"{value}.ToString()";
+				var getter = fromType.IsValueType
+					? Format(expression)
+					: $"({expression} switch {{ {from} __xsgValue => {Format("__xsgValue")}, _ => null }})";
+
+				// Convert.ChangeType parses strings only to the primitive types (handled above), decimal and DateTime: an enum,
+				// for example, isn't converted back.
+				if (fromType.IsValueType)
+					return new BindingConversion(getter, fromType.SpecialType is SpecialType.System_Decimal or SpecialType.System_DateTime ? BindingWriteBack.Unsupported : BindingWriteBack.Never, null);
+				return new BindingConversion(getter, BindingWriteBack.Statements, NullOnlyWriteBack(from));
+			default:
+				return null;
+		}
+
+		static string NullOnlyWriteBack(string from) => $$"""
+			if (value is not null)
+			{
+				return;
+			}
+			{{from}} __xsgSourceValue = null!;
+			""";
+	}
+
+	// The runtime's ToStringValueConverter applies when none of the conversions before it does.
+	static bool IsToStringValueConverterSource(ITypeSymbol type, Compilation compilation)
+	{
+		// A derived runtime type can declare an operator or a type converter.
+		if (type.TypeKind is TypeKind.Error or TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Interface or TypeKind.Pointer or TypeKind.FunctionPointer
+			|| (!type.IsValueType && !type.IsSealed)
+			|| type.SpecialType is SpecialType.System_Object or SpecialType.System_String
+			|| IsNullableValueType(type) || IsWrappedValue(type) || type.TypeKind == TypeKind.Delegate)
+			return false;
+
+		var stringType = compilation.GetSpecialType(SpecialType.System_String);
+		if (GetImplicitOperators(type, stringType).Any() || GetImplicitOperators(stringType, stringType).Any())
+			return false;
+
+		var typeConverterAttribute = compilation.GetTypeByMetadataName("System.ComponentModel.TypeConverterAttribute");
+		for (var t = type; t is not null; t = t.BaseType)
+			if (t.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, typeConverterAttribute)))
+				return false;
+
+		return true;
+	}
+
+	static bool ImplementsIConvertible(ITypeSymbol type, Compilation compilation)
+		=> ImplementsInterface(type, compilation.GetTypeByMetadataName("System.IConvertible"));
+
+	static bool ImplementsInterface(ITypeSymbol type, INamedTypeSymbol? @interface)
+		=> @interface is not null && type.AllInterfaces.Contains(@interface, SymbolEqualityComparer.Default);
+
+	static string GetConvertMethodSuffix(ITypeSymbol type) => type.SpecialType switch
+	{
+		SpecialType.System_SByte => "SByte",
+		SpecialType.System_Byte => "Byte",
+		SpecialType.System_Int16 => "Int16",
+		SpecialType.System_UInt16 => "UInt16",
+		SpecialType.System_Int32 => "Int32",
+		SpecialType.System_UInt32 => "UInt32",
+		SpecialType.System_Int64 => "Int64",
+		SpecialType.System_UInt64 => "UInt64",
+		SpecialType.System_Char => "Char",
+		SpecialType.System_Single => "Single",
+		SpecialType.System_Double => "Double",
+		SpecialType.System_Decimal => "Decimal",
+		_ => throw new ArgumentOutOfRangeException(nameof(type)),
+	};
+
 	// Color is immutable, and its Brush operator returns a Brush for every Color.
 	static bool IsColorToBrush(ITypeSymbol fromType, ITypeSymbol toType)
 		=> fromType.ToFQName() == "global::Microsoft.Maui.Graphics.Color"
@@ -356,3 +471,22 @@ public static class TargetTypeConversion
 		return code.ToString();
 	}
 }
+
+/// <summary>How a binding with a converted getter updates its source.</summary>
+public enum BindingWriteBack
+{
+	/// <summary>The conversion back isn't generated: the getter is only converted for bindings that don't update their source.</summary>
+	Unsupported,
+
+	/// <summary>The runtime never converts a value of the target type back to the source type: the source isn't updated.</summary>
+	Never,
+
+	/// <summary>Statements convert <c>value</c> to <c>__xsgSourceValue</c>, or return when the source isn't updated.</summary>
+	Statements,
+}
+
+/// <summary>A conversion of the value of a binding to the type of its target property, and back.</summary>
+/// <param name="Getter">The converted value.</param>
+/// <param name="WriteBack">How the source is updated.</param>
+/// <param name="WriteBackStatements">The statements of <see cref="BindingWriteBack.Statements"/>.</param>
+public sealed record BindingConversion(string Getter, BindingWriteBack WriteBack, string? WriteBackStatements);

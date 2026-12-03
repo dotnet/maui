@@ -72,13 +72,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double)
-                            && converter is null && stringFormat is null && targetNullValue is null
-                            && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-                                || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-                                    && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                        || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+                        if (bindableProperty.ReturnType == typeof(double))
                         {
                             var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, double>(
                                 getter: source => ((double)getter(source), true),
@@ -87,12 +81,8 @@ public class IntegrationTests
                                 subscriber: null)
                             {
                                 Mode = mode,
-                                Converter = converter,
-                                ConverterParameter = converterParameter,
-                                StringFormat = stringFormat,
                                 Source = source,
                                 FallbackValue = fallbackValue,
-                                TargetNullValue = targetNullValue,
                             };
                             bindableObject.SetBinding(bindableProperty, convertedBinding);
                             return;
@@ -129,8 +119,6 @@ public class IntegrationTests
                             	TargetNullValue = targetNullValue,
 
                             };
-                        if (bindableProperty.ReturnType == typeof(double))
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)((double)__xsgValue), sbyte __xsgValue => (object?)((double)__xsgValue), byte __xsgValue => (object?)((double)__xsgValue), short __xsgValue => (object?)((double)__xsgValue), ushort __xsgValue => (object?)((double)__xsgValue), uint __xsgValue => (object?)((double)__xsgValue), long __xsgValue => (object?)((double)__xsgValue), float __xsgValue => (object?)((double)__xsgValue), ulong __xsgValue => (object?)((double)__xsgValue), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
                     }
                 }
@@ -432,13 +420,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double)
-                            && converter is null && stringFormat is null && targetNullValue is null
-                            && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-                                || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-                                    && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                        || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+                        if (bindableProperty.ReturnType == typeof(double))
                         {
                             var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
@@ -453,12 +435,8 @@ public class IntegrationTests
                                 })
                             {
                                 Mode = mode,
-                                Converter = converter,
-                                ConverterParameter = converterParameter,
-                                StringFormat = stringFormat,
                                 Source = source,
                                 FallbackValue = fallbackValue,
-                                TargetNullValue = targetNullValue,
                             };
                             bindableObject.SetBinding(bindableProperty, convertedBinding);
                             return;
@@ -505,8 +483,6 @@ public class IntegrationTests
                             	TargetNullValue = targetNullValue,
 
                             };
-                        if (bindableProperty.ReturnType == typeof(double))
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)((double)__xsgValue), sbyte __xsgValue => (object?)((double)__xsgValue), byte __xsgValue => (object?)((double)__xsgValue), short __xsgValue => (object?)((double)__xsgValue), ushort __xsgValue => (object?)((double)__xsgValue), uint __xsgValue => (object?)((double)__xsgValue), long __xsgValue => (object?)((double)__xsgValue), float __xsgValue => (object?)((double)__xsgValue), ulong __xsgValue => (object?)((double)__xsgValue), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
                     }
                 }
@@ -594,13 +570,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double)
-                            && converter is null && stringFormat is null && targetNullValue is null
-                            && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-                                || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-                                    && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                        || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+                        if (bindableProperty.ReturnType == typeof(double))
                         {
                             var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
@@ -619,12 +589,8 @@ public class IntegrationTests
                                 })
                             {
                                 Mode = mode,
-                                Converter = converter,
-                                ConverterParameter = converterParameter,
-                                StringFormat = stringFormat,
                                 Source = source,
                                 FallbackValue = fallbackValue,
-                                TargetNullValue = targetNullValue,
                             };
                             bindableObject.SetBinding(bindableProperty, convertedBinding);
                             return;
@@ -676,8 +642,6 @@ public class IntegrationTests
                             	TargetNullValue = targetNullValue,
 
                             };
-                        if (bindableProperty.ReturnType == typeof(double))
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)((double)__xsgValue), sbyte __xsgValue => (object?)((double)__xsgValue), byte __xsgValue => (object?)((double)__xsgValue), short __xsgValue => (object?)((double)__xsgValue), ushort __xsgValue => (object?)((double)__xsgValue), uint __xsgValue => (object?)((double)__xsgValue), long __xsgValue => (object?)((double)__xsgValue), float __xsgValue => (object?)((double)__xsgValue), ulong __xsgValue => (object?)((double)__xsgValue), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
                     }
                 }
@@ -1452,13 +1416,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string)
-                            && converter is null && stringFormat is null && targetNullValue is null
-                            && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-                                || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-                                    && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                        || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+                        if (bindableProperty.ReturnType == typeof(string))
                         {
                             var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, string?>(
                                 getter: source => (getter(source).ToString(), true),
@@ -1477,12 +1435,8 @@ public class IntegrationTests
                                 })
                             {
                                 Mode = mode,
-                                Converter = converter,
-                                ConverterParameter = converterParameter,
-                                StringFormat = stringFormat,
                                 Source = source,
                                 FallbackValue = fallbackValue,
-                                TargetNullValue = targetNullValue,
                             };
                             bindableObject.SetBinding(bindableProperty, convertedBinding);
                             return;
@@ -1530,8 +1484,6 @@ public class IntegrationTests
 
                             };
 
-                        if (bindableProperty.ReturnType == typeof(string))
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)(__xsgValue.ToString()), sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
                     }
                 }
@@ -1806,8 +1758,6 @@ public class IntegrationTests
 
                             };
 
-                        if (bindableProperty.ReturnType == typeof(string) && converter is not null)
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), int __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_button")]
@@ -1938,8 +1888,6 @@ public class IntegrationTests
 
                             };
 
-                        if (bindableProperty.ReturnType == typeof(string) && converter is not null)
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), int __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_Button")]
@@ -2067,8 +2015,6 @@ public class IntegrationTests
 
                             };
 
-                        if (bindableProperty.ReturnType == typeof(string) && converter is not null)
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), int __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_Text")]
@@ -2159,36 +2105,6 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string)
-                            && converter is null && stringFormat is null && targetNullValue is null
-                            && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-                                || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-                                    && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-                                        || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
-                        {
-                            var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
-                                getter: source => (getter(source).ToString(), true),
-                                setter: null,
-                                listenerCount: 2,
-                                subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
-                                {
-                                    if (source is null) return;
-                                    listeners.Listen(source, "Text");
-                                    if (GetUnsafeProperty_Text(source) is null) return;
-                                })
-                            {
-                                Mode = mode,
-                                Converter = converter,
-                                ConverterParameter = converterParameter,
-                                StringFormat = stringFormat,
-                                Source = source,
-                                FallbackValue = fallbackValue,
-                                TargetNullValue = targetNullValue,
-                            };
-                            bindableObject.SetBinding(bindableProperty, convertedBinding);
-                            return;
-                        }
                         global::System.Action<global::MyNamespace.MySourceClass, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
@@ -2353,8 +2269,6 @@ public class IntegrationTests
 
                             };
 
-                        if (bindableProperty.ReturnType == typeof(string) && converter is not null)
-                            global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), int __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
                         bindableObject.SetBinding(bindableProperty, binding);
                     }
                 }
@@ -2559,35 +2473,6 @@ public class IntegrationTests
 						object? fallbackValue = null,
 						object? targetNullValue = null)
 					{
-						if (bindableProperty.ReturnType == typeof(string)
-						    && converter is null && stringFormat is null && targetNullValue is null
-						    && (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-						        || mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
-						        || (mode == global::Microsoft.Maui.Controls.BindingMode.Default
-						            && (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-						                || bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
-						{
-						    var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Microsoft.Maui.Controls.Slider, string?>(
-						        getter: source => (getter(source).ToString(), true),
-						        setter: null,
-						        listenerCount: 1,
-						        subscriber: static (global::Microsoft.Maui.Controls.Slider source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
-						        {
-						            if (source is null) return;
-						            listeners.Listen(source, "Value");
-						        })
-						    {
-						        Mode = mode,
-						        Converter = converter,
-						        ConverterParameter = converterParameter,
-						        StringFormat = stringFormat,
-						        Source = source,
-						        FallbackValue = fallbackValue,
-						        TargetNullValue = targetNullValue,
-						    };
-						    bindableObject.SetBinding(bindableProperty, convertedBinding);
-						    return;
-						}
 						global::System.Action<global::Microsoft.Maui.Controls.Slider, double>? setter = null;
 						if (ShouldUseSetter(mode, bindableProperty))
 						{
@@ -2795,8 +2680,6 @@ public class IntegrationTests
 			                	FallbackValue = fallbackValue,
 			                	TargetNullValue = targetNullValue,
 			                };
-			            if (bindableProperty.ReturnType == typeof(string) && converter is not null)
-			                global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, static (object? __xsgObject) => __xsgObject switch { sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), int __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
 			            bindableObject.SetBinding(bindableProperty, binding);
 			        }
 			    }

@@ -319,9 +319,20 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
-			if (binding.MethodType == InterceptedMethodType.SetBinding && binding.TargetConversion is { ConvertedGetter: string convertedGetter } targetConversion)
+			if (binding.MethodType == InterceptedMethodType.SetBinding
+				&& binding.TargetConversion is { ConvertedBinding: not ConvertedBindingKind.None, ConvertedGetter: string convertedGetter } targetConversion)
 			{
-				AppendConvertedBinding(binding, targetConversion, convertedGetter, propertyFlags);
+				var isUnconditional = AppendConvertedBinding(binding, targetConversion, convertedGetter, propertyFlags, out var convertedSubscriberPrefixLength);
+				if (isUnconditional)
+				{
+					// The binding is always converted: the binding of the source type isn't needed.
+					var accessorBinding = targetConversion.WriteBack is null
+						? binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } }
+						: binding;
+					AppendUnsafeAccessors(accessorBinding, convertedSubscriberPrefixLength);
+					CloseBindingFactoryMethod(unsafeBody);
+					return;
+				}
 			}
 
 			// Initialize setter
@@ -376,15 +387,20 @@ public static class BindingCodeWriter
 			{
 				if (binding.TargetConversion is { Conversion: string conversion } bindingConversion)
 				{
-					// The binding keeps the type of its source: the values that need a conversion are converted by a
-					// conversion generated here rather than looked up at runtime.
-					var condition = $"bindableProperty.ReturnType == typeof({bindingConversion.TargetType})";
-					if (bindingConversion.ConversionOnlyWithConverter)
-						condition += " && converter is not null";
-					AppendLines($$"""
-						if ({{condition}})
-							global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, {{conversion}});
-						""");
+					// The binding keeps the type of its source: the values only known at runtime, such as the results of
+					// a converter, are converted by a conversion generated here rather than looked up at runtime.
+					var setConversion = $"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, {conversion});";
+					if (bindingConversion.CheckReturnType)
+					{
+						AppendLine($"if (bindableProperty.ReturnType == typeof({bindingConversion.TargetType}))");
+						Indent();
+						AppendLine(setConversion);
+						Unindent();
+					}
+					else
+					{
+						AppendLine(setConversion);
+					}
 					AppendBlankLine();
 				}
 
@@ -400,7 +416,11 @@ public static class BindingCodeWriter
 			}
 
 			AppendUnsafeAccessors(binding, subscriberPrefixLength);
+			CloseBindingFactoryMethod(unsafeBody);
+		}
 
+		private void CloseBindingFactoryMethod(bool unsafeBody)
+		{
 			if (unsafeBody)
 			{
 				Unindent();
@@ -411,40 +431,84 @@ public static class BindingCodeWriter
 			AppendLine('}');
 		}
 
-		// A binding that only writes to its target, with nothing that reads the source value (a converter, a string
-		// format or a target null value), gets a getter that returns the type of the target property, so the value
-		// reaches it without a runtime conversion. Its mode and its target are only known at runtime.
-		private void AppendConvertedBinding(BindingInvocationDescription binding, TargetConversionDescription targetConversion, string convertedGetter, BindingPropertyFlags propertyFlags)
+		// A binding with nothing that reads the source value (a converter, a string format or a target null value) gets
+		// a getter that returns the type of the target property, so the value reaches it without a runtime conversion,
+		// and a setter that converts the value of the target back the way the runtime would. Returns whether the binding
+		// is converted unconditionally: otherwise the generated code falls back to the binding of the source type.
+		private bool AppendConvertedBinding(BindingInvocationDescription binding, TargetConversionDescription targetConversion, string convertedGetter, BindingPropertyFlags propertyFlags, out int subscriberPrefixLength)
 		{
-			AppendLines($$"""
-				if (bindableProperty.ReturnType == typeof({{targetConversion.TargetType}})
-					&& converter is null && stringFormat is null && targetNullValue is null
-					&& (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
+			var conditions = new List<string>();
+			if (targetConversion.CheckReturnType)
+				conditions.Add($"bindableProperty.ReturnType == typeof({targetConversion.TargetType})");
+			if (targetConversion.ConvertedBinding == ConvertedBindingKind.WhenNotUpdatingSource)
+			{
+				// The value isn't converted back: only a binding that doesn't update its source is converted.
+				conditions.Add("""
+					(mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
 						|| mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
 						|| (mode == global::Microsoft.Maui.Controls.BindingMode.Default
 							&& (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
-								|| bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+								|| bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime)))
+					""");
+			}
+
+			if (conditions.Count > 0)
+			{
+				AppendLines($"if ({string.Join("\n\t&& ", conditions)})");
+				AppendLine('{');
+				Indent();
+			}
+
+			var setter = "null";
+			if (targetConversion.WriteBack is string writeBack)
+			{
+				var setterType = $"global::System.Action<{binding.SourceType}, {targetConversion.ConvertedPropertyType}>";
+				if (targetConversion.CheckShouldUseSetter)
 				{
-				""");
-			Indent();
+					AppendLines($$"""
+						{{setterType}}? convertedSetter = null;
+						if (ShouldUseSetter(mode, bindableProperty))
+						{
+						""");
+					Indent();
+					Append("convertedSetter = ");
+				}
+				else
+				{
+					Append($"{setterType} convertedSetter = ");
+				}
+				AppendSetterLambda(binding, prologue: writeBack, assignedVariableName: "__xsgSourceValue", isWritable: targetConversion.UpdatesSourceWithConversion);
+				if (targetConversion.CheckShouldUseSetter)
+				{
+					Unindent();
+					AppendLine('}');
+				}
+				AppendBlankLine();
+				setter = "convertedSetter";
+			}
+
 			AppendLines($$"""
 				var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetConversion.ConvertedPropertyType}}>(
 					getter: source => ({{convertedGetter}}, true),
-					setter: null,
+					setter: {{setter}},
 				""");
 			Indent();
-			AppendSubscriber(_indentedTextWriter, binding);
+			subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
 			Append(")");
 			Unindent();
-			AppendBindingPropertySetters(propertyFlags);
+			// Nothing reads the source value: the converter, the string format and the target null value are null.
+			AppendBindingPropertySetters(propertyFlags & (BindingPropertyFlags.Mode | BindingPropertyFlags.Source | BindingPropertyFlags.FallbackValue));
 			AppendLine(";");
-			AppendLines("""
-				bindableObject.SetBinding(bindableProperty, convertedBinding);
-				return;
-				""");
+			AppendLine("bindableObject.SetBinding(bindableProperty, convertedBinding);");
+
+			if (conditions.Count == 0)
+				return true;
+
+			AppendLine("return;");
 			Unindent();
 			AppendLine('}');
 			AppendBlankLine();
+			return false;
 		}
 
 		private void AppendFunctionArguments(BindingInvocationDescription binding)
@@ -501,12 +565,28 @@ public static class BindingCodeWriter
 			AppendLine($"[global::System.Runtime.CompilerServices.InterceptsLocationAttribute({location.Version}, @\"{location.Data}\")]");
 		}
 
-		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value")
+		// The prologue converts the value of the target to assignedVariableName, the value of the source. A setter that
+		// isn't writable throws once the value is converted, as the setter of a binding of the source type would.
+		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value", string? prologue = null, string? assignedVariableName = null, bool isWritable = true)
 		{
 			AppendLine($"static ({sourceVariableName}, {valueVariableName}) =>");
 			AppendLine('{');
 			Indent();
 
+			if (prologue is not null)
+				AppendLines(prologue);
+
+			if (!isWritable)
+			{
+				if (assignedVariableName is not null)
+					AppendLine($"_ = {assignedVariableName};");
+				AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+				Unindent();
+				AppendLine("};");
+				return;
+			}
+
+			valueVariableName = assignedVariableName ?? valueVariableName;
 			var assignedValueExpression = valueVariableName;
 
 			// early return for nullable values if the setter doesn't accept them

@@ -24,10 +24,36 @@ public sealed record BindingInvocationDescription(
 /// </summary>
 /// <param name="TargetType">The type of the target property.</param>
 /// <param name="ConvertedPropertyType">The type argument of a binding whose getter returns <paramref name="TargetType"/>.</param>
-/// <param name="ConvertedGetter">The getter body that converts <c>getter(source)</c>, or <see langword="null"/>.</param>
+/// <param name="ConvertedBinding">When the binding gets a getter that returns <paramref name="TargetType"/>.</param>
+/// <param name="ConvertedGetter">The getter body that converts <c>getter(source)</c>.</param>
+/// <param name="WriteBack">Statements of the setter of the converted binding that convert <c>value</c> to <c>__xsgSourceValue</c>, or <see langword="null"/> when the converted binding doesn't update its source.</param>
+/// <param name="CheckShouldUseSetter">The mode is only known at runtime: the setter is created when the binding updates its source.</param>
+/// <param name="UpdatesSourceWithConversion">The path can be written: the setter assigns <c>__xsgSourceValue</c>, or else throws as the setter of the unconverted binding does.</param>
+/// <param name="CheckReturnType">The type of the property is inferred from its accessors: the generated code checks its <c>ReturnType</c>.</param>
 /// <param name="Conversion">A lambda that converts the values of a binding that keeps the source type, or <see langword="null"/>.</param>
-/// <param name="ConversionOnlyWithConverter">The source type is the target type: only a value converter's results can need <paramref name="Conversion"/>.</param>
-public sealed record TargetConversionDescription(string TargetType, string ConvertedPropertyType, string? ConvertedGetter, string? Conversion, bool ConversionOnlyWithConverter);
+public sealed record TargetConversionDescription(
+	string TargetType,
+	string ConvertedPropertyType,
+	ConvertedBindingKind ConvertedBinding,
+	string? ConvertedGetter,
+	string? WriteBack,
+	bool CheckShouldUseSetter,
+	bool UpdatesSourceWithConversion,
+	bool CheckReturnType,
+	string? Conversion);
+
+/// <summary>When a <c>SetBinding</c> call creates a binding whose getter returns the type of the target property.</summary>
+public enum ConvertedBindingKind
+{
+	/// <summary>Never: the binding keeps the type of its source.</summary>
+	None,
+
+	/// <summary>Always: the conversion back to the source, if any, is generated as well.</summary>
+	Always,
+
+	/// <summary>When the binding doesn't update its source, which depends on the default mode of the target property.</summary>
+	WhenNotUpdatingSource,
+}
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.

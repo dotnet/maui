@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
@@ -270,7 +271,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
 			TargetConversion: interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
-				? GetTargetConversion(invocation.ArgumentList.Arguments[0].Expression, lambdaReturnTypeResult.Value, context.SemanticModel, t)
+				? GetTargetConversion(invocation, lambdaReturnTypeResult.Value, setterOptions.IsWritable, context.SemanticModel, t)
 				: null);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
@@ -282,40 +283,125 @@ public class BindingSourceGenerator : IIncrementalGenerator
 	}
 
 	// The target property is known at compile time when the call passes a static field. Its type is T for a
-	// BindableProperty<T>, or else the type of the property or the static Get method that the field backs. The generated
-	// code checks the property's ReturnType before it relies on that type.
-	private static TargetConversionDescription? GetTargetConversion(ExpressionSyntax propertyExpression, ITypeSymbol valueType, SemanticModel semanticModel, CancellationToken t)
+	// BindableProperty<T>, or else the type of the property or the static Get method that the field backs; the generated
+	// code then checks the property's ReturnType before it relies on that type.
+	//
+	// The interceptor is generated for this call only, so the arguments it passes decide how the binding is created: a
+	// binding that nothing else reads the source value of (a converter, a string format or a target null value) gets a
+	// getter that converts the value to the type of the target property, and a setter that converts it back the way the
+	// runtime would. Values only known at runtime, such as the results of a converter, are converted by a generated
+	// conversion attached to the binding.
+	private static TargetConversionDescription? GetTargetConversion(InvocationExpressionSyntax invocation, ITypeSymbol valueType, bool isWritable, SemanticModel semanticModel, CancellationToken t)
 	{
-		if (semanticModel.GetSymbolInfo(propertyExpression, t).Symbol is not IFieldSymbol { IsStatic: true } field)
+		if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true } field)
 			return null;
 
-		var targetType = GetBindablePropertyType(field);
+		var targetType = GetBindablePropertyType(field, out var isExactType);
 		if (targetType is null || targetType.TypeKind is TypeKind.Error or TypeKind.TypeParameter)
 			return null;
 
+		var arguments = GetCallArguments(invocation, semanticModel, t);
 		var compilation = semanticModel.Compilation;
-		var convertedGetter = TargetTypeConversion.TryConvert("getter(source)", valueType, targetType, compilation, forBinding: true);
-		var conversion = TargetTypeConversion.TryCreateConversionLambda(targetType, compilation, valueType);
-		if (convertedGetter is null && conversion is null)
+		var bindingConversion = arguments.ReadsSourceValue ? null : TargetTypeConversion.TryCreateBindingConversion("getter(source)", valueType, targetType, compilation);
+
+		// The default mode belongs to the property passed here, so it is the mode at runtime when it is known.
+		var mode = arguments.Mode;
+		if (mode == BindingModeValue.Default && BindablePropertyDefaultBindingMode.Get(field, compilation) is string defaultMode)
+			mode = (BindingModeValue)Enum.Parse(typeof(BindingModeValue), defaultMode);
+		bool? updatesSource = mode switch
+		{
+			BindingModeValue.OneWay or BindingModeValue.OneTime => false,
+			BindingModeValue.TwoWay or BindingModeValue.OneWayToSource => true,
+			_ => null,
+		};
+
+		var fold = ConvertedBindingKind.None;
+		string? writeBack = null;
+		if (bindingConversion is not null)
+		{
+			if (updatesSource == false || bindingConversion.WriteBack == BindingWriteBack.Never)
+				fold = ConvertedBindingKind.Always;
+			else if (bindingConversion.WriteBack == BindingWriteBack.Statements)
+			{
+				fold = ConvertedBindingKind.Always;
+				writeBack = bindingConversion.WriteBackStatements;
+			}
+			else if (updatesSource is null)
+				fold = ConvertedBindingKind.WhenNotUpdatingSource;
+		}
+
+		var sameType = SymbolEqualityComparer.Default.Equals(valueType, targetType);
+		var conversion = arguments.ReadsSourceValue || (fold != ConvertedBindingKind.Always && !sameType)
+			? TargetTypeConversion.TryCreateConversionLambda(targetType, compilation, valueType)
+			: null;
+		if (fold == ConvertedBindingKind.None && conversion is null)
 			return null;
 
 		var targetTypeName = targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		return new TargetConversionDescription(
 			TargetType: targetTypeName,
 			ConvertedPropertyType: targetType.IsValueType ? targetTypeName : $"{targetTypeName}?",
-			ConvertedGetter: convertedGetter,
-			Conversion: conversion,
-			ConversionOnlyWithConverter: SymbolEqualityComparer.Default.Equals(valueType, targetType));
+			ConvertedBinding: fold,
+			ConvertedGetter: fold == ConvertedBindingKind.None ? null : bindingConversion!.Getter,
+			WriteBack: writeBack,
+			CheckShouldUseSetter: updatesSource is null,
+			UpdatesSourceWithConversion: isWritable,
+			CheckReturnType: !isExactType,
+			Conversion: conversion);
 	}
 
-	private static ITypeSymbol? GetBindablePropertyType(IFieldSymbol field)
+	enum BindingModeValue
 	{
+		Default,
+		TwoWay,
+		OneWay,
+		OneWayToSource,
+		OneTime,
+	}
+
+	// The mode is null when it is only known at runtime. An argument that isn't a null constant reads the source value.
+	readonly record struct CallArguments(BindingModeValue? Mode, bool ReadsSourceValue);
+
+	private static CallArguments GetCallArguments(InvocationExpressionSyntax invocation, SemanticModel semanticModel, CancellationToken t)
+	{
+		if (semanticModel.GetOperation(invocation, t) is not IInvocationOperation operation)
+			return new CallArguments(null, true);
+
+		BindingModeValue? mode = BindingModeValue.Default;
+		var readsSourceValue = false;
+		foreach (var argument in operation.Arguments)
+		{
+			var isDefault = argument.ArgumentKind == ArgumentKind.DefaultValue;
+			var constant = argument.Value.ConstantValue;
+			switch (argument.Parameter?.Name)
+			{
+				case "mode":
+					mode = isDefault ? BindingModeValue.Default
+						: constant is { HasValue: true, Value: int value } && Enum.IsDefined(typeof(BindingModeValue), value) ? (BindingModeValue)value
+						: null;
+					break;
+				case "converter" or "stringFormat" or "targetNullValue":
+					if (!isDefault && constant is not { HasValue: true, Value: null })
+						readsSourceValue = true;
+					break;
+			}
+		}
+
+		return new CallArguments(mode, readsSourceValue);
+	}
+
+	private static ITypeSymbol? GetBindablePropertyType(IFieldSymbol field, out bool isExactType)
+	{
+		isExactType = false;
 		var isBindableProperty = false;
 		for (var type = field.Type as INamedTypeSymbol; type is not null; type = type.BaseType)
 		{
 			var name = type.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			if (name == "global::Microsoft.Maui.Controls.BindableProperty<T>")
+			{
+				isExactType = true;
 				return type.TypeArguments[0];
+			}
 			if (name == "global::Microsoft.Maui.Controls.BindableProperty")
 				isBindableProperty = true;
 		}

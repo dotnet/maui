@@ -82,7 +82,7 @@ internal struct CompiledBindingMarkup
 		}
 
 		return TryGetTargetBindableProperty(node, out var targetProperty, out var targetName)
-			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string modeFromProperty
+			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context.Compilation) is string modeFromProperty
 			&& modeFromProperty is "TwoWay" or "OneWayToSource"
 			? $"{modeFromProperty} (default for {targetName})"
 			: null;
@@ -245,7 +245,7 @@ internal struct CompiledBindingMarkup
 
 		// When the binding only writes to the target, its getter converts the value to the type of the target property,
 		// so the runtime neither looks up the conversion nor converts the value: a BindableProperty<T> target takes it unboxed.
-		if (TryGetTargetConversion(binding, propertyType, propertyFlags, hasConverterCulture, targetProperty, targetPropertyType, out var convertedType, out var convertedGetter, out var convertedFlags, out var checkDefaultMode, out var convertedIsOneTime))
+		if (TryGetTargetConversion(binding, propertyType, propertyFlags, hasConverterCulture, targetProperty, targetPropertyType, out var convertedType, out var convertedGetter, out var convertedWriteBack, out var convertedFlags, out var checkDefaultMode, out var convertedIsOneTime))
 		{
 			if (checkDefaultMode)
 			{
@@ -254,7 +254,17 @@ internal struct CompiledBindingMarkup
 				code.Indent++;
 			}
 
-			AppendTypedBindingCreation(code, binding, convertedType!, convertedGetter!, "setter: null", convertedIsOneTime, convertedFlags, hasConverterCulture, isTemplateBinding, conversionLambda: null);
+			var convertedSetter = "setter: null";
+			if (convertedWriteBack is not null)
+			{
+				// The value of the target is converted back to the type of the source the way the runtime would.
+				code.Write($"global::System.Action<{binding.SourceType}, {convertedType}> convertedSetter = ");
+				AppendSetterLambda(code, binding, prologue: convertedWriteBack, isWritable: binding.SetterOptions.IsWritable);
+				code.WriteLine();
+				convertedSetter = "setter: convertedSetter";
+			}
+
+			AppendTypedBindingCreation(code, binding, convertedType!, convertedGetter!, convertedSetter, convertedIsOneTime, convertedFlags, hasConverterCulture, isTemplateBinding, conversionLambda: null);
 
 			if (checkDefaultMode)
 			{
@@ -788,12 +798,14 @@ internal struct CompiledBindingMarkup
 		ITypeSymbol? targetPropertyType,
 		out string? convertedType,
 		out string? convertedGetter,
+		out string? writeBack,
 		out BindingPropertyFlags convertedFlags,
 		out bool checkDefaultMode,
 		out bool isOneTime)
 	{
 		convertedType = null;
 		convertedGetter = null;
+		writeBack = null;
 		convertedFlags = propertyFlags;
 		checkDefaultMode = false;
 		isOneTime = false;
@@ -819,40 +831,54 @@ internal struct CompiledBindingMarkup
 			convertedFlags &= ~BindingPropertyFlags.StringFormat;
 		}
 
-		// The target is written back to the source only in the type of the source, so the conversion is folded into the
-		// getter only when the binding never writes back: it is OneWay or OneTime, or its path can't be written.
-		if (_node.Properties.TryGetValue("Mode", out INode modeNode))
+		// The default mode belongs to the target property, so it is the mode at runtime when it is known.
+		var hasMode = _node.Properties.TryGetValue("Mode", out INode modeNode);
+		string? mode = "Default";
+		if (hasMode)
 		{
-			if (modeNode is not ValueNode { Value: string mode })
+			if (modeNode is not ValueNode { Value: string literalMode })
 				return false;
-
-			switch (mode)
-			{
-				case "OneWay":
-					break;
-				case "OneTime":
-					isOneTime = true;
-					break;
-				case "Default":
-					checkDefaultMode = true;
-					break;
-				default:
-					return false;
-			}
+			mode = NormalizeLiteralMode(literalMode);
+			isOneTime = mode == "OneTime";
 		}
-		else
+		if (mode == "Default")
+			mode = BindablePropertyDefaultBindingMode.Get(targetProperty, _context.Compilation);
+		bool? updatesSource;
+		switch (mode)
 		{
-			// The default mode of the property is only known at runtime.
-			checkDefaultMode = binding.SetterOptions.IsWritable;
+			case "OneWay" or "OneTime":
+				updatesSource = false;
+				break;
+			case "TwoWay" or "OneWayToSource":
+				updatesSource = true;
+				break;
+			case null:
+				updatesSource = null;
+				break;
+			default:
+				return false;
 		}
 
 		var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
-		// A value whose type derives from the property type is already accepted as it is, even by a strict property.
-		convertedGetter = stringFormat is not null
-			? $"global::System.String.Format({Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(stringFormat, quote: true)}, (object?)({getterExpression}))"
-			: TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation, forBinding: true);
-		if (convertedGetter is null)
+		var conversion = stringFormat is not null
+			? new BindingConversion($"global::System.String.Format({Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(stringFormat, quote: true)}, (object?)({getterExpression}))", BindingWriteBack.Unsupported, null)
+			: TargetTypeConversion.TryCreateBindingConversion($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation);
+		if (conversion is null)
 			return false;
+		convertedGetter = conversion.Getter;
+
+		// Without a mode, a binding whose path can't be written has no setter.
+		var hasSetter = updatesSource != false && (hasMode || binding.SetterOptions.IsWritable) && conversion.WriteBack != BindingWriteBack.Never;
+		if (hasSetter)
+		{
+			if (conversion.WriteBack == BindingWriteBack.Statements)
+				writeBack = conversion.WriteBackStatements;
+			else if (updatesSource is null)
+				// The value isn't converted back: the binding is only converted when the default mode doesn't update the source.
+				checkDefaultMode = true;
+			else
+				return false;
+		}
 
 		convertedType = targetPropertyType.IsValueType
 			? targetPropertyType.ToFQDisplayString()
@@ -969,14 +995,34 @@ internal struct CompiledBindingMarkup
 			};
 	}
 
-	void AppendSetterLambda(IndentedTextWriter code, BindingInvocationDescription binding)
+	// The prologue converts value, the value of the target, to __xsgSourceValue, the value of the source. A setter that
+	// isn't writable throws once the value is converted, as the setter of a binding of the source type would.
+	void AppendSetterLambda(IndentedTextWriter code, BindingInvocationDescription binding, string? prologue = null, bool isWritable = true)
 	{
 		code.Write("static (source, value) =>");
 		code.WriteLine();
 		code.WriteLine("{");
 		code.Indent++;
 
-		var assignedValueExpression = "value";
+		var valueVariableName = "value";
+		if (prologue is not null)
+		{
+			foreach (var line in prologue.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+				code.WriteLine(line);
+			valueVariableName = "__xsgSourceValue";
+		}
+
+		if (!isWritable)
+		{
+			if (prologue is not null)
+				code.WriteLine($"_ = {valueVariableName};");
+			code.WriteLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+			code.Indent--;
+			code.WriteLine("};");
+			return;
+		}
+
+		var assignedValueExpression = valueVariableName;
 
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
@@ -988,16 +1034,16 @@ internal struct CompiledBindingMarkup
 		{
 			if (binding.PropertyType.IsValueType)
 			{
-				code.WriteLine("if (!value.HasValue)");
+				code.WriteLine($"if (!{valueVariableName}.HasValue)");
 				using (PrePost.NewBlock(code))
 				{
 					code.WriteLine("return;");
 				}
-				assignedValueExpression = "value.Value";
+				assignedValueExpression = $"{valueVariableName}.Value";
 			}
 			else
 			{
-				assignedValueExpression = "value!";
+				assignedValueExpression = $"{valueVariableName}!";
 			}
 		}
 

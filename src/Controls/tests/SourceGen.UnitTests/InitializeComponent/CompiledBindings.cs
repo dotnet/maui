@@ -265,32 +265,9 @@ public partial class TestPage
 		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, bindingBase);
 		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
 		{
-			if (global::Microsoft.Maui.Controls.Page.TitleProperty.DefaultBindingMode is global::Microsoft.Maui.Controls.BindingMode.OneWay or global::Microsoft.Maui.Controls.BindingMode.OneTime)
-			{
-				return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
-					getter: source => ((source.Product?.Size ?? default).ToString(), true),
-					setter: null,
-					listenerCount: 2,
-					subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
-					{
-						if (source is null) return;
-						listeners.Listen(source, "Product");
-						if (source.Product is not { } part1) return;
-						listeners.Listen(part1, "Size");
-					});
-			}
-
-			global::System.Action<global::Test.TestPage, int>? setter = static (source, value) =>
-			{
-				if (source.Product is {} p0)
-				{
-					p0.Size = value;
-				}
-			};
-			
-			var __binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
-				getter: source => (source.Product?.Size ?? default, true),
-				setter,
+			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
+				getter: source => ((source.Product?.Size ?? default).ToString(), true),
+				setter: null,
 				listenerCount: 2,
 				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 				{
@@ -299,12 +276,11 @@ public partial class TestPage
 					if (source.Product is not { } part1) return;
 					listeners.Listen(part1, "Size");
 				});
-			global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(__binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)(__xsgValue.ToString()), sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
-			return __binding;
 		}
+
+		
 	}
 }
-
 """;
 
 		var (result, generated) = RunGenerator(xaml, code);
@@ -888,7 +864,7 @@ public class TestChild
 	xmlns:test="clr-namespace:Test"
 	x:Class="Test.TestPage"
 	x:DataType="test:TestPage">
-	<Label Text="{Binding Container.Count}"/>
+	<Entry Text="{Binding Container.Count}"/>
 </ContentPage>
 """;
 
