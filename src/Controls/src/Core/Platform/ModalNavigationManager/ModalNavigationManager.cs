@@ -554,9 +554,13 @@ namespace Microsoft.Maui.Controls.Platform
 					// animates the way the caller asked.
 					_pendingPopAnimations[platformModal] = animated;
 
+					var operationVersion = GetModalOperationVersion();
 					var page = await PopModalPlatformAsync(animated);
-					_pendingPopAnimations.Remove(page);
-					page.Parent?.RemoveLogicalChild(page);
+					if (!IsModalOperationInvalidated(operationVersion))
+					{
+						_pendingPopAnimations.Remove(page);
+						page.Parent?.RemoveLogicalChild(page);
+					}
 					syncAgain = true;
 				}
 
@@ -600,13 +604,39 @@ namespace Microsoft.Maui.Controls.Platform
 
 		Task _waitForModalToFinishTask = Task.CompletedTask;
 
+		partial void CaptureModalOperationVersion(ref int version);
+		partial void CheckModalOperationInvalidated(int version, bool requirePendingModal, ref bool invalidated);
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, ref bool abandoned);
+		partial void TrackStartingModalPush(Page modal);
+		partial void UntrackStartingModalPush(Page modal);
+
+		int GetModalOperationVersion()
+		{
+			int version = 0;
+			CaptureModalOperationVersion(ref version);
+			return version;
+		}
+
+		bool IsModalOperationInvalidated(int version, bool requirePendingModal = false)
+		{
+			bool invalidated = false;
+			CheckModalOperationInvalidated(version, requirePendingModal, ref invalidated);
+			return invalidated;
+		}
+
 		public async Task<Page?> PopModalAsync(bool animated)
 		{
 			if (_modalPages.Count <= 0)
 				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
 
+			var operationVersion = GetModalOperationVersion();
 			await _waitForModalToFinishTask;
 
+			if (IsModalOperationInvalidated(operationVersion, requirePendingModal: true))
+			{
+				_window.OnPopCanceled();
+				return null;
+			}
 			Page modal = _modalPages[_modalPages.Count - 1].Page;
 
 			if (_window.OnModalPopping(modal))
@@ -615,6 +645,11 @@ namespace Microsoft.Maui.Controls.Platform
 				return null;
 			}
 
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				_window.OnPopCanceled();
+				return null;
+			}
 			_modalPages.Remove(modal);
 
 			if (FireLifeCycleEvents)
@@ -622,6 +657,8 @@ namespace Microsoft.Maui.Controls.Platform
 				modal.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Pop));
 			}
 
+			if (IsModalOperationInvalidated(operationVersion))
+				return modal;
 			modal.SendDisappearing();
 
 			// With shell we want to make sure to only fire the appearing event
@@ -638,6 +675,8 @@ namespace Microsoft.Maui.Controls.Platform
 				CurrentPage?.SendAppearing();
 			}
 
+			if (IsModalOperationInvalidated(operationVersion))
+				return modal;
 			bool isPlatformReady = IsModalReady;
 			bool isPresented = _platformModalPages.Contains(modal);
 			bool applyNow = isPlatformReady && !syncing && isPresented;
@@ -653,6 +692,9 @@ namespace Microsoft.Maui.Controls.Platform
 			Task popTask = applyNow ? PopModalPlatformAsync(animated) : Task.CompletedTask;
 
 			await popTask;
+
+			if (IsModalOperationInvalidated(operationVersion))
+				return modal;
 
 			if (applyNow)
 				_pendingPopAnimations.Remove(modal);
@@ -676,16 +718,35 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			await _waitForModalToFinishTask;
 
-			_window.OnModalPushing(modal);
+			var operationVersion = GetModalOperationVersion();
+			TrackStartingModalPush(modal);
+			try
+			{
+				_window.OnModalPushing(modal);
+			}
+			finally
+			{
+				UntrackStartingModalPush(modal);
+			}
+
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
 
 			var previousPage = CurrentPage;
-			_modalPages.Add(new NavigationStepRequest(modal, true, animated));
+			var request = new NavigationStepRequest(modal, true, animated);
+			_modalPages.Add(request);
 			_window.AddLogicalChild(modal);
+
+			if (IsModalPushAbandoned(request))
+				return;
 
 			if (FireLifeCycleEvents)
 			{
 				previousPage?.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Push));
 			}
+
+			if (IsModalPushAbandoned(request))
+				return;
 
 			if (_window.Page is Shell shell)
 			{
@@ -703,8 +764,8 @@ namespace Microsoft.Maui.Controls.Platform
 				CurrentPage?.SendAppearing();
 			}
 
-			// The modal may have become the window root during its Appearing event.
-			if (IsModalPromotedToRoot(modal))
+			// Root replacement can invalidate this request even if the page is replaced again.
+			if (IsModalPushAbandoned(request))
 			{
 				return;
 			}
@@ -721,12 +782,12 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					await PushModalPlatformAsync(modal, animated);
 
-					if (!IsModalPromotedToRoot(modal))
+					if (!IsModalPushAbandoned(request))
 						modal.NavigationProxy.Inner = _window.Navigation;
 				}
 
 				// The modal may have become the window root while it was being presented.
-				if (IsModalPromotedToRoot(modal))
+				if (IsModalPushAbandoned(request))
 				{
 					return;
 				}
@@ -735,8 +796,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (FireLifeCycleEvents)
 			{
 				previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push));
+				if (IsModalPushAbandoned(request))
+					return;
+
 				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push));
 			}
+
+			if (IsModalPushAbandoned(request))
+				return;
 
 			_window.OnModalPushed(modal);
 
@@ -744,13 +811,11 @@ namespace Microsoft.Maui.Controls.Platform
 				SyncModalStackWhenPlatformIsReady();
 		}
 
-		bool IsModalPromotedToRoot(Page modal)
+		bool IsModalPushAbandoned(NavigationStepRequest request)
 		{
-#if IOS || MACCATALYST
-			return _window.Page == modal && !_modalPages.TryGetValue(modal, out _);
-#else
-			return false;
-#endif
+			bool abandoned = false;
+			CheckModalPushAbandoned(request, ref abandoned);
+			return abandoned;
 		}
 
 		void SettingNewPage()

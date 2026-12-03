@@ -492,14 +492,6 @@ namespace Microsoft.Maui.Controls
 #endif
 		}
 
-#if IOS || MACCATALYST
-		internal void RemoveModalPageForRootChange(Page modalPage)
-		{
-			_visualChildren.Remove(modalPage);
-			RemoveLogicalChild(modalPage);
-		}
-#endif
-
 		internal bool OnModalPopping(Page modalPage)
 		{
 			var args = new ModalPoppingEventArgs(modalPage);
@@ -680,12 +672,7 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPageChanging(BindableObject bindable, object oldValue, object newValue)
 		{
-#if IOS || MACCATALYST
-			if (newValue is Page newPage)
-			{
-				((Window)bindable).ModalNavigationManager.PrepareModalPageForRoot(newPage);
-			}
-#endif
+			((Window)bindable).OnPageChangingPlatform(newValue as Page);
 			if (oldValue is Page oldPage)
 			{
 #if ANDROID
@@ -699,6 +686,8 @@ namespace Microsoft.Maui.Controls
 				oldPage.SendDisappearing();
 			}
 		}
+
+		partial void OnPageChangingPlatform(Page? newPage);
 
 #if ANDROID
 		// Walks the outgoing page tree and releases the DrawerLayout system-back callback

@@ -55,6 +55,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ModalCanBecomeWindowRootDuringModalPushing(bool replaceAgain)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var replacement = new ContentPage();
+			var window = new Window(root);
+			var pushedModals = new List<Page>();
+			window.ModalPushing += (_, e) =>
+			{
+				if (e.Modal == promoted)
+				{
+					window.Page = promoted;
+					if (replaceAgain)
+						window.Page = replacement;
+				}
+			};
+			window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(promoted, false);
+
+				var currentRoot = replaceAgain ? replacement : promoted;
+				await OnLoadedAsync(currentRoot);
+				Assert.Empty(pushedModals);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Same(currentRoot, Assert.Single(((IElementController)window).LogicalChildren));
+				Assert.Same(currentRoot, Assert.Single(((IVisualTreeElement)window).GetVisualChildren()));
+				Assert.IsNotType<ControlsModalWrapper>(((IPlatformViewHandler)currentRoot.Handler).ViewController.ParentViewController);
+				if (replaceAgain)
+					Assert.Null(promoted.Parent);
+
+				var nextModal = new ContentPage();
+				await currentRoot.Navigation.PushModalAsync(nextModal, false);
+				await OnLoadedAsync(nextModal);
+				await currentRoot.Navigation.PopModalAsync(false);
+				Assert.Same(nextModal, Assert.Single(pushedModals));
+			});
+		}
+
 		[Fact]
 		public async Task ModalCanBecomeWindowRootDuringAppearing()
 		{
@@ -140,6 +185,142 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ModalCanBecomeWindowRootWhileDismissing()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var window = new Window(root);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(promoted, false);
+				await OnLoadedAsync(promoted);
+				var promotedHandler = promoted.Handler;
+
+				var popTask = root.Navigation.PopModalAsync(true);
+				Assert.False(popTask.IsCompleted);
+				Assert.Empty(window.Navigation.ModalStack);
+				window.Page = promoted;
+
+				Assert.IsNotType<ControlsModalWrapper>(((IPlatformViewHandler)promoted.Handler).ViewController.ParentViewController);
+				await popTask;
+
+				Assert.Same(promotedHandler, promoted.Handler);
+				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
+
+				var nextModal = new ContentPage();
+				await promoted.Navigation.PushModalAsync(nextModal, false);
+				await OnLoadedAsync(nextModal);
+				await promoted.Navigation.PopModalAsync(false);
+				Assert.Same(promotedHandler, promoted.Handler);
+				Assert.Same(window, promoted.Parent);
+				Assert.Empty(window.Navigation.ModalStack);
+			});
+		}
+
+		[Fact]
+		public async Task PopWaitingForPresentationIsCanceledByRootPromotion()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var window = new Window(root);
+			int canceled = 0;
+			window.PopCanceled += (_, _) => canceled++;
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var pushTask = root.Navigation.PushModalAsync(promoted, true);
+				Assert.False(pushTask.IsCompleted);
+				var popTask = root.Navigation.PopModalAsync(false);
+				Assert.False(popTask.IsCompleted);
+				window.Page = promoted;
+
+				await pushTask;
+				Assert.Null(await popTask);
+				Assert.Equal(1, canceled);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingPromotedRootDoesNotCompleteAbandonedPush()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var replacement = new ContentPage();
+			var window = new Window(root);
+			var pushedModals = new List<Page>();
+			window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var pushTask = root.Navigation.PushModalAsync(promoted, true);
+				Assert.False(pushTask.IsCompleted);
+				window.Page = promoted;
+				window.Page = replacement;
+				await pushTask;
+				await OnLoadedAsync(replacement);
+
+				Assert.Empty(pushedModals);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Null(promoted.Parent);
+				Assert.Same(replacement, Assert.Single(((IElementController)window).LogicalChildren));
+				Assert.Same(replacement, Assert.Single(((IVisualTreeElement)window).GetVisualChildren()));
+
+				var nextModal = new ContentPage();
+				await replacement.Navigation.PushModalAsync(nextModal, false);
+				await OnLoadedAsync(nextModal);
+				await replacement.Navigation.PopModalAsync(false);
+				Assert.Same(nextModal, Assert.Single(pushedModals));
+			});
+		}
+
+		[Fact]
+		public async Task AnotherModalCanBecomeRootWhilePromotionDismissalIsPending()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var firstRoot = new ContentPage();
+			var secondRoot = new ContentPage();
+			var presenting = new ContentPage();
+			var window = new Window(root);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(firstRoot, false);
+				await OnLoadedAsync(firstRoot);
+				await root.Navigation.PushModalAsync(secondRoot, false);
+				await OnLoadedAsync(secondRoot);
+				var secondController = ((IPlatformViewHandler)secondRoot.Handler).ViewController;
+
+				var pushTask = root.Navigation.PushModalAsync(presenting, true);
+				Assert.False(pushTask.IsCompleted);
+				window.Page = firstRoot;
+				Assert.IsType<ControlsModalWrapper>(secondController.ParentViewController);
+				window.Page = secondRoot;
+				Assert.IsNotType<ControlsModalWrapper>(secondController.ParentViewController);
+
+				await pushTask;
+				var nextModal = new ContentPage();
+				await secondRoot.Navigation.PushModalAsync(nextModal, false);
+				await OnLoadedAsync(nextModal);
+				await secondRoot.Navigation.PopModalAsync(false);
+
+				Assert.Same(secondRoot, Assert.Single(((IElementController)window).LogicalChildren));
+				Assert.Same(window, secondRoot.Parent);
+				Assert.Empty(window.Navigation.ModalStack);
+			});
+		}
+
+		[Fact]
 		public async Task QueuedModalsAreDetachedWhenOneBecomesWindowRoot()
 		{
 			SetupBuilder();
@@ -169,8 +350,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UpperModalDisappearsWhenLowerModalBecomesWindowRoot()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UpperModalDisappearsWhenLowerModalBecomesWindowRoot(bool isBusy)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
@@ -178,8 +361,13 @@ namespace Microsoft.Maui.DeviceTests
 			var upperModal = new ContentPage();
 			var window = new Window(root);
 			int appearing = 0, disappearing = 0;
+			Window disappearingWindow = null;
 			upperModal.Appearing += (_, _) => appearing++;
-			upperModal.Disappearing += (_, _) => disappearing++;
+			upperModal.Disappearing += (_, _) =>
+			{
+				disappearing++;
+				disappearingWindow = upperModal.Window;
+			};
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
 			{
@@ -190,13 +378,30 @@ namespace Microsoft.Maui.DeviceTests
 				await OnLoadedAsync(upperModal);
 				Assert.Equal(1, appearing);
 
-				window.Page = promoted;
-				Assert.Equal(1, disappearing);
+#pragma warning disable CS0618 // IsBusy is required to exercise the disappearing cleanup.
+				upperModal.IsBusy = isBusy;
+#pragma warning restore CS0618
+				var application = Assert.IsAssignableFrom<Application>(window.Parent);
+				var disappearingPages = new List<Page>();
+				application.PageDisappearing += OnPageDisappearing;
+				try
+				{
+					window.Page = promoted;
+					Assert.Equal(1, disappearing);
+					Assert.Same(window, disappearingWindow);
+					Assert.Contains(upperModal, disappearingPages);
+				}
+				finally
+				{
+					application.PageDisappearing -= OnPageDisappearing;
+				}
 
 				await promoted.Navigation.PushModalAsync(upperModal, false);
 				await OnLoadedAsync(upperModal);
 				Assert.Equal(2, appearing);
 				await promoted.Navigation.PopModalAsync(false);
+
+				void OnPageDisappearing(object sender, Page page) => disappearingPages.Add(page);
 			});
 		}
 

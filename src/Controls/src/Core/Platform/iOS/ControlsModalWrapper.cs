@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using Foundation;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
@@ -15,6 +14,7 @@ namespace Microsoft.Maui.Controls.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The modal handler is owned by this wrapper while presented and is released in Dispose.")]
 		IPlatformViewHandler? _modal;
 		bool _isDisposed;
+		internal bool IsModalDetached { get; private set; }
 		Page Page => ((Page?)_modal?.VirtualView) ?? throw new InvalidOperationException("Page cannot be null here");
 
 		internal ControlsModalWrapper(IPlatformViewHandler modal)
@@ -206,7 +206,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override UIViewController ChildViewControllerForStatusBarStyle()
 		{
-			return ChildViewControllers.LastOrDefault() ?? base.ChildViewControllerForStatusBarStyle()!;
+			var children = ChildViewControllers;
+			return children is { Length: > 0 } ? children[children.Length - 1] : base.ChildViewControllerForStatusBarStyle()!;
 		}
 
 		internal void DetachModal()
@@ -224,6 +225,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_modal = null;
+			IsModalDetached = true;
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
