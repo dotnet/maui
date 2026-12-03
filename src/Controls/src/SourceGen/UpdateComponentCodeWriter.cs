@@ -152,7 +152,7 @@ static class UpdateComponentCodeWriter
 		int compIdx = 0;
 		var replacedStyles = new HashSet<ElementNode>();
 		var oldImplicitStyleKeys = new List<string>();
-		var retargetedStyles = new List<(ElementNode Old, ElementNode New)>();
+		var retargetedStyles = new List<(ElementNode Old, ElementNode New, INamedTypeSymbol OldTarget, INamedTypeSymbol? NewTarget)>();
 		var replacementNodes = new List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)>();
 		bool replacementUsesStaticResource = false;
 		foreach (var nodeDiff in diff.NodeChanges)
@@ -256,39 +256,47 @@ static class UpdateComponentCodeWriter
 				ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
 					projectItem, static _ => { });
 			var referenceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension");
-			if (referenceType is not null
-				&& (HasIncomingStyleReference(retargetedStyles.Select(pair => pair.Old))
-					|| HasIncomingStyleReference(retargetedStyles.Select(pair => pair.New))))
+			var staticResourceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
+			if (HasIncomingStyleReference(retargetedStyles.Select(pair => (pair.Old, (INamedTypeSymbol?)pair.OldTarget)))
+				|| HasIncomingStyleReference(retargetedStyles.Select(pair => (pair.New, pair.NewTarget))))
 				return null;
 
 			// A consumer can retain an old reference even if its source changed in this edit.
-			bool HasIncomingStyleReference(IEnumerable<ElementNode> styles)
+			bool HasIncomingStyleReference(IEnumerable<(ElementNode Style, INamedTypeSymbol? Target)> styles)
 			{
 				var names = new HashSet<string>(StringComparer.Ordinal);
-				var namedStyles = new HashSet<ElementNode>();
+				var keys = new HashSet<string>(StringComparer.Ordinal);
+				var replacedStylesInDictionary = new HashSet<ElementNode>();
+				bool unknownKey = false;
 				SGRootNode? dictionary = null;
-				foreach (var style in styles)
+				foreach (var (style, target) in styles)
 				{
-					if (style.Parent is SGRootNode parent
-						&& style.Properties.TryGetValue(XmlName.xName, out var nameNode)
+					if (style.Parent is not SGRootNode parent)
+						continue;
+
+					dictionary = parent;
+					replacedStylesInDictionary.Add(style);
+					if (style.Properties.TryGetValue(XmlName.xName, out var nameNode)
 						&& nameNode is ValueNode { Value: string name })
-					{
-						dictionary = parent;
 						names.Add(name);
-						namedStyles.Add(style);
-					}
+
+					// Metadata names match Type.FullName except for constructed generic types.
+					if (target is null || target.IsGenericType)
+						unknownKey = true;
+					else
+						keys.Add(target.GetMetadataFullName());
 				}
 
 				if (dictionary is null)
 					return false;
 
-				// Look for names only in the effective tree, not in ignored or inactive markup.
+				// Look for consumers only in the effective tree, not in ignored or inactive markup.
 				var snapshot = new SGRootNode(dictionary.XmlType, dictionary.NamespaceResolver);
 				var replacedStylesInSnapshot = new HashSet<INode>();
 				INode CloneResource(INode resource)
 				{
 					var clone = resource.Clone();
-					if (resource is ElementNode element && namedStyles.Contains(element))
+					if (resource is ElementNode element && replacedStylesInDictionary.Contains(element))
 						replacedStylesInSnapshot.Add(clone);
 					return clone;
 				}
@@ -308,14 +316,19 @@ static class UpdateComponentCodeWriter
 					snapshot.Accept(new SimplifyOnPlatformVisitor(projectItem!.TargetFramework!), null);
 				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 
-				var localNames = CollectLocalResourceNames(snapshot, snapshot);
+				var localNames = names.Count > 0 ? CollectLocalResourceNames(snapshot, snapshot) : null;
 
-				bool ReferencesStyle(ElementNode element, INode origin)
-					=> element.XmlType.Name is "Reference" or "ReferenceExtension"
+				bool ReferencesStyle(ElementNode element, INode origin) =>
+					(localNames is not null && referenceType is not null
+						&& element.XmlType.Name is "Reference" or "ReferenceExtension"
 						&& TryGetReferenceName(element, out var name) && names.Contains(name)
 						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
 						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
-						&& !IsResourceNameShadowed(origin, name, snapshot, localNames);
+						&& !IsResourceNameShadowed(origin, name, snapshot, localNames))
+					|| (staticResourceType is not null && IsStaticResourceExtension(element.XmlType.Name)
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var resourceType)
+						&& SymbolEqualityComparer.Default.Equals(resourceType, staticResourceType)
+						&& (unknownKey || !TryGetExtensionArgument(element, "Key", out var key) || keys.Contains(key)));
 
 				return snapshot.CollectionItems.Concat(snapshot.Properties.Values).Any(node =>
 					!replacedStylesInSnapshot.Contains(node)
@@ -1625,7 +1638,7 @@ static class UpdateComponentCodeWriter
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
 		List<string> oldImplicitStyleKeys,
-		List<(ElementNode Old, ElementNode New)> retargetedStyles,
+		List<(ElementNode Old, ElementNode New, INamedTypeSymbol OldTarget, INamedTypeSymbol? NewTarget)> retargetedStyles,
 		List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)> replacementNodes,
 		ref bool replacementUsesStaticResource,
 		Dictionary<ElementNode, string>? nodeIds,
@@ -1755,7 +1768,7 @@ static class UpdateComponentCodeWriter
 				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
 				if (!SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
 				{
-					retargetedStyles.Add((nodeDiff.OldNode!, style));
+					retargetedStyles.Add((nodeDiff.OldNode!, style, oldTargetType, newTargetType));
 					oldImplicitStyleKeys.Add($"typeof({oldTargetType.ToFQDisplayString()}).FullName!");
 				}
 			}
@@ -3065,23 +3078,25 @@ static class UpdateComponentCodeWriter
 	}
 
 	static bool TryGetReferenceName(ElementNode referenceElement, out string referenceName)
+		=> TryGetExtensionArgument(referenceElement, "Name", out referenceName);
+
+	static bool TryGetExtensionArgument(ElementNode extension, string propertyName, out string argument)
 	{
-		if ((referenceElement.Properties.TryGetValue(new XmlName("", "Name"), out var nameNode)
-				|| referenceElement.Properties.TryGetValue(new XmlName(null, "Name"), out nameNode))
-			&& nameNode is ValueNode { Value: string name })
+		if (extension.Properties.TryGetValue(new XmlName("", propertyName), out var property)
+			|| extension.Properties.TryGetValue(new XmlName(null, propertyName), out property))
 		{
-			referenceName = name;
+			argument = (property as ValueNode)?.Value as string ?? string.Empty;
+			return property is ValueNode { Value: string };
+		}
+
+		if (extension.CollectionItems.Count == 1
+			&& extension.CollectionItems[0] is ValueNode { Value: string content })
+		{
+			argument = content;
 			return true;
 		}
 
-		if (referenceElement.CollectionItems.Count == 1
-			&& referenceElement.CollectionItems[0] is ValueNode { Value: string contentName })
-		{
-			referenceName = contentName;
-			return true;
-		}
-
-		referenceName = string.Empty;
+		argument = string.Empty;
 		return false;
 	}
 

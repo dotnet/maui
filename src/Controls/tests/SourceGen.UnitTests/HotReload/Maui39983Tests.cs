@@ -1043,6 +1043,50 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData("{StaticResource Microsoft.Maui.Controls.View}")]
+	[InlineData("{StaticResource Key=Microsoft.Maui.Controls.View}")]
+	public void ImplicitStyles_WithIncomingStaticResource_DeclineSwap(string basedOn)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string first, string second) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Name="A" TargetType="{{first}}">
+					        <Setter Property="VisualElement.BackgroundColor" Value="Red" />
+					    </Style>
+					    <Style x:Name="B" TargetType="{{second}}">
+					        <Setter Property="VisualElement.BackgroundColor" Value="Blue" />
+					    </Style>
+					    <Style x:Key="Consumer" TargetType="Label" BasedOn="{{basedOn}}" />
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(ImplicitStyles_WithIncomingStaticResource_DeclineSwap),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("View", "VisualElement"), Snapshot("VisualElement", "View"));
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var key = typeof(View).FullName!;
+			var oldStyle = Assert.IsType<Style>(dictionary[key]);
+			var consumer = Assert.IsType<Style>(dictionary["Consumer"]);
+			Assert.Same(oldStyle, consumer.BasedOn);
+			Assert.Equal(Colors.Red, new Label { Style = consumer }.BackgroundColor);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(oldStyle, dictionary[key]);
+			Assert.Same(oldStyle, Assert.IsType<Style>(dictionary["Consumer"]).BasedOn);
+
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			var freshConsumer = Assert.IsType<Style>(fresh["Consumer"]);
+			Assert.Same(fresh[key], freshConsumer.BasedOn);
+			Assert.Equal(Colors.Blue, new Label { Style = freshConsumer }.BackgroundColor);
+		});
+	}
+
 	[Fact]
 	public void DeletedOldStyleTarget_DoesNotBreakUpdatedInitializeComponent()
 	{
