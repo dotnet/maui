@@ -299,6 +299,129 @@ namespace TestApp
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(false, "new object?[] {appThemeBindingExtension, label, __root}")]
+	[InlineData(true, "new object?[] {solidColorBrush, appThemeBindingExtension, label, __root}")]
+	public void AppThemeBindingWithCustomMarkup_PreservesTheValueTarget(bool insideBrush, string expectedParents)
+	{
+		var label = insideBrush ? """
+			<Label>
+			    <Label.Background>
+			        <AppThemeBinding>
+			            <SolidColorBrush Color="{local:ThemeColor}" />
+			        </AppThemeBinding>
+			    </Label.Background>
+			</Label>
+			""" : """<Label TextColor="{AppThemeBinding Light={local:ThemeColor}, Dark=Black}" />""";
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage">
+			    {{label}}
+			</ContentPage>
+			""";
+		var code = $$"""
+			using System;
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+			using Microsoft.Maui.Graphics;
+
+			namespace TestApp;
+
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+			}
+
+			public class ThemeColorExtension : IMarkupExtension<Color>
+			{
+				public Color ProvideValue(IServiceProvider serviceProvider)
+				{
+					var target = (IProvideValueTarget)serviceProvider.GetService(typeof(IProvideValueTarget));
+					if (target.TargetObject is not {{(insideBrush ? "SolidColorBrush" : "AppThemeBindingExtension")}})
+						throw new InvalidOperationException("The theme color received an unexpected target.");
+					return Colors.Red;
+				}
+
+				object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+			}
+			""";
+		var compilation = CreateMauiCompilation($"AppThemeBindingTarget_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml,
+			EnableIncrementalHotReload: false);
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+
+		Assert.Empty(result.Diagnostics);
+		using var stream = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		stream.Position = 0;
+		var loadContext = new AssemblyLoadContext(compilation.AssemblyName, isCollectible: true);
+		try
+		{
+			var assembly = loadContext.LoadFromStream(stream);
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("TestApp.TestPage", throwOnError: true)!));
+			Assert.IsType<Label>(page.Content);
+			Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains(expectedParents, StringComparison.Ordinal));
+		}
+		finally
+		{
+			loadContext.Unload();
+		}
+	}
+
+	[Fact]
+	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage">
+			    <local:ThemeLabel ThemeValue="{AppThemeBinding Light=red}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using System;
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace TestApp;
+
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+			}
+
+			public class ThemeLabel : Label
+			{
+				public static readonly BindableProperty ThemeValueProperty =
+					BindableProperty.Create(nameof(ThemeValue), typeof(object), typeof(ThemeLabel));
+
+				[TypeConverter(typeof(ThemeValueConverter))]
+				public object ThemeValue
+				{
+					get => GetValue(ThemeValueProperty);
+					set => SetValue(ThemeValueProperty, value);
+				}
+			}
+
+			[RequireService([typeof(IProvideValueTarget)])]
+			public class ThemeValueConverter : TypeConverter, IExtendedTypeConverter
+			{
+				public object ConvertFromInvariantString(string value, IServiceProvider serviceProvider) => value;
+			}
+			""";
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("new object?[] {appThemeBindingExtension, themeLabel, __root}", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AppThemeBindingOnNetStandard_KeepsTheExtension()
 	{
