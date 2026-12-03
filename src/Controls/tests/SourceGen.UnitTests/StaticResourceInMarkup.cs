@@ -197,4 +197,60 @@ public partial class TestPage
 	}
 
 
+
+	const string AppResourcePageCode =
+"""
+using Microsoft.Maui.Controls;
+
+namespace TestApp
+{
+	public partial class TestPage : ContentPage
+	{
+		public TestPage()
+		{
+			InitializeComponent();
+		}
+	}
+}
+""";
+
+	const string AppResourcePageXaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="TestApp.TestPage">
+	<Label
+		TextColor="{StaticResource AppColor}"
+		BackgroundColor="{AppThemeBinding Light={StaticResource LightColor}, Dark={StaticResource DarkColor}}" />
+</ContentPage>
+""";
+
+	[Fact]
+	public void StaticResourceNotDefinedInFile_ResolvesDirectlyWithoutServiceProvider()
+	{
+		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("XamlServiceProvider", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("SimpleValueTargetProvider", generated, StringComparison.Ordinal);
+		// A bindable property target is passed directly, with the parents on the stack.
+		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"AppColor\", [label, __root], global::Microsoft.Maui.Controls.Label.TextColorProperty, __root, 7, 3)", generated, StringComparison.Ordinal);
+		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
+		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void StaticResourceNotDefinedInFile_KeepsServiceProviderWithIncrementalHotReload()
+	{
+		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode, enableIncrementalHotReload: true);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.Internals.XamlServiceProvider(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("StaticResourceResolver", generated, StringComparison.Ordinal);
+	}
 }

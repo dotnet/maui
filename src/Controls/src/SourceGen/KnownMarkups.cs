@@ -1277,6 +1277,65 @@ internal class KnownMarkups
 	}
 
 	/// <summary>
+	/// The idioms <c>OnIdiom&lt;T&gt;</c>'s implicit operator checks, in its order. Properties not listed
+	/// here fall back to <c>Default</c>.
+	/// </summary>
+	static readonly string[] s_onIdiomIdioms = ["Tablet", "Desktop", "TV", "Watch", "Phone"];
+
+	/// <summary>
+	/// Selects the value of an <c>OnIdiom&lt;T&gt;</c> that <see cref="InferOnIdiomTypeArgumentsVisitor"/>
+	/// created from an <c>{OnIdiom}</c> property value, instead of allocating the wrapper and unwrapping
+	/// it when the property is set. The selection mirrors <c>OnIdiom&lt;T&gt;</c>'s implicit operator.
+	/// </summary>
+	internal static bool TryProvideValueForInferredOnIdiom(ElementNode node, ITypeSymbol type, SourceGenContext context, out ITypeSymbol valueType, out string value)
+	{
+		valueType = null!;
+		value = string.Empty;
+
+		// Only the inferred wrapper is replaced. An explicit <OnIdiom x:TypeArguments=...> can be a
+		// resource or an object-typed value whose consumers may observe the wrapper.
+		if (node.XmlType.TypeArguments is not { Count: 1 } typeArguments
+			|| typeArguments[0].NamespaceUri != InferOnIdiomTypeArgumentsVisitor.InferredTypeArgumentNamespace
+			|| type is not INamedTypeSymbol { IsGenericType: true } namedType
+			|| namedType.TypeArguments.Length != 1
+			|| !namedType.OriginalDefinition.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.OnIdiom`1"), SymbolEqualityComparer.Default)
+			|| node.CollectionItems.Count != 0
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Devices.DeviceInfo") is null)
+			return false;
+
+		var targetType = namedType.TypeArguments[0];
+		var values = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
+		foreach (var property in node.Properties)
+		{
+			if (!InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(property.Key.LocalName) || property.Value is not ValueNode valueNode)
+				return false;
+			values[property.Key.LocalName] = valueNode;
+		}
+
+		var converter = targetType.GetAttributes()
+			.FirstOrDefault(attribute => attribute.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")
+			?.ConstructorArguments[0].Value as ITypeSymbol;
+		string Convert(ValueNode valueNode) => valueNode.ConvertTo(targetType, converter, context.Writer, context);
+
+		var arms = new List<string>();
+		foreach (var idiom in s_onIdiomIdioms)
+		{
+			if (values.TryGetValue(idiom, out var idiomValue))
+				arms.Add($"var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.{idiom} => {Convert(idiomValue)},");
+		}
+		var fallback = values.TryGetValue("Default", out var defaultValue)
+			? Convert(defaultValue)
+			: targetType.IsValueType ? "default" : "default!";
+
+		valueType = targetType;
+		value = arms.Count == 0
+			? fallback
+			: $"global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch {{ {string.Join(" ", arms)} _ => {fallback} }}";
+		return true;
+	}
+
+	/// <summary>
 	/// Emits a direct <c>StaticResourceResolver.Resolve</c> call. It walks the same objects as
 	/// <c>StaticResourceExtension.ProvideValue</c> without allocating a service provider, a value
 	/// target provider or the extension, and without reflecting over the target property.

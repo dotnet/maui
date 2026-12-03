@@ -145,6 +145,22 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
+		{
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
+			writer.WriteLine($"{onIdiomType.ToFQDisplayString()} {variableName} = {onIdiomValue};");
+			variables[node] = new LocalVariable(onIdiomType, variableName);
+			node.RegisterSourceInfo(Context, writer);
+
+			//skip the node as it has been fully exhausted
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			node.CollectionItems.Clear();
+
+			return;
+		}
+
 		IMethodSymbol? ctor = null, factoryMethod = null;
 		IList<(INode node, ITypeSymbol type, ITypeSymbol? converter)>? parameters = null;
 		//ctor with x:Arguments
