@@ -268,6 +268,22 @@ You will be able to set breakpoints in Tasks (but not Targets) and step through 
 If you want to test in-tree in VSCode, the `Build Platform Sample` command will ask you if you want to debug MSBuild tasks and fill in the `MSBUILDDEBUGONSTART` for you. The PID text will appear in the `Terminal` window in VSCode. You can then use the `Attach to Process` Run and Debug option to attach to the process.
 
 
+### Unit-test hang diagnostics
+
+The PR and official unit-test stages enable MTP's HangDump extension with
+`-p:EnableUnitTestHangDump=true --hangdump --hangdump-timeout 10m --hangdump-type Mini`.
+After ten minutes without test activity, MTP records the in-progress tests, takes
+a small dump, and terminates the hung test process. Each build/test step also has
+a thirty-minute limit as a fallback for hangs outside test execution, leaving
+time for result validation and artifact publication before the job limit.
+
+Download the `UnitTests-<job>-<configuration>-<attempt>` pipeline artifact.
+Each project's results directory contains its TRX/binlog and, on a hang, the
+`*_hang.dmp` and companion `.log` listing the in-progress tests when the host can
+respond. A completely unresponsive host may only produce a dump. Mini dumps
+preserve thread stacks without the size of full heap dumps; inspect them with
+`dotnet-dump` or a native debugger. A fallback step timeout may not produce a dump.
+
 ### Integration Tests
 
 The Integration test project under `src/TestUtils/src/Microsoft.Maui.IntegrationTests` contains tests that build and/or run MAUI templates or other projects.
