@@ -681,6 +681,37 @@ public class Maui39983Tests
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void CustomTypeAlias_DoesNotRequireATypeExpression(bool inDictionary)
+	{
+		const string target = """<Style.TargetType xmlns=""><local:TypeExtension TypeName="label alias" /></Style.TargetType>""";
+		const string source = """
+			namespace Test39983;
+			public partial class AliasPage : global::Microsoft.Maui.Controls.Label
+			{
+				public AliasPage() => InitializeComponent();
+			}
+			""";
+		var xaml = $$"""
+			<Label xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			       xmlns:local="clr-namespace:Test39983"
+			       x:Class="Test39983.AliasPage">
+			    {{(inDictionary ? "<Label.Resources>" : "<Label.Style>")}}
+			        <Style>{{target}}</Style>
+			    {{(inDictionary ? "</Label.Resources>" : "</Label.Style>")}}
+			</Label>
+			""";
+		using var harness = new XamlHotReloadTestHarness(nameof(CustomTypeAlias_DoesNotRequireATypeExpression),
+			"Test39983.AliasPage", source, RuntimeTargetExtension);
+		var generation = harness.GenerateDocuments(new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new(xaml, LazyRD: true, TrimmableStyles: "false"),
+		});
+		harness.Compile(generation[0]);
+	}
 	[MetadataUpdateTheory]
 	[InlineData(true)]
 	[InlineData(false)]

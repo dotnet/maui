@@ -201,6 +201,9 @@ static class NodeSGExtensions
 		if (context.ParentContext != null)
 			return false;
 
+		if (!IsInResourceDictionaryContext(node, parentNode, context))
+			return false;
+
 		// Check if node has x:Key or is an implicit style (Style without x:Key)
 		bool hasKey = node.Properties.ContainsKey(XmlName.xKey);
 		bool isImplicitStyle = !hasKey && node.XmlType.Name == "Style";
@@ -248,8 +251,7 @@ static class NodeSGExtensions
 		if (typeSymbol.SpecialType == SpecialType.System_String)
 			return false;
 
-		// Check if in ResourceDictionary context
-		return IsInResourceDictionaryContext(node, parentNode, context);
+		return true;
 	}
 
 	/// <summary>

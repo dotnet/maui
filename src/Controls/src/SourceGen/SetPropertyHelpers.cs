@@ -449,10 +449,21 @@ static class SetPropertyHelpers
 	// Preserve the legacy factory key for custom Type extensions. This is a registration
 	// convention, not a way to infer the extension's return value for a TargetType edit.
 	internal static INamedTypeSymbol? GetLegacyLazyStyleTargetType(ElementNode node, SourceGenContext context)
-		=> node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
-			&& target is ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension
-				? ResolveTypeNameArgument(extension, node, context, static _ => { })
-				: null;
+	{
+		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			|| target is not ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension)
+			return null;
+
+		try
+		{
+			return ResolveTypeNameArgument(extension, node, context, static _ => { });
+		}
+		catch (XamlParseException)
+		{
+			// A custom extension's TypeName can be an alias, not a XAML type expression.
+			return null;
+		}
+	}
 
 	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
 	{
