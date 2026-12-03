@@ -63,13 +63,13 @@ Avoiding expensive operations on hot paths: measure/arrange, scrolling, binding 
 - CHECK: Allocate early, check cheap conditions first — test boolean flags and null checks before allocating strings or doing I/O in mapper callbacks
 - CHECK: Don't remove caches without benchmarks — replacements must prove equivalent or better performance via `dotnet-trace`/`speedscope.app`
 - CHECK: Flatten nested LINQ into single-level iteration when possible, but benchmark to verify improvement
-- CHECK: Per-element code (constructors, `OnParentSet`, handler attach) doesn't eagerly create state most elements never use (gesture managers, visual-state lists, merged styles, collections, `Lazy<T>`); see `controls-core-performance.instructions.md`
-- CHECK: Internal code doesn't call `GetValue` on a property with a `defaultValueCreator` just to test for existence, and doesn't write default values per element
-- CHECK: Interface getters that handlers read on every map (`IView.Background` and similar) don't create `Element`s (brushes, shapes) per read
-- CHECK: No new finalizers on `Element`, `Brush` or `Geometry` types; no per-item subscriptions to shared ancestors that grow O(n²)
-- CHECK: Android code doesn't create a Java peer per view or per frame (`FocusChange +=` per view, `AnimatedValue`, `new Rect`/`Paint` per draw); see `android.instructions.md`
-- CHECK: XAML source generator output doesn't emit per-instance service providers, reflection or markup-extension objects; see `sourcegen-performance.instructions.md`
-- CHECK: A PR that removes an allocation adds a test that fails without the fix (`GC.GetAllocatedBytesForCurrentThread()` or a lazy-state assertion); see `docs/design/MeasuringAllocations.md`
+- CHECK: Per-element code (constructors, `OnParentSet`, handler attach) doesn't eagerly create rarely used state or `Lazy<T>`; see `controls-core-performance.instructions.md`
+- CHECK: No `GetValue` as an existence check on creator-backed properties, and no per-element writes of default values
+- CHECK: Getters handlers read on every map (`IView.Background` etc.) don't create `Element`s (brushes, shapes)
+- CHECK: No new finalizers on `Element`, `Brush` or `Geometry` types; no per-item subscriptions to shared ancestors (O(n²))
+- CHECK: Android code doesn't create Java peers per view or per frame (`FocusChange +=` per view, `AnimatedValue`, `new Rect`/`Paint` per draw); see `android.instructions.md`
+- CHECK: XAML source generator output has no per-instance service providers, reflection or markup-extension objects; see `sourcegen-performance.instructions.md`
+- CHECK: Removing an allocation comes with a test that fails without the fix; see `docs/design/MeasuringAllocations.md`
 
 ### 3. Handler Mapper and Property Patterns `[major]`
 

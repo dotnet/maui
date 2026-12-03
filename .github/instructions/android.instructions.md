@@ -119,28 +119,22 @@ protected override void DisconnectHandler(RecyclerView platformView)
 
 ## Java peers and JNI cost
 
-Every managed object that wraps a Java object (a *peer*) costs a JNI global reference, a peer
-registry entry and GC handles, and the GC bridge has to process it. Throwaway peers created during
-startup stay registered for seconds, because no GC runs early in startup (dotnet/android's
-`StartupNoGCRegion`). Each navigation in the sample app created and collected about 3,000
-peers. Most came from the patterns below. Measuring:
-[`docs/design/MeasuringAllocations.md`](../../docs/design/MeasuringAllocations.md).
+Each Java peer costs a JNI global ref, a registry entry, GC handles and GC-bridge work. No GC runs early in startup (dotnet/android's `StartupNoGCRegion`),
+so throwaway peers stay registered for seconds. Each navigation in the sample app churned about
+3,000 peers, mostly from these patterns
+([measuring](../../docs/design/MeasuringAllocations.md)):
 
-- **Don't subscribe a C# event on every view for framework-wide concerns.** `view.FocusChange +=`,
-  `Touch +=`, `KeyPress +=` and similar create a Java `I*ListenerImplementor` per view. Use one
-  listener per window or activity (for example `ViewTreeObserver.OnGlobalFocusChangeListener`,
-  #41202), or subscribe only for views that need it. Android allows one `On*Listener` per view, so
-  a shared `SetOn*Listener` would replace (or be replaced by) user listeners.
-- **Don't unsubscribe what you never subscribed.** A dotnet/android event `-=` allocates even when
-  nothing was added. Track a bool (`_touchHandlerAdded`, #41181).
-- **Read primitives, not boxed Java values.** `ValueAnimator.AnimatedValue` returns a new
-  `Java.Lang.Float` peer every frame. Use `AnimatedFraction` for 0..1 animators (#41185).
-  `FindViewWithTag(string)` creates a `Java.Lang.String` peer and walks the tree. Keep a reference
-  to the view instead (#41185).
-- **Don't create `Rect`, `RectF`, `Paint`, `Matrix`, `Path` or `FontMetricsInt` per layout or
-  draw.** Reuse a field, share immutable defaults process-wide, or move the sequence into one call
-  to a Java helper in `PlatformInterop.java` (for example `PlatformInterop.SetClipBounds`, or a new
-  `setLineHeight` helper) (#41182, #41185).
+- **No per-view C# event subscription for framework-wide concerns.** `FocusChange +=`, `Touch +=`,
+  `KeyPress +=` create a Java `I*ListenerImplementor` per view. Use one listener per window
+  (`ViewTreeObserver.OnGlobalFocusChangeListener`, #41202) or subscribe only where needed. A
+  shared `SetOn*Listener` would clash with user listeners (one per view).
+- **Don't `-=` what you never `+=`**: it still allocates. Track a bool (`_touchHandlerAdded`, #41181).
+- **Read primitives, not boxed Java values.** `ValueAnimator.AnimatedValue` creates a
+  `Java.Lang.Float` per frame; use `AnimatedFraction` for 0..1 animators. `FindViewWithTag(string)`
+  creates a `Java.Lang.String` and walks the tree; keep a reference (#41185).
+- **No `Rect`, `RectF`, `Paint`, `Matrix`, `Path` or `FontMetricsInt` per layout or draw.** Reuse
+  a field, share immutable defaults process-wide, or make one call to a `PlatformInterop.java`
+  helper (#41182, #41185).
 
   ```csharp
   // Don't: a Rect peer per layout pass
@@ -149,14 +143,12 @@ peers. Most came from the patterns below. Measuring:
   PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
   ```
 
-- **Cache system lookups that only change on configuration changes.** `DeviceDisplay.MainDisplayInfo`
-  created about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache it and
+- **Cache lookups that change only on configuration changes.** `DeviceDisplay.MainDisplayInfo`
+  cost about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache and
   invalidate from `IComponentCallbacks.OnConfigurationChanged` (#41182).
-- **Release what you create on hot paths.** Dispose animators and listeners when the animation ends,
-  and use one listener object for update and end callbacks (#41185).
-- **Guard with a device test** that counts
-  `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` around repeated calls
-  (#41182).
+- **Dispose animators and listeners at animation end**, one listener for both callbacks (#41185).
+- **Guard with a device test** counting
+  `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` (#41182).
 
 ## Quick Reference
 
