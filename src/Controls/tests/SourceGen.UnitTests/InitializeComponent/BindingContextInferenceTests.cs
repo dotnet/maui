@@ -7,6 +7,7 @@ public class BindingContextInferenceTests : SourceGenXamlInitializeComponentTest
 {
 	const string Code = """
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 namespace Test;
 public partial class TestPage : ContentPage
 {
@@ -31,6 +32,41 @@ public static class Sources
 	public static ChildViewModel Child { get; } = new();
 	public static ParentViewModel Parent { get; } = new();
 	public static object Unknown { get; } = new ChildViewModel();
+}
+public abstract class SourceExtension<T> : IMarkupExtension<T>
+{
+	public abstract T ProvideValue(System.IServiceProvider services);
+	object IMarkupExtension.ProvideValue(System.IServiceProvider services) => new ParentViewModel();
+}
+public class ChildExtension : SourceExtension<ChildViewModel>
+{
+	public bool Name => false;
+	public override ChildViewModel ProvideValue(System.IServiceProvider services) => new();
+	public static object CreateUnknown() => new ChildViewModel();
+}
+public class ObjectExtension : SourceExtension<object>
+{
+	public override object ProvideValue(System.IServiceProvider services) => new ChildViewModel();
+}
+public class DynamicExtension : SourceExtension<dynamic>
+{
+	public override dynamic ProvideValue(System.IServiceProvider services) => new ChildViewModel();
+}
+public class UntypedExtension : IMarkupExtension
+{
+	public object ProvideValue(System.IServiceProvider services) => new ChildViewModel();
+}
+public class DynamicResourceSourceExtension : SourceExtension<Microsoft.Maui.Controls.Internals.DynamicResource>
+{
+	public override Microsoft.Maui.Controls.Internals.DynamicResource ProvideValue(System.IServiceProvider services) => new("Child");
+}
+public class RelativeSourceValueExtension : SourceExtension<RelativeBindingSource>
+{
+	public override RelativeBindingSource ProvideValue(System.IServiceProvider services) => RelativeBindingSource.Self;
+}
+public class BindingValueExtension : SourceExtension<Binding>
+{
+	public override Binding ProvideValue(System.IServiceProvider services) => new("Child");
 }
 """;
 
@@ -256,5 +292,192 @@ public static class Sources
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{local:Child}")]
+	[InlineData("{StaticResource Child}")]
+	[InlineData("{Binding ., Source={local:Child}}")]
+	public void GenericMarkupResultIsInferredForBindingContext(string source)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<ContentPage.Resources>
+  <local:ChildExtension x:Key="Child" />
+</ContentPage.Resources>
+<VerticalStackLayout BindingContext="{{source}}">
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.ChildExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{local:Child}")]
+	[InlineData("{StaticResource Child}")]
+	public void GenericMarkupResultIsInferredForExplicitSource(string source)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<ContentPage.Resources>
+  <local:ChildExtension x:Key="Child" />
+</ContentPage.Resources>
+<Label Text="{Binding Name, Source={{source}}}" />
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.ChildExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GenericMarkupPropertyElementResultIsInferred()
+	{
+		var (_, generated) = RunGenerator(Page("""
+<VerticalStackLayout>
+  <VerticalStackLayout.BindingContext>
+    <local:ChildExtension />
+  </VerticalStackLayout.BindingContext>
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::Test.ChildViewModel>", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConstructedExplicitSourceIsInferred()
+	{
+		var (_, generated) = RunGenerator(Page("""
+<Label>
+  <Label.Text>
+    <Binding Path="Name">
+      <Binding.Source>
+        <local:ChildViewModel />
+      </Binding.Source>
+    </Binding>
+  </Label.Text>
+</Label>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("DynamicResourceSource", "Key")]
+	[InlineData("RelativeSourceValue", "Mode")]
+	[InlineData("BindingValue", "Path")]
+	public void MarkupInstructionsAreNotInferredAsSourceObjects(string extension, string path)
+	{
+		var (_, generated) = RunGenerator(Page($$$"""
+<VerticalStackLayout>
+  <VerticalStackLayout BindingContext="{local:{{{extension}}}}">
+    <Label Text="{Binding {{{path}}}}" />
+  </VerticalStackLayout>
+  <Label Text="{Binding {{{path}}}, Source={local:{{{extension}}}}}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Object")]
+	[InlineData("Dynamic")]
+	[InlineData("Untyped")]
+	public void UnprovableMarkupResultsStayReflectionBased(string extension)
+	{
+		var (_, generated) = RunGenerator(Page($$$"""
+<ContentPage.Resources>
+  <local:{{{extension}}}Extension x:Key="Unknown" />
+</ContentPage.Resources>
+<VerticalStackLayout>
+  <VerticalStackLayout BindingContext="{local:{{{extension}}}}">
+    <Label Text="{Binding Name}" />
+  </VerticalStackLayout>
+  <VerticalStackLayout BindingContext="{StaticResource Unknown}">
+    <Label Text="{Binding Name}" />
+  </VerticalStackLayout>
+  <Label Text="{Binding Name, Source={local:{{{extension}}}}}" />
+  <Label Text="{Binding Name, Source={StaticResource Unknown}}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{local:Child}", "x:DataType=\"{x:Null}\"", "")]
+	[InlineData("{StaticResource Child}", "x:DataType=\"{x:Null}\"", "")]
+	[InlineData("{local:Child}", "", ", x:DataType={x:Null}")]
+	[InlineData("{StaticResource Child}", "", ", x:DataType={x:Null}")]
+	public void NullDataTypePreventsGenericMarkupInference(string source, string scope, string bindingDataType)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<ContentPage.Resources>
+  <local:ChildExtension x:Key="Child" />
+</ContentPage.Resources>
+<VerticalStackLayout>
+  <VerticalStackLayout BindingContext="{{source}}">
+    <Label Text="{Binding Name{{bindingDataType}}}" />
+  </VerticalStackLayout>
+  <Label Text="{Binding Name, Source={{source}}{{bindingDataType}}}" />
+</VerticalStackLayout>
+""", scope), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BindingLocalNullPreventsGenericMarkupBindingContextInference()
+	{
+		var (_, generated) = RunGenerator(Page("""
+<VerticalStackLayout BindingContext="{Binding ., Source={local:Child}, x:DataType={x:Null}}">
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExplicitDataTypeOverridesGenericMarkupResult()
+	{
+		var (_, generated) = RunGenerator(Page("""
+<VerticalStackLayout BindingContext="{local:Child}" x:DataType="local:ParentViewModel">
+  <Label Text="{Binding Name}" />
+  <Label Text="{Binding Name, Source={local:Child}, x:DataType=local:ParentViewModel}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void FactoryCreatedMarkupDoesNotInferFromDeclaringType()
+	{
+		var (_, generated) = RunGenerator(Page("""
+<VerticalStackLayout>
+  <VerticalStackLayout.BindingContext>
+    <local:ChildExtension x:FactoryMethod="CreateUnknown" />
+  </VerticalStackLayout.BindingContext>
+  <Label Text="{Binding Name}" />
+  <Label>
+    <Label.Text>
+      <Binding Path="Name">
+        <Binding.Source>
+          <local:ChildExtension x:FactoryMethod="CreateUnknown" />
+        </Binding.Source>
+      </Binding>
+    </Label.Text>
+  </Label>
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}
 }

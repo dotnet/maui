@@ -63,6 +63,12 @@ grouping setting must be an explicit literal. When a type cannot be proven, bind
 falls back to reflection. Set `x:DataType="{x:Null}"` on a binding or enclosing scope to opt out
 of compiled binding inference.
 
+For custom markup extensions implementing `IMarkupExtension<T>`, inference uses `T`, not the
+extension class. This applies to `BindingContext`, explicit `Binding.Source`, and same-file
+`StaticResource` values. Inherited generic implementations are supported. Untyped providers,
+`object`/`dynamic` results, factory-created values, and results representing binding or resource
+instructions remain reflection-based. An explicit `x:DataType` takes precedence.
+
 **Conflict (MAUIX2008):** If the identifier exists on both the page and BindingContext, an error is emitted. See [Disambiguation](#disambiguation) for resolution options.
 
 **3. Local Access**

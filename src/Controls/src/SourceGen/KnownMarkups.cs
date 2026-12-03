@@ -471,8 +471,11 @@ internal class KnownMarkups
 							&& staticValue.Type.SpecialType != SpecialType.System_Object
 							&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
 							dataTypeSymbol = staticValue.Type;
-						else if (sourceNode is ElementNode resourceNode)
-							XDataTypeResolver.TryGetStaticResourceType(resourceNode, context, out dataTypeSymbol);
+						else if (sourceNode is ElementNode valueNode)
+						{
+							if (!XDataTypeResolver.TryGetStaticResourceType(valueNode, context, out dataTypeSymbol))
+								XDataTypeResolver.TryGetConstructedValueType(valueNode, context, out dataTypeSymbol);
+						}
 					}
 					else
 						XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
