@@ -19,11 +19,14 @@ namespace Microsoft.Maui.Controls
 
 		Paint IShadow.Paint => Brush;
 
-		internal readonly MergedStyle _mergedStyle;
+		// Created on first use: most shadows never get an implicit style.
+		internal MergedStyle _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		public Shadow()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		public float Radius
