@@ -553,8 +553,10 @@ public class Maui39983Tests
 		});
 	}
 
-	[MetadataUpdateFact]
-	public void LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget()
+	[MetadataUpdateTheory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget(bool shared)
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string color) => new Dictionary<string, XamlHotReloadDocument>
 		{
@@ -564,7 +566,7 @@ public class Maui39983Tests
 				                    xmlns:local="clr-namespace:Test39983"
 				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
 				                    x:Class="Test39983.Styles">
-				    <Style x:Shared="False">
+				    <Style {{(shared ? "" : """x:Shared="False" """)}}>
 				        <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
 				        <Setter Property="Label.TextColor" Value="{{color}}" />
 				    </Style>
@@ -599,8 +601,11 @@ public class Maui39983Tests
 			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
 			Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
 			var first = Assert.IsType<Style>(dictionary[key]);
-			Assert.NotSame(first, dictionary[key]);
-			Assert.Equal(2, Assert.IsType<int>(counter.GetValue(null)));
+			if (shared)
+				Assert.Same(first, dictionary[key]);
+			else
+				Assert.NotSame(first, dictionary[key]);
+			Assert.Equal(shared ? 1 : 2, Assert.IsType<int>(counter.GetValue(null)));
 			Assert.Equal(Colors.Blue, new Label { Style = first }.TextColor);
 			var fresh = live.CreateInstance<MauiResourceDictionary>();
 			Assert.Equal(Colors.Blue, new Label { Style = Assert.IsType<Style>(fresh[key]) }.TextColor);

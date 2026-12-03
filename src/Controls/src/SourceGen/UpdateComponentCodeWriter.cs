@@ -1762,7 +1762,7 @@ static class UpdateComponentCodeWriter
 			if (replacement.IsLazyResource(dictionary, context))
 			{
 				var preserveLegacyKey = !changesTargetType && isImplicitStyle
-					&& UsesLegacyPropertyElementKey(style, replacement, context);
+					&& GetLegacyPropertyElementKeyType(style, replacement, context) is not null;
 				// Don't run a deferred TargetType extension merely to discover the live key.
 				// Its inferred key may not match the key of a hot-added factory.
 				if (!changesTargetType && isImplicitStyle && !preserveLegacyKey
@@ -1937,8 +1937,8 @@ static class UpdateComponentCodeWriter
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
 			var isLazy = node.IsLazyResource(dictionary, context);
 			var legacyTarget = key is null && targetType is null && isLazy && node.IsStyle(context)
-				&& UsesLegacyPropertyElementKey(resource, node, context)
-				? SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context)
+				&& !SetPropertyHelpers.IsSharedResource(node)
+				? GetLegacyPropertyElementKeyType(resource, node, context)
 				: null;
 			// A runtime target can depend on a sibling addition, or vice versa.
 			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context)
@@ -1992,10 +1992,11 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	static bool UsesLegacyPropertyElementKey(ElementNode original, ElementNode expanded, SourceGenContext context)
-		=> !context.ProjectItem.TrimmableStyles && !SetPropertyHelpers.IsSharedResource(expanded)
+	static INamedTypeSymbol? GetLegacyPropertyElementKeyType(ElementNode original, ElementNode expanded, SourceGenContext context)
+		=> !context.ProjectItem.TrimmableStyles
 			&& original.Properties.TryGetValue(new XmlName("", "TargetType"), out var target) && target is ElementNode
-			&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context) is not null;
+				? SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context)
+				: null;
 
 	// Defer the extension until lookup, after its literal siblings have been registered.
 	// The siblings cannot look up the style themselves or occupy its registration key.
