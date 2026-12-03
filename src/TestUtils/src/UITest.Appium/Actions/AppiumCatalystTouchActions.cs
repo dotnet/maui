@@ -97,10 +97,11 @@ namespace UITest.Appium
 			{
 				_appiumApp.Driver.ExecuteScript("macos: clickAndDragAndHold", new Dictionary<string, object>
 				{
-					{ "holdDuration", .1 }, // Length of time to hold before releasing
-                    { "duration", 1 }, // Length of time to hold after click before start dragging
-                    { "velocity", 2500 }, // How fast to drag
-                    { "sourceElementId", sourceAppiumElement.Id },
+					// Give Catalyst time to recognize the drag and deliver DragOver before releasing.
+					{ "holdDuration", 1 },
+					{ "duration", 1 },
+					{ "velocity", 500 },
+					{ "sourceElementId", sourceAppiumElement.Id },
 					{ "destinationElementId", destinationAppiumElement.Id },
 				});
 				return CommandResponse.SuccessEmptyResponse;

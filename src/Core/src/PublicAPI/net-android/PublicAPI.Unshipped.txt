@@ -1,1 +1,6 @@
 #nullable enable
+override Microsoft.Maui.Platform.MauiAppCompatEditText.GetFocusedRect(Android.Graphics.Rect? r) -> void
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingBottom.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingLeft.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingRight.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingTop.get -> int

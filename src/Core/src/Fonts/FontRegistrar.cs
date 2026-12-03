@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -12,7 +13,7 @@ namespace Microsoft.Maui
 	{
 		readonly Dictionary<string, (string Filename, string? Alias, Assembly Assembly)> _embeddedFonts = new(StringComparer.Ordinal);
 		readonly Dictionary<string, (string Filename, string? Alias)> _nativeFonts = new(StringComparer.Ordinal);
-		readonly Dictionary<string, string?> _fontLookupCache = new(StringComparer.Ordinal);
+		readonly ConcurrentDictionary<string, string?> _fontLookupCache = new(StringComparer.Ordinal);
 		readonly IServiceProvider? _serviceProvider;
 
 		IEmbeddedFontLoader _fontLoader;
@@ -36,6 +37,8 @@ namespace Microsoft.Maui
 
 			if (!string.IsNullOrWhiteSpace(alias))
 				_embeddedFonts[alias!] = (filename, alias, assembly);
+
+			InvalidateLookup(filename, alias);
 		}
 
 		/// <inheritdoc/>
@@ -45,6 +48,15 @@ namespace Microsoft.Maui
 
 			if (!string.IsNullOrWhiteSpace(alias))
 				_nativeFonts[alias!] = (filename, alias);
+
+			InvalidateLookup(filename, alias);
+		}
+
+		void InvalidateLookup(string filename, string? alias)
+		{
+			_fontLookupCache.TryRemove(filename, out _);
+			if (!string.IsNullOrWhiteSpace(alias))
+				_fontLookupCache.TryRemove(alias, out _);
 		}
 
 		/// <inheritdoc/>
@@ -63,7 +75,11 @@ namespace Microsoft.Maui
 				}
 				else if (_nativeFonts.TryGetValue(font, out var foundNativeFont))
 				{
+#if WINDOWS
+					return _fontLookupCache[font] = LoadNativeAppFont(font, foundNativeFont.Filename, foundNativeFont.Alias);
+#else
 					return LoadNativeAppFont(font, foundNativeFont.Filename, foundNativeFont.Alias);
+#endif
 				}
 			}
 			catch (Exception ex)
