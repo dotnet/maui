@@ -15,11 +15,11 @@
 
 
     <DataTemplate x:Key="TableRoot" x:DataType="controls:TableRoot">
-        <TextBlock Margin="0,20,0,0" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource TitleTextBlockStyle}" Visibility="{x:Bind Title, Converter={StaticResource CollapseWhenEmpty}, Mode=OneWay}" />
+        <TextBlock Margin="0,20,0,0" Text="{Binding Title}" Style="{ThemeResource TitleTextBlockStyle}" Visibility="{Binding Title, Converter={StaticResource CollapseWhenEmpty}}" />
     </DataTemplate>
 
     <DataTemplate x:Key="TableSection" x:DataType="controls:TableSection">
-        <TextBlock Margin="0,20,0,0" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" Visibility="{x:Bind Title, Converter={StaticResource CollapseWhenEmpty}, Mode=OneWay}" Foreground="{x:Bind TextColor, Converter={StaticResource ColorConverter}, ConverterParameter=DefaultTextForegroundThemeBrush, Mode=OneWay}" />
+        <TextBlock Margin="0,20,0,0" Text="{Binding Title}" Style="{ThemeResource SubtitleTextBlockStyle}" Visibility="{Binding Title, Converter={StaticResource CollapseWhenEmpty}}" Foreground="{Binding TextColor, Converter={StaticResource ColorConverter}, ConverterParameter=DefaultTextForegroundThemeBrush}" />
     </DataTemplate>
 
 </ResourceDictionary>
