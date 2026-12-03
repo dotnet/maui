@@ -88,7 +88,10 @@ namespace Microsoft.Maui.DeviceTests
 				return layers.FindDrawableByLayerId(global::Android.Resource.Id.Progress)?.ColorFilter;
 			});
 
-			Assert.Equal(new global::Android.Graphics.PorterDuffColorFilter(Colors.Red.ToPlatform(), global::Android.Graphics.PorterDuff.Mode.Multiply), filter);
+			var expected = new global::Android.Graphics.PorterDuffColorFilter(Colors.Red.ToPlatform(), global::Android.Graphics.PorterDuff.Mode.Multiply);
+			Assert.NotNull(filter);
+			// Use Java equals (color and mode); Assert.Equal compares the managed peers by identity.
+			Assert.True(expected.Equals((Java.Lang.Object)filter), $"Expected {expected}, but was {filter}");
 		}
 
 		AProgressBar GetNativeProgressBar(ProgressBarHandler progressBarHandler) =>
