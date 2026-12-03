@@ -207,9 +207,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var emptyViewFrame = base.LayoutEmptyView();
 
-			if (IsHorizontal)
+			if (IsHorizontal
+				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
 			{
-				(CollectionView?.CollectionViewLayout as LayoutFactory2.CustomUICollectionViewCompositionalLayout)?.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
+				layout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
 				if (IsEmptyViewAttached
 					&& ItemsView is not GroupableItemsView { IsGrouped: true })
 				{
@@ -232,9 +233,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override CGRect DetermineEmptyViewFrame()
 		{
-			if (IsHorizontal)
+			if (IsHorizontal
+				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
 			{
-				return DetermineHorizontalEmptyViewFrame();
+				return DetermineHorizontalEmptyViewFrame(layout);
 			}
 
 			nfloat headerHeight = 0;
@@ -253,14 +255,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 							Math.Abs(CollectionView.Frame.Height - (headerHeight + footerHeight)));
 		}
 
-		CGRect DetermineHorizontalEmptyViewFrame()
+		CGRect DetermineHorizontalEmptyViewFrame(LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
 		{
 			var bounds = CollectionView.Bounds;
 
 			// Use layout-computed widths: header/footer views found by tag can be stale depending on property order.
-			var layout = CollectionView.CollectionViewLayout as LayoutFactory2.CustomUICollectionViewCompositionalLayout;
-			nfloat headerWidth = layout?.HeaderWidth ?? 0;
-			nfloat footerWidth = layout?.FooterWidth ?? 0;
+			nfloat headerWidth = layout.HeaderWidth;
+			nfloat footerWidth = layout.FooterWidth;
 
 			// Keep the EmptyView's desired width when the header and footer fill the viewport.
 			nfloat desiredWidth = CollectionView.ViewWithTag(EmptyTag)?.SizeThatFits(bounds.Size).Width ?? 0;
