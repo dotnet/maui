@@ -1020,15 +1020,15 @@ namespace Microsoft.Maui.Controls
 			if (this is IShellSectionController sectionController)
 			{
 				CurrentItem?.SendDisappearing();
-				var presentedPage = sectionController.PresentedPage;
-				if (presentedPage is not null)
+
+				if (IsVisibleSection)
 				{
-					// Don't send disappearing to a modal page if we're switching ShellItems
-					// The modal belongs to the new ShellItem, not the old one being disappeared
-					if (IsVisibleSection)
-					{
-						presentedPage.SendDisappearing();
-					}
+					sectionController.PresentedPage?.SendDisappearing();
+				}
+				else if (_navStack.Count > 1)
+				{
+					// PresentedPage can resolve to the new section's modal. Use this section's own stack instead.
+					_navStack[_navStack.Count - 1].SendDisappearing();
 				}
 			}
 		}
