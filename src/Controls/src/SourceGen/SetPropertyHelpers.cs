@@ -209,7 +209,7 @@ static class SetPropertyHelpers
 	/// Adds a lazy resource to the ResourceDictionary using AddFactory.
 	/// Creates the resource on demand using a lambda, or a stable local function when replacing an entry.
 	/// </summary>
-	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null)
+	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null, bool guardRuntimeKey = false, bool preserveLegacyKey = false)
 	{
 		// Nested resources need the same metadata-update-safe factory form as the outer addition.
 		for (SourceGenContext? enclosingContext = context; enclosingContext != null; enclosingContext = enclosingContext.ParentContext)
@@ -249,28 +249,12 @@ static class SetPropertyHelpers
 				context.KeysInRD[parentVar].Add(key);
 		}
 
-		// Get the x:Shared attribute (default is true)
-		bool shared = true;
-		if (node.Properties.TryGetValue(XmlName.xShared, out var sharedNode))
-		{
-			if (sharedNode is ValueNode vn && vn.Value is string sharedStr)
-			{
-				shared = !sharedStr.Equals("false", StringComparison.OrdinalIgnoreCase);
-			}
-		}
-
-		string resourceKeyExpression;
+		bool shared = IsSharedResource(node);
+		string? resourceKeyExpression;
 		if (isImplicitStyle)
 		{
-			// Get TargetType from Style
-			var targetTypeKey = GetStyleTargetTypeKey(node, context);
-			if (targetTypeKey == null)
-			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
-				return;
-			}
-
-			resourceKeyExpression = targetTypeKey;
+			resourceKeyExpression = GetStyleTargetTypeKey(node, context,
+				allowLegacyKey: preserveLegacyKey || (!useLocalFactory && replacementFactoryName is null));
 		}
 		else
 		{
@@ -279,6 +263,37 @@ static class SetPropertyHelpers
 
 		var returnType = isImplicitStyle ? context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")! : context.Compilation.ObjectType;
 		var delegateType = context.Compilation.GetTypeByMetadataName("System.Func`1")!.Construct(returnType);
+		bool runtimeKey = resourceKeyExpression is null;
+		string? runtimeTarget = null;
+		Dictionary<ElementNode, string>? clonedIds = null;
+		if (runtimeKey)
+		{
+			runtimeTarget = EmitRuntimeStyleTarget(writer, node, context);
+			if (runtimeTarget is null)
+				return;
+			resourceKeyExpression = $"{runtimeTarget}.FullName!";
+
+			var targetTypeName = new XmlName("", "TargetType");
+			// Reuse the evaluated type for each instance without evaluating the markup again.
+			var parentNode = node.Parent;
+			var originalElements = new Queue<ElementNode>();
+			node.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode original)
+					originalElements.Enqueue(original);
+			}), node.Parent);
+			node = (ElementNode)node.Clone();
+			clonedIds = [];
+			node.Accept(new XamlNodeVisitor((child, parent) =>
+			{
+				child.Parent = parent;
+				if (child is ElementNode clone && context.TryGetNodeId(originalElements.Dequeue(), out var id))
+					clonedIds.Add(clone, id);
+			}), parentNode);
+			node.Properties.Remove(targetTypeName);
+		}
+		if (runtimeKey)
+			useLocalFactory = true;
 		var factoryName = replacementFactoryName ?? (useLocalFactory ? NamingHelpers.CreateUniqueVariableName(context, delegateType) : null);
 		if (factoryName is not null)
 			writer.WriteLine($"{returnType.ToFQDisplayString()} {factoryName}()");
@@ -300,12 +315,13 @@ static class SetPropertyHelpers
 				context.ProjectItem,
 				context.ReportDiagnostic)
 			{
-				ParentContext = context
+				ParentContext = context,
+				NodeIds = clonedIds
 			};
 
 			// First pass: Create all values (node and its descendants) using CreateValuesVisitor
 			// This mirrors the normal flow: CreateValuesVisitor walks the entire tree first
-			node.Accept(new CreateValuesVisitor(lambdaContext), null);
+			node.Accept(new CreateValuesVisitor(lambdaContext, node, runtimeTarget), null);
 
 			// Second pass: Set namescopes and register names in the namescope
 			node.Accept(new SetNamescopesAndRegisterNamesVisitor(lambdaContext), null);
@@ -327,7 +343,7 @@ static class SetPropertyHelpers
 					// Skip values a markup extension provided in place of the node (e.g. the Color from
 					// x:Static): patches cast registrations to the node's XAML type.
 					if (entry.Key is ElementNode element
-						&& context.TryGetNodeId(element, out var nodeId)
+						&& lambdaContext.TryGetNodeId(element, out var nodeId)
 						&& !string.IsNullOrEmpty(nodeId)
 						&& element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var nodeType)
 						&& nodeType is not null
@@ -354,7 +370,7 @@ static class SetPropertyHelpers
 		}
 		if (factoryName is not null && emitReplacement)
 		{
-			var keyExpression = isImplicitStyle && resourceKeyExpression.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
+			var keyExpression = isImplicitStyle && resourceKeyExpression!.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
 			// Hot reload: update a live shared style in place so consumers holding it directly refresh;
 			// otherwise replace the factory so future lookups get the new value.
 			if (replacementFactoryName is not null && updateLiveStyle)
@@ -366,21 +382,59 @@ static class SetPropertyHelpers
 			if (replacementFactoryName is not null)
 				writer.WriteLine($"{parentVar.ValueAccessor}.Remove({keyExpression});");
 			// Explicit delegates avoid introducing cached-lambda fields during metadata updates.
-			writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
+			if (runtimeKey && guardRuntimeKey)
+				writer.WriteLine($"if (!{parentVar.ValueAccessor}.ContainsKey({keyExpression}))");
+			using (runtimeKey && guardRuntimeKey ? PrePost.NewBlock(writer) : PrePost.NoBlock())
+				writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
 			if (replacementFactoryName is not null && updateLiveStyle)
 			{
 				writer.Indent--;
 				writer.WriteLine("}");
 			}
 		}
+		else if (factoryName is null && isImplicitStyle && !runtimeKey && context.ProjectItem.EnableIncrementalHotReload
+			&& context.ProjectItem.TrimmableStyles && node.Parent is SGRootNode
+			&& GetStyleTargetType(node, context, reportDiagnostics: false) is null && context.TryGetNodeId(node, out var styleId))
+		{
+			writer.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterComponent(this, \"{GetLegacyStyleRegistrationId(styleId)}\");");
+		}
 	}
+
+	internal static string GetLegacyStyleRegistrationId(string nodeId) => $"legacy-style-key:{CSharpExpressionHelpers.EscapeForString(nodeId)}";
+
+	internal static string? EmitRuntimeStyleTarget(IndentedTextWriter writer, ElementNode node, SourceGenContext context)
+	{
+		// Evaluate only TargetType before checking the key; style content may have side effects.
+		var targetTypeName = new XmlName("", "TargetType");
+		if (!node.Properties.TryGetValue(targetTypeName, out var targetTypeNode))
+		{
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
+			return null;
+		}
+		var keyProbe = new ElementNode(node.XmlType, node.NamespaceURI, node.NamespaceResolver);
+		keyProbe.Properties.Add(targetTypeName, targetTypeNode.Clone());
+		keyProbe.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), node.Parent);
+		var keyContext = new SourceGenContext(writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache,
+			context.TypeCache, context.RootType, null, context.ProjectItem, context.ReportDiagnostic)
+		{ ParentContext = context };
+		keyProbe.Accept(new CreateValuesVisitor(keyContext), node.Parent);
+		var runtimeTarget = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetTypeByMetadataName("System.Type")!);
+		writer.WriteLine($"var {runtimeTarget} = {keyContext.Variables[keyProbe].ValueAccessor}.TargetType;");
+		return runtimeTarget;
+	}
+
+	internal static bool IsSharedResource(ElementNode node)
+		=> !node.Properties.TryGetValue(XmlName.xShared, out var shared)
+			|| shared is not ValueNode { Value: string value }
+			|| !value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Gets the ResourceDictionary key expression for an implicit Style's TargetType.
 	/// </summary>
-	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context)
+	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context, bool allowLegacyKey)
 	{
-		var targetType = GetStyleTargetType(node, context);
+		var targetType = GetStyleTargetType(node, context)
+			?? (allowLegacyKey ? GetLegacyLazyStyleTargetType(node, context) : null);
 		if (targetType is null)
 			return null;
 
@@ -397,7 +451,8 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static INamedTypeSymbol? GetStyleTargetType(ElementNode node, SourceGenContext context, bool reportDiagnostics = true)
 	{
-		var reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : (Action<Diagnostic>?)null;
+		// GetTypeSymbol throws on unresolved types when no diagnostic callback is supplied.
+		Action<Diagnostic> reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : static _ => { };
 		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var targetTypeNode))
 			return null;
 
@@ -411,23 +466,45 @@ static class SetPropertyHelpers
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
 		else if (targetTypeNode is ElementNode elementNode &&
-			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type"))
+			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type") &&
+			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
+			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
-			// TypeExtension can have TypeName as property or positional argument
-			if (elementNode.Properties.TryGetValue(new XmlName("", "TypeName"), out var typeNameNode) &&
-				typeNameNode is ValueNode tn)
-			{
-				var typeNameStr = tn.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
-			else if (elementNode.CollectionItems.Count > 0 && elementNode.CollectionItems[0] is ValueNode positionalArg)
-			{
-				var typeNameStr = positionalArg.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
+			targetType = ResolveTypeNameArgument(elementNode, node, context, reportDiagnostic);
 		}
 
 		return targetType;
+	}
+
+	// Preserve the legacy factory key for custom Type extensions. This is a registration
+	// convention, not a way to infer the extension's return value for a TargetType edit.
+	internal static INamedTypeSymbol? GetLegacyLazyStyleTargetType(ElementNode node, SourceGenContext context)
+	{
+		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			|| target is not ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension)
+			return null;
+
+		try
+		{
+			return ResolveTypeNameArgument(extension, node, context, static _ => { });
+		}
+		catch (XamlParseException)
+		{
+			// A custom extension's TypeName can be an alias, not a XAML type expression.
+			return null;
+		}
+	}
+
+	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
+	{
+		// Element attributes use an empty namespace; named markup arguments can use null.
+		var name = (extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument)
+			|| extension.Properties.TryGetValue(new XmlName(null, "TypeName"), out argument)) && argument is ValueNode value
+			? value
+			: extension.CollectionItems.FirstOrDefault() as ValueNode;
+		return name?.Value is string typeName
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			: null;
 	}
 
 	/// <summary>
@@ -833,9 +910,12 @@ static class SetPropertyHelpers
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
+		=> CanGet(parentVar.Type, localName, context, out propertyType, out propertySymbol);
+
+	internal static bool CanGet(ITypeSymbol parentType, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
 	{
 		propertyType = null;
-		if ((propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault()) == null)
+		if ((propertySymbol = parentType.GetAllProperties(localName, context).FirstOrDefault()) == null)
 			return false;
 		if (propertySymbol!.GetMethod is not IMethodSymbol propertyGetter || !propertyGetter.IsPublic() || propertyGetter.IsStatic)
 			return false;
@@ -983,6 +1063,8 @@ static class SetPropertyHelpers
 
 	static void SetBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, INode node, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
+		ReportRelativeSourceBindingOnNonElement(parentVar.Type, localName, (ElementNode)node, context);
+
 		var localVariable = getNodeValue((ElementNode)node, context.Compilation.ObjectType);
 
 		if (bpFieldSymbol != null)
@@ -998,6 +1080,57 @@ static class SetPropertyHelpers
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({parentVar.Type.ToFQDisplayString()}.{bpName}, {localVariable.ValueAccessor});");
 		}
 	}
+
+	/// <summary>
+	/// RelativeSource bindings (including TemplateBinding) are resolved from the target's position in the
+	/// element tree, so <c>Binding.Apply</c> throws when the target is a <c>BindableObject</c> that is not an
+	/// <c>Element</c>, such as a <c>Behavior</c>, a <c>TriggerBase</c> or a <c>RowDefinition</c>.
+	/// </summary>
+	static void ReportRelativeSourceBindingOnNonElement(ITypeSymbol targetType, string localName, ElementNode bindingNode, SourceGenContext context)
+	{
+		if (!IsRelativeSourceBinding(bindingNode, context))
+			return;
+
+		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		var element = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Element");
+		if (bindableObject is null || element is null
+			|| !targetType.InheritsFrom(bindableObject, context)
+			|| targetType.InheritsFrom(element, context))
+			return;
+
+		var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindingNode, localName);
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.RelativeSourceBindingOnNonElement, location, localName, targetType.Name));
+	}
+
+	static bool IsRelativeSourceBinding(ElementNode bindingNode, SourceGenContext context)
+	{
+		switch (bindingNode.XmlType.Name)
+		{
+			case "TemplateBinding" or "TemplateBindingExtension":
+				return IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.TemplateBindingExtension", context);
+			case "Binding" or "BindingExtension":
+				break;
+			default:
+				return false;
+		}
+
+		if (!IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.BindingExtension", context)
+			&& !IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Binding", context))
+			return false;
+
+		foreach (var property in bindingNode.Properties)
+		{
+			if (property.Key.LocalName == "Source" && property.Value is ElementNode sourceNode)
+				return IsFrameworkType(sourceNode, "Microsoft.Maui.Controls.Xaml.RelativeSourceExtension", context);
+		}
+
+		return false;
+	}
+
+	static bool IsFrameworkType(ElementNode node, string metadataName, SourceGenContext context)
+		=> node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+			&& type is not null
+			&& SymbolEqualityComparer.Default.Equals(type, context.Compilation.GetTypeByMetadataName(metadataName));
 
 	static bool CanAdd(ILocalValue parentVar, string localName, IFieldSymbol? bpFieldSymbol, bool attached, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
@@ -1059,7 +1192,7 @@ static class SetPropertyHelpers
 		else
 			itemType = context.Compilation.ObjectType;
 
-		var adder = propertyType!.GetAllMethods("Add", context).First(m => m.Parameters.Length == 1);
+		var adder = GetCollectionAdder(propertyType!, context)!;
 		var receiverType = adder.ReceiverType;
 
 		var parentObj = $"{parentVar.ValueAccessor}.{localName}";
@@ -1080,6 +1213,9 @@ static class SetPropertyHelpers
 		using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)valueNode, context.ProjectItem) : PrePost.NoBlock())
 			writer.WriteLine($"{parentObj}.Add(({itemType.ToFQDisplayString()}){cast}{getNodeValue(valueNode, context.Compilation.ObjectType).ValueAccessor});");
 	}
+
+	internal static IMethodSymbol? GetCollectionAdder(ITypeSymbol collectionType, SourceGenContext context)
+		=> collectionType.GetAllMethods("Add", context).FirstOrDefault(m => m.Parameters.Length == 1);
 
 	static bool IsBindingBaseNode(INode node, SourceGenContext context)
 	{

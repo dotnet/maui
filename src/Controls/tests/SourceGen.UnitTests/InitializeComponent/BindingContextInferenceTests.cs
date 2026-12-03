@@ -68,6 +68,25 @@ public class BindingValueExtension : SourceExtension<Binding>
 {
 	public override Binding ProvideValue(System.IServiceProvider services) => new("Child");
 }
+public class Factories
+{
+	public static ChildViewModel Create() => new();
+	public static ChildViewModel Create(string name) => new() { Name = name };
+	public static ChildViewModel Create(int id) => new();
+	public static ChildViewModel Mixed(string name) => new() { Name = name };
+	public static ParentViewModel Mixed(int id) => new();
+	public static object Untyped() => new ChildViewModel();
+}
+public class FirstConverter : IMultiValueConverter
+{
+	public object? Convert(object?[] values, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => values[0];
+	public object?[] ConvertBack(object? value, System.Type[] targetTypes, object? parameter, System.Globalization.CultureInfo culture) => [];
+}
+public class IdentityConverter : IValueConverter
+{
+	public object? Convert(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+	public object? ConvertBack(object? value, System.Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+}
 """;
 
 	static string Page(string contents, string dataType = "x:DataType=\"local:ParentViewModel\"") => $$"""
@@ -477,6 +496,193 @@ public class BindingValueExtension : SourceExtension<Binding>
   </Label>
 </VerticalStackLayout>
 """), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("<local:Factories x:FactoryMethod=\"Create\" />")]
+	[InlineData("<local:Factories x:FactoryMethod=\"Create\"><x:Arguments><x:String>a</x:String></x:Arguments></local:Factories>")]
+	public void FactoryMethodReturnTypeIsInferredWhenAllOverloadsAgree(string factory)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<VerticalStackLayout>
+  <VerticalStackLayout.BindingContext>
+    {{factory}}
+  </VerticalStackLayout.BindingContext>
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.Factories", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("<local:Factories x:FactoryMethod=\"Mixed\"><x:Arguments><x:String>a</x:String></x:Arguments></local:Factories>")]
+	[InlineData("<local:Factories x:FactoryMethod=\"Untyped\" />")]
+	public void FactoryMethodIsNotInferredWhenReturnTypeIsNotProvable(string factory)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<VerticalStackLayout>
+  <VerticalStackLayout.BindingContext>
+    {{factory}}
+  </VerticalStackLayout.BindingContext>
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	const string OnPlatformElement = """
+<VerticalStackLayout>
+  <VerticalStackLayout.BindingContext>
+    <OnPlatform x:TypeArguments="local:ChildViewModel">
+      <On Platform="iOS"><local:ChildViewModel /></On>
+    </OnPlatform>
+  </VerticalStackLayout.BindingContext>
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+""";
+
+	[Fact]
+	public void OnPlatformElementInfersBranchSelectedForTargetPlatform()
+	{
+		var (_, generated) = RunGenerator(Page(OnPlatformElement), Code, targetFramework: "net10.0-ios");
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.OnPlatform", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void OnPlatformElementWithoutBranchForTargetPlatformIsNotInferred()
+	{
+		var (_, generated) = RunGenerator(Page(OnPlatformElement), Code, targetFramework: "net10.0-android");
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{OnIdiom Phone={x:Static local:Sources.Child}, Default={StaticResource Child}}", "")]
+	[InlineData("{OnPlatform iOS={x:Static local:Sources.Child}, Default={StaticResource Child}}", "")]
+	[InlineData("{OnPlatform iOS={x:Static local:Sources.Child}, Default={x:Static local:Sources.Parent}}", "net10.0-ios")]
+	public void ConditionalMarkupIsInferredWhenTheProvidedValueTypeIsProvable(string source, string targetFramework)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<ContentPage.Resources>
+  <local:ChildViewModel x:Key="Child" />
+  <local:IdentityConverter x:Key="Conv" />
+</ContentPage.Resources>
+<VerticalStackLayout BindingContext="{{source}}">
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code, targetFramework: targetFramework);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{OnIdiom Phone={x:Static local:Sources.Child}, Default={x:Static local:Sources.Parent}}", "")]
+	[InlineData("{OnPlatform iOS={x:Static local:Sources.Child}, Default={x:Static local:Sources.Parent}}", "")]
+	[InlineData("{OnIdiom Default={x:Static local:Sources.Child}, Converter={StaticResource Conv}}", "")]
+	[InlineData("{OnIdiom Phone={x:Static local:Sources.Child}, Default={Binding Child}}", "")]
+	[InlineData("{OnPlatform Android={x:Static local:Sources.Child}}", "net10.0-ios")]
+	public void ConditionalMarkupIsNotInferredWhenTheProvidedValueTypeIsNotProvable(string source, string targetFramework)
+	{
+		var (_, generated) = RunGenerator(Page($$"""
+<ContentPage.Resources>
+  <local:ChildViewModel x:Key="Child" />
+  <local:IdentityConverter x:Key="Conv" />
+</ContentPage.Resources>
+<VerticalStackLayout BindingContext="{{source}}">
+  <Label Text="{Binding Name}" />
+</VerticalStackLayout>
+"""), Code, targetFramework: targetFramework);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MultiBindingChildSelfSourceIsTheTargetElement()
+	{
+		var (result, generated) = RunGenerator(Page("""
+<ContentPage.Resources>
+  <local:FirstConverter x:Key="First" />
+</ContentPage.Resources>
+<Label>
+  <Label.Text>
+    <MultiBinding Converter="{StaticResource First}">
+      <Binding Path="StyleId" Source="{RelativeSource Self}" />
+    </MultiBinding>
+  </Label.Text>
+</Label>
+"""), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.MultiBinding", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
+	}
+
+	[Theory]
+	[InlineData("""
+<Label>
+  <Label.Triggers>
+    <DataTrigger TargetType="Label" Binding="{Binding StyleId, Source={RelativeSource Self}}" Value="a">
+      <Setter Property="TextColor" Value="Red" />
+    </DataTrigger>
+  </Label.Triggers>
+</Label>
+""")]
+	[InlineData("""
+<Label>
+  <Label.Triggers>
+    <MultiTrigger TargetType="Label">
+      <MultiTrigger.Conditions>
+        <BindingCondition Binding="{Binding StyleId, Source={RelativeSource Self}}" Value="a" />
+      </MultiTrigger.Conditions>
+      <Setter Property="TextColor" Value="Red" />
+    </MultiTrigger>
+  </Label.Triggers>
+</Label>
+""")]
+	public void ElementTriggerSelfSourceIsTheOwningElement(string body)
+	{
+		var (result, generated) = RunGenerator(Page(body), Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.DataTrigger", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.BindingCondition", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
+	}
+
+	[Theory]
+	[InlineData("""
+<ContentPage.Resources>
+  <Style x:Key="S" TargetType="Label">
+    <Style.Triggers>
+      <DataTrigger TargetType="Label" Binding="{Binding StyleId, Source={RelativeSource Self}}" Value="a">
+        <Setter Property="TextColor" Value="Red" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+</ContentPage.Resources>
+<Label Style="{StaticResource S}" />
+""")]
+	[InlineData("""
+<ContentPage.Resources>
+  <Style x:Key="S" TargetType="Label">
+    <Setter Property="Text" Value="{Binding StyleId, Source={RelativeSource Self}}" />
+  </Style>
+</ContentPage.Resources>
+<Label Style="{StaticResource S}" />
+""")]
+	public void StyleSelfSourceIsNotInferred(string body)
+	{
+		var (_, generated) = RunGenerator(Page(body), Code);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
 	}

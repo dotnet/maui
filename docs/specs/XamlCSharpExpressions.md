@@ -98,15 +98,32 @@ This is equivalent to `{Binding Username}` but with compile-time type checking. 
 
 SourceGen can infer a binding context type from statically known same-file sources and binding
 paths. It can also infer item-template types from an `ItemsSource`; for grouped controls, the
-grouping setting must be an explicit literal. When a type cannot be proven, binding markup
-falls back to reflection. Set `x:DataType="{x:Null}"` on a binding or enclosing scope to opt out
-of compiled binding inference.
+grouping setting must be an explicit literal (`CarouselView` and other non-groupable items views
+need none). When a type cannot be proven, binding markup falls back to reflection. Set
+`x:DataType="{x:Null}"` on a binding or enclosing scope to opt out of compiled binding inference.
 
 For custom markup extensions implementing `IMarkupExtension<T>`, inference uses `T`, not the
 extension class. This applies to `BindingContext`, explicit `Binding.Source`, and same-file
 `StaticResource` values. Inherited generic implementations are supported. Untyped providers,
-`object`/`dynamic` results, factory-created values, and results representing binding or resource
-instructions remain reflection-based. An explicit `x:DataType` takes precedence.
+`object`/`dynamic` results, and results representing binding or resource instructions remain
+reflection-based. An explicit `x:DataType` takes precedence.
+
+Other statically provable sources are also inferred:
+
+- `x:FactoryMethod` values, when every static overload with the same number of arguments returns
+  the same type.
+- `OnPlatform`/`OnIdiom` values: for a platform-specific build the selected `OnPlatform` branch is
+  used (no matching branch means no inference); otherwise every branch must produce the same type.
+  Branches containing bindings, `DynamicResource`, or a `Converter` are not inferred.
+- `{RelativeSource Self}` inside a `MultiBinding`, or in a `DataTrigger`/`BindingCondition` that
+  belongs to an element's `Triggers`, resolves to the owning element.
+
+The following stay reflection-based because their value can change or is not visible to the
+generator: resources from other files, merged dictionaries or `App.xaml` (they can be overridden
+by resources closer to the element at runtime), `DynamicResource` and trigger-set values,
+`{RelativeSource Self}` in `Style` setters and style triggers (a style applies to any matching
+target), non-literal `IsGrouped`/`IsGroupingEnabled`, and `TemplatedParent` in a `ControlTemplate`
+without a `TargetType`.
 
 **Conflict (MAUIX2008):** If the identifier exists on both the page and BindingContext, an error is emitted. See [Disambiguation](#disambiguation) for resolution options.
 

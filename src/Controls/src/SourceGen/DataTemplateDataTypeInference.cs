@@ -154,6 +154,16 @@ static class DataTemplateDataTypeInference
 		if (attachedPrefix.Length > 0)
 			return Grouping.None;
 
+		// Items views that cannot group (e.g. CarouselView) always pass the ItemsSource elements
+		// to ItemTemplate, so no style or binding can change the item type.
+		if (itemsControl.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var controlType)
+			&& controlType is not null
+			&& context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.GroupableItemsView") is { } groupable
+			&& context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ListView") is { } listView
+			&& !controlType.InheritsFrom(groupable, context)
+			&& !controlType.InheritsFrom(listView, context))
+			return Grouping.None;
+
 		// CollectionView uses IsGrouped, ListView uses IsGroupingEnabled.
 		INode? groupingNode = null;
 		if (!TryGetProperty(itemsControl, "IsGrouped", out groupingNode))

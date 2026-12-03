@@ -3,6 +3,7 @@ using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen.TypeConverters;
@@ -23,8 +24,8 @@ class ImageSourceConverter : ISGTypeConverter
 			var uriType = context.Compilation.GetTypeByMetadataName("System.Uri")!;
 
 			return Uri.TryCreate(value, UriKind.Absolute, out Uri uri) && uri.Scheme != "file" ?
-				$"{imageSourceType.ToFQDisplayString()}.FromUri(new {uriType.ToFQDisplayString()}(\"{uri}\"))" :
-				$"{imageSourceType.ToFQDisplayString()}.FromFile(\"{value}\")";
+				$"{imageSourceType.ToFQDisplayString()}.FromUri(new {uriType.ToFQDisplayString()}({SymbolDisplay.FormatLiteral(uri.ToString(), quote: true)}))" :
+				$"{imageSourceType.ToFQDisplayString()}.FromFile({SymbolDisplay.FormatLiteral(value, quote: true)})";
 		}
 
 		context.ReportConversionFailed(xmlLineInfo, value, toType, Descriptors.ConversionFailed);

@@ -883,5 +883,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					nameof(CustomControl.CustomText),
 					source: RelativeBindingSource.TemplatedParent));
 		}
+
+		[Fact]
+		public void RelativeSourceBindingOnBehaviorThrowsWithWorkaroundHint()
+		{
+			var behavior = new CommandBehavior();
+			_ = new ContentPage { Content = new Label { Behaviors = { behavior } } };
+
+			var ex = Assert.Throws<InvalidOperationException>(() => behavior.SetBinding(CommandBehavior.CommandProperty,
+				new Binding("BindingContext", source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage)))));
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
+
+			ex = Assert.Throws<InvalidOperationException>(() => behavior.SetBinding(CommandBehavior.CommandProperty,
+				static (ContentPage p) => p.BindingContext, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage))));
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
+		}
+
+		class CommandBehavior : Behavior<View>
+		{
+			public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(object), typeof(CommandBehavior));
+			public object Command { get => GetValue(CommandProperty); set => SetValue(CommandProperty, value); }
+		}
 	}
 }

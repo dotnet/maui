@@ -352,6 +352,28 @@ $"""
 	}
 
 	[Fact]
+	public void CarouselViewInfersItemTypeWithoutGroupingProperty()
+	{
+		var xaml = Page(
+"""
+	<CarouselView ItemsSource="{Binding Items}">
+		<CarouselView.ItemTemplate>
+			<DataTemplate>
+				<Label Text="{Binding Name}" />
+			</DataTemplate>
+		</CarouselView.ItemTemplate>
+	</CarouselView>
+""");
+
+		var (result, generated) = RunGenerator(xaml, Code);
+
+		Assert.NotNull(generated);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2024");
+		Assert.Contains(ItemBinding, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(PageBinding, generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void BindableLayoutInfersItemType()
 	{
 		var xaml = Page(
