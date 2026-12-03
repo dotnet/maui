@@ -144,6 +144,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(background);
 		}
 
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void CreateShapesWithFillAndStroke(Brush fill, Brush stroke, int count)
+		{
+			var shapes = new Rectangle[count];
+			for (int i = 0; i < count; i++)
+			{
+				shapes[i] = new Rectangle { Fill = fill, Stroke = stroke };
+			}
+
+			GC.KeepAlive(shapes);
+		}
+
+		[Fact]
+		public void CollectedOwnerWithSeveralProxiesUnsubscribesAllOfThem()
+		{
+			var fill = new SolidColorBrush(Colors.Red);
+			var stroke = new SolidColorBrush(Colors.Blue);
+			var fillBaseline = PropertyChangedSubscriberCount(fill);
+			var strokeBaseline = PropertyChangedSubscriberCount(stroke);
+
+			CreateShapesWithFillAndStroke(fill, stroke, 5);
+			Assert.Equal(fillBaseline + 5, PropertyChangedSubscriberCount(fill));
+			Assert.Equal(strokeBaseline + 5, PropertyChangedSubscriberCount(stroke));
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.Equal(fillBaseline, PropertyChangedSubscriberCount(fill));
+			Assert.Equal(strokeBaseline, PropertyChangedSubscriberCount(stroke));
+			GC.KeepAlive(fill);
+			GC.KeepAlive(stroke);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void CreateTransformGroupsWith(TransformCollection children, int count)
+		{
+			var groups = new TransformGroup[count];
+			for (int i = 0; i < count; i++)
+			{
+				groups[i] = new TransformGroup { Children = children };
+			}
+
+			GC.KeepAlive(groups);
+		}
+
+		[Fact]
+		public void CollectedTransformGroupUnsubscribesFromLongLivedChildren()
+		{
+			var child = new ScaleTransform(2, 2);
+			var children = new TransformCollection { child };
+			var childBaseline = PropertyChangedSubscriberCount(child);
+			var collectionBaseline = CollectionChangedSubscriberCount(children);
+
+			CreateTransformGroupsWith(children, 5);
+			Assert.Equal(childBaseline + 5, PropertyChangedSubscriberCount(child));
+			Assert.Equal(collectionBaseline + 5, CollectionChangedSubscriberCount(children));
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.Equal(childBaseline, PropertyChangedSubscriberCount(child));
+			Assert.Equal(collectionBaseline, CollectionChangedSubscriberCount(children));
+			GC.KeepAlive(children);
+		}
+
+		static int CollectionChangedSubscriberCount(TransformCollection collection)
+		{
+			var field = typeof(System.Collections.ObjectModel.ObservableCollection<Transform>).GetField("CollectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+			return (field.GetValue(collection) as Delegate)?.GetInvocationList().Length ?? 0;
+		}
+
 		[Fact]
 		public void LiveElementStaysSubscribed()
 		{
