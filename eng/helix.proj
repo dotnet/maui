@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <!-- Local build outside of Azure Pipeline -->
-  <PropertyGroup Condition="'$(SYSTEM_ACCESSTOKEN)' == ''">
+  <PropertyGroup Condition="'$(TF_BUILD)' != 'True'">
     <HelixTargetQueues Condition="'$(HelixTargetQueues)' == ''">
       Windows.10.Amd64.Open;OSX.1200.Amd64.Open;OSX.1200.ARM64.Open;Ubuntu.2204.Amd64.Open@mcr.microsoft.com/dotnet-buildtools/prereqs:ubuntu-20.04-helix-sqlserver-amd64</HelixTargetQueues>
     <EnableAzurePipelinesReporter>false</EnableAzurePipelinesReporter>
