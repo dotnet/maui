@@ -423,6 +423,33 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+Microsoft.Maui.Controls.TriStateCheckbox
+Microsoft.Maui.Controls.TriStateCheckbox.CheckedChanged -> System.EventHandler<Microsoft.Maui.Controls.StateChangedEventArgs!>?
+Microsoft.Maui.Controls.TriStateCheckbox.Color.get -> Microsoft.Maui.Graphics.Color?
+Microsoft.Maui.Controls.TriStateCheckbox.Color.set -> void
+Microsoft.Maui.Controls.TriStateCheckbox.Command.get -> System.Windows.Input.ICommand?
+Microsoft.Maui.Controls.TriStateCheckbox.Command.set -> void
+Microsoft.Maui.Controls.TriStateCheckbox.CommandParameter.get -> object?
+Microsoft.Maui.Controls.TriStateCheckbox.CommandParameter.set -> void
+Microsoft.Maui.Controls.TriStateCheckbox.Foreground.get -> Microsoft.Maui.Graphics.Paint?
+Microsoft.Maui.Controls.TriStateCheckbox.IsChecked.get -> bool?
+Microsoft.Maui.Controls.TriStateCheckbox.IsChecked.set -> void
+Microsoft.Maui.Controls.TriStateCheckbox.TriState.get -> bool
+Microsoft.Maui.Controls.TriStateCheckbox.TriState.set -> void
+Microsoft.Maui.Controls.TriStateCheckbox.Toggle() -> void
+Microsoft.Maui.Controls.TriStateCheckbox.TriStateCheckbox() -> void
+Microsoft.Maui.Controls.StateChangedEventArgs
+Microsoft.Maui.Controls.StateChangedEventArgs.StateChangedEventArgs(bool? value) -> void
+Microsoft.Maui.Controls.StateChangedEventArgs.Value.get -> bool?
+const Microsoft.Maui.Controls.TriStateCheckbox.IsCheckedVisualState = "IsChecked" -> string!
+const Microsoft.Maui.Controls.TriStateCheckbox.IsIndeterminateVisualState = "IsIndeterminate" -> string!
+override Microsoft.Maui.Controls.TriStateCheckbox.ChangeVisualState() -> void
+override Microsoft.Maui.Controls.TriStateCheckbox.IsEnabledCore.get -> bool
+static readonly Microsoft.Maui.Controls.TriStateCheckbox.ColorProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TriStateCheckbox.CommandParameterProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TriStateCheckbox.CommandProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TriStateCheckbox.IsCheckedProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TriStateCheckbox.TriStateProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void

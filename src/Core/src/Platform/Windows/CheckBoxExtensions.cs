@@ -11,18 +11,21 @@ namespace Microsoft.Maui.Platform
 			platformCheckBox.IsChecked = check.IsChecked;
 		}
 
-		public static void UpdateForeground(this CheckBox platformCheckBox, ICheckBox check)
+		public static void UpdateForeground(this CheckBox platformCheckBox, ICheckBox check) =>
+			platformCheckBox.UpdateCheckBoxForeground(check.Foreground, _tintColorResourceKeys);
+
+		internal static void UpdateCheckBoxForeground(this CheckBox platformCheckBox, Paint? foreground, string[] tintColorResourceKeys)
 		{
-			var tintBrush = check.Foreground?.ToPlatform();
+			var tintBrush = foreground?.ToPlatform();
 
 			if (tintBrush == null)
 			{
-				platformCheckBox.Resources.RemoveKeys(_tintColorResourceKeys);
+				platformCheckBox.Resources.RemoveKeys(tintColorResourceKeys);
 				platformCheckBox.Foreground = null;
 			}
 			else
 			{
-				platformCheckBox.Resources.SetValueForAllKey(_tintColorResourceKeys, tintBrush);
+				platformCheckBox.Resources.SetValueForAllKey(tintColorResourceKeys, tintBrush);
 				platformCheckBox.Foreground = tintBrush;
 			}
 
@@ -50,5 +53,14 @@ namespace Microsoft.Maui.Platform
 			"CheckBoxCheckBackgroundStrokeIndeterminatePressed",
 			"CheckBoxCheckBackgroundStrokeIndeterminateDisabled",
 		};
+
+		internal static readonly string[] TriStateTintColorResourceKeys =
+		[
+			.. _tintColorResourceKeys,
+			"CheckBoxCheckBackgroundFillIndeterminate",
+			"CheckBoxCheckBackgroundFillIndeterminatePointerOver",
+			"CheckBoxCheckBackgroundFillIndeterminatePressed",
+			"CheckBoxCheckBackgroundFillIndeterminateDisabled",
+		];
 	}
 }
