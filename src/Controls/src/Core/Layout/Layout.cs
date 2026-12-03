@@ -78,7 +78,7 @@ namespace Microsoft.Maui.Controls
 
 				if (value is Element newElement)
 				{
-					InsertLogicalChild(index, newElement);
+					InsertLogicalChild(GetLogicalInsertIndex(index), newElement);
 				}
 
 				OnUpdate(index, value, old);
@@ -253,10 +253,46 @@ namespace Microsoft.Maui.Controls
 
 			if (child is Element element)
 			{
-				InsertLogicalChild(index, element);
+				InsertLogicalChild(GetLogicalInsertIndex(index), element);
 			}
 
 			OnInsert(index, child);
+		}
+
+		int GetLogicalInsertIndex(int index)
+		{
+			var logicalChildren = LogicalChildrenInternalBackingStore;
+			var logicalIndex = Math.Min(index, logicalChildren.Count);
+
+			// Keep the original index when possible, while ordering view elements correctly
+			// around non-Element views and independently added logical children.
+			for (var i = index - 1; i >= 0; i--)
+			{
+				if (_children[i] is Element previous)
+				{
+					var previousIndex = logicalChildren.IndexOf(previous);
+					if (previousIndex >= 0)
+					{
+						logicalIndex = Math.Max(logicalIndex, previousIndex + 1);
+						break;
+					}
+				}
+			}
+
+			for (var i = index + 1; i < _children.Count; i++)
+			{
+				if (_children[i] is Element next)
+				{
+					var nextIndex = logicalChildren.IndexOf(next);
+					if (nextIndex >= 0)
+					{
+						logicalIndex = Math.Min(logicalIndex, nextIndex);
+						break;
+					}
+				}
+			}
+
+			return logicalIndex;
 		}
 
 		/// <summary>

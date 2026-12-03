@@ -106,7 +106,9 @@ namespace Microsoft.Maui.Platform
 		{
 			get
 			{
-				if (!_isFirstSubviewValid)
+				// WillRemoveSubview runs before the child is detached, so a read during that removal
+				// could cache the outgoing view; checking its superview catches that cheaply.
+				if (!_isFirstSubviewValid || (_firstSubview is not null && _firstSubview.Superview != this))
 				{
 					var subviews = Subviews;
 					_firstSubview = subviews.Length == 0 ? null : subviews[0];
