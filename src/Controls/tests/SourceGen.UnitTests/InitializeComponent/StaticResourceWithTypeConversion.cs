@@ -90,8 +90,6 @@ public partial class TestPage
 
 		string string0 = "10, *, *, auto";
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(string0!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 10);
-		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 8);
 		var grid = new global::Microsoft.Maui.Controls.Grid();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(grid!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 3);
 		var __root = this;
@@ -106,9 +104,6 @@ public partial class TestPage
 		grid.transientNamescope = iNameScope;
 #endif
 		__root.Resources["GridRowDef"] = string0;
-#line 8 "{{testXamlFilePath}}"
-		staticResourceExtension.Key = "GridRowDef";
-#line default
 		var rowDefinitionCollection = new global::Microsoft.Maui.Controls.RowDefinitionCollection([new global::Microsoft.Maui.Controls.RowDefinition(new global::Microsoft.Maui.GridLength(10, global::Microsoft.Maui.GridUnitType.Absolute)), new global::Microsoft.Maui.Controls.RowDefinition(global::Microsoft.Maui.GridLength.Star), new global::Microsoft.Maui.Controls.RowDefinition(global::Microsoft.Maui.GridLength.Star), new global::Microsoft.Maui.Controls.RowDefinition(global::Microsoft.Maui.GridLength.Auto)]);
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(rowDefinitionCollection!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(rowDefinitionCollection!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 8);
