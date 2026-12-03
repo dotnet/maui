@@ -169,9 +169,10 @@ namespace Microsoft.Maui.Handlers
 						var pendingStack = new List<IView>(newStack);
 						_pendingNavigationStack = pendingStack;
 
-						bool animatePop = animated && navManager.NavigationController.ViewIfLoaded?.Window is not null;
-						navManager.PopToRootViewController(rootVC, animatePop);
-						if (!animatePop && ReferenceEquals(_pendingNavigationStack, pendingStack))
+						bool isOnscreen = navManager.NavigationController.ViewIfLoaded?.Window is not null;
+						navManager.PopToRootViewController(rootVC, animated && isOnscreen);
+						// Only offscreen tabs need the fallback: onscreen pops wait for UIKit to show the root.
+						if (!isOnscreen && ReferenceEquals(_pendingNavigationStack, pendingStack))
 						{
 							navManager.UpdateTopVCCache(rootVC);
 							CompletePendingNavigation();
