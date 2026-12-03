@@ -281,4 +281,43 @@ public class Maui19075Tests
 
 		static bool BrushIsEmpty(Brush brush) => brush is null || brush.IsEmpty;
 	}
+
+	[MetadataUpdateFact]
+	public void RebuiltImageIgnoresDesignSourceAndEscapesFileSource()
+	{
+		const string file = """images\actual"photo.png""";
+		static string WithImage(string width, string source) => $"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:d="http://schemas.microsoft.com/dotnet/2021/maui/design"
+			             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+			             mc:Ignorable="d" x:Class="Test19075.MainPage">
+				<ContentPage.Content>
+					<Image d:Source="C:\images\preview.png" WidthRequest="{width}" {source} />
+				</ContentPage.Content>
+			</ContentPage>
+			""";
+
+		using var harness = new XamlHotReloadTestHarness(nameof(RebuiltImageIgnoresDesignSourceAndEscapesFileSource), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(WithImage("20", ""), WithImage("30", ""), WithImage("40", "Source=\"images\\actual&quot;photo.png\""));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var before = Assert.IsType<Image>(page.Content);
+			Assert.Null(before.Source);
+			Assert.Equal(20, before.WidthRequest);
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			var after = Assert.IsType<Image>(page.Content);
+			Assert.NotSame(before, after);
+			Assert.Null(after.Source);
+			Assert.Equal(30, after.WidthRequest);
+
+			live.ApplyUpdate<ContentPage>(2);
+			var withFile = Assert.IsType<Image>(page.Content);
+			Assert.Equal(file, Assert.IsType<FileImageSource>(withFile.Source).File);
+			Assert.Equal(40, withFile.WidthRequest);
+		});
+	}
 }

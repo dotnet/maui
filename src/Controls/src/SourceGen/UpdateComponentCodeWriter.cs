@@ -1193,8 +1193,8 @@ static class UpdateComponentCodeWriter
 	/// and reassigning it. Outside templates, any edit inside such a property element surfaces as a
 	/// whole-property diff on the owner, so the value is always rebuilt rather than patched.
 	/// Only single values implicitly assignable to the property type are supported: collections,
-	/// templates, markup-extension elements, and values containing unexpanded markup keep the skip
-	/// path, as do edits where either value subtree declares <c>x:Name</c>.
+	/// markup extensions, and values containing unexpanded markup keep the skip path, as do edits
+	/// inside realized templates or where either value subtree declares <c>x:Name</c>.
 	/// </summary>
 	static bool TryEmitExistingElementComplexProperty(
 		IndentedTextWriter codeWriter,
@@ -1217,6 +1217,21 @@ static class UpdateComponentCodeWriter
 			|| !ReferenceEquals(ownerValue, valueNode)
 			|| (propDiff.OldNode is { } oldValue && ContainsNode(oldValue, IsNamedElement)))
 			return false;
+
+		// Prepare a detached subtree: the parsed tree is also used for node IDs and future diffs.
+		var emissionOwner = CloneIgnorableAncestors(ownerNode);
+		valueNode = (ElementNode)valueNode.Clone();
+		emissionOwner.Properties[propDiff.PropertyName] = valueNode;
+		valueNode.Accept(new XamlNodeVisitor((node, parent) =>
+		{
+			node.Parent = parent;
+			node.IgnorablePrefixes = node.IgnorablePrefixes?.ToList();
+		}), emissionOwner);
+		var pruneVisitor = new PruneIgnoredNodesVisitor();
+		pruneVisitor.Visit(emissionOwner, emissionOwner.Parent ?? emissionOwner);
+		if (!emissionOwner.Properties.ContainsKey(propDiff.PropertyName))
+			return false;
+		valueNode.Accept(pruneVisitor, emissionOwner);
 
 		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
 		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
@@ -1244,7 +1259,7 @@ static class UpdateComponentCodeWriter
 		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
 		using var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
 		const string ownerLocal = "__uc_owner";
-		if (!TryEmitNewElementComplexProperty(captureWriter, ownerNode, valueNode, ownerLocal, ownerType,
+		if (!TryEmitNewElementComplexProperty(captureWriter, emissionOwner, valueNode, ownerLocal, ownerType,
 			compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 			return false;
 
@@ -1261,6 +1276,48 @@ static class UpdateComponentCodeWriter
 		codeWriter.Indent--;
 		codeWriter.WriteLine("}");
 		return true;
+	}
+
+	static ElementNode CloneIgnorableAncestors(ElementNode node)
+	{
+		var ancestors = new Stack<INode>();
+		for (INode? ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+			ancestors.Push(ancestor);
+
+		var visitor = new PruneIgnoredNodesVisitor();
+		var ignorableName = new XmlName(XamlParser.McUri, "Ignorable");
+		INode? parent = null;
+		while (ancestors.Count != 0)
+		{
+			var ancestor = ancestors.Pop();
+			if (ancestor is ListNode list)
+			{
+				parent = new ListNode([], list.NamespaceResolver)
+				{
+					Parent = parent,
+					XmlName = list.XmlName,
+					IgnorablePrefixes = list.IgnorablePrefixes?.ToList()
+				};
+				continue;
+			}
+			if (ancestor is not ElementNode original)
+				continue;
+
+			var clone = new ElementNode(original.XmlType, original.NamespaceURI, original.NamespaceResolver)
+			{
+				Parent = parent,
+				DefaultXmlNamespace = original.DefaultXmlNamespace,
+				IgnorablePrefixes = original.IgnorablePrefixes?.ToList()
+			};
+			if (original.Properties.TryGetValue(ignorableName, out var ignorable))
+				clone.Properties[ignorableName] = ignorable.Clone();
+			if (original.Properties.TryGetValue(XmlName.xDataType, out var dataType))
+				clone.Properties[XmlName.xDataType] = dataType.Clone();
+			visitor.Visit(clone, parent ?? clone);
+			clone.Properties.Remove(ignorableName);
+			parent = clone;
+		}
+		return (ElementNode)parent!;
 	}
 
 	static bool IsNamedElement(INode node) => node is ElementNode element && element.Properties.ContainsKey(XmlName.xName);
