@@ -579,7 +579,7 @@ Verify the following checklist before committing UI tests:
 - ✅ Testing XAML templates (DataTemplate, ControlTemplate)
 - ✅ Testing XAML styles and resources
 - ✅ Testing XAML markup extensions
-- ✅ Testing XamlC compilation behavior
+- ✅ Testing XAML source generator (XSG) compilation behavior
 - ✅ Testing XAML-specific parsing or compilation issues
 
 **Examples:**

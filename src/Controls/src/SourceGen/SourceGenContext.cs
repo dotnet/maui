@@ -14,6 +14,7 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	static readonly Action<Diagnostic> s_noOpDiagnosticReporter = static _ => { };
 	List<Diagnostic>? _bufferedDiagnostics;
 	IDictionary<ElementNode, XDataTypeScope> _xDataTypeScopes = new Dictionary<ElementNode, XDataTypeScope>();
+	IDictionary<INode, string> _relativeSourceModes = new Dictionary<INode, string>();
 	SourceGenContext? _parentContext;
 
 	internal static SourceGenContext CreateNewForTests(Action<Diagnostic>? diagnosticReporter = null) => new SourceGenContext(
@@ -100,11 +101,13 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 				foreach (var scope in _xDataTypeScopes)
 					value.XDataTypeScopes[scope.Key] = scope.Value;
 				_xDataTypeScopes = value.XDataTypeScopes;
+				_relativeSourceModes = value.RelativeSourceModes;
 			}
 		}
 	}
 	public ITypeSymbol? BaseType { get; } = baseType;
 	public IDictionary<INode, ITypeSymbol> Types { get; } = new Dictionary<INode, ITypeSymbol>();
+	public IDictionary<INode, string> RelativeSourceModes => _relativeSourceModes;
 	public IDictionary<ElementNode, XDataTypeScope> XDataTypeScopes => _xDataTypeScopes;
 	public IDictionary<ILocalValue, HashSet<string>> KeysInRD { get; } = new Dictionary<ILocalValue, HashSet<string>>();
 	public IDictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue> VariablesProperties { get; } = new Dictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue>();

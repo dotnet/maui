@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "AOT")]
@@ -43,6 +45,9 @@ public class AOTTemplateTest : BaseTemplateTests
 				? PrepareNativeAotBuildPropsAndroid(BuildProps)
 				: PrepareNativeAotBuildProps();
 
+		if (isAndroidPlatform)
+			extendedBuildProps.Add("IlcGenerateMapFile=true");
+
 		// Disable code signing for Apple platforms (no signing certificate available in CI)
 		if (isApplePlatform)
 		{
@@ -62,7 +67,29 @@ public class AOTTemplateTest : BaseTemplateTests
 				? BuildWarningsUtilities.ExpectedNativeAOTWarningsWindows
 				: BuildWarningsUtilities.ExpectedNativeAOTWarnings;
 		actualWarnings.AssertWarnings(expectedWarnings);
+
+		if (isAndroidPlatform)
+		{
+			var objDir = Path.Combine(projectDir, "obj");
+			var map = Assert.Single(Directory.GetFiles(objDir, "*.map.xml", SearchOption.AllDirectories));
+
+			var symbols = XDocument.Load(map)
+				.Elements("ObjectNodes")
+				.Elements()
+				.Attributes("Name")
+				.Select(attribute => attribute.Value)
+				.ToList();
+
+			// Labels give the map a positive control; the SwipeItem style reaches the cast without using SwipeView.
+			Assert.Contains(symbols, symbol => HasPlatformType(symbol, "MauiTextView") ||
+				HasPlatformType(symbol, "MauiMaterialTextView"));
+			Assert.DoesNotContain(symbols, symbol => HasPlatformType(symbol, "MauiSwipeView"));
+		}
 	}
+
+	static bool HasPlatformType(string symbol, string typeName) =>
+		symbol.Contains($"Microsoft_Maui_Platform_{typeName}", StringComparison.Ordinal) ||
+		symbol.Contains($"Microsoft.Maui.Platform.{typeName}", StringComparison.Ordinal);
 
 	[Theory]
 	[InlineData("maui", $"{DotNetCurrent}-android", "android-arm64")]

@@ -26,6 +26,11 @@ namespace Microsoft.Maui.Controls.Platform
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
+		bool _consumesTouches;
+		bool _handlesLongPress;
+		bool _hasTouchSubscription;
+		Action<MotionEvent>? _cancelLongPress;
+		List<DragGestureRecognizer>? _observedDragRecognizers;
 		bool? _focusableDefaultValue;
 		WeakReference<global::Android.Widget.TextView>? _wrappedTextView;
 		bool? _contextClickableDefaultValue;
@@ -40,7 +45,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_handler = handler;
 			_control = new WeakReference<AView>(_handler.ToPlatform());
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
-			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
+			_scaleDetector = new Lazy<ScaleGestureDetector>(CreateScaleDetector);
 			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
 			_pointerGestureHandler = new Lazy<PointerGestureHandler>(InitializePointerHandler);
 			SetupElement(null, Element);
@@ -91,6 +96,13 @@ namespace Microsoft.Maui.Controls.Platform
 				eventConsumed = _tapAndPanAndSwipeDetector.Value.OnTouchEvent(e) || eventConsumed;
 
 			return eventConsumed;
+		}
+
+		// Gesture detectors that saw the press but didn't take the touch don't get the cancel when a context menu opens
+		void CancelLongPress(MotionEvent cancel)
+		{
+			if (_tapAndPanAndSwipeDetector.IsValueCreated && _tapAndPanAndSwipeDetector.Value.Handle != IntPtr.Zero)
+				_tapAndPanAndSwipeDetector.Value.CancelLongPress(cancel);
 		}
 
 		public void Dispose()
@@ -154,7 +166,13 @@ namespace Microsoft.Maui.Controls.Platform
 			return detector;
 		}
 
-		ScaleGestureDetector InitializeScaleDetector()
+		// Installed by the PinchGestureRecognizer constructor: pinch handling is only needed once one exists.
+		internal static Func<GesturePlatformManager, ScaleGestureDetector>? ScaleDetectorFactory { get; set; }
+
+		ScaleGestureDetector CreateScaleDetector() =>
+			(ScaleDetectorFactory ?? throw new InvalidOperationException("A PinchGestureRecognizer must be created before its scale detector."))(this);
+
+		internal ScaleGestureDetector InitializeScaleDetector()
 		{
 			if (Control?.Context == null)
 				throw new InvalidOperationException("Context cannot be null here");
@@ -182,6 +200,27 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			return false;
+		}
+
+		// Whether the gesture recognizers take the touch (drop targets only watch drags) and handle long presses
+		static (bool ConsumesTouches, bool HandlesLongPress) GetTouchBehavior(View view)
+		{
+			int count = view.GestureRecognizers.Count;
+			if (count == 0)
+				return (true, false);
+
+			var consumesTouches = false;
+			var handlesLongPress = false;
+			for (var i = 0; i < count; i++)
+			{
+				var recognizer = view.GestureRecognizers[i];
+				consumesTouches |= recognizer is not DropGestureRecognizer;
+
+				// A drag recognizer that can't drag does nothing on a long press
+				handlesLongPress |= recognizer is LongPressGestureRecognizer or DragGestureRecognizer { CanDrag: true };
+			}
+
+			return (consumesTouches, handlesLongPress);
 		}
 
 		void SetupGestures()
@@ -221,11 +260,19 @@ namespace Microsoft.Maui.Controls.Platform
 				shouldAddTouchEvent = true;
 			}
 
+
 			// Always unsubscribe first to avoid duplicates
 			ClearRecyclerViewTouchListener(platformView);
 			platformView.Touch -= OnPlatformViewTouched;
 			platformView.KeyPress -= OnKeyPress;
 			ClearWrappedTextViewTouchListener();
+
+			// Context flyouts follow how Android routes long presses, so they need to know which views
+			// receive touches through gesture recognizers and which ones handle long presses themselves
+			_hasTouchSubscription = shouldAddTouchEvent;
+			(_consumesTouches, _handlesLongPress) = shouldAddTouchEvent ? GetTouchBehavior(View) : (false, false);
+			ObserveDragRecognizers(shouldAddTouchEvent ? View : null);
+			UpdateContextFlyoutGestureState();
 
 			if (shouldAddTouchEvent)
 			{
@@ -332,7 +379,8 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 				}
 
-				if (!e.Event.IsCanceled)
+				// A key release that completed a long press opening a context menu isn't a tap
+				if (!e.Event.IsCanceled && !ContextFlyoutKeyTracker.IsConsumedKeyUp(e.Event))
 				{
 					// Prefer Tap over LongPress for accessibility key activation.
 					// A confirm key press is a discrete action that maps to Tap semantics.
@@ -398,6 +446,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				platformView.Focusable = _focusableDefaultValue ?? platformView.Focusable;
 				_focusableDefaultValue = null;
+				_consumesTouches = _handlesLongPress = _hasTouchSubscription = false;
+				ContextFlyoutManager.SetGestureState(platformView, false, false, null);
 				platformView.ContextClickable = _contextClickableDefaultValue ?? platformView.ContextClickable;
 				_contextClickableDefaultValue = null;
 				ClearRecyclerViewTouchListener(platformView);
@@ -406,6 +456,7 @@ namespace Microsoft.Maui.Controls.Platform
 				ClearWrappedTextViewTouchListener();
 			}
 
+			ObserveDragRecognizers(null);
 			_handler = null;
 			if (oldElement != null)
 			{
@@ -435,6 +486,39 @@ namespace Microsoft.Maui.Controls.Platform
 			UpdateDragAndDrop();
 			UpdatePointer();
 			SetupGestures();
+		}
+
+		// Whether a drag recognizer can drag decides whether it takes long presses over from context flyouts
+		void ObserveDragRecognizers(View? view)
+		{
+			if (_observedDragRecognizers is not null)
+			{
+				foreach (var recognizer in _observedDragRecognizers)
+					recognizer.PropertyChanged -= OnDragRecognizerPropertyChanged;
+
+				_observedDragRecognizers = null;
+			}
+
+			if (view is null)
+				return;
+
+			for (var i = 0; i < view.GestureRecognizers.Count; i++)
+			{
+				if (view.GestureRecognizers[i] is DragGestureRecognizer drag)
+				{
+					drag.PropertyChanged += OnDragRecognizerPropertyChanged;
+					(_observedDragRecognizers ??= new List<DragGestureRecognizer>()).Add(drag);
+				}
+			}
+		}
+
+		void OnDragRecognizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != DragGestureRecognizer.CanDragProperty.PropertyName || View is null || !_hasTouchSubscription)
+				return;
+
+			(_consumesTouches, _handlesLongPress) = GetTouchBehavior(View);
+			UpdateContextFlyoutGestureState();
 		}
 
 		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -505,6 +589,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_inputTransparent = Element.InputTransparent;
+			UpdateContextFlyoutGestureState();
 		}
 
 		void UpdateIsEnabled()
@@ -515,7 +600,30 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_isEnabled = Element.IsEnabled;
+			UpdateContextFlyoutGestureState();
 			UpdateContextClickable();
+		}
+
+		// Disabled and input transparent views don't take touches through their gesture recognizers
+		void UpdateContextFlyoutGestureState()
+		{
+			if (Control is not AView platformView)
+				return;
+
+			var active = _isEnabled && !_inputTransparent;
+			var handlesLongPress = active && _handlesLongPress;
+			if (handlesLongPress && _cancelLongPress is null)
+			{
+				// Kept by the platform view, so it must not keep this manager and its handler alive
+				var weakManager = new WeakReference<GesturePlatformManager>(this);
+				_cancelLongPress = cancel =>
+				{
+					if (weakManager.TryGetTarget(out var manager))
+						manager.CancelLongPress(cancel);
+				};
+			}
+
+			ContextFlyoutManager.SetGestureState(platformView, active && _consumesTouches, handlesLongPress, handlesLongPress ? _cancelLongPress : null);
 		}
 
 		void ClearRecyclerViewTouchListener(AView platformView)

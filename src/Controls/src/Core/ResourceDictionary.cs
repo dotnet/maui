@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		//Used by the XamlC compiled converter
+		// Used by generated XAML code.
 		/// <summary>For internal use by the MAUI platform.</summary>
 		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
 		/// <param name="value">The source URI.</param>
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls
 		[ThreadStatic]
 		static List<ResourceDictionary> s_mergeTargets;
 
-		//Used by XamlC and SourceGen generated code
+		// Used by generated XAML code.
 		/// <summary>For internal use by the MAUI platform.</summary>
 		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
 		/// <param name="mergeTarget">The resource dictionary the new instance will be merged into.</param>
@@ -602,7 +602,7 @@ namespace Microsoft.Maui.Controls
 		public void Add(Style style)
 		{
 			if (string.IsNullOrEmpty(style.Class))
-				Add(style.TargetType.FullName, style);
+				Add(style.TargetTypeFullName, style);
 			else
 			{
 				IList<Style> classes;
@@ -823,7 +823,6 @@ namespace Microsoft.Maui.Controls
 #endif
 
 #nullable enable
-		[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.RDSourceTypeConverter")]
 		public class RDSourceTypeConverter : TypeConverter, IExtendedTypeConverter
 		{
 			public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

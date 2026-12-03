@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -43,14 +43,22 @@ namespace Microsoft.Maui.DeviceTests
 
 			// Native initialization bypasses managed constructors, giving us a retained
 			// UIView with no managed peer without depending on GC or toggle-reference timing.
-			var allocated = Send(Class.GetHandle(type), Selector.GetHandle("alloc"));
-			var parentHandle = InitWithFrame(allocated, Selector.GetHandle("initWithFrame:"), CGRect.Empty);
+			// SAFETY: Class.GetHandle returns the registered class object for the UIView subclass.
+			// +alloc returns an uninitialized instance owned by us, and -initWithFrame: consumes it and
+			// returns the initialized (retained) view or nil. Both signatures match the declared externs.
+			var allocated = unsafe (Send(Class.GetHandle(type), Selector.GetHandle("alloc")));
+			var parentHandle = unsafe (InitWithFrame(allocated, Selector.GetHandle("initWithFrame:"), CGRect.Empty));
 			Assert.NotEqual(IntPtr.Zero, parentHandle);
 			try
 			{
 				Assert.Null(Runtime.TryGetNSObject(parentHandle));
-				Send((IntPtr)nativeOwner.Handle, Selector.GetHandle("addSubview:"), parentHandle);
-				Send(parentHandle, Selector.GetHandle("addSubview:"), (IntPtr)child.Handle);
+				// SAFETY: nativeOwner, child and parentHandle are live UIViews (the managed wrappers
+				// and our +1 reference keep them alive), and -addSubview: takes one UIView and returns void.
+				unsafe
+				{
+					Send((IntPtr)nativeOwner.Handle, Selector.GetHandle("addSubview:"), parentHandle);
+					Send(parentHandle, Selector.GetHandle("addSubview:"), (IntPtr)child.Handle);
+				}
 
 				var reconstructedParent = child.Superview;
 				Assert.IsType(type, reconstructedParent);
@@ -60,17 +68,19 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
-				Send(parentHandle, Selector.GetHandle("release"));
+				// SAFETY: This balances the +1 reference returned by -initWithFrame: exactly once;
+				// nativeOwner's subview array keeps its own reference while the managed peer is in use.
+				_ = unsafe (Send(parentHandle, Selector.GetHandle("release")));
 			}
 		}
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static extern IntPtr Send(IntPtr receiver, IntPtr selector);
+		static unsafe extern IntPtr Send(IntPtr receiver, IntPtr selector);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static extern void Send(IntPtr receiver, IntPtr selector, IntPtr argument);
+		static unsafe extern void Send(IntPtr receiver, IntPtr selector, IntPtr argument);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static extern IntPtr InitWithFrame(IntPtr receiver, IntPtr selector, CGRect frame);
+		static unsafe extern IntPtr InitWithFrame(IntPtr receiver, IntPtr selector, CGRect frame);
 	}
 }
