@@ -190,6 +190,10 @@ namespace Microsoft.Maui.DeviceTests
 					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 					button.PerformPrimaryAction();
 					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+#if MACCATALYST
+					await AssertHelpers.AssertEventually(() => !button.Held,
+						message: "The native Picker button still holds the menu after Unfocus from Opened.");
+#endif
 					Assert.True(focusedWhenOpened == true);
 					Assert.False(picker.IsFocused);
 				});
