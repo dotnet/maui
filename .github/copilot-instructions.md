@@ -104,7 +104,7 @@ Platform-specific files use naming conventions to control compilation:
 
 ### Memory Safety and Unsafe Code
 
-- Preserve `MauiUpdatedMemorySafetyRules`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
+- Preserve `MemorySafetyRulesVersion=2`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
 - Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
 - Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
 - Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
