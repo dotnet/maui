@@ -90,34 +90,6 @@ namespace Microsoft.Maui.Graphics
 			bounds.Add(GetPointOnArc(1));
 		}
 
-		internal void AddExtrema(ref PathF.BoundsAccumulator bounds)
-		{
-			bounds.Add(_startPoint);
-			bounds.Add(GetPointOnArc(1));
-			var start = (double)_startAngle % 360;
-			if (start < 0)
-				start += 360;
-
-			for (var angle = 0; angle < 360; angle += 90)
-			{
-				var distance = _sweep < 0 ? start - angle : angle - start;
-				if (distance < 0)
-					distance += 360;
-				if (distance <= Math.Abs(_sweep))
-				{
-					var rx = _radius * _fx;
-					var ry = _radius * _fy;
-					bounds.Add(angle switch
-					{
-						0 => new PointF(_cx + rx, _cy),
-						90 => new PointF(_cx, _cy - ry),
-						180 => new PointF(_cx - rx, _cy),
-						_ => new PointF(_cx, _cy + ry),
-					});
-				}
-			}
-		}
-
 		public PathF CreateFlattenedPath(
 			float flatness = .5f)
 		{

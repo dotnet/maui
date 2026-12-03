@@ -54,12 +54,17 @@ namespace Microsoft.Maui.Graphics
 					case PathOperation.Arc:
 						var topLeft = _points[pointIndex++];
 						var bottomRight = _points[pointIndex++];
-						var arc = new ArcFlattener(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y,
-							_arcAngles[angleIndex++], _arcAngles[angleIndex++], _arcClockwise[clockwiseIndex++]);
+						var startAngle = _arcAngles[angleIndex++];
+						var endAngle = _arcAngles[angleIndex++];
+						var clockwise = _arcClockwise[clockwiseIndex++];
 						if (analytical)
-							arc.AddExtrema(ref bounds);
+							AddArcBounds(ref bounds, topLeft, bottomRight, startAngle, endAngle, clockwise);
 						else
+						{
+							var arc = new ArcFlattener(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y,
+								startAngle, endAngle, clockwise);
 							arc.AddFlattenedBounds(ref bounds, flatness);
+						}
 						break;
 					case PathOperation.Close:
 						break;
@@ -69,6 +74,53 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			return bounds.Bounds;
+		}
+
+		private static void AddArcBounds(ref BoundsAccumulator bounds, PointF topLeft, PointF bottomRight, double startAngle, double endAngle, bool clockwise)
+		{
+			// Preserve whole revolutions before normalizing the endpoints.
+			if (Math.Abs(endAngle - startAngle) >= 360)
+			{
+				bounds.Add(topLeft);
+				bounds.Add(bottomRight);
+				return;
+			}
+
+			var start = NormalizeAngle(startAngle);
+			var end = NormalizeAngle(endAngle);
+			var sweep = NormalizeAngle(clockwise ? start - end : end - start);
+			var rx = ((double)bottomRight.X - topLeft.X) / 2;
+			var ry = ((double)bottomRight.Y - topLeft.Y) / 2;
+			var cx = topLeft.X + rx;
+			var cy = topLeft.Y + ry;
+
+			bounds.Add(PointAtAngle(start));
+			bounds.Add(PointAtAngle(end));
+			for (var angle = 0; angle < 360; angle += 90)
+			{
+				var distance = NormalizeAngle(clockwise ? start - angle : angle - start);
+				if (distance <= sweep)
+					bounds.Add(PointAtAngle(angle));
+			}
+
+			PointF PointAtAngle(double angle)
+			{
+				return angle switch
+				{
+					0 => new PointF(bottomRight.X, (float)cy),
+					90 => new PointF((float)cx, topLeft.Y),
+					180 => new PointF(topLeft.X, (float)cy),
+					270 => new PointF((float)cx, bottomRight.Y),
+					_ => new PointF((float)(cx + rx * Math.Cos(GeometryUtil.DegreesToRadians(angle))),
+						(float)(cy - ry * Math.Sin(GeometryUtil.DegreesToRadians(angle)))),
+				};
+			}
+
+			static double NormalizeAngle(double angle)
+			{
+				angle %= 360;
+				return angle < 0 ? angle + 360 : angle;
+			}
 		}
 
 		private static void FlattenCubicSegment<TSink>(ReadOnlySpan<PointF> curve, double flatness, ref TSink sink)

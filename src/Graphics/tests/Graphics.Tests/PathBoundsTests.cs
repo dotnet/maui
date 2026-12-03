@@ -98,15 +98,22 @@ namespace Microsoft.Maui.Graphics.Tests
 
 		[Theory]
 		[InlineData(0, 90, false, 110, 20, 100, 50)]
-		[InlineData(0, 90, true, 110, 70, 100, 50)]
+		[InlineData(0, 90, true, 10, 20, 200, 100)]
+		[InlineData(90, 0, true, 110, 20, 100, 50)]
 		[InlineData(45, 405, false, 10, 20, 200, 100)]
+		[InlineData(45, 405, true, 10, 20, 200, 100)]
+		[InlineData(-45, -405, false, 10, 20, 200, 100)]
 		[InlineData(-45, 45, false, 180.71068f, 34.64466f, 29.28932f, 70.71068f)]
 		[InlineData(350, 370, false, 208.48077f, 61.31759f, 1.51923f, 17.36482f)]
-		public void AnalyticalBoundsIncludeOnlyArcExtremaInSweep(float start, float end, bool clockwise, float x, float y, float width, float height)
+		[InlineData(350, 10, false, 208.48077f, 61.31759f, 1.51923f, 17.36482f)]
+		[InlineData(10, 350, true, 208.48077f, 61.31759f, 1.51923f, 17.36482f)]
+		[InlineData(350, 10, true, 10, 20, 198.48077f, 100)]
+		[InlineData(0, 0, true, 210, 70, 0, 0)]
+		public void BoundsIncludeOnlyArcExtremaInSweep(float start, float end, bool clockwise, float x, float y, float width, float height)
 		{
 			using var path = new PathF();
 			path.AddArc(10, 20, 210, 120, start, end, clockwise);
-			var bounds = path.GetBoundsByExtrema();
+			var bounds = path.Bounds;
 			Assert.InRange(Math.Abs(bounds.X - x), 0, 0.0001f);
 			Assert.InRange(Math.Abs(bounds.Y - y), 0, 0.0001f);
 			Assert.InRange(Math.Abs(bounds.Width - width), 0, 0.0001f);
