@@ -16,16 +16,13 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
-import android.graphics.drawable.LayerDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.PaintDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -42,6 +39,7 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 import androidx.window.layout.WindowMetricsCalculator;
@@ -51,7 +49,6 @@ import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.request.target.Target;
-import com.bumptech.glide.signature.ObjectKey;
 
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -66,7 +63,6 @@ import com.microsoft.maui.glide.MauiCustomViewTarget;
 import com.microsoft.maui.glide.MauiTarget;
 import com.microsoft.maui.glide.font.FontModel;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -74,117 +70,53 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import microsoft.maui.R;
+
 public class PlatformInterop {
 
     public static void requestLayoutIfNeeded(View view) {
-        
-        // If the view isn't currently in the layout process, then we simply request
-        // that layout happen next time around
-        if (!view.isInLayout())	{
+        if (!view.isInLayout() && !isRecyclerViewComputingLayout(view)) {
             view.requestLayout();
             return;
         }
-        
-        /* 
-            Something is requesting layout while the view is already in the middle of a layout pass. This is most 
-            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g. 
+
+        if (view.getTag(R.id.maui_pending_layout_request) != null) {
+            return;
+        }
+
+        /*
+            Something is requesting layout while the view is already in the middle of a layout pass. This is most
+            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g.
             binding the width of a child control to the ActualWidth of its parent.
-            
-            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end 
+
+            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end
             of the current layout pass, and the view will not be arranged with the updated values.
 
+            RecyclerView can also lay out or bind items while scrolling when the view itself is not in a view-tree
+            layout pass, so treat RecyclerView.isComputingLayout() the same way.
+
             Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
-            layout pass has finished. Layout will happen again with the updated values.
+            layout pass has finished. Only deferred requests are coalesced; requests made after layout can run
+            immediately. The marker is cleared before replaying so the retry can post again if layout is still in progress.
         */
+        view.setTag(R.id.maui_pending_layout_request, Boolean.TRUE);
+        if (!view.post(() -> {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            requestLayoutIfNeeded(view);
+        })) {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            Log.w("PlatformInterop", "Unable to post a deferred layout request.");
+        }
+    }
 
-        Runnable runnable = () -> { 
-            if (!view.isInLayout())	{
-                view.requestLayout();
+    private static boolean isRecyclerViewComputingLayout(View view) {
+        for (ViewParent parent = view.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (parent instanceof RecyclerView && ((RecyclerView) parent).isComputingLayout()) {
+                return true;
             }
-        };
-        
-        view.post(runnable);
-    }
-
-    /**
-     * Lays out the view, mirroring the position within the parent's padded content box when
-     * the parent is right-to-left. Done in Java to avoid exposing the parent to .NET.
-     */
-    public static void layoutView(@NonNull View view, int left, int top, int right, int bottom) {
-        ViewParent parent = view.getParent();
-        if (parent instanceof View && parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
-            View parentView = (View) parent;
-            int width = right - left;
-            left = parentView.getWidth() - parentView.getPaddingRight() - (left - parentView.getPaddingLeft()) - width;
-            right = left + width;
         }
 
-        view.layout(left, top, right, bottom);
-    }
-
-    /**
-     * Gets whether the text of the TextView is anything other than a plain String, without
-     * exposing the CharSequence to .NET.
-     */
-    public static boolean isTextSpanned(@NonNull android.widget.TextView textView) {
-        return !(textView.getText() instanceof String);
-    }
-
-    /**
-     * Updates the background layer of a MAUI ripple background to a solid color without exposing
-     * the drawables to .NET. Does nothing if the layer already has the requested values.
-     * @return false if the view background is not a MAUI ripple background
-     */
-    public static boolean updateMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId, @ColorInt int color, int cornerRadius, int strokeWidth) {
-        if (!(view.getBackground() instanceof RippleDrawable)) {
-            return false;
-        }
-
-        RippleDrawable ripple = (RippleDrawable) view.getBackground();
-        if (ripple.getNumberOfLayers() < 2 ||
-            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
-            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
-            return false;
-        }
-
-        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
-        if (!(inner instanceof LayerDrawable)) {
-            return false;
-        }
-
-        LayerDrawable layers = (LayerDrawable) inner;
-        Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
-        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
-            return false;
-        }
-
-        if (background instanceof SolidBackgroundDrawable && ((SolidBackgroundDrawable) background).matches(color, cornerRadius, strokeWidth)) {
-            return true;
-        }
-
-        // The previous background may have had a gradient which cannot be un-set, so use a new drawable
-        layers.setDrawableByLayerId(backgroundLayerId, new SolidBackgroundDrawable(color, cornerRadius, strokeWidth));
-        ripple.invalidateSelf();
-        return true;
-    }
-
-    private static final class SolidBackgroundDrawable extends GradientDrawable {
-        private final int color;
-        private final int cornerRadius;
-        private final int strokeWidth;
-
-        SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
-            this.color = color;
-            this.cornerRadius = cornerRadius;
-            this.strokeWidth = strokeWidth;
-            setCornerRadius(cornerRadius);
-            setStroke(strokeWidth, Color.TRANSPARENT);
-            setColor(color);
-        }
-
-        boolean matches(int color, int cornerRadius, int strokeWidth) {
-            return this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
-        }
+        return false;
     }
 
     public static void removeFromParent(View view) {
@@ -419,11 +351,7 @@ public class PlatformInterop {
     }
 
     private static void load(RequestBuilder<Drawable> builder, Context context, boolean cachingEnabled, ImageLoaderCallback callback, Object model) {
-        load(builder, context, cachingEnabled, callback, model, Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL);
-    }
-
-    private static void load(RequestBuilder<Drawable> builder, Context context, boolean cachingEnabled, ImageLoaderCallback callback, Object model, int width, int height) {
-        MauiCustomTarget target = new MauiCustomTarget(context, callback, model, width, height);
+        MauiCustomTarget target = new MauiCustomTarget(context, callback, model);
         prepare(builder, target, cachingEnabled, callback);
     }
 
@@ -444,64 +372,6 @@ public class PlatformInterop {
             .with(imageView)
             .load(androidUri);
         loadInto(builder, imageView, cachingEnabled, callback, androidUri);
-    }
-
-    /**
-     * Loads an image that MAUI downloaded into its own disk cache.
-     * Glide does not cache the file on disk again, but keeps the decoded image in memory.
-     * The version changes whenever the file content changes, so a refreshed file is never shown from Glide's memory cache.
-     */
-    public static void loadImageFromCachedFile(ImageView imageView, String file, long version, ImageLoaderCallback callback) {
-        if (isContextDestroyed(imageView.getContext())) {
-            callback.onComplete(false, null, null);
-            return;
-        }
-        RequestBuilder<Drawable> builder = Glide
-            .with(imageView)
-            .load(new File(file))
-            .diskCacheStrategy(DiskCacheStrategy.NONE)
-            .signature(new ObjectKey(version));
-        loadInto(builder, imageView, true, callback, file);
-    }
-
-    /**
-     * Cancels the image load that is in progress for the view (and clears its image), as starting a new load would.
-     * Used before waiting for a download, so that a previous load cannot complete into the view in the meantime.
-     */
-    /**
-     * Stops a load into the view that has not finished yet, like starting a new load into it would (which also clears the view).
-     * A load that finished, and the image it shows, are left alone.
-     */
-    public static void stopUnfinishedImageViewLoad(ImageView imageView) {
-        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
-    }
-
-    public static void clearImageView(ImageView imageView) {
-        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
-        if (isContextDestroyed(imageView.getContext())) {
-            return;
-        }
-        // Glide does not allow clearing from inside one of its target callbacks; the next load clears it instead.
-        Object invokingCallbacks = imageView.getTag(microsoft.maui.R.id.maui_custom_view_target_running_callbacks_tag);
-        if (invokingCallbacks instanceof Boolean && (Boolean) invokingCallbacks) {
-            return;
-        }
-        Glide.with(imageView).clear(imageView);
-    }
-
-    /**
-     * Loads image bytes that MAUI downloaded (and caches itself), decoding them for the view's size like a URI load.
-     * Glide does not cache them on disk.
-     */
-    public static void loadImageFromDownloadedBytes(ImageView imageView, byte[] data, ImageLoaderCallback callback) {
-        if (isContextDestroyed(imageView.getContext())) {
-            callback.onComplete(false, null, null);
-            return;
-        }
-        RequestBuilder<Drawable> builder = Glide
-            .with(imageView)
-            .load(data);
-        loadInto(builder, imageView, false, callback, null);
     }
 
     public static void loadImageFromStream(ImageView imageView, InputStream inputStream, ImageLoaderCallback callback) {
@@ -530,13 +400,6 @@ public class PlatformInterop {
     }
 
     public static void loadImageFromFile(Context context, String file, ImageLoaderCallback callback) {
-        loadImageFromFile(context, file, Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL, callback);
-    }
-
-    /**
-     * Loads an image file for a view of the given size (in pixels), decoding it like a load into that view would.
-     */
-    public static void loadImageFromFile(Context context, String file, int width, int height, ImageLoaderCallback callback) {
         if (isContextDestroyed(context)) {
             callback.onComplete(false, null, null);
             return;
@@ -544,14 +407,10 @@ public class PlatformInterop {
         RequestBuilder<Drawable> builder = Glide
             .with(context)
             .load(file);
-        load(builder, context, true, callback, file, width, height);
+        load(builder, context, true, callback, file);
     }
 
     public static void loadImageFromUri(Context context, String uri, boolean cachingEnabled, ImageLoaderCallback callback) {
-        loadImageFromUri(context, uri, cachingEnabled, Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL, callback);
-    }
-
-    public static void loadImageFromUri(Context context, String uri, boolean cachingEnabled, int width, int height, ImageLoaderCallback callback) {
         if (isContextDestroyed(context)) {
             callback.onComplete(false, null, null);
             return;
@@ -564,47 +423,7 @@ public class PlatformInterop {
         RequestBuilder<Drawable> builder = Glide
             .with(context)
             .load(androidUri);
-        load(builder, context, cachingEnabled, callback, androidUri, width, height);
-    }
-
-    public static void loadImageFromCachedFile(Context context, String file, long version, ImageLoaderCallback callback) {
-        loadImageFromCachedFile(context, file, version, Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL, callback);
-    }
-
-    public static void loadImageFromCachedFile(Context context, String file, long version, int width, int height, ImageLoaderCallback callback) {
-        if (isContextDestroyed(context)) {
-            callback.onComplete(false, null, null);
-            return;
-        }
-        RequestBuilder<Drawable> builder = Glide
-            .with(context)
-            .load(new File(file))
-            .diskCacheStrategy(DiskCacheStrategy.NONE)
-            .signature(new ObjectKey(version));
-        load(builder, context, true, callback, file, width, height);
-    }
-
-    public static void loadImageFromBytes(Context context, byte[] data, ImageLoaderCallback callback) {
-        if (isContextDestroyed(context)) {
-            callback.onComplete(false, null, null);
-            return;
-        }
-        RequestBuilder<Drawable> builder = Glide
-            .with(context)
-            .load(data)
-            .override(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL);
-        load(builder, context, false, callback, data);
-    }
-
-    public static void loadImageFromBytes(Context context, byte[] data, int width, int height, ImageLoaderCallback callback) {
-        if (isContextDestroyed(context)) {
-            callback.onComplete(false, null, null);
-            return;
-        }
-        RequestBuilder<Drawable> builder = Glide
-            .with(context)
-            .load(data);
-        load(builder, context, false, callback, null, width, height);
+        load(builder, context, cachingEnabled, callback, androidUri);
     }
 
     public static void loadImageFromStream(Context context, InputStream inputStream, ImageLoaderCallback callback) {
@@ -617,6 +436,18 @@ public class PlatformInterop {
             .load(inputStream)
             .override(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL);
         load(builder, context, false, callback, inputStream);
+    }
+
+    public static void loadImageFromBytes(Context context, byte[] bytes, ImageLoaderCallback callback) {
+        if (isContextDestroyed(context)) {
+            callback.onComplete(false, null, null);
+            return;
+        }
+        RequestBuilder<Drawable> builder = Glide
+            .with(context)
+            .load(bytes)
+            .override(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL);
+        load(builder, context, false, callback, bytes);
     }
 
     public static void loadImageFromFont(Context context, @ColorInt int color, String glyph, Typeface typeface, float textSize, ImageLoaderCallback callback) {
@@ -852,13 +683,6 @@ public class PlatformInterop {
             return (Animatable) drawable;
         }
         return null;
-    }
-
-    /**
-     * Checks for a drawable without returning it, so no .NET peer is created for the drawable.
-     */
-    public static boolean hasImageViewDrawable(@NonNull ImageView imageView) {
-        return imageView.getDrawable() != null;
     }
 
     /*
