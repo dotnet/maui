@@ -287,6 +287,29 @@ namespace Microsoft.Maui.Controls
 			return count;
 		}
 
+		/// <summary>
+		/// Marks the root view of a realized item, header, or footer template.
+		/// </summary>
+		internal static readonly BindableProperty IsItemTemplateRootProperty =
+			BindableProperty.CreateAttached("IsItemTemplateRoot", typeof(bool), typeof(StructuredItemsView), false);
+
+		/// <inheritdoc/>
+		protected override LayoutConstraint ComputeConstraintForView(View view)
+		{
+#if ANDROID
+			// Android item containers in a vertical layout take their width from the RecyclerView,
+			// not from their content, so a filling template root has a fixed width.
+			if ((Constraint & LayoutConstraint.HorizontallyFixed) != 0
+				&& view.HorizontalOptions.Alignment == LayoutAlignment.Fill
+				&& InternalItemsLayout is ItemsLayout { Orientation: ItemsLayoutOrientation.Vertical }
+				&& (bool)view.GetValue(IsItemTemplateRootProperty))
+			{
+				return LayoutConstraint.HorizontallyFixed;
+			}
+#endif
+			return base.ComputeConstraintForView(view);
+		}
+
 		static void OnAnchorModeChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			// Only a platform view that anchors reports being anchored; with anchoring off, the view never is.

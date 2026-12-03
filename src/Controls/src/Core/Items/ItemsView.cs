@@ -168,6 +168,9 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is BindableObject boNew)
 				SetInheritedBindingContext(boNew, bindable.BindingContext);
+
+			// The item constraints depend on the layout orientation.
+			((ItemsView)bindable).ComputeConstrainsForChildren();
 		}
 
 		protected IItemsLayout InternalItemsLayout

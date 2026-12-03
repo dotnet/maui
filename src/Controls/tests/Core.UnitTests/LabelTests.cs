@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
@@ -81,6 +81,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			fired = false;
 			fs.Spans.Add(new Span { Text = "bar" });
 			Assert.True(fired);
+		}
+
+		[Fact]
+		public void InvalidateMeasureWhenTextChangesOnTruncatedMultiLineLabelWithFixedWidth()
+		{
+			var label = new Label { WidthRequest = 100, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2, Text = "Foo" };
+
+			bool fired = false;
+			label.MeasureInvalidated += (sender, args) => fired = true;
+
+			label.Text = "A longer text that may need a second line";
+
+			Assert.True(fired);
+		}
+
+		[Fact]
+		public void TextChangeOnTruncatedSingleLineLabelWithFixedWidthDoesNotInvalidateMeasure()
+		{
+			var label = new Label { WidthRequest = 100, LineBreakMode = LineBreakMode.TailTruncation, Text = "Foo" };
+
+			bool fired = false;
+			label.MeasureInvalidated += (sender, args) => fired = true;
+
+			label.Text = "Bar";
+
+			Assert.False(fired);
 		}
 
 		[Fact]
