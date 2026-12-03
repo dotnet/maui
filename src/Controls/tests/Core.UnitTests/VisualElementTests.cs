@@ -611,5 +611,89 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
 			Assert.True(allocated <= updates * boxedDoubleSize, $"{updates} updates allocated {allocated} bytes.");
 		}
+
+		public static IEnumerable<object[]> BackgroundElements()
+		{
+			yield return new object[] { new Label() };
+			yield return new object[] { new ContentPage() };
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundIsNullWithoutBackgroundOrBackgroundColor(VisualElement element)
+		{
+			Assert.Null(((IView)element).Background);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundUsesBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+
+			element.BackgroundColor = Colors.Transparent;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Transparent, paint.Color);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundPrefersBackgroundOverBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			element.Background = new SolidColorBrush(Colors.Blue);
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Blue, paint.Color);
+
+			// An empty brush falls back to BackgroundColor.
+			element.Background = Brush.Default;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+		}
+
+		[Fact]
+		public void IViewBackgroundReturnsIndependentPaintPerRead()
+		{
+			var view = new Label { BackgroundColor = Colors.Red };
+
+			var first = (SolidPaint)((IView)view).Background;
+			first.Color = Colors.Green;
+
+			var second = (SolidPaint)((IView)view).Background;
+			Assert.NotSame(first, second);
+			Assert.Equal(Colors.Red, second.Color);
+			Assert.Equal(Colors.Red, view.BackgroundColor);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundFromBackgroundColorDoesNotAllocateABrush(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			IView view = element;
+			const int reads = 100;
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < reads; i++)
+					GC.KeepAlive(view.Background);
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// Each read may allocate the returned SolidPaint (object header + three Color references),
+			// but not an intermediate SolidColorBrush, which is a full Element of several hundred bytes.
+			var solidPaintBudget = 8 * IntPtr.Size;
+			Assert.True(allocated <= reads * solidPaintBudget, $"{reads} reads allocated {allocated} bytes.");
+		}
 	}
 }
