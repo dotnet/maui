@@ -98,12 +98,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateFlyoutBackground();
 			UpdateFlyoutContent();
 
-			// The closed drawer has usually been measured already, so this creates the footer
-			// now. Otherwise the footer is created on the first layout.
+			// Creates the footer now if the closed drawer has been measured already. Otherwise
+			// it's created after the first layout pass, because views added during a layout
+			// pass aren't laid out until something else requests a layout.
 			OnFlyoutViewLayoutChanging();
-
-			if (View is ShellFlyoutLayout sfl)
-				sfl.LayoutChanging += OnFlyoutViewLayoutChanging;
+			ListenForInitialLayout();
 		}
 
 		// Temporary workaround:
@@ -217,6 +216,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (FlyoutView.FlyoutBehavior == FlyoutBehavior.Locked)
 				OnFlyoutViewLayoutChanging();
 
+			ListenForInitialLayout();
+		}
+
+		void ListenForInitialLayout()
+		{
 			if (View is ShellFlyoutLayout sfl)
 			{
 				// The purpose of this code is to load the flyout content after
