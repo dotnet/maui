@@ -84,9 +84,9 @@ $"""
 	}
 
 	[Theory]
-	[InlineData("Transparent", "global::Microsoft.Maui.Controls.Brush.Transparent")]
-	[InlineData(" red ", "global::Microsoft.Maui.Controls.Brush.Red")]
-	[InlineData("grey", "global::Microsoft.Maui.Controls.Brush.Grey")]
+	[InlineData("Transparent", $"new {SolidColorBrush}(global::Microsoft.Maui.Graphics.Colors.Transparent)")]
+	[InlineData(" red ", $"new {SolidColorBrush}(global::Microsoft.Maui.Graphics.Colors.Red)")]
+	[InlineData("grey", $"new {SolidColorBrush}(global::Microsoft.Maui.Graphics.Colors.Grey)")]
 	[InlineData("#FF0000", $"new {SolidColorBrush}(new global::Microsoft.Maui.Graphics.Color(1f, 0f, 0f, 1f)")]
 	[InlineData("rgba(255, 0, 0, 0.5)", $"new {SolidColorBrush}(new global::Microsoft.Maui.Graphics.Color(1f, 0f, 0f, 0.5f)")]
 	public void BrushIsCompiled(string value, string expected)
@@ -154,7 +154,7 @@ $"""
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 		Assert.Contains($"Value = new {Shapes}.RoundRectangle {{ CornerRadius = new {CornerRadius}(8) }}", generated, StringComparison.Ordinal);
-		Assert.Contains("Value = global::Microsoft.Maui.Controls.Brush.Blue", generated, StringComparison.Ordinal);
+		Assert.Contains($"Value = new {SolidColorBrush}(global::Microsoft.Maui.Graphics.Colors.Blue)", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("ConvertFromInvariantString", generated, StringComparison.Ordinal);
 	}
 }

@@ -76,23 +76,17 @@ public partial class CompiledShapeBrushVisibility : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
-		internal void NamedColorBrushes(XamlInflator inflator)
+		internal void NamedColorBrushesAreMutableAndNotShared(XamlInflator inflator)
 		{
 			var page = new CompiledShapeBrushVisibility(inflator);
 
-			if (inflator == XamlInflator.SourceGen)
-			{
-				// SourceGen uses the cached immutable brushes for named colors.
-				Assert.Same(Brush.Transparent, page.border0.Background);
-				Assert.Same(Brush.Transparent, page.border1.Background);
-				Assert.Same(Brush.Red, page.border4.Background);
-			}
-			else
-			{
-				Assert.NotSame(page.border0.Background, page.border1.Background);
-			}
+			var first = Assert.IsType<SolidColorBrush>(page.border0.Background);
+			var second = Assert.IsType<SolidColorBrush>(page.border1.Background);
+			Assert.NotSame(first, second);
 
-			Assert.Equal(Colors.Transparent, ((SolidColorBrush)page.border0.Background).Color);
+			first.Color = Colors.Green;
+			Assert.Equal(Colors.Green, first.Color);
+			Assert.Equal(Colors.Transparent, second.Color);
 		}
 
 		[Theory]
