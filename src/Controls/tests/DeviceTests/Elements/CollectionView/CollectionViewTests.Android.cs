@@ -500,6 +500,7 @@ namespace Microsoft.Maui.DeviceTests
 				RegisterCommonHandlers(handlers);
 				handlers.AddHandler<CollectionView, CollectionViewHandler>();
 				handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
+				handlers.AddHandler<ContentView, ContentViewHandler>();
 			}));
 
 			const int itemCount = 24;
