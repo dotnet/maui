@@ -24,7 +24,7 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
 			try
 			{
-				await ((Android.Views.View)handler.PlatformView).AttachAndRun(async () =>
+				await ((global::Android.Views.View)handler.PlatformView).AttachAndRun(async () =>
 				{
 					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
 					if (disconnectOnClose)
@@ -58,7 +58,7 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
 			try
 			{
-				var platform = (Android.Views.View)handler.PlatformView;
+				var platform = (global::Android.Views.View)handler.PlatformView;
 				await platform.AttachAndRun(async () =>
 				{
 					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
