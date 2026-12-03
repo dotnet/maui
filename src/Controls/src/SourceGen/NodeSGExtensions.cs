@@ -187,8 +187,9 @@ static class NodeSGExtensions
 	/// <param name="node">The element node to check.</param>
 	/// <param name="parentNode">The parent node.</param>
 	/// <param name="context">The source generation context.</param>
+	/// <param name="preserveLegacyKey">Whether a hot addition can use the cold-load factory key.</param>
 	/// <returns>True if the node should be a lazy resource; false otherwise.</returns>
-	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context)
+	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context, bool preserveLegacyKey = false)
 	{
 		// Feature flag must be enabled
 		if (!context.ProjectItem.LazyRD)
@@ -221,10 +222,10 @@ static class NodeSGExtensions
 		{
 			var hasLegacyKey = SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is not null;
 			var shared = SetPropertyHelpers.IsSharedResource(node);
-			// Hot additions probe for the actual key. Keep x:Shared=False as a factory
-			// even when trimming rules require eager initialization during a cold load.
+			// Hot additions without a preserved key probe for the actual key. Keep
+			// x:Shared=False deferred even if a cold load must initialize it eagerly.
 			if ((shared || (context.ProjectItem.TrimmableStyles && !context.UseLocalResourceFactories))
-				&& (context.UseLocalResourceFactories || !hasLegacyKey))
+				&& (!hasLegacyKey || (context.UseLocalResourceFactories && !preserveLegacyKey)))
 				return false;
 		}
 

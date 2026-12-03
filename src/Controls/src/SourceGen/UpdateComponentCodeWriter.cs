@@ -1935,11 +1935,12 @@ static class UpdateComponentCodeWriter
 				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
 			node = (ElementNode)dictionary.CollectionItems[0];
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
-			var isLazy = node.IsLazyResource(dictionary, context);
-			var legacyTarget = key is null && targetType is null && isLazy && node.IsStyle(context)
-				&& !SetPropertyHelpers.IsSharedResource(node)
+			var legacyTarget = key is null && targetType is null && node.IsStyle(context)
 				? GetLegacyPropertyElementKeyType(resource, node, context)
 				: null;
+			var isLazy = node.IsLazyResource(dictionary, context, preserveLegacyKey: legacyTarget is not null);
+			if (!isLazy)
+				legacyTarget = null;
 			// A runtime target can depend on a sibling addition, or vice versa.
 			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context)
 				&& (legacyTarget is null || legacyTarget.IsGenericType

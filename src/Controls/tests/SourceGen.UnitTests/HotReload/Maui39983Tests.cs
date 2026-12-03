@@ -613,11 +613,13 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
-	[InlineData("")]
-	[InlineData("String")]
-	[InlineData("Int32")]
-	public void AddLegacyImplicitStyle_PreservesDeferredTarget(string literalType)
+	[InlineData(false, "")]
+	[InlineData(false, "String")]
+	[InlineData(false, "Int32")]
+	[InlineData(true, "")]
+	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool shared, string literalType)
 	{
+		var sharing = shared ? "" : """x:Shared="False" """;
 		var sibling = literalType.Length == 0 ? "" : $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""";
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
 		{
@@ -628,8 +630,8 @@ public class Maui39983Tests
 				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
 				                    x:Class="Test39983.Styles">
 				    <x:String x:Key="Retained">before</x:String>
-				    {{(includeStyle ? """
-				        <Style x:Shared="False">
+				    {{(includeStyle ? $$"""
+				        <Style {{sharing}}>
 				            <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
 				            <Setter Property="Label.TextColor" Value="Red" />
 				        </Style>
@@ -655,8 +657,11 @@ public class Maui39983Tests
 				Assert.Equal(42, dictionary["Added"]);
 			var style = Assert.IsType<Style>(dictionary[key]);
 			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
-			Assert.NotSame(style, dictionary[key]);
-			Assert.Equal(2, Assert.IsType<int>(counter.GetValue(null)));
+			if (shared)
+				Assert.Same(style, dictionary[key]);
+			else
+				Assert.NotSame(style, dictionary[key]);
+			Assert.Equal(shared ? 1 : 2, Assert.IsType<int>(counter.GetValue(null)));
 			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
 			Assert.Equal("before", dictionary["Retained"]);
 		});
