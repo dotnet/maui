@@ -158,14 +158,24 @@
                         <Button Text="Clear Cookies"
                                 Command="{Binding ClearCookiesCommand}"
                                 AutomationId="ClearBrowserCookiesButton"/>
-                        <Button Text="Follow First Link"
-                                Clicked="OnFollowFirstLinkClicked"
-                                AutomationId="FollowFirstLinkButton"/>
+                        <Button Text="Hold Navigation"
+                                Command="{Binding HoldNavigationCommand}"
+                                AutomationId="HoldNavigationButton"/>
+                        <Button Text="Release Navigation"
+                                Command="{Binding ReleaseNavigationCommand}"
+                                AutomationId="ReleaseNavigationButton"/>
+                        <Label Text="{Binding HeldNavigationStatus}"
+                               VerticalOptions="Center"
+                               AutomationId="HeldNavigationLabel"/>
+
                 </HorizontalStackLayout>
                 <HorizontalStackLayout Grid.Row="12"
                                        Grid.ColumnSpan="2"
                                        IsVisible="{Binding IsDiagnosticsVisible}"
                                        HorizontalOptions="Center">
+                        <Button Text="Follow First Link"
+                                Clicked="OnFollowFirstLinkClicked"
+                                AutomationId="FollowFirstLinkButton"/>
                         <Button Text="Hold JS"
                                 Command="{Binding HoldJavaScriptCommand}"
                                 AutomationId="HoldJsButton"/>
