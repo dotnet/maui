@@ -379,8 +379,7 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 				}
 
-				// A key release that completed a long press opening a context menu isn't a tap
-				if (!e.Event.IsCanceled && !ContextFlyoutKeyTracker.IsConsumedKeyUp(e.Event))
+				if (!e.Event.IsCanceled)
 				{
 					// Prefer Tap over LongPress for accessibility key activation.
 					// A confirm key press is a discrete action that maps to Tap semantics.

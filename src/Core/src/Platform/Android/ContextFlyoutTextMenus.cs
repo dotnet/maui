@@ -28,8 +28,8 @@ namespace Microsoft.Maui.Platform
 		/// <inheritdoc cref="IsText(AView?)"/>
 		/// <remarks>
 		/// Also when the text is currently disabled. Like Android decides whether text can be selected: it must be
-		/// long-clickable, take focus and move a selection. Text that can't (a read-only Entry, a DatePicker) opens
-		/// the context flyout like other views.
+		/// long-clickable, take focus and move a selection. Read-only inputs can still be selected; text-based
+		/// controls that can't (a DatePicker, a Picker) open the context flyout like other views.
 		/// </remarks>
 		internal static bool IsTextView(AView? view) =>
 			view is TextView { Focusable: true, LongClickable: true } textView &&
@@ -40,9 +40,13 @@ namespace Microsoft.Maui.Platform
 		/// Makes the selection and insertion toolbars of the text show the items of the context flyouts that apply
 		/// to it. The app's own toolbar callbacks keep working.
 		/// </summary>
+		/// <remarks>
+		/// The callbacks are installed while a flyout applies, even one without items yet: they read the flyouts
+		/// every time a toolbar is shown, so items added later show up too.
+		/// </remarks>
 		internal static void Prepare(AView? view)
 		{
-			if (!IsText(view) || view is not TextView textView || ContextFlyoutManager.CollectFlyouts(textView).Count == 0)
+			if (!IsText(view) || view is not TextView textView || !ContextFlyoutManager.HasFlyoutFor(textView))
 				return;
 
 			if (textView.CustomSelectionActionModeCallback is not ToolbarCallback)
@@ -82,8 +86,16 @@ namespace Microsoft.Maui.Platform
 		{
 			readonly WeakReference<TextView> _textView;
 			readonly ActionMode.ICallback? _inner;
+
+			// The items this callback added, by id. Their ids and groups are ones the menu didn't use yet, so the items
+			// the app's own callback adds to the same menu aren't taken for them. The toolbar may pass other instances
+			// of the items to the callbacks, so they're recognized by id and group.
 			Dictionary<int, WeakReference<IMenuElement>>? _items;
 			List<int>? _groupIds;
+
+			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
+			// identity: the app's callback may have replaced them with items that reuse their ids.
+			List<AMenuItem>? _rootItems;
 
 			public ToolbarCallback(TextView textView, ActionMode.ICallback? inner)
 			{
@@ -109,8 +121,7 @@ namespace Microsoft.Maui.Platform
 
 			public bool OnActionItemClicked(ActionMode? mode, AMenuItem? item)
 			{
-				if (item is not null && _groupIds is not null && _groupIds.Contains(item.GroupId) &&
-					_items is not null && _items.TryGetValue(item.ItemId, out var reference))
+				if (item is not null && IsOwned(item) && _items!.TryGetValue(item.ItemId, out var reference))
 				{
 					if (reference.TryGetTarget(out var element) && element.IsEnabled)
 						element.Clicked();
@@ -126,6 +137,7 @@ namespace Microsoft.Maui.Platform
 			{
 				_items = null;
 				_groupIds = null;
+				_rootItems = null;
 				_inner?.OnDestroyActionMode(mode);
 			}
 
@@ -136,13 +148,19 @@ namespace Microsoft.Maui.Platform
 					(textView.CustomSelectionActionModeCallback != this && textView.CustomInsertionActionModeCallback != this))
 					return false;
 
+				// Only the items this callback added are removed, not others with the same ids or groups
 				var changed = false;
-				if (_groupIds is not null)
+				if (_rootItems is not null)
 				{
-					foreach (var groupId in _groupIds)
-						menu.RemoveGroup(groupId);
-
-					changed = _groupIds.Count > 0;
+					foreach (var owned in _rootItems)
+					{
+						var itemId = owned.ItemId;
+						if (menu.FindItem(itemId) is AMenuItem found && found.Equals(owned))
+						{
+							menu.RemoveItem(itemId);
+							changed = true;
+						}
+					}
 				}
 
 				var items = new Dictionary<int, WeakReference<IMenuElement>>();
@@ -154,12 +172,19 @@ namespace Microsoft.Maui.Platform
 					FirstItemId = FirstGroupId,
 				};
 
+				// The text's and the app's items are already there: the flyout items get ids they don't use
+				writer.AvoidIdsOf(menu);
 				writer.Write(menu, flyouts);
 
 				_items = items;
 				_groupIds = writer.GroupIds;
+				_rootItems = writer.RootItems;
 				return changed || items.Count > 0;
 			}
+
+			bool IsOwned(AMenuItem item) =>
+				_groupIds is not null && _groupIds.Contains(item.GroupId) &&
+				_items?.ContainsKey(item.ItemId) == true;
 		}
 	}
 }

@@ -614,6 +614,12 @@ namespace Microsoft.Maui.Controls.Platform
 					ContextFlyoutKeyTracker.Observe(Window?.DecorView);
 				}
 
+				public override bool DispatchKeyEvent(KeyEvent e)
+				{
+					// Context flyouts observe keys before they're dispatched (see ContextFlyoutKeyTracker.ObserveKeys)
+					return ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e) || base.DispatchKeyEvent(e);
+				}
+
 				public override bool DispatchTouchEvent(MotionEvent? e)
 				{
 					if (e is null)
