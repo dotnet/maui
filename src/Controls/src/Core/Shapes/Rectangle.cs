@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// A <see cref="Shape"/> that draws a rectangle, optionally with rounded corners via <see cref="RadiusX"/> and <see cref="RadiusY"/>.
 	/// </summary>
 	[ElementHandler(typeof(RectangleHandler))]
-	public sealed partial class Rectangle : Shape, IShape
+	public sealed partial class Rectangle : Shape, IShape, INativeShape
 	{
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Rectangle"/> class.
@@ -54,6 +54,22 @@ namespace Microsoft.Maui.Controls.Shapes
 			if (propertyName == RadiusXProperty.PropertyName ||
 				propertyName == RadiusYProperty.PropertyName)
 				Handler?.UpdateValue(nameof(IShapeView.Shape));
+		}
+
+		bool INativeShape.TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness)
+		{
+			cornerRadius = 0;
+			// Rounded rectangles use the inner path rules of other shapes, so only plain ones are native.
+			if (CanUseNativeShape && RadiusX == 0 && RadiusY == 0)
+			{
+				kind = NativeShapeKind.Rectangle;
+				strokeThickness = (float)StrokeThickness;
+				return true;
+			}
+
+			kind = NativeShapeKind.None;
+			strokeThickness = 0;
+			return false;
 		}
 
 		public override PathF GetPath()

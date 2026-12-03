@@ -34,51 +34,110 @@ namespace Microsoft.Maui.Devices
 
 		public DevicePlatform Platform => DevicePlatform.Android;
 
+		// The idiom only changes with the configuration (for example docking or unfolding a device),
+		// so it is cached until the configuration changes instead of querying Android on every read.
+		readonly object idiomLock = new object();
+		DeviceIdiom? cachedIdiom;
+		IdiomCacheInvalidator idiomCacheInvalidator;
+
 		public DeviceIdiom Idiom
 		{
 			get
 			{
-				var currentIdiom = DeviceIdiom.Unknown;
-
-				// first try UIModeManager
-				var uiModeManager = UiModeManager.FromContext(Application.Context);
-
-				try
+				lock (idiomLock)
 				{
-					var uiMode = uiModeManager?.CurrentModeType ?? UiMode.TypeUndefined;
-					currentIdiom = DetectIdiom(uiMode);
-				}
-				catch (Exception ex)
-				{
-					System.Diagnostics.Debug.WriteLine($"Unable to detect using UiModeManager: {ex.Message}");
-				}
+					if (cachedIdiom is DeviceIdiom idiom)
+						return idiom;
 
-				// then try Configuration
-				if (currentIdiom == DeviceIdiom.Unknown)
-				{
-					var configuration = Application.Context.Resources?.Configuration;
-					if (configuration != null)
+					idiom = GetIdiom();
+
+					if (idiomCacheInvalidator is null)
 					{
-						var minWidth = configuration.SmallestScreenWidthDp;
-						var isWide = minWidth >= tabletCrossover;
-						currentIdiom = isWide ? DeviceIdiom.Tablet : DeviceIdiom.Phone;
-					}
-					else
-					{
-						// start clutching at straws
-						var metrics = Application.Context.Resources?.DisplayMetrics;
-						if (metrics != null)
+						try
 						{
-							var minSize = Math.Min(metrics.WidthPixels, metrics.HeightPixels);
-							var isWide = minSize * metrics.Density >= tabletCrossover;
-							currentIdiom = isWide ? DeviceIdiom.Tablet : DeviceIdiom.Phone;
+							idiomCacheInvalidator = new IdiomCacheInvalidator(this);
+							Application.Context.RegisterComponentCallbacks(idiomCacheInvalidator);
+						}
+						catch (Exception ex)
+						{
+							idiomCacheInvalidator = null;
+							System.Diagnostics.Debug.WriteLine($"Unable to observe configuration changes: {ex.Message}");
+							return idiom;
 						}
 					}
-				}
 
-				// hope we got it somewhere
-				return currentIdiom;
+					cachedIdiom = idiom;
+					return idiom;
+				}
 			}
+		}
+
+		void InvalidateIdiom()
+		{
+			lock (idiomLock)
+				cachedIdiom = null;
+		}
+
+		sealed class IdiomCacheInvalidator : Java.Lang.Object, global::Android.Content.IComponentCallbacks
+		{
+			readonly WeakReference<DeviceInfoImplementation> owner;
+
+			public IdiomCacheInvalidator(DeviceInfoImplementation owner) =>
+				this.owner = new WeakReference<DeviceInfoImplementation>(owner);
+
+			public void OnConfigurationChanged(Configuration newConfig)
+			{
+				if (owner.TryGetTarget(out var target))
+					target.InvalidateIdiom();
+			}
+
+			public void OnLowMemory()
+			{
+			}
+		}
+
+		static DeviceIdiom GetIdiom()
+		{
+			var currentIdiom = DeviceIdiom.Unknown;
+
+			// first try UIModeManager
+			var uiModeManager = UiModeManager.FromContext(Application.Context);
+
+			try
+			{
+				var uiMode = uiModeManager?.CurrentModeType ?? UiMode.TypeUndefined;
+				currentIdiom = DetectIdiom(uiMode);
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"Unable to detect using UiModeManager: {ex.Message}");
+			}
+
+			// then try Configuration
+			if (currentIdiom == DeviceIdiom.Unknown)
+			{
+				var configuration = Application.Context.Resources?.Configuration;
+				if (configuration != null)
+				{
+					var minWidth = configuration.SmallestScreenWidthDp;
+					var isWide = minWidth >= tabletCrossover;
+					currentIdiom = isWide ? DeviceIdiom.Tablet : DeviceIdiom.Phone;
+				}
+				else
+				{
+					// start clutching at straws
+					var metrics = Application.Context.Resources?.DisplayMetrics;
+					if (metrics != null)
+					{
+						var minSize = Math.Min(metrics.WidthPixels, metrics.HeightPixels);
+						var isWide = minSize * metrics.Density >= tabletCrossover;
+						currentIdiom = isWide ? DeviceIdiom.Tablet : DeviceIdiom.Phone;
+					}
+				}
+			}
+
+			// hope we got it somewhere
+			return currentIdiom;
 		}
 
 		static DeviceIdiom DetectIdiom(UiMode uiMode)

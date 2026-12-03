@@ -7,7 +7,7 @@ using Microsoft.Maui.Controls.Handlers;
 namespace Microsoft.Maui.Controls.Shapes
 {
 	[ElementHandler(typeof(RoundRectangleHandler))]
-	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle
+	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle, INativeShape
 	{
 		public RoundRectangle() : base()
 		{
@@ -116,6 +116,27 @@ namespace Microsoft.Maui.Controls.Shapes
 			path.AppendRoundedRectangle(x, y, w, h, topLeftCornerRadius, topRightCornerRadius, bottomLeftCornerRadius, bottomRightCornerRadius);
 
 			return path;
+		}
+
+		bool INativeShape.TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness)
+		{
+			var radius = CornerRadius;
+			if (CanUseNativeShape &&
+				radius.TopLeft >= 0 &&
+				radius.TopLeft == radius.TopRight &&
+				radius.TopLeft == radius.BottomLeft &&
+				radius.TopLeft == radius.BottomRight)
+			{
+				kind = NativeShapeKind.RoundRectangle;
+				cornerRadius = (float)radius.TopLeft;
+				strokeThickness = (float)StrokeThickness;
+				return true;
+			}
+
+			kind = NativeShapeKind.None;
+			cornerRadius = 0;
+			strokeThickness = 0;
+			return false;
 		}
 
 		PathF IRoundRectangle.InnerPath()

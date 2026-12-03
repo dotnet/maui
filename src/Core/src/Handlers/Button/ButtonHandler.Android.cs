@@ -182,7 +182,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapCornerRadius(IButtonHandler handler, IButton button)
 		{
 			handler.PlatformView?.UpdateCornerRadius(button);
-			
+
 			if (button.Shadow is not null)
 			{
 				handler.UpdateValue(nameof(IButton.Shadow));
@@ -274,7 +274,11 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformViewLayoutChange(object? sender, AView.LayoutChangeEventArgs e)
 		{
-			if (sender is MaterialButton platformView && VirtualView is not null)
+			// Only gradients depend on the size of the button.
+			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
+				return;
+
+			if (sender is MaterialButton platformView && VirtualView is { Background: GradientPaint })
 			{
 				platformView.UpdateBackground(VirtualView);
 			}
