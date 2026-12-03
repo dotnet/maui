@@ -83,7 +83,8 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
   merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
-  (or `net11` for .NET 11 servicing bases). A base-fix PR may change `src/` or, for a dependency version conflict,
+  (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
+  fix isn't diffed against `main`. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
   When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
