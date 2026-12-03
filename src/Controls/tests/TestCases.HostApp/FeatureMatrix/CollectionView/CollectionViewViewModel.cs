@@ -177,6 +177,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 		GroupFooterTemplate = null;
 		ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
 		ItemsSourceType = ItemsSourceType.None;
+		SetItemTemplate();
 		IsGrouped = false;
 		FlowDirection = FlowDirection.MatchParent;
 	}
