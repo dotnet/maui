@@ -99,14 +99,14 @@ parameters:
 # available as extra capacity and to compare cost. Public project only. See eng/helix/devicetests/README.md.
 - name: runOnHelix
   type: boolean
-  default: false
+  default: true
 - name: helixQueue
   type: string
   default: osx.26.arm64.open
 # Set to false with runOnHelix for a Helix-only run.
 - name: runDirectDeviceTests
   type: boolean
-  default: true
+  default: false
 
 stages:
 - ${{ each targetFrameworkVersion in parameters.targetFrameworkVersions }}:
