@@ -1194,7 +1194,7 @@ static class UpdateComponentCodeWriter
 	/// whole-property diff on the owner, so the value is always rebuilt rather than patched.
 	/// Only single values implicitly assignable to the property type are supported: collections,
 	/// templates, markup-extension elements, and values containing unexpanded markup keep the skip
-	/// path, as do new value subtrees declaring <c>x:Name</c>.
+	/// path, as do edits where either value subtree declares <c>x:Name</c>.
 	/// </summary>
 	static bool TryEmitExistingElementComplexProperty(
 		IndentedTextWriter codeWriter,
@@ -1215,7 +1215,8 @@ static class UpdateComponentCodeWriter
 			|| propName.Contains('.')
 			|| !ownerNode.Properties.TryGetValue(propDiff.PropertyName, out var ownerValue)
 			|| !ReferenceEquals(ownerValue, valueNode)
-			|| ContainsNode(valueNode, static node => node is MarkupNode || IsNamedElement(node)))
+			|| ContainsNode(valueNode, static node => node is MarkupNode || IsNamedElement(node))
+			|| (propDiff.OldNode is { } oldValue && ContainsNode(oldValue, IsNamedElement)))
 			return false;
 
 		if (!valueNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var valueType)

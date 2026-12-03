@@ -64,10 +64,10 @@ public class Maui19075Tests
 				</BoxView>
 		""");
 
-	static string NamedBrush(string color) => Page($"""
+	static string NamedBrush(string color, bool hasName = true) => Page($"""
 				<BoxView>
 					<BoxView.Background>
-						<SolidColorBrush x:Name="brush" Color="{color}" />
+						<SolidColorBrush{(hasName ? " x:Name=\"brush\"" : "")} Color="{color}" />
 					</BoxView.Background>
 				</BoxView>
 		""");
@@ -183,6 +183,27 @@ public class Maui19075Tests
 			Assert.Same(brush, box.Background);
 			page.BindingContext = new { Accent = Colors.Blue };
 			Assert.Equal(Colors.Blue, brush.Color);
+		});
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+	}
+
+	[MetadataUpdateFact]
+	public void NestedBrushThatLosesXNameStaysSkipped()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushThatLosesXNameStaysSkipped), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(NamedBrush("Green"), NamedBrush("Red", hasName: false));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var box = (BoxView)((VerticalStackLayout)page.Content).Children[0];
+			var brush = Assert.IsType<SolidColorBrush>(box.Background);
+			Assert.Same(brush, page.FindByName("brush"));
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			Assert.Same(brush, box.Background);
+			Assert.Same(brush, page.FindByName("brush"));
+			Assert.Equal(Colors.Green, brush.Color);
 		});
 		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
 	}
