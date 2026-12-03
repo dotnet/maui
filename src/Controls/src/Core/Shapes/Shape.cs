@@ -112,7 +112,11 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Aspect"/>.</summary>
 		public static readonly BindableProperty AspectProperty =
-			BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None);
+			((BindableProperty<Stretch>)BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None))
+				.WithInstanceDefault(static bindable => bindable is Shape shape ? shape.DefaultAspect : Stretch.None);
+
+		/// <summary>The <see cref="Aspect"/> of this kind of shape when nothing sets one.</summary>
+		private protected virtual Stretch DefaultAspect => Stretch.None;
 
 		/// <summary>
 		/// Gets or sets the <see cref="Brush"/> used to paint the shape's interior. This is a bindable property.

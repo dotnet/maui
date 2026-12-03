@@ -17,8 +17,9 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Rectangle() : base()
 		{
-			Aspect = Stretch.Fill;
 		}
+
+		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
 		public static readonly BindableProperty RadiusXProperty =

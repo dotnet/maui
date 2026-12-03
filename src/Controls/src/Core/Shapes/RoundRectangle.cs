@@ -11,8 +11,9 @@ namespace Microsoft.Maui.Controls.Shapes
 	{
 		public RoundRectangle() : base()
 		{
-			Aspect = Stretch.Fill;
 		}
+
+		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
