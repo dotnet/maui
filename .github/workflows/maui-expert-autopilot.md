@@ -347,6 +347,9 @@ on:
           core.setOutput('pr_title', pr.title);
           core.setOutput('pr_author', pr.user.login);
           core.setOutput('base_ref', pr.base.ref);
+          // create_pull_request diffs against its configured base branch, not the call's base, so it must be the
+          // branch Autopilot's PRs target: net11 for .NET 11 servicing bases, otherwise main.
+          core.setOutput('pr_base', /^(net11$|candidate\/11\.|inflight\/11\.|release\/11\.)/.test(pr.base.ref) ? 'net11' : 'main');
           core.setOutput('head_sha', head);
           core.setOutput('is_fork', String(isFork));
 
@@ -361,6 +364,7 @@ jobs:
       autopilot_pr: ${{ steps.state.outputs.pr_number }}
       autopilot_head_ref: ${{ steps.state.outputs.head_ref }}
       autopilot_base_ref: ${{ steps.state.outputs.base_ref }}
+      autopilot_pr_base: ${{ steps.state.outputs.pr_base }}
       autopilot_head_sha: ${{ steps.state.outputs.head_sha }}
       autopilot_is_fork: ${{ steps.state.outputs.is_fork }}
       autopilot_push_repo: ${{ steps.state.outputs.push_repo }}
@@ -418,6 +422,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       pr_number: ${{ needs.pre_activation.outputs.autopilot_pr }}
+      pr_base: ${{ needs.pre_activation.outputs.autopilot_pr_base }}
     steps:
       - run: echo "Autopilot publishes only to the PR it is driving."
   publish_direct:
@@ -1190,7 +1195,9 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
-    base-branch: "main"
+    # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
+    # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
+    base-branch: "${{ needs.publication_context.outputs.pr_base || needs.pre_activation.outputs.autopilot_pr_base || 'main' }}"
     allowed-base-branches: ["main", "net11"]
     allowed-branches: ["autopilot/**"]
     # next_round finds the follow-up PR by its exact branch, autopilot/pr-<n>.
