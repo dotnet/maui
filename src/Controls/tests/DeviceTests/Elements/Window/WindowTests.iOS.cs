@@ -46,27 +46,30 @@ namespace Microsoft.Maui.DeviceTests
 			var label = new Label { Text = "closing" };
 			var page = new ContentPage { Content = label };
 			var window = new Window(page);
-			MauiContext windowContext = null;
+			// The iOS test harness context is not window-scoped, so provide one like MakeWindowScope does.
+			var windowContext = new MauiContext(MauiContext.Services);
+			windowContext.SetWindowScope(MauiContext.Services.CreateScope());
 			bool unloaded = false;
 			bool scopeAliveWhenUnloaded = false;
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
 			{
 				await OnLoadedAsync(label);
-				windowContext = handler.MauiContext as MauiContext;
+				Assert.Same(windowContext, handler.MauiContext);
 				label.Unloaded += (_, _) =>
 				{
 					unloaded = true;
-					scopeAliveWhenUnloaded = windowContext?.IsWindowScopeDisposed == false;
+					scopeAliveWhenUnloaded = !windowContext.IsWindowScopeDisposed;
 				};
 
 				((IWindow)window).Destroying();
 
 				Assert.True(unloaded);
 				Assert.True(scopeAliveWhenUnloaded);
+				Assert.True(windowContext.IsWindowScopeDisposed);
 				Assert.Null(label.Handler);
 				Assert.Null(page.Handler);
-			});
+			}, windowContext);
 		}
 
 		[Fact]
