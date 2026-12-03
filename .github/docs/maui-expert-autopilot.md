@@ -62,7 +62,8 @@ The loop stops when:
 - the tests pass,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
-- the PR is closed,
+- the PR is closed. A PR merged while a fix round is still running deletes its branch; the push is then skipped
+  rather than failed, so no workflow-failure issue is filed,
 - the maintainer who started the loop loses write access.
 
 ### Errors are reported on the PR
@@ -72,7 +73,9 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
 
 - **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
   a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
-  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. If the retry is also
+  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. When the round recorded no
+  `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
+  If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
