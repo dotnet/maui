@@ -7,12 +7,22 @@ namespace Microsoft.Maui.Graphics.Platform
 	public class PlatformCanvasState : CanvasState, IBlurrableCanvas
 	{
 		public float Alpha { get; set; } = 1;
+
+		// Each paint is created from the shared defaults, and the deferred values below are applied to it,
+		// only when it's first used. A paint that isn't valid may still hold a Java paint to be reused.
 		private global::Android.Graphics.Paint _fillPaint;
+		private bool _fillPaintIsValid;
 		private bool _fillPaintHasShader;
 		private global::Android.Graphics.Paint _strokePaint;
+		private bool _strokePaintIsValid;
+		private float _strokeWidth;
+		private bool _strokeWidthIsSet;
 		private IFont _font;
 		private TextPaint _fontPaint;
+		private bool _fontPaintIsValid;
 		private float _fontSize = 10f;
+		private float _textSize;
+		private bool _textSizeIsSet;
 		private float _scaleX = 1;
 		private float _scaleY = 1;
 		private bool _typefaceInvalid;
@@ -35,7 +45,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public PlatformCanvasState(PlatformCanvasState prototype) : base(prototype)
 		{
-			CopyPlatformStateFrom(prototype, null);
+			CopyPlatformStateFrom(prototype);
 		}
 
 		/// <summary>
@@ -43,33 +53,31 @@ namespace Microsoft.Maui.Graphics.Platform
 		/// but copies the prototype's paints into this state's existing paints instead of creating new ones.
 		/// </summary>
 		/// <param name="prototype">The state to copy.</param>
-		/// <param name="defaultFontPaint">A font paint whose fields that <see cref="TextPaint"/> adds to <see cref="global::Android.Graphics.Paint"/> have their default values.</param>
-		internal void CopyFrom(PlatformCanvasState prototype, TextPaint defaultFontPaint)
+		internal void CopyFrom(PlatformCanvasState prototype)
 		{
 			CopyCanvasStateFrom(prototype);
-			CopyPlatformStateFrom(prototype, defaultFontPaint);
+			CopyPlatformStateFrom(prototype);
 		}
 
-		void CopyPlatformStateFrom(PlatformCanvasState prototype, TextPaint defaultFontPaint)
+		void CopyPlatformStateFrom(PlatformCanvasState prototype)
 		{
 			Alpha = prototype.Alpha;
 			_strokeColor = prototype._strokeColor;
 			_fillColor = prototype._fillColor;
 			_fontColor = prototype._fontColor;
 
-			_fontPaint = CopyFontPaint(_fontPaint, prototype.FontPaint, defaultFontPaint);
-			_fillPaint = CopyPaint(_fillPaint, prototype.FillPaint);
-			_strokePaint = CopyPaint(_strokePaint, prototype.StrokePaint);
-			_fillPaintHasShader = prototype._fillPaintHasShader;
 			_font = prototype._font;
 			_fontSize = prototype._fontSize;
+			_textSize = prototype._textSize;
+			_textSizeIsSet = prototype._textSizeIsSet;
+			_strokeWidth = prototype._strokeWidth;
+			_strokeWidthIsSet = prototype._strokeWidthIsSet;
 			_scaleX = prototype._scaleX;
 			_scaleY = prototype._scaleY;
-			_typefaceInvalid = false;
 
 			_isBlurred = prototype._isBlurred;
 			_blurRadius = prototype._blurRadius;
-			// The copied paints already use the prototype's blur filter.
+			// The copied paints already use the prototype's blur filter. Paints created later create their own.
 			_blurFilter?.Dispose();
 			_blurFilter = null;
 
@@ -78,6 +86,20 @@ namespace Microsoft.Maui.Graphics.Platform
 			_shadowX = prototype._shadowX;
 			_shadowY = prototype._shadowY;
 			_shadowBlur = prototype._shadowBlur;
+
+			_fontPaintIsValid = prototype._fontPaintIsValid;
+			if (_fontPaintIsValid)
+				_fontPaint = CopyFontPaint(_fontPaint, prototype.FontPaint);
+			_typefaceInvalid = false;
+
+			_fillPaintIsValid = prototype._fillPaintIsValid;
+			if (_fillPaintIsValid)
+				_fillPaint = CopyPaint(_fillPaint, prototype._fillPaint);
+			_fillPaintHasShader = prototype._fillPaintHasShader;
+
+			_strokePaintIsValid = prototype._strokePaintIsValid;
+			if (_strokePaintIsValid)
+				_strokePaint = CopyPaint(_strokePaint, prototype._strokePaint);
 		}
 
 		static global::Android.Graphics.Paint CopyPaint(global::Android.Graphics.Paint paint, global::Android.Graphics.Paint source)
@@ -91,16 +113,13 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		// Matches new TextPaint(Paint), which copies the Paint properties and leaves the fields that TextPaint adds
 		// at their defaults, whereas TextPaint.Set(TextPaint) would copy those fields too.
-		static TextPaint CopyFontPaint(TextPaint paint, TextPaint source, TextPaint defaultFontPaint)
+		static TextPaint CopyFontPaint(TextPaint paint, TextPaint source)
 		{
 			if (paint is null)
 				return new TextPaint(source);
 
-			paint.Set(defaultFontPaint);
-
-			if (!ReferenceEquals(source, defaultFontPaint))
-				((global::Android.Graphics.Paint)paint).Set(source);
-
+			paint.Set(DefaultPaints.Font);
+			((global::Android.Graphics.Paint)paint).Set(source);
 			return paint;
 		}
 
@@ -113,6 +132,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_fillPaintHasShader)
 				SetFillPaintShader(null);
 		}
+
+		/// <summary>
+		/// Whether the state has created (or been given) its fill, stroke and font paints. Used by tests.
+		/// </summary>
+		internal (bool Fill, bool Stroke, bool Font) HasPaints => (_fillPaintIsValid, _strokePaintIsValid, _fontPaintIsValid);
 
 		public Color StrokeColor
 		{
@@ -148,7 +172,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				if (_fontColor != value)
 				{
 					_fontColor = value;
-					FontPaint.Color = _fontColor is not null ? _fontColor.AsColor() : global::Android.Graphics.Color.Black;
+					if (_fontPaintIsValid)
+						_fontPaint.Color = AsFontColor(_fontColor);
 					UpdateShadowState();
 				}
 			}
@@ -232,27 +257,32 @@ namespace Microsoft.Maui.Graphics.Platform
 					_isBlurred = true;
 					_blurRadius = aRadius;
 
-					_blurFilter = new BlurMaskFilter(_blurRadius, BlurMaskFilter.Blur.Normal);
-
-					_fillPaint?.SetMaskFilter(_blurFilter);
-					_strokePaint?.SetMaskFilter(_blurFilter);
-					_fontPaint?.SetMaskFilter(_blurFilter);
+					var blurFilter = BlurFilter;
+					if (_fillPaintIsValid)
+						_fillPaint.SetMaskFilter(blurFilter);
+					if (_strokePaintIsValid)
+						_strokePaint.SetMaskFilter(blurFilter);
+					if (_fontPaintIsValid)
+						_fontPaint.SetMaskFilter(blurFilter);
 				}
 				else
 				{
 					_isBlurred = false;
 					_blurRadius = 0;
 
-					_fillPaint?.SetMaskFilter(null);
-					_strokePaint?.SetMaskFilter(null);
-					_fontPaint?.SetMaskFilter(null);
+					if (_fillPaintIsValid)
+						_fillPaint.SetMaskFilter(null);
+					if (_strokePaintIsValid)
+						_strokePaint.SetMaskFilter(null);
+					if (_fontPaintIsValid)
+						_fontPaint.SetMaskFilter(null);
 				}
 			}
 		}
 
 		public float PlatformStrokeSize
 		{
-			set => StrokePaint.StrokeWidth = value * _scaleX;
+			set => SetStrokeWidth(value * _scaleX);
 		}
 
 		public float FontSize
@@ -260,7 +290,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			set
 			{
 				_fontSize = value;
-				FontPaint.TextSize = _fontSize * _scaleX;
+				SetTextSize(_fontSize * _scaleX);
 			}
 		}
 
@@ -282,13 +312,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			get
 			{
-				if (_fontPaint == null)
-				{
-					_fontPaint = new TextPaint();
-					_fontPaint.SetARGB(1, 0, 0, 0);
-					_fontPaint.AntiAlias = true;
-					_fontPaint.SetTypeface(Typeface.Default);
-				}
+				if (!_fontPaintIsValid)
+					return CreateFontPaint();
 
 				if (_typefaceInvalid)
 				{
@@ -299,49 +324,112 @@ namespace Microsoft.Maui.Graphics.Platform
 				return _fontPaint;
 			}
 
-			set => _fontPaint = value;
+			set
+			{
+				_fontPaint = value;
+				_fontPaintIsValid = value is not null;
+			}
 		}
 
 		public global::Android.Graphics.Paint FillPaint
 		{
-			private get
+			private get => _fillPaintIsValid ? _fillPaint : CreateFillPaint();
+
+			set
 			{
-				if (_fillPaint == null)
-				{
-					_fillPaint = new global::Android.Graphics.Paint();
-					_fillPaint.SetARGB(1, 1, 1, 1);
-					_fillPaint.SetStyle(global::Android.Graphics.Paint.Style.Fill);
-					_fillPaint.AntiAlias = true;
-				}
-
-				return _fillPaint;
+				_fillPaint = value;
+				_fillPaintIsValid = value is not null;
 			}
-
-			set { _fillPaint = value; }
 		}
 
 		public global::Android.Graphics.Paint StrokePaint
 		{
-			private get
+			private get => _strokePaintIsValid ? _strokePaint : CreateStrokePaint();
+
+			set
 			{
-				if (_strokePaint == null)
-				{
-					var paint = new global::Android.Graphics.Paint();
-					paint.SetARGB(1, 0, 0, 0);
-					paint.StrokeWidth = 1;
-					paint.StrokeMiter = CanvasDefaults.DefaultMiterLimit;
-					paint.SetStyle(global::Android.Graphics.Paint.Style.Stroke);
-					paint.AntiAlias = true;
-
-					_strokePaint = paint;
-
-					return paint;
-				}
-
-				return _strokePaint;
+				_strokePaint = value;
+				_strokePaintIsValid = value is not null;
 			}
+		}
 
-			set { _strokePaint = value; }
+		TextPaint CreateFontPaint()
+		{
+			var paint = _fontPaint;
+			if (paint is null)
+				_fontPaint = paint = new TextPaint(DefaultPaints.Font);
+			else
+				paint.Set(DefaultPaints.Font);
+
+			_fontPaintIsValid = true;
+			_typefaceInvalid = false;
+
+			if (!ReferenceEquals(_fontColor, Colors.Black))
+				paint.Color = AsFontColor(_fontColor);
+			if (_textSizeIsSet)
+				paint.TextSize = _textSize;
+			if (_font is not null)
+				paint.SetTypeface(_font.ToTypeface() ?? Typeface.Default);
+
+			ApplyDeferredEffects(paint, FontColor);
+			return paint;
+		}
+
+		global::Android.Graphics.Paint CreateFillPaint()
+		{
+			_fillPaint = CreateOrReset(_fillPaint, DefaultPaints.Fill);
+			_fillPaintIsValid = true;
+			ApplyDeferredEffects(_fillPaint, FillColor);
+			return _fillPaint;
+		}
+
+		global::Android.Graphics.Paint CreateStrokePaint()
+		{
+			var paint = _strokePaint = CreateOrReset(_strokePaint, DefaultPaints.Stroke);
+			_strokePaintIsValid = true;
+			if (_strokeWidthIsSet)
+				paint.StrokeWidth = _strokeWidth;
+			ApplyDeferredEffects(paint, StrokeColor);
+			return paint;
+		}
+
+		static global::Android.Graphics.Paint CreateOrReset(global::Android.Graphics.Paint paint, global::Android.Graphics.Paint defaults)
+		{
+			if (paint is null)
+				return new global::Android.Graphics.Paint(defaults);
+
+			paint.Set(defaults);
+			return paint;
+		}
+
+		// Applies the blur and shadow that were set while the paint didn't exist.
+		void ApplyDeferredEffects(global::Android.Graphics.Paint paint, Color color)
+		{
+			if (_isBlurred)
+				paint.SetMaskFilter(BlurFilter);
+			if (_shadowed)
+				ApplyShadow(paint, color?.Alpha ?? 1);
+		}
+
+		BlurMaskFilter BlurFilter => _blurFilter ??= new BlurMaskFilter(_blurRadius, BlurMaskFilter.Blur.Normal);
+
+		static global::Android.Graphics.Color AsFontColor(Color color) =>
+			color is not null ? color.AsColor() : global::Android.Graphics.Color.Black;
+
+		void SetStrokeWidth(float width)
+		{
+			_strokeWidth = width;
+			_strokeWidthIsSet = true;
+			if (_strokePaintIsValid)
+				_strokePaint.StrokeWidth = width;
+		}
+
+		void SetTextSize(float size)
+		{
+			_textSize = size;
+			_textSizeIsSet = true;
+			if (_fontPaintIsValid)
+				_fontPaint.TextSize = size;
 		}
 
 		public global::Android.Graphics.Paint StrokePaintWithAlpha
@@ -378,7 +466,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public void SetFillPaintShader(Shader shader)
 		{
-			FillPaint.SetShader(shader);
+			// A paint that hasn't been created yet has no shader to remove.
+			if (shader is not null || _fillPaintIsValid)
+				FillPaint.SetShader(shader);
 			_fillPaintHasShader = shader is not null;
 		}
 
@@ -401,12 +491,18 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_fontPaint?.Dispose();
 			_fontPaint = null;
+			_fontPaintIsValid = false;
 
 			_strokePaint?.Dispose();
 			_strokePaint = null;
+			_strokePaintIsValid = false;
 
 			_fillPaint?.Dispose();
 			_fillPaint = null;
+			_fillPaintIsValid = false;
+
+			_blurFilter?.Dispose();
+			_blurFilter = null;
 
 			base.Dispose();
 		}
@@ -421,9 +517,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_shadowY = sy;
 			_shadowColor = color;
 
-			ApplyShadow(FillPaint, FillColor.Alpha);
-			ApplyShadow(StrokePaint, StrokeColor.Alpha);
-			ApplyShadow(FontPaint, FontColor.Alpha);
+			ApplyShadowToCreatedPaints();
 		}
 
 		public global::Android.Graphics.Paint GetShadowPaint(float sx, float sy)
@@ -457,26 +551,55 @@ namespace Microsoft.Maui.Graphics.Platform
 			return imagePaint;
 		}
 
+		/// <summary>
+		/// Configures <paramref name="paint"/>, creating it if needed, as <see cref="GetImagePaint"/> configures the paint it creates.
+		/// </summary>
+		/// <returns><see langword="false"/> if images are drawn without a paint, as when <see cref="GetImagePaint"/> returns <see langword="null"/>.</returns>
+		internal bool ConfigureImagePaint(ref global::Android.Graphics.Paint paint)
+		{
+			if (!_shadowed && Alpha >= 1)
+				return false;
+
+			if (paint is null)
+				paint = new global::Android.Graphics.Paint();
+			else
+				paint.Reset();
+
+			paint.SetARGB(255, 0, 0, 0);
+			paint.SetStyle(global::Android.Graphics.Paint.Style.Fill);
+			paint.AntiAlias = true;
+			if (_shadowed)
+				paint.SetShadowLayer(_shadowBlur, _shadowX, _shadowY, _shadowColor);
+			paint.Alpha = (int)(Alpha * 255f);
+			return true;
+		}
+
 		public void SetScale(float sx, float sy)
 		{
 			_scaleX = _scaleX * sx;
 			_scaleY = _scaleY * sy;
 
-			StrokePaint.StrokeWidth = StrokeSize * _scaleX;
-			FontPaint.TextSize = _fontSize * _scaleX;
+			SetStrokeWidth(StrokeSize * _scaleX);
+			SetTextSize(_fontSize * _scaleX);
 		}
 
 		public void Reset(global::Android.Graphics.Paint aFontPaint, global::Android.Graphics.Paint aFillPaint, global::Android.Graphics.Paint aStrokePaint)
 		{
 			_fontPaint?.Dispose();
 			_fontPaint = new TextPaint(aFontPaint);
+			_fontPaintIsValid = true;
 
 			_fillPaint?.Dispose();
 			_fillPaint = new global::Android.Graphics.Paint(aFillPaint);
+			_fillPaintIsValid = true;
 
 			_strokePaint?.Dispose();
 			_strokePaint = new global::Android.Graphics.Paint(aStrokePaint);
+			_strokePaintIsValid = true;
 
+			_textSizeIsSet = false;
+			_strokeWidthIsSet = false;
+			_typefaceInvalid = false;
 			_font = null;
 			_fontSize = 10f;
 			Alpha = 1;
@@ -499,10 +622,62 @@ namespace Microsoft.Maui.Graphics.Platform
 		void UpdateShadowState()
 		{
 			if (_shadowed)
+				ApplyShadowToCreatedPaints();
+		}
+
+		void ApplyShadowToCreatedPaints()
+		{
+			if (_fillPaintIsValid)
+				ApplyShadow(_fillPaint, FillColor.Alpha);
+			if (_strokePaintIsValid)
+				ApplyShadow(_strokePaint, StrokeColor.Alpha);
+			if (_fontPaintIsValid)
+				ApplyShadow(_fontPaint, FontColor.Alpha);
+		}
+
+		/// <summary>
+		/// The paints that new states start from. They're shared by every canvas, so they must never be changed;
+		/// states only copy them into their own paints.
+		/// </summary>
+		internal static class DefaultPaints
+		{
+			internal static readonly global::Android.Graphics.Paint Fill = CreateFill();
+			internal static readonly global::Android.Graphics.Paint Stroke = CreateStroke();
+			internal static readonly TextPaint Font = CreateFont();
+
+			static global::Android.Graphics.Paint CreateFill()
 			{
-				ApplyShadow(FillPaint, FillColor.Alpha);
-				ApplyShadow(StrokePaint, StrokeColor.Alpha);
-				ApplyShadow(FontPaint, FontColor.Alpha);
+				var paint = new global::Android.Graphics.Paint();
+				paint.SetARGB(255, 255, 255, 255);
+				paint.SetStyle(global::Android.Graphics.Paint.Style.Fill);
+				paint.AntiAlias = true;
+				return paint;
+			}
+
+			static global::Android.Graphics.Paint CreateStroke()
+			{
+				var paint = new global::Android.Graphics.Paint();
+				paint.SetARGB(255, 0, 0, 0);
+				paint.StrokeWidth = 1;
+				paint.StrokeMiter = CanvasDefaults.DefaultMiterLimit;
+				paint.SetStyle(global::Android.Graphics.Paint.Style.Stroke);
+				paint.AntiAlias = true;
+				return paint;
+			}
+
+			static TextPaint CreateFont()
+			{
+				var paint = new TextPaint();
+				paint.SetARGB(255, 0, 0, 0);
+				paint.AntiAlias = true;
+
+				var defaultFont = Typeface.Default;
+				if (defaultFont != null)
+					paint.SetTypeface(defaultFont);
+				else
+					System.Diagnostics.Debug.WriteLine("Unable to set the default font paint to Default");
+
+				return paint;
 			}
 		}
 	}
