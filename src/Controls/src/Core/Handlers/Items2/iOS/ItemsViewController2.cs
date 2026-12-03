@@ -9,6 +9,7 @@ using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using PassKit;
 using UIKit;
 
@@ -801,6 +802,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var frame = DetermineEmptyViewFrame();
+			var isWrapped = _emptyUIView is GeneralWrapperView;
 
 			if (_emptyViewFormsElement != null && ((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
 			{
@@ -811,11 +813,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					// Arrange in the native container's local coordinate space (0,0).
 					// The native container (_emptyUIView) is already positioned correctly by iOS,
 					// so the MAUI element just needs to fill its container without additional offset.
-					_emptyViewFormsElement.Arrange(new Rect(0, 0, frame.Width, frame.Height));
+					var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : frame.ToRectangle();
+					_emptyViewFormsElement.Arrange(bounds);
 				}
 			}
 
-			if (!_emptyUIView.Frame.Equals(frame))
+			if ((_emptyViewFormsElement == null || isWrapped) && !_emptyUIView.Frame.Equals(frame))
 			{
 				// UIKit's Frame is undefined under a non-identity transform.
 				_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
