@@ -221,7 +221,7 @@ namespace Microsoft.Maui.Platform
 			if (_titleBarSplitView is not null)
 			{
 				_titleBarSplitView.SizeChanged -= OnSplitViewSizeChanged;
-				if (_titleBarSplitView.Clip == _titleBarClip)
+				if (_titleBarClip is not null && _titleBarSplitView.Clip == _titleBarClip)
 					_titleBarSplitView.Clip = _originalSplitViewClip;
 			}
 
@@ -423,7 +423,8 @@ namespace Microsoft.Maui.Platform
 			if (!_clipSplitViewForTitleBar || AppBarTitleHeight == 0 ||
 				PaneDisplayMode == NavigationViewPaneDisplayMode.Top)
 			{
-				if (_titleBarSplitView.Clip == _titleBarClip)
+				// Only restore when MAUI installed its own clip; otherwise leave native values and bindings untouched.
+				if (_titleBarClip is not null && _titleBarSplitView.Clip == _titleBarClip)
 					_titleBarSplitView.Clip = _originalSplitViewClip;
 				return;
 			}
