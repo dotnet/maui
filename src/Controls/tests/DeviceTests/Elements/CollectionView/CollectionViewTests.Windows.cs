@@ -1327,14 +1327,16 @@ namespace Microsoft.Maui.DeviceTests
 				var repeater = Assert.IsType<UI.Xaml.Controls.ItemsRepeater>(mauiItemsView.ItemsRepeaterControl);
 				var container = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
 				var platformButton = button.ToPlatform();
+				// Programmatic Focus() is not keyboard input, so it doesn't trigger the GettingFocus
+				// redirect; queue the container focus directly. An uncancelled request must land.
 				Assert.True(platformButton.Focus(FocusState.Keyboard));
-				mauiItemsView.Focus(FocusState.Keyboard);
+				mauiItemsView.QueueAccessibilityFocus(container);
 				await AssertEventually(() =>
 					ReferenceEquals(container, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot)));
 
 				Assert.True(platformButton.Focus(FocusState.Keyboard));
 				// Invalidate the queued focus request before yielding to the dispatcher.
-				mauiItemsView.Focus(FocusState.Keyboard);
+				mauiItemsView.QueueAccessibilityFocus(container);
 				if (disconnectHandler)
 				{
 					((IElementHandler)collectionViewHandler).DisconnectHandler();

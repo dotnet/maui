@@ -212,7 +212,7 @@ sealed class ItemsViewAccessibilityHelper
         }
     }
 
-    void QueueFocus(ItemContainer container)
+    internal void QueueFocus(ItemContainer container)
     {
         _focusCts?.Cancel();
         _focusCts?.Dispose();
