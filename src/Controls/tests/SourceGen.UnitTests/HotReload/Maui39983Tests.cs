@@ -712,6 +712,43 @@ public class Maui39983Tests
 		});
 		harness.Compile(generation[0]);
 	}
+
+	[MetadataUpdateFact]
+	public void RuntimeKeyedStyle_UpdatesAlreadyRealizedBrushes()
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string color) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <Style TargetType="{local:RuntimeType}" x:Shared="False">
+				        <Setter Property="Label.Background">
+				            <SolidColorBrush Color="{{color}}" />
+				        </Setter>
+				    </Style>
+				</ResourceDictionary>
+				""", LazyRD: true, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(RuntimeKeyedStyle_UpdatesAlreadyRealizedBrushes),
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
+		var generations = harness.GenerateDocuments(Snapshot("Red"), Snapshot("Blue"));
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var key = typeof(Label).FullName!;
+			SolidColorBrush GetBrush() => Assert.IsType<SolidColorBrush>(Assert.Single(Assert.IsType<Style>(dictionary[key]).Setters).Value);
+			var first = GetBrush();
+			var second = GetBrush();
+			Assert.NotSame(first, second);
+			Assert.Equal(Colors.Red, first.Color);
+			Assert.Equal(Colors.Red, second.Color);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Equal(Colors.Blue, first.Color);
+			Assert.Equal(Colors.Blue, second.Color);
+		});
+	}
 	[MetadataUpdateTheory]
 	[InlineData(true)]
 	[InlineData(false)]
