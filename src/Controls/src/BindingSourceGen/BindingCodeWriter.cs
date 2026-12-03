@@ -94,179 +94,10 @@ public static class BindingCodeWriter
 		return builder.ToString();
 	}
 
-	/// <summary>
-	/// Determines whether the generated binding method declares <c>UnsafeAccessor</c> methods to reach non-public members.
-	/// </summary>
-	public static bool RequiresUnsafeAccessors(BindingInvocationDescription binding)
-	{
-		if (!binding.NullableContextEnabled)
-		{
-			binding = new ReferenceTypesConditionalAccessTransformer().Transform(binding);
-		}
-
-		using var builder = new BindingInterceptorCodeBuilder();
-		builder.AppendBindingFactoryMethod(binding, "RequiresUnsafeAccessors");
-		return builder.HasUnsafeAccessors;
-	}
-
-	/// <summary>
-	/// Writes the <c>listenerCount</c> and <c>subscriber</c> arguments of the typed binding constructor.
-	/// </summary>
-	/// <remarks>
-	/// The subscriber reads the same objects, in the same order, as the handlers of the legacy constructor did: every
-	/// object is read from the source on its own, and a <see langword="null"/> object ends the path. It doesn't observe
-	/// objects whose type can't notify property changes, which also saves boxing value types.
-	/// </remarks>
-	/// <returns>The number of parts at the start of the path whose values the subscriber reads.</returns>
-	public static int AppendSubscriber(IndentedTextWriter writer, BindingInvocationDescription binding)
-	{
-		var positions = GetListenerPositions(binding);
-		var statements = new List<string>();
-		var prefixLength = 0;
-		var locals = 0;
-		foreach (var position in positions)
-		{
-			if (position.PrefixLength == 0)
-			{
-				if (position.Listen)
-				{
-					statements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
-				}
-
-				continue;
-			}
-
-			prefixLength = Math.Max(prefixLength, position.PrefixLength);
-			if (position.Listen && position.Kind == ValueKind.Value)
-			{
-				statements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
-			}
-			else if (position.Listen)
-			{
-				var local = $"part{++locals}";
-				statements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
-				statements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
-			}
-			else if (position.Kind == ValueKind.Value)
-			{
-				statements.Add($"_ = {position.Expression};");
-			}
-			else
-			{
-				statements.Add($"if ({NullableExpression(position)} is null) return;");
-			}
-		}
-
-		writer.WriteLine($"listenerCount: {positions.Count},");
-		if (statements.Count == 0)
-		{
-			writer.Write("subscriber: null");
-			return 0;
-		}
-
-		writer.WriteLine($"subscriber: static ({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>");
-		writer.WriteLine("{");
-		writer.Indent++;
-
-		if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
-		{
-			writer.WriteLine("if (source is null) return;");
-		}
-
-		foreach (var statement in statements)
-		{
-			writer.WriteLine(statement);
-		}
-
-		writer.Indent--;
-		writer.Write("}");
-		return prefixLength;
-
-		static string NullableExpression(ListenerPosition position)
-			=> position.Kind == ValueKind.Unknown ? $"(object?)({position.Expression})" : position.Expression;
-	}
-
-	static List<ListenerPosition> GetListenerPositions(BindingInvocationDescription binding)
-	{
-		var positions = new List<ListenerPosition>();
-		var expression = "source";
-		TypeDescription? type = binding.SourceType;
-		var kind = GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false);
-		var lifted = false;
-		var forceConditionalAccess = false;
-
-		for (int i = 0; i < binding.Path.Length; i++)
-		{
-			var part = binding.Path[i];
-			var listen = type?.MayNotifyPropertyChanged ?? true;
-
-			// Make binding react for PropertyChanged events on indexer itself
-			if ((part is ConditionalAccess { Part: var innerPart } ? innerPart : part) is IndexAccess indexAccess)
-			{
-				positions.Add(new ListenerPosition(expression, i, kind, indexAccess.DefaultMemberName, listen));
-			}
-
-			// Some parts don't have a property name, so they aren't observed (for example casts)
-			if (part.PropertyName is string propertyName)
-			{
-				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen));
-			}
-
-			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess ? new ConditionalAccess(part) : part;
-			expression = AccessExpressionBuilder.ExtendExpression(expression, nextPart);
-			forceConditionalAccess = part is Cast;
-			(type, kind, lifted) = GetResult(nextPart, lifted);
-		}
-
-		return positions;
-	}
-
-	// The type of the expression that reads a part, and whether it continues a null-conditional access.
-	static (TypeDescription? Type, ValueKind Kind, bool Lifted) GetResult(IPathPart part, bool lifted) => part switch
-	{
-		Cast { TargetType: var targetType } => (targetType, targetType.IsValueType ? ValueKind.NullableValue : ValueKind.Reference, false),
-		ConditionalAccess { Part: var innerPart } => GetResult(innerPart, lifted: true),
-		MemberAccess { Kind: not null, IsGetterAccessible: false } member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted: false), false),
-		MemberAccess member => (member.MemberType, GetValueKind(member.MemberType, member.IsValueType, lifted), lifted),
-		IndexAccess index => (index.ResultType, GetValueKind(index.ResultType, index.IsValueType, lifted), lifted),
-		_ => (null, ValueKind.Unknown, lifted),
-	};
-
-	static ValueKind GetValueKind(TypeDescription? type, bool isValueType, bool lifted)
-	{
-		if (!(type?.IsValueType ?? isValueType))
-		{
-			return ValueKind.Reference;
-		}
-
-		if (lifted || type?.IsNullable == true)
-		{
-			return ValueKind.NullableValue;
-		}
-
-		return type is null ? ValueKind.Unknown : ValueKind.Value;
-	}
-
-	enum ValueKind
-	{
-		Reference,
-		NullableValue,
-		Value,
-		// A value type that may or may not be nullable.
-		Unknown,
-	}
-
-	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyName, bool Listen);
-
 	public sealed class BindingInterceptorCodeBuilder : IDisposable
 	{
 		private StringWriter _stringWriter;
 		private IndentedTextWriter _indentedTextWriter;
-
-		/// <summary>
-		/// Whether any <c>UnsafeAccessor</c> declaration was written.
-		/// </summary>
-		public bool HasUnsafeAccessors { get; private set; }
 
 		public override string ToString()
 		{
@@ -304,20 +135,6 @@ public static class BindingCodeWriter
 
 			AppendLine('{');
 			Indent();
-
-			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
-			if (unsafeBody)
-			{
-				AppendLines("""
-					// SAFETY: Every member in the path that requires an unsafe context is inside an unsafe(...) expression
-					// in the caller's getter lambda (BSG0012 enforces this), so the caller accepted the obligations of
-					// reading and writing those members whenever the binding is applied, the source changes or the target
-					// pushes a value back.
-					unsafe
-					{
-					""");
-				Indent();
-			}
 
 			// Initialize setter
 			AppendLines($$"""
@@ -357,7 +174,9 @@ public static class BindingCodeWriter
 					setter,
 				""");
 			Indent();
-			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
+			Append("handlers: ");
+
+			AppendHandlersArray(binding);
 			Append(")");
 			Unindent();
 
@@ -380,13 +199,7 @@ public static class BindingCodeWriter
 				throw new ArgumentOutOfRangeException(nameof(binding.MethodType));
 			}
 
-			AppendUnsafeAccessors(binding, subscriberPrefixLength);
-
-			if (unsafeBody)
-			{
-				Unindent();
-				AppendLine('}');
-			}
+			AppendUnsafeAccessors(binding);
 
 			Unindent();
 			AppendLine('}');
@@ -520,6 +333,57 @@ public static class BindingCodeWriter
 			AppendLine("};");
 		}
 
+		private void AppendHandlersArray(BindingInvocationDescription binding)
+		{
+			AppendLine($"new global::System.Tuple<global::System.Func<{binding.SourceType}, object?>, string>[]");
+			AppendLine('{');
+
+			Indent();
+
+			string nextExpression = "source";
+			bool forceConditonalAccessToNextPart = false;
+			foreach (var part in binding.Path)
+			{
+				var previousExpression = nextExpression;
+				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
+				forceConditonalAccessToNextPart = part is Cast;
+
+				// Make binding react for PropertyChanged events on indexer itself
+				if (part is IndexAccess indexAccess)
+				{
+					AppendLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
+				}
+				else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
+				{
+					AppendLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
+				}
+
+				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
+				if (part.PropertyName is string propertyName)
+				{
+					AppendLine($"new(static source => {previousExpression}, \"{propertyName}\"),");
+				}
+			}
+			Unindent();
+
+			Append('}');
+
+			static IPathPart MaybeWrapInConditionalAccess(IPathPart part, bool forceConditonalAccess)
+			{
+				if (!forceConditonalAccess)
+				{
+					return part;
+				}
+
+				return part switch
+				{
+					MemberAccess memberAccess => new ConditionalAccess(memberAccess),
+					IndexAccess indexAccess => new ConditionalAccess(indexAccess),
+					_ => part,
+				};
+			}
+		}
+
 		private void AppendBindingPropertySetters(BindingPropertyFlags propertyFlags)
 		{
 			// Skip initializer block entirely if no properties need to be set
@@ -552,15 +416,14 @@ public static class BindingCodeWriter
 			Append('}');
 		}
 
-		private void AppendUnsafeAccessors(BindingInvocationDescription binding, int subscriberPrefixLength)
+		private void AppendUnsafeAccessors(BindingInvocationDescription binding)
 		{
 			// Append unsafe accessors as local methods for members with inaccessible accessors
-			for (int i = 0; i < binding.Path.Length; i++)
+			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
+
+			foreach (var member in membersWithInaccessibleAccessors)
 			{
-				if (binding.Path[i] is not MemberAccess { HasInaccessibleAccessor: true } member)
-				{
-					continue;
-				}
+				AppendBlankLine();
 
 				// Members with inaccessible accessors must have MemberType and ContainingType populated
 				// by PathParser during source analysis
@@ -569,34 +432,26 @@ public static class BindingCodeWriter
 					throw new InvalidOperationException($"Member '{member.MemberName}' with inaccessible accessor must have MemberType and ContainingType populated.");
 				}
 
-				bool isLastPart = i == binding.Path.Length - 1;
-				bool isWritable = binding.SetterOptions.IsWritable;
-
-				// The value of a member is read by the subscriber when it leads to an observed object, by the setter
-				// when it leads to the last part, and by generated getters. Unused local functions cause warnings.
-				bool needsGetter = i < subscriberPrefixLength || (!isLastPart && isWritable) || binding.RequiresAllUnsafeGetters;
-
 				if (member.Kind == AccessorKind.Field)
 				{
-					if (needsGetter || isWritable)
-					{
-						AppendBlankLine();
-						AppendUnsafeFieldAccessor(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
-					}
+					AppendUnsafeFieldAccessor(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 				}
 				else if (member.Kind == AccessorKind.Property)
 				{
-					if (!member.IsGetterAccessible && needsGetter)
+					bool isLastPart = member.Equals(binding.Path.Last());
+					bool needsGetterForLastPart = binding.RequiresAllUnsafeGetters;
+
+					if (!member.IsGetterAccessible && (!isLastPart || needsGetterForLastPart))
 					{
-						AppendBlankLine();
-						AppendUnsafePropertyGetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						// we don't need the unsafe getter if the item is the very last part of the path
+						// because we don't need to access its value while constructing the handlers array
+						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 
-					if (!member.IsSetterAccessible && isLastPart && isWritable)
+					if (!member.IsSetterAccessible && isLastPart && binding.SetterOptions.IsWritable)
 					{
 						// We only need the unsafe setter if the item is the very last part of the path
-						AppendBlankLine();
-						AppendUnsafePropertySetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 				}
 				else
@@ -604,67 +459,26 @@ public static class BindingCodeWriter
 					throw new ArgumentException(nameof(member.Kind));
 				}
 			}
+
 		}
 
-		private void AppendUnsafeFieldAccessor(UnsafeAccessorDeclarationMode mode, string fieldName, string memberType, string containingType)
-		{
-			AppendUnsafeAccessorSafetyComment(mode);
-			AppendLines($$"""
+		private void AppendUnsafeFieldAccessor(string fieldName, string memberType, string containingType)
+			=> AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "{{fieldName}}")]
-				static {{GetExternModifiers(mode)}} ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);
+				static extern ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);
 				""");
-		}
 
-		private void AppendUnsafePropertyGetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType)
-		{
-			AppendUnsafeAccessorSafetyComment(mode);
-			AppendLines($$"""
+		private void AppendUnsafePropertyGetAccessors(string propertyName, string memberType, string containingType)
+			=> AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_{{propertyName}}")]
-				static {{GetExternModifiers(mode)}} {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);
+				static extern {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);
 				""");
-		}
 
-		private void AppendUnsafePropertySetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType)
-		{
-			AppendUnsafeAccessorSafetyComment(mode);
-			AppendLines($$"""
+		private void AppendUnsafePropertySetAccessors(string propertyName, string memberType, string containingType)
+			=> AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_{{propertyName}}")]
-				static {{GetExternModifiers(mode)}} void {{CreateUnsafePropertyAccessorSetMethodName(propertyName)}}({{containingType}} source, {{memberType}} value);
+				static extern void {{CreateUnsafePropertyAccessorSetMethodName(propertyName)}}({{containingType}} source, {{memberType}} value);
 				""");
-		}
-
-		private void AppendUnsafeAccessorSafetyComment(UnsafeAccessorDeclarationMode mode)
-		{
-			HasUnsafeAccessors = true;
-
-			if (mode == UnsafeAccessorDeclarationMode.Safe)
-			{
-				// The updated memory safety rules require extern members to be marked safe or unsafe.
-				AppendLines("""
-					// SAFETY: The signature is derived from the member's symbol. The runtime binds the accessor only to an
-					// instance member with exactly this name and signature on the reference type passed in, and throws
-					// otherwise, so a returned ref always points into a live object. Bindings whose setter would write to a
-					// read-only field, or to a value nested in one, are not writable, so such a ref is only read.
-					// Members that require an unsafe context are rejected (BSG0012), so no caller obligation is bypassed.
-					""");
-			}
-			else if (mode == UnsafeAccessorDeclarationMode.Unsafe)
-			{
-				AppendLines("""
-					// The accessor is marked unsafe because it may reach a member that requires an unsafe context. It is
-					// only called from this unsafe block, whose obligations the caller accepted with unsafe(...).
-					""");
-			}
-		}
-
-		private static string GetExternModifiers(UnsafeAccessorDeclarationMode mode)
-			=> mode switch
-			{
-				UnsafeAccessorDeclarationMode.Legacy => "extern",
-				UnsafeAccessorDeclarationMode.Safe => "safe extern",
-				UnsafeAccessorDeclarationMode.Unsafe => "unsafe extern",
-				_ => throw new ArgumentOutOfRangeException(nameof(mode)),
-			};
 
 		public void Dispose()
 		{
