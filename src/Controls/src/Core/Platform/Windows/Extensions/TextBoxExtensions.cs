@@ -22,19 +22,24 @@ namespace Microsoft.Maui.Controls.Platform
 				isPassword ? TextTransform.None : textTransform
 				);
 
-			// Re-calculate the cursor offset position if the text was modified by a Converter.
-			// but if the text is being set by code, let's just move the cursor to the end.
-			var cursorOffset = newText.Length - oldText.Length;
-			int cursorPosition = hasFocus ? platformControl.GetCursorPosition(cursorOffset) : newText.Length;
-
 			if (oldText != newText)
 			{
+				// Moving to the end of long text is expensive in WinUI. Before an Editor is
+				// loaded, let the cursor and selection mappings apply the requested position.
+				bool moveCursor = inputView is not Editor || platformControl.IsLoaded;
+				int cursorPosition = moveCursor && hasFocus
+					? platformControl.GetCursorPosition(newText.Length - oldText.Length)
+					: newText.Length;
+
 				if (passwordBox is not null)
 					passwordBox.Password = newText;
 				else
 					platformControl.Text = newText;
 
-				platformControl.Select(cursorPosition, 0);
+				if (moveCursor)
+				{
+					platformControl.Select(cursorPosition, 0);
+				}
 			}
 		}
 	}

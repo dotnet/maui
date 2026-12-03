@@ -26,8 +26,12 @@ namespace Microsoft.Maui.Platform
 
 			platformControl.Text = newText ?? string.Empty;
 
-			if (!string.IsNullOrEmpty(platformControl.Text))
+			// Let the cursor mapping apply the requested position on an unloaded Editor
+			// instead of forcing WinUI to move the caret through potentially long text.
+			if ((textInput is not IEditor || platformControl.IsLoaded) && !string.IsNullOrEmpty(platformControl.Text))
+			{
 				platformControl.Select(platformControl.Text.Length, 0);
+			}
 		}
 
 		public static void UpdateBackground(this TextBox textBox, IView view)
