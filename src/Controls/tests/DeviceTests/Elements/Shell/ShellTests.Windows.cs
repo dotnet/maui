@@ -475,6 +475,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Default title bar template paints a single background layer")]
+		public async Task DefaultTitleBarTemplatePaintsSingleBackgroundLayer()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var translucentColor = Color.FromArgb("#85FFFFFF");
+			var updatedColor = Color.FromArgb("#85FF0000");
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = translucentColor };
+			var window = new Microsoft.Maui.Controls.Window(shell) { TitleBar = titleBar };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				await AssertEventually(() => rootView.AppTitleBarActualHeight > 0 &&
+					titleBar.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Panel &&
+					(titleBar as IContentView).PresentedContent?.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Panel);
+
+				var titleBarPanel = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Panel>(titleBar.Handler!.PlatformView);
+				var templateRoot = Assert.IsType<Controls.Grid>((titleBar as IContentView).PresentedContent);
+				var templatePanel = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Panel>(templateRoot.Handler!.PlatformView);
+
+				void AssertSingleBackgroundLayer(Color expected)
+				{
+					// Only the TitleBar platform view may paint; a second translucent layer
+					// from the template root brightens the title bar over Mica (#31510).
+					var titleBarBrush = Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(titleBarPanel.Background);
+					Assert.Equal(expected.ToWindowsColor(), titleBarBrush.Color);
+
+					Assert.Null(templateRoot.BackgroundColor);
+					Assert.Null(templateRoot.Background);
+					Assert.True(templatePanel.Background is null ||
+						templatePanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush { Color.A: 0 },
+						"The default TitleBar template root should not paint the TitleBar background.");
+				}
+
+				AssertSingleBackgroundLayer(translucentColor);
+
+				titleBar.BackgroundColor = updatedColor;
+				await AssertEventually(() => titleBarPanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush brush &&
+					brush.Color == updatedColor.ToWindowsColor());
+				AssertSingleBackgroundLayer(updatedColor);
+
+				titleBar.Background = new SolidColorBrush(translucentColor);
+				await AssertEventually(() => titleBarPanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush brush &&
+					brush.Color == translucentColor.ToWindowsColor());
+				AssertSingleBackgroundLayer(translucentColor);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
