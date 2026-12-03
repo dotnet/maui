@@ -1277,6 +1277,37 @@ internal class KnownMarkups
 	}
 
 	/// <summary>
+	/// Returns an expression that creates a <c>StaticResourceExtension</c> on demand, for a
+	/// <c>{StaticResource}</c> with a literal key. <see cref="ProvideValueForStaticResourceExtension"/>
+	/// resolves those without the extension instance, so allocating it up front is wasted.
+	/// </summary>
+	internal static bool TryGetDeferredStaticResourceExtension(ElementNode node, ITypeSymbol type, SourceGenContext context, out string accessor)
+	{
+		accessor = string.Empty;
+		var extensionType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
+		if (!type.Equals(extensionType, SymbolEqualityComparer.Default)
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver") is null)
+			return false;
+
+		INode? keyNode = null;
+		foreach (var property in node.Properties)
+		{
+			if (property.Key.LocalName != "Key" || keyNode is not null)
+				return false;
+			keyNode = property.Value;
+		}
+		if (node.CollectionItems.Count > 1 || node.CollectionItems.Count == 1 && keyNode is not null)
+			return false;
+		keyNode ??= node.CollectionItems.Count == 1 ? node.CollectionItems[0] : null;
+		if (keyNode is not ValueNode { Value: string key })
+			return false;
+
+		accessor = $"new {extensionType!.ToFQDisplayString()} {{ Key = {SymbolDisplay.FormatLiteral(key, true)} }}";
+		return true;
+	}
+
+	/// <summary>
 	/// The idioms <c>OnIdiom&lt;T&gt;</c>'s implicit operator checks, in its order. Properties not listed
 	/// here fall back to <c>Default</c>.
 	/// </summary>

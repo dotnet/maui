@@ -145,6 +145,21 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (KnownMarkups.TryGetDeferredStaticResourceExtension(node, type, Context, out var deferredExtension))
+		{
+			// The value is normally resolved without the extension, so only create it where a
+			// fallback actually uses it.
+			variables[node] = new DirectValue(type, deferredExtension);
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			// {StaticResource Key} sets the content property from a collection item.
+			var keyName = new XmlName(node.NamespaceURI, "Key");
+			if (!node.SkipProperties.Contains(keyName))
+				node.SkipProperties.Add(keyName);
+			return;
+		}
+
 		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
 		{
 			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);

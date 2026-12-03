@@ -118,8 +118,6 @@ public partial class TestPage
 			return;
 		}
 
-		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var myExtension = new global::TestApp.MyExtension();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(myExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
@@ -144,9 +142,6 @@ public partial class TestPage
 #endif
 			return color;
 		}, shared: true);
-#line 11 "{{testXamlFilePath}}"
-		staticResourceExtension.Key = "MyColor";
-#line default
 		var color1 = (global::Microsoft.Maui.Graphics.Color)__root.Resources["MyColor"];
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color1!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
@@ -236,6 +231,7 @@ namespace TestApp
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("XamlServiceProvider", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("SimpleValueTargetProvider", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension", generated, StringComparison.Ordinal);
 		// A bindable property target is passed directly, with the parents on the stack.
 		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"AppColor\", [label, __root], global::Microsoft.Maui.Controls.Label.TextColorProperty, __root, 7, 3)", generated, StringComparison.Ordinal);
 		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
