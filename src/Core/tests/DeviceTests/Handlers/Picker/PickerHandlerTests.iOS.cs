@@ -157,6 +157,11 @@ namespace Microsoft.Maui.DeviceTests
 						handler.Invoke(nameof(IPicker.Unfocus), null);
 						await AssertHelpers.AssertEventually(() => !picker.IsOpen,
 							message: "The native Picker menu did not close on Unfocus.");
+#if MACCATALYST
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						await AssertHelpers.AssertEventually(() => !button.Held,
+							message: "The native Picker button still holds the menu after Unfocus.");
+#endif
 						Assert.False(picker.IsFocused);
 						Assert.Equal(1, picker.SelectedIndex);
 					});

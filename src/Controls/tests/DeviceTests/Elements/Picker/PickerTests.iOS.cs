@@ -65,7 +65,7 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 				return;
 
-			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = true };
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = changeMode };
 			IViewHandler handler = CreateHandler<PickerHandler>(picker);
 			var field = (UIView)handler.PlatformView;
 			// Give UIKit a menu anchor before the pending open runs on attachment.
@@ -74,8 +74,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await field.AttachAndRun(async () =>
 				{
+					if (!changeMode)
+						picker.IsOpen = true;
 					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen,
-						message: "The pending Picker menu did not open after attachment.");
+						message: "The Picker menu did not open after attachment.");
 					if (changeMode)
 					{
 						picker.Closed += (_, _) => handler.DisconnectHandler();
