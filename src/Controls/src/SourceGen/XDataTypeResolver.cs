@@ -284,12 +284,7 @@ internal static class XDataTypeResolver
 
 		if (value is MarkupNode markup
 			&& MarkupExpressionParser.MatchMarkup(out var match, markup.MarkupString, out _)
-			&& match is not null
-			&& (match is "StaticResource" or "StaticResourceExtension"
-				|| match.EndsWith(":Static", StringComparison.Ordinal)
-				|| match.EndsWith(":StaticExtension", StringComparison.Ordinal)
-				|| match.EndsWith(":Reference", StringComparison.Ordinal)
-				|| match.EndsWith(":ReferenceExtension", StringComparison.Ordinal)))
+			&& match is not null)
 		{
 			var expression = markup.MarkupString;
 			value = new ExpandMarkupsVisitor(context).ParseExpression(ref expression, markup.NamespaceResolver, markup, markup, markup.Parent!) ?? value;
@@ -345,14 +340,39 @@ internal static class XDataTypeResolver
 			return IsUseful(type);
 		}
 
+		return TryGetConstructedValueType(element, context, out type);
+	}
+
+	/// <summary>
+	/// Resolves ordinary constructed values and typed markup results without evaluating user code.
+	/// Factories, untyped providers and binding/resource instructions do not prove a source type.
+	/// </summary>
+	internal static bool TryGetConstructedValueType(ElementNode element, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
 		if (!element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
 			|| elementType is null
-			|| element.Properties.ContainsKey(XmlName.xFactoryMethod)
-			|| IsValueProvider(elementType)
-			|| elementType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context))
+			|| element.Properties.ContainsKey(XmlName.xFactoryMethod))
 			return false;
-		type = elementType;
-		return IsUseful(type);
+
+		ITypeSymbol valueType = elementType;
+		if (elementType.IsValueProvider(context, out var providedType, out var providerInterface, out _, out _))
+		{
+			// Match the interface dispatch used by code emission, not a public ProvideValue overload.
+			if (!SymbolEqualityComparer.Default.Equals(providerInterface?.OriginalDefinition,
+				context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension`1")))
+				return false;
+			valueType = providedType;
+		}
+
+		if (!IsUseful(valueType)
+			|| valueType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context)
+			|| valueType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.DynamicResource")!, context)
+			|| valueType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource")!, context))
+			return false;
+
+		type = valueType;
+		return true;
 	}
 
 	static bool TryInferSourcedBindingContextType(INode value, SourceGenContext context, out ITypeSymbol? type)
@@ -430,15 +450,10 @@ internal static class XDataTypeResolver
 			|| !node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
 			|| extensionType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension"
 			|| !TryGetMarkupArgument(node, "Key", out var key)
-			|| KnownMarkups.GetResourceNodeIncludingLazy(node, context, key!) is not ElementNode resource
-			|| resource.Properties.ContainsKey(XmlName.xFactoryMethod)
-			|| !resource.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var resourceType)
-			|| resourceType is null || IsValueProvider(resourceType)
-			|| !IsUseful(resourceType))
+			|| KnownMarkups.GetResourceNodeIncludingLazy(node, context, key!) is not ElementNode resource)
 			return false;
 
-		type = resourceType;
-		return true;
+		return TryGetConstructedValueType(resource, context, out type);
 	}
 
 	static bool TryGetMarkupArgument(ElementNode node, string property, out string? value)
