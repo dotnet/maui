@@ -2773,15 +2773,63 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpName))
 			return false;
 
+		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
+
+		// Like InitializeComponent, a named element (e.g. {Root.BindingContext.Cmd}) takes precedence over x:DataType.
+		if (TryEmitNamedElementExpressionBinding(codeWriter, CSharpExpressionHelpers.GetExpressionCode(markupString), markupNode, setBindingTarget, bpName))
+			return true;
+
 		if (!TryResolveXDataType(markupNode, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
 		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 
 		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation);
+		return true;
+	}
+
+	/// <summary>
+	/// Emits a path binding whose source is a named element. Hot reload favors a string-based binding over
+	/// InitializeComponent's typed binding; it has the same change tracking and TwoWay writeback.
+	/// </summary>
+	static bool TryEmitNamedElementExpressionBinding(IndentedTextWriter codeWriter, string expressionCode, MarkupNode markupNode, string setBindingTarget, string bpName)
+	{
+		if (markupNode.Parent is not ElementNode parentElement
+			|| !SetPropertyHelpers.TryParseNamedElementMemberPath(expressionCode, out var elementName, out var memberPath)
+			|| SetPropertyHelpers.FindNamedElementInEnclosingScopes(parentElement, elementName) is not ElementNode namedElement)
+			return false;
+
+		var path = SymbolDisplay.FormatLiteral(memberPath, true);
+		if (namedElement is RootNode)
+		{
+			codeWriter.WriteLine($"{setBindingTarget}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({path}, source: this));");
+			return true;
+		}
+
+		// Same lookup as x:Reference in UpdateComponent: it honors the transient namescope of newly added elements.
+		using (PrePost.NewBlock(codeWriter))
+		{
+			codeWriter.WriteLine("global::System.Object? __namedElementSource = null;");
+			codeWriter.WriteLine("try");
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine($"__namedElementSource = ((global::Microsoft.Maui.Controls.Element){setBindingTarget}).FindByName({SymbolDisplay.FormatLiteral(elementName, true)});");
+			}
+			codeWriter.WriteLine("catch (global::System.InvalidOperationException)");
+			using (PrePost.NewBlock(codeWriter))
+			{
+			}
+			codeWriter.WriteLine("catch (global::System.NotSupportedException)");
+			using (PrePost.NewBlock(codeWriter))
+			{
+			}
+			codeWriter.WriteLine("if (__namedElementSource != null)");
+			codeWriter.Indent++;
+			codeWriter.WriteLine($"{setBindingTarget}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({path}, source: __namedElementSource));");
+			codeWriter.Indent--;
+		}
 		return true;
 	}
 
