@@ -1898,7 +1898,7 @@ static class UpdateComponentCodeWriter
 				codeWriter.WriteLine("var __resourceKeys = new global::System.Collections.Generic.List<string>(global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetResourceKeys(this));");
 			foreach (var resource in additions)
 				if (!EmitResourceAddition(codeWriter, resource, target, compilation, xmlnsCache, typeCache, rootType,
-					sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys, additions.Count > 1))
+					sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys, additions))
 					return false;
 			codeWriter.WriteLine("foreach (var __initializeResource in __resourceInitializers)");
 			codeWriter.Indent++;
@@ -1923,7 +1923,7 @@ static class UpdateComponentCodeWriter
 		IReadOnlyDictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
 		bool trackResourceKeys,
-		bool hasOtherAdditions)
+		IReadOnlyList<ElementNode> additions)
 	{
 		var key = resource.Properties.TryGetValue(XmlName.xKey, out var keyNode) && keyNode is ValueNode { Value: string resourceKey }
 			? $"\"{EscapeString(resourceKey)}\"" : null;
@@ -1968,16 +1968,23 @@ static class UpdateComponentCodeWriter
 				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
 			node = (ElementNode)dictionary.CollectionItems[0];
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
+			var isLazy = node.IsLazyResource(dictionary, context);
+			var legacyTarget = key is null && targetType is null && isLazy && node.IsStyle(context)
+				&& UsesLegacyPropertyElementKey(resource, node, context)
+				? SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context)
+				: null;
 			// A runtime target can depend on a sibling addition, or vice versa.
-			// Don't guess the key or reorder resource evaluation in that case.
-			if (hasOtherAdditions && key is null && targetType is null && node.IsStyle(context))
+			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context))
 				return false;
+			if (legacyTarget is not null)
+				targetType = $"typeof({legacyTarget.ToFQDisplayString()})";
 			if (targetType != null)
 				codeWriter.WriteLine($"if (!{target}.ContainsKey({targetType}.FullName))");
 			using var implicitStyleGuard = targetType != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
-			if (node.IsLazyResource(dictionary, context))
+			if (isLazy)
 			{
-				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter, context.Variables[dictionary], node, context, useLocalFactory: true, guardRuntimeKey: true);
+				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter, context.Variables[dictionary], node, context,
+					useLocalFactory: true, guardRuntimeKey: true, preserveLegacyKey: legacyTarget is not null);
 				if (trackResourceKeys && key != null)
 					codeWriter.WriteLine($"__resourceKeys.Add({key});");
 			}

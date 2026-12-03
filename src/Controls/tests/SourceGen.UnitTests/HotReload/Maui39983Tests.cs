@@ -554,6 +554,51 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
+	[InlineData(false)]
+	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool addString)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    x:Class="Test39983.Styles">
+				    <x:String x:Key="Retained">before</x:String>
+				    {{(includeStyle ? """
+				        <Style x:Shared="False">
+				            <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
+				            <Setter Property="Label.TextColor" Value="Red" />
+				        </Style>
+				        """ : "")}}
+				    {{(includeStyle && addString ? """<x:String x:Key="Added">after</x:String>""" : "")}}
+				</ResourceDictionary>
+				""", LazyRD: true, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(AddLegacyImplicitStyle_PreservesDeferredTarget),
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
+		var generations = harness.GenerateDocuments(Snapshot(false), Snapshot(true));
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var key = typeof(Label).FullName!;
+			var counter = dictionary.GetType().Assembly.GetType("Test39983.TypeExtension")!.GetProperty("TargetEvaluations")!;
+			Assert.False(dictionary.ContainsKey(key));
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
+			if (addString)
+				Assert.Equal("after", dictionary["Added"]);
+			var style = Assert.IsType<Style>(dictionary[key]);
+			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
+			Assert.NotSame(style, dictionary[key]);
+			Assert.Equal(2, Assert.IsType<int>(counter.GetValue(null)));
+			Assert.Equal(Colors.Red, new Label { Style = style }.TextColor);
+			Assert.Equal("before", dictionary["Retained"]);
+		});
+	}
+
+	[MetadataUpdateTheory]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void AddImplicitStyleWithRuntimeTargetDependency_DeclinesCombinedEdit(bool hasLegacyTypeHint)
