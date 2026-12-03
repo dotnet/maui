@@ -841,46 +841,66 @@ namespace Microsoft.Maui.Controls
 			if (_dynamicResources == null)
 				return;
 
-			int count = 0;
-			foreach (var dynamicResource in _dynamicResources)
-				count += dynamicResource.Value.Count;
-
-			// Refreshing a resource can change DynamicResources (applying a style adds its setters'), so work from
-			// a snapshot of the keys.
-			var keys = ArrayPool<string>.Shared.Rent(count);
-			try
+			string previousKey = null;
+			HashSet<string> visited = null;
+			do
 			{
-				count = 0;
+				int capacity = 1;
 				foreach (var dynamicResource in _dynamicResources)
+					capacity += dynamicResource.Value.Count;
+
+				var keys = ArrayPool<string>.Shared.Rent(capacity);
+				try
 				{
-					var specificities = dynamicResource.Value;
-					for (var i = 0; i < specificities.Count; i++)
+					int count = 0;
+					if (previousKey is not null && e.Reaches(previousKey))
+						keys[count++] = previousKey;
+
+					foreach (var dynamicResource in _dynamicResources)
 					{
-						var key = specificities.GetValueAt(i);
-						if (key is not null && Array.IndexOf(keys, key, 0, count) < 0)
-							keys[count++] = key;
+						var specificities = dynamicResource.Value;
+						for (var i = 0; i < specificities.Count; i++)
+						{
+							var key = specificities.GetValueAt(i);
+							if (key is not null && Array.IndexOf(keys, key, 0, count) < 0 && e.Reaches(key))
+								keys[count++] = key;
+						}
+					}
+
+					e.SortInMergedResourceKeyOrder(keys, count);
+					if (this is VisualElement && this is IResourcesProvider { IsResourcesCreated: true } provider)
+						PrioritizeMergedStyleClasses(keys, count, provider.Resources);
+
+					var start = previousKey is null ? 0 : Array.IndexOf(keys, previousKey, 0, count) + 1;
+					previousKey = null;
+					for (var i = start; i < count && _dynamicResources != null; i++)
+					{
+						if (visited is not null && !visited.Add(keys[i]))
+							continue;
+
+						var version = _dynamicResourceRegistrationVersion;
+						OnResourceKeyChanged(keys[i], e.Keys, e.Resolver);
+						if (version != _dynamicResourceRegistrationVersion)
+						{
+							// Rebuild the remaining keys. If a callback removed the cursor from
+							// the scope, restart without delivering keys already visited.
+							if (visited is null)
+							{
+								visited = new HashSet<string>(StringComparer.Ordinal);
+								for (var j = 0; j <= i; j++)
+									visited.Add(keys[j]);
+							}
+							previousKey = keys[i];
+							break;
+						}
 					}
 				}
-
-				int reached = 0;
-				for (var i = 0; i < count; i++)
+				finally
 				{
-					if (e.Reaches(keys[i]))
-						keys[reached++] = keys[i];
+					ArrayPool<string>.Shared.Return(keys, clearArray: true);
 				}
-
-				// Refresh in the order the full key set of the new ancestors listed them.
-				e.SortInMergedResourceKeyOrder(keys, reached);
-				if (this is VisualElement && this is IResourcesProvider { IsResourcesCreated: true } provider)
-					PrioritizeMergedStyleClasses(keys, reached, provider.Resources);
-
-				for (var i = 0; i < reached && _dynamicResources != null; i++)
-					OnResourceKeyChanged(keys[i], e.Keys, e.Resolver);
 			}
-			finally
-			{
-				ArrayPool<string>.Shared.Return(keys, clearArray: true);
-			}
+			while (previousKey is not null && _dynamicResources != null);
 		}
 
 		static void PrioritizeMergedStyleClasses(string[] keys, int count, ResourceDictionary resources)
@@ -1285,6 +1305,8 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
+		uint _dynamicResourceRegistrationVersion;
+
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 			base.OnSetDynamicResource(property, key, specificity);
@@ -1292,6 +1314,7 @@ namespace Microsoft.Maui.Controls
 				specificities = new SetterSpecificityList<string>(2);
 			specificities[specificity] = key;
 			DynamicResources[property] = specificities;
+			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
 
 			object value;
