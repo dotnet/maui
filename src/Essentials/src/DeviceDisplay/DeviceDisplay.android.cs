@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Content.Res;
+using Android.Hardware.Display;
 using Android.Runtime;
 using Android.Util;
 using Android.Views;
@@ -114,7 +115,8 @@ namespace Microsoft.Maui.Devices
 			lock (cacheLock)
 			{
 				// If the configuration changed while it was read, it may be stale, so it's read again next time.
-				if (version == cacheVersion)
+				// Without a display there are no metrics to cache; the display is looked up again next time.
+				if (version == cacheVersion && display is not null)
 					cachedMetrics = metrics;
 			}
 
@@ -138,6 +140,18 @@ namespace Microsoft.Maui.Devices
 				configurationListener?.Dispose();
 				configurationListener = null;
 				cacheVersion++;
+				return;
+			}
+
+			try
+			{
+				// The display's size can also change without a public configuration change.
+				var displayManager = Application.Context.GetSystemService(Context.DisplayService) as DisplayManager;
+				displayManager?.RegisterDisplayListener(configurationListener, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!));
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"Unable to listen for display changes: {ex}");
 			}
 		}
 
@@ -208,7 +222,7 @@ namespace Microsoft.Maui.Devices
 
 		readonly record struct ConfigurationMetrics(int Width, int Height, double Density, DisplayOrientation Orientation);
 
-		sealed class ConfigurationChangeListener : Java.Lang.Object, IComponentCallbacks
+		sealed class ConfigurationChangeListener : Java.Lang.Object, IComponentCallbacks, DisplayManager.IDisplayListener
 		{
 			// The implementation is the static DeviceDisplay.Current, or one a test created.
 			readonly WeakReference<DeviceDisplayImplementation> owner;
@@ -223,6 +237,20 @@ namespace Microsoft.Maui.Devices
 			}
 
 			public void OnLowMemory()
+			{
+			}
+
+			public void OnDisplayChanged(int displayId)
+			{
+				if (displayId == Display.DefaultDisplay && owner.TryGetTarget(out var implementation))
+					implementation.InvalidateMainDisplayInfo();
+			}
+
+			public void OnDisplayAdded(int displayId)
+			{
+			}
+
+			public void OnDisplayRemoved(int displayId)
 			{
 			}
 		}

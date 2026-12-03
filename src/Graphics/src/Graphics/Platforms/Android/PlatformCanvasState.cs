@@ -12,14 +12,17 @@ namespace Microsoft.Maui.Graphics.Platform
 		// only when it's first used. A paint that isn't valid may still hold a Java paint to be reused.
 		private global::Android.Graphics.Paint _fillPaint;
 		private bool _fillPaintIsValid;
+		private bool _fillPaintWasCleared;
 		private bool _fillPaintHasShader;
 		private global::Android.Graphics.Paint _strokePaint;
 		private bool _strokePaintIsValid;
+		private bool _strokePaintWasCleared;
 		private float _strokeWidth;
 		private bool _strokeWidthIsSet;
 		private IFont _font;
 		private TextPaint _fontPaint;
 		private bool _fontPaintIsValid;
+		private bool _fontPaintWasCleared;
 		private float _fontSize = 10f;
 		private float _textSize;
 		private bool _textSizeIsSet;
@@ -88,16 +91,19 @@ namespace Microsoft.Maui.Graphics.Platform
 			_shadowBlur = prototype._shadowBlur;
 
 			_fontPaintIsValid = prototype._fontPaintIsValid;
+			_fontPaintWasCleared = prototype._fontPaintWasCleared;
 			if (_fontPaintIsValid)
 				_fontPaint = CopyFontPaint(_fontPaint, prototype.FontPaint);
 			_typefaceInvalid = false;
 
 			_fillPaintIsValid = prototype._fillPaintIsValid;
+			_fillPaintWasCleared = prototype._fillPaintWasCleared;
 			if (_fillPaintIsValid)
 				_fillPaint = CopyPaint(_fillPaint, prototype._fillPaint);
 			_fillPaintHasShader = prototype._fillPaintHasShader;
 
 			_strokePaintIsValid = prototype._strokePaintIsValid;
+			_strokePaintWasCleared = prototype._strokePaintWasCleared;
 			if (_strokePaintIsValid)
 				_strokePaint = CopyPaint(_strokePaint, prototype._strokePaint);
 		}
@@ -328,6 +334,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				_fontPaint = value;
 				_fontPaintIsValid = value is not null;
+				// A paint that was cleared is created again with only the defaults, as before paints were created lazily.
+				_fontPaintWasCleared = value is null;
 			}
 		}
 
@@ -339,6 +347,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				_fillPaint = value;
 				_fillPaintIsValid = value is not null;
+				// A paint that was cleared is created again with only the defaults, as before paints were created lazily.
+				_fillPaintWasCleared = value is null;
 			}
 		}
 
@@ -350,19 +360,22 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				_strokePaint = value;
 				_strokePaintIsValid = value is not null;
+				// A paint that was cleared is created again with only the defaults, as before paints were created lazily.
+				_strokePaintWasCleared = value is null;
 			}
 		}
 
 		TextPaint CreateFontPaint()
 		{
-			var paint = _fontPaint;
-			if (paint is null)
-				_fontPaint = paint = new TextPaint(DefaultPaints.Font);
-			else
-				paint.Set(DefaultPaints.Font);
-
+			var paint = _fontPaint = DefaultPaints.CreateFont(_fontPaint);
 			_fontPaintIsValid = true;
 			_typefaceInvalid = false;
+
+			if (_fontPaintWasCleared)
+			{
+				_fontPaintWasCleared = false;
+				return paint;
+			}
 
 			if (!ReferenceEquals(_fontColor, Colors.Black))
 				paint.Color = AsFontColor(_fontColor);
@@ -379,7 +392,10 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_fillPaint = CreateOrReset(_fillPaint, DefaultPaints.Fill);
 			_fillPaintIsValid = true;
-			ApplyDeferredEffects(_fillPaint, FillColor);
+			if (_fillPaintWasCleared)
+				_fillPaintWasCleared = false;
+			else
+				ApplyDeferredEffects(_fillPaint, FillColor);
 			return _fillPaint;
 		}
 
@@ -387,6 +403,12 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			var paint = _strokePaint = CreateOrReset(_strokePaint, DefaultPaints.Stroke);
 			_strokePaintIsValid = true;
+			if (_strokePaintWasCleared)
+			{
+				_strokePaintWasCleared = false;
+				return paint;
+			}
+
 			if (_strokeWidthIsSet)
 				paint.StrokeWidth = _strokeWidth;
 			ApplyDeferredEffects(paint, StrokeColor);
@@ -586,7 +608,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public void Reset(global::Android.Graphics.Paint aFontPaint, global::Android.Graphics.Paint aFillPaint, global::Android.Graphics.Paint aStrokePaint)
 		{
 			_fontPaint?.Dispose();
-			_fontPaint = new TextPaint(aFontPaint);
+			_fontPaint = ReferenceEquals(aFontPaint, DefaultPaints.Font) ? DefaultPaints.CreateFont(null) : new TextPaint(aFontPaint);
 			_fontPaintIsValid = true;
 
 			_fillPaint?.Dispose();
@@ -599,6 +621,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_textSizeIsSet = false;
 			_strokeWidthIsSet = false;
+			_fontPaintWasCleared = false;
+			_fillPaintWasCleared = false;
+			_strokePaintWasCleared = false;
 			_typefaceInvalid = false;
 			_font = null;
 			_fontSize = 10f;
@@ -643,7 +668,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			internal static readonly global::Android.Graphics.Paint Fill = CreateFill();
 			internal static readonly global::Android.Graphics.Paint Stroke = CreateStroke();
-			internal static readonly TextPaint Font = CreateFont();
+			// Used only to reset the fields that TextPaint adds to Paint. New font paints are created by CreateFont
+			// rather than copied from it, so that they use the current locale, which a copy would not update.
+			internal static readonly TextPaint Font = CreateFont(null);
 
 			static global::Android.Graphics.Paint CreateFill()
 			{
@@ -665,9 +692,22 @@ namespace Microsoft.Maui.Graphics.Platform
 				return paint;
 			}
 
-			static TextPaint CreateFont()
+			/// <summary>
+			/// Creates a default font paint, or resets <paramref name="paint"/> to one.
+			/// </summary>
+			internal static TextPaint CreateFont(TextPaint paint)
 			{
-				var paint = new TextPaint();
+				if (paint is null)
+				{
+					paint = new TextPaint();
+				}
+				else
+				{
+					// Set resets the fields that TextPaint adds; Reset then resets the rest, including the locale.
+					paint.Set(Font);
+					paint.Reset();
+				}
+
 				paint.SetARGB(255, 0, 0, 0);
 				paint.AntiAlias = true;
 

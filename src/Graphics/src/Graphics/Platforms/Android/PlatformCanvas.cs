@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Matrix _shaderMatrix;
 
 		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
-		private global::Android.Graphics.RectF _scratchRect;
+		private global::Android.Graphics.RectF _scratchDestRect;
 		private global::Android.Graphics.Rect _scratchSourceRect;
 		private Path _scratchPath;
 		private global::Android.Graphics.Paint _imagePaint;
@@ -54,8 +54,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			_platformPath = null;
 			_shaderMatrix?.Dispose();
 			_shaderMatrix = null;
-			_scratchRect?.Dispose();
-			_scratchRect = null;
+			_scratchDestRect?.Dispose();
+			_scratchDestRect = null;
 			_scratchSourceRect?.Dispose();
 			_scratchSourceRect = null;
 			_scratchPath?.Dispose();
@@ -72,13 +72,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				_stateService.ReleaseState(state);
 			else
 				base.ReleaseState(state);
-		}
-
-		global::Android.Graphics.RectF GetScratchRect(float left, float top, float right, float bottom)
-		{
-			var rect = _scratchRect ??= new global::Android.Graphics.RectF();
-			rect.Set(left, top, right, bottom);
-			return rect;
 		}
 
 		Path GetScratchPath()
@@ -446,8 +439,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			float sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
-			var rect = GetScratchRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-
 			startAngle *= -1;
 			if (!clockwise)
 			{
@@ -457,13 +448,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (closed)
 			{
 				var platformPath = GetScratchPath();
-				platformPath.AddArc(rect, startAngle, sweep);
+				platformPath.AddArc(rectX, rectY, rectX + rectWidth, rectY + rectHeight, startAngle, sweep);
 				platformPath.Close();
 				_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
 			}
 			else
 			{
-				_canvas.DrawArc(rect, startAngle, sweep, false, CurrentState.StrokePaintWithAlpha);
+				_canvas.DrawArc(rectX, rectY, rectX + rectWidth, rectY + rectHeight, startAngle, sweep, false, CurrentState.StrokePaintWithAlpha);
 			}
 		}
 
@@ -487,15 +478,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-			var rect = GetScratchRect(x, y, x + width, y + height);
-
 			startAngle *= -1;
 			if (!clockwise)
 			{
 				sweep *= -1;
 			}
 
-			_canvas.DrawArc(rect, startAngle, sweep, false, CurrentState.FillPaintWithAlpha);
+			_canvas.DrawArc(x, y, x + width, y + height, startAngle, sweep, false, CurrentState.FillPaintWithAlpha);
 		}
 
 		protected override void PlatformDrawRectangle(float x, float y, float width, float height)
@@ -540,8 +529,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectHeight = height;
 			var radius = aCornerRadius;
 
-			var rect = GetScratchRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawRoundRect(rect, radius, radius, CurrentState.StrokePaintWithAlpha);
+			_canvas.DrawRoundRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, radius, radius, CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float aCornerRadius)
@@ -552,8 +540,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectHeight = height;
 			var radius = aCornerRadius;
 
-			var rect = GetScratchRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawRoundRect(rect, radius, radius, CurrentState.FillPaintWithAlpha);
+			_canvas.DrawRoundRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, radius, radius, CurrentState.FillPaintWithAlpha);
 		}
 
 		protected override void PlatformDrawEllipse(float x, float y, float width, float height)
@@ -566,8 +553,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectWidth = width;
 			var rectHeight = height;
 
-			var rect = GetScratchRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawOval(rect, CurrentState.StrokePaintWithAlpha);
+			_canvas.DrawOval(rectX, rectY, rectX + rectWidth, rectY + rectHeight, CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
@@ -580,8 +566,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectWidth = width;
 			var rectHeight = height;
 
-			var rect = GetScratchRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawOval(rect, CurrentState.FillPaintWithAlpha);
+			_canvas.DrawOval(rectX, rectY, rectX + rectWidth, rectY + rectHeight, CurrentState.FillPaintWithAlpha);
 		}
 
 		public override void SubtractFromClip(float x, float y, float width, float height)
@@ -876,7 +861,8 @@ namespace Microsoft.Maui.Graphics.Platform
 					var rx2 = Math.Max(x, x + width);
 					var ry2 = Math.Max(y, y + height);
 
-					var destRect = GetScratchRect(rx1, ry1, rx2, ry2);
+					var destRect = _scratchDestRect ??= new global::Android.Graphics.RectF();
+					destRect.Set(rx1, ry1, rx2, ry2);
 					var paint = CurrentState.ConfigureImagePaint(ref _imagePaint) ? _imagePaint : null;
 					_canvas.DrawBitmap(bitmap, srcRect, destRect, paint);
 					_canvas.Restore();

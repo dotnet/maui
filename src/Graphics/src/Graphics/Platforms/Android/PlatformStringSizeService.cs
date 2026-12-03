@@ -44,7 +44,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			var textPaint = Interlocked.Exchange(ref s_measuringPaint, null) ?? new TextPaint();
 			try
 			{
-				// Only the text size and typeface are ever changed, so setting them makes the paint as new.
+				// Only the text size and typeface are ever changed. Resetting also picks up the current locale,
+				// which a paint keeps from when it was created.
+				textPaint.Reset();
 				textPaint.TextSize = fontSize;
 				textPaint.SetTypeface(font?.ToTypeface() ?? Typeface.Default);
 
