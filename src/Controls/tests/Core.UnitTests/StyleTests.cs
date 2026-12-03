@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -390,6 +391,103 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(entry.IsPassword);
 			Assert.Equal(1d, entry.Scale);
 			Assert.True(behavior.detached);
+		}
+
+		[Fact]
+		public void ApplyingStyleWithoutTriggersOrBehaviorsDoesNotCreateThem()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextProperty, Value = "foo" } }
+			};
+			var behaviors = typeof(Style).GetField("_behaviors", BindingFlags.Instance | BindingFlags.NonPublic);
+			var triggers = typeof(Style).GetField("_triggers", BindingFlags.Instance | BindingFlags.NonPublic);
+
+			var label = new Label { Style = style };
+			label.Style = null;
+
+			Assert.Null(behaviors.GetValue(style));
+			Assert.Null(triggers.GetValue(style));
+		}
+
+		[Fact]
+		public void TriggersAndBehaviorsAddedAfterStyleIsAppliedAttachToCurrentTargets()
+		{
+			var style = new Style(typeof(Label))
+			{
+				BasedOn = new Style(typeof(Label)),
+			};
+			var first = new Label { Style = style };
+			var removed = new Label { Style = style };
+			var implicitTarget = new Label();
+			var view = new ContentView { Resources = new ResourceDictionary { style }, Content = implicitTarget };
+			removed.Style = null;
+
+			var behavior = new CountingBehavior();
+			style.Behaviors.Add(behavior);
+			style.Triggers.Add(new Trigger(typeof(Label))
+			{
+				Property = Label.TextProperty,
+				Value = "on",
+				Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = 2d } }
+			});
+
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Attached);
+			first.Text = removed.Text = implicitTarget.Text = "on";
+			Assert.Equal(2d, first.Scale);
+			Assert.Equal(1d, removed.Scale);
+			Assert.Equal(2d, implicitTarget.Scale);
+
+			first.Style = null;
+			Assert.Equal(new BindableObject[] { first }, behavior.Detached);
+			Assert.Equal(1d, first.Scale);
+
+			style.Triggers.Clear();
+			style.Behaviors.Remove(behavior);
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Detached);
+			Assert.Equal(1d, implicitTarget.Scale);
+			GC.KeepAlive(view);
+		}
+
+		[Fact]
+		public void BaseStyleBehaviorsFollowBasedOnChanges()
+		{
+			var oldBaseBehavior = new CountingBehavior();
+			var newBaseBehavior = new CountingBehavior();
+			var oldBase = new Style(typeof(Label)) { Behaviors = { oldBaseBehavior } };
+			var newBase = new Style(typeof(Label));
+			var style = new Style(typeof(Label)) { BasedOn = oldBase };
+			var label = new Label { Style = style };
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Attached);
+
+			style.BasedOn = newBase;
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			newBase.Behaviors.Add(newBaseBehavior);
+			oldBase.Behaviors.Remove(oldBaseBehavior);
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Attached);
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			label.Style = null;
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Detached);
+		}
+
+		class CountingBehavior : Behavior<Label>
+		{
+			public List<BindableObject> Attached { get; } = new();
+			public List<BindableObject> Detached { get; } = new();
+
+			protected override void OnAttachedTo(BindableObject bindable)
+			{
+				base.OnAttachedTo(bindable);
+				Attached.Add(bindable);
+			}
+
+			protected override void OnDetachingFrom(BindableObject bindable)
+			{
+				Detached.Add(bindable);
+				base.OnDetachingFrom(bindable);
+			}
 		}
 
 		[Fact]

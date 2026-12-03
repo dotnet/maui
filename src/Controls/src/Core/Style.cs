@@ -22,7 +22,9 @@ namespace Microsoft.Maui.Controls
 
 		readonly BindableProperty _basedOnResourceProperty;
 
-		readonly ConditionalWeakTable<BindableObject, object> _targets = new();
+		// One entry per element the style is applied to. Behaviors and Triggers attach to the
+		// elements recorded here instead of tracking them separately.
+		readonly ConditionalWeakTable<BindableObject, AppliedTarget> _targets = new();
 
 		Style _basedOnStyle;
 
@@ -128,7 +130,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				_baseResourceKey = value;
 				//update all DynamicResources
-				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, object>>)(object)_targets)
+				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, AppliedTarget>>)_targets)
 				{
 					target.Key.RemoveDynamicResource(_basedOnResourceProperty);
 					if (value != null)
@@ -150,7 +152,7 @@ namespace Microsoft.Maui.Controls
 		/// then, this collection only contains items added from code. Such a style is never applied to
 		/// elements that are not instances of <see cref="TargetType"/>; a warning is logged instead.
 		/// </remarks>
-		public IList<Behavior> Behaviors => _behaviors ??= new AttachedCollection<Behavior>();
+		public IList<Behavior> Behaviors => _behaviors ??= new AttachedCollection<Behavior>(GetAttachedTargets);
 
 		/// <summary>
 		/// Gets or sets whether this style can cascade to nested elements.
@@ -186,7 +188,7 @@ namespace Microsoft.Maui.Controls
 		/// then, this collection only contains items added from code. Such a style is never applied to
 		/// elements that are not instances of <see cref="TargetType"/>; a warning is logged instead.
 		/// </remarks>
-		public IList<TriggerBase> Triggers => _triggers ??= new AttachedCollection<TriggerBase>();
+		public IList<TriggerBase> Triggers => _triggers ??= new AttachedCollection<TriggerBase>(GetAttachedTargets);
 
 		/// <summary>
 		/// Gets whether this style only applies to instances of its target type, as checked by the
@@ -214,12 +216,14 @@ namespace Microsoft.Maui.Controls
 			if (BaseResourceKey != null)
 				bindable.SetDynamicResource(_basedOnResourceProperty, BaseResourceKey);
 
+			AppliedTarget target;
 			lock (_targets)
 			{
-				_targets.AddOrUpdate(bindable, specificity);
+				target = _targets.GetValue(bindable, static _ => new AppliedTarget());
+				target.Specificity = specificity;
 			}
 
-			ApplyCore(bindable, BasedOn ?? GetBasedOnResource(bindable), specificity);
+			ApplyCore(bindable, target, BasedOn ?? GetBasedOnResource(bindable));
 		}
 
 		bool CanApplyTo(BindableObject bindable, SetterSpecificity specificity)
@@ -419,10 +423,10 @@ namespace Microsoft.Maui.Controls
 
 		void BasedOnChanged(Style oldValue, Style newValue)
 		{
-			foreach (var target in (IEnumerable<KeyValuePair<BindableObject, object>>)(object)_targets)
+			foreach (var target in (IEnumerable<KeyValuePair<BindableObject, AppliedTarget>>)_targets)
 			{
 				UnApplyCore(target.Key, oldValue);
-				ApplyCore(target.Key, newValue, (SetterSpecificity)target.Value);
+				ApplyCore(target.Key, target.Value, newValue);
 			}
 		}
 
@@ -430,10 +434,10 @@ namespace Microsoft.Maui.Controls
 
 		void OnBasedOnResourceChanged(BindableObject bindable, Style oldValue, Style newValue)
 		{
-			object objectspecificity;
+			AppliedTarget target;
 			lock (_targets)
 			{
-				if (!_targets.TryGetValue(bindable, out objectspecificity))
+				if (!_targets.TryGetValue(bindable, out target))
 					return;
 			}
 
@@ -444,12 +448,12 @@ namespace Microsoft.Maui.Controls
 			void RefreshOwner()
 			{
 				UnApplyCore(bindable, oldValue);
-				ApplyCore(bindable, newValue, (SetterSpecificity)objectspecificity);
+				ApplyCore(bindable, target, newValue);
 			}
 
 			void RefreshNestedOwner()
 			{
-				var specificity = (SetterSpecificity)objectspecificity;
+				var specificity = target.Specificity;
 				var baseSpecificity = specificity.AsBaseStyle();
 				bool keepReplacement = newValue?.HasHigherSpecificity(bindable, baseSpecificity) == true;
 				if (!keepReplacement && newValue?.MayAttachTriggers() == true)
@@ -475,35 +479,64 @@ namespace Microsoft.Maui.Controls
 				RefreshOwner();
 		}
 
-		ConditionalWeakTable<BindableObject, object> specificities = new();
-
-		void ApplyCore(BindableObject bindable, Style basedOn, SetterSpecificity specificity)
+		sealed class AppliedTarget
 		{
+			public SetterSpecificity Specificity;
+
+			// Whether the style's behaviors and triggers are attached to the target.
+			public bool IsAttached;
+		}
+
+		IEnumerable<BindableObject> GetAttachedTargets()
+		{
+			List<BindableObject> attachedTargets = null;
+			lock (_targets)
+			{
+				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, AppliedTarget>>)_targets)
+				{
+					if (target.Value.IsAttached)
+						(attachedTargets ??= new()).Add(target.Key);
+				}
+			}
+			return attachedTargets ?? (IEnumerable<BindableObject>)Array.Empty<BindableObject>();
+		}
+
+		void ApplyCore(BindableObject bindable, AppliedTarget target, Style basedOn)
+		{
+			var specificity = target.Specificity;
 			if (basedOn != null)
 			{
 				((IStyle)basedOn).UnApply(bindable);
 				((IStyle)basedOn).Apply(bindable, specificity.AsBaseStyle());
 			}
 
-			specificities.AddOrUpdate(bindable, specificity);
-
 			foreach (Setter setter in Setters)
 				setter.Apply(bindable, specificity);
 
-			((AttachedCollection<Behavior>)Behaviors).AttachTo(bindable);
-			((AttachedCollection<TriggerBase>)Triggers).AttachTo(bindable);
+			// Behaviors and triggers created or added later attach through GetAttachedTargets.
+			target.IsAttached = true;
+			(_behaviors as AttachedCollection<Behavior>)?.AttachTo(bindable);
+			(_triggers as AttachedCollection<TriggerBase>)?.AttachTo(bindable);
 		}
 
 		void UnApplyCore(BindableObject bindable, Style basedOn, Style changedOwner = null, Style oldBase = null, Func<Style, bool> isRetained = null)
 		{
-			((AttachedCollection<TriggerBase>)Triggers).DetachFrom(bindable);
-			((AttachedCollection<Behavior>)Behaviors).DetachFrom(bindable);
+			AppliedTarget target;
+			lock (_targets)
+			{
+				if (!_targets.TryGetValue(bindable, out target))
+					return;
+			}
 
-			if (!specificities.TryGetValue(bindable, out var specificity))
-				return;
+			if (target.IsAttached)
+			{
+				(_triggers as AttachedCollection<TriggerBase>)?.DetachFrom(bindable);
+				(_behaviors as AttachedCollection<Behavior>)?.DetachFrom(bindable);
+				target.IsAttached = false;
+			}
 
 			foreach (Setter setter in Setters)
-				setter.UnApply(bindable, (SetterSpecificity)specificity);
+				setter.UnApply(bindable, target.Specificity);
 
 			basedOn?.UnApply(bindable, changedOwner, oldBase, isRetained);
 		}
@@ -520,11 +553,8 @@ namespace Microsoft.Maui.Controls
 			var targets = new List<(BindableObject Target, SetterSpecificity Specificity)>();
 			lock (_targets)
 			{
-				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, object>>)(object)_targets)
-				{
-					if (specificities.TryGetValue(target.Key, out var specificity))
-						targets.Add((target.Key, (SetterSpecificity)specificity));
-				}
+				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, AppliedTarget>>)_targets)
+					targets.Add((target.Key, target.Value.Specificity));
 			}
 
 			foreach (var (target, specificity) in targets)
@@ -571,23 +601,21 @@ namespace Microsoft.Maui.Controls
 
 		internal void RestoreImplicitSetterChain(BindableObject target, Func<Style, bool> usesHigherLayer)
 		{
-			if (usesHigherLayer(this) || !_targets.TryGetValue(target, out _) ||
-				!specificities.TryGetValue(target, out var previous))
+			if (usesHigherLayer(this) || !_targets.TryGetValue(target, out var applied))
 				return;
 
 			foreach (var setter in Setters)
-				setter.UnApply(target, (SetterSpecificity)previous);
+				setter.UnApply(target, applied.Specificity);
 			GetEffectiveBase(target)?.RestoreImplicitSetterChain(target, usesHigherLayer);
 
 			// Implicit inheritance shares one specificity. Rebuild base-first without reattaching triggers.
 			var specificity = new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0);
 			lock (_targets)
 			{
-				if (!_targets.TryGetValue(target, out _))
+				if (!_targets.TryGetValue(target, out applied))
 					return;
-				_targets.AddOrUpdate(target, specificity);
+				applied.Specificity = specificity;
 			}
-			specificities.AddOrUpdate(target, specificity);
 			foreach (var setter in Setters)
 				setter.Apply(target, specificity);
 		}
@@ -606,15 +634,16 @@ namespace Microsoft.Maui.Controls
 
 			// Implicit inheritance shares setter slots. Clear derived setters first and restore
 			// them last without reattaching their triggers or behaviors.
-			if (specificities.TryGetValue(target, out var specificity))
+			SetterSpecificity? specificity = _targets.TryGetValue(target, out var applied) ? applied.Specificity : null;
+			if (specificity is { } previous)
 				foreach (var setter in Setters)
-					setter.UnApply(target, (SetterSpecificity)specificity);
+					setter.UnApply(target, previous);
 
 			var refreshed = baseStyle.RefreshSettersAbove(target, owner, refreshOwner);
 
-			if (_targets.TryGetValue(target, out _) && specificity is not null)
+			if (specificity is { } restored && _targets.TryGetValue(target, out _))
 				foreach (var setter in Setters)
-					setter.Apply(target, (SetterSpecificity)specificity);
+					setter.Apply(target, restored);
 			return refreshed;
 		}
 
@@ -626,16 +655,16 @@ namespace Microsoft.Maui.Controls
 
 		internal void UnApplyClassSetters(BindableObject target, Style owner, Style oldBase, Func<Style, bool> isRetained)
 		{
+			SetterSpecificity specificity;
 			lock (_targets)
 			{
-				if (!_targets.TryGetValue(target, out _))
+				if (!_targets.TryGetValue(target, out var applied))
 					return;
+				specificity = applied.Specificity;
 			}
-			if (!specificities.TryGetValue(target, out var specificity))
-				return;
 
 			foreach (var setter in Setters)
-				setter.UnApply(target, (SetterSpecificity)specificity);
+				setter.UnApply(target, specificity);
 
 			if (this == owner)
 				// A surviving class clears and restores any retained ancestor in the setter passes.
@@ -646,17 +675,17 @@ namespace Microsoft.Maui.Controls
 
 		internal void ApplyClassSetters(BindableObject target, Style owner, Style newBase)
 		{
+			SetterSpecificity specificity;
 			lock (_targets)
 			{
-				if (!_targets.TryGetValue(target, out _))
+				if (!_targets.TryGetValue(target, out var applied))
 					return;
+				specificity = applied.Specificity;
 			}
-			if (!specificities.TryGetValue(target, out var specificity))
-				return;
 
 			if (this == owner)
 			{
-				var baseSpecificity = ((SetterSpecificity)specificity).AsBaseStyle();
+				var baseSpecificity = specificity.AsBaseStyle();
 				if (newBase is not null && !newBase.HasHigherSpecificity(target, baseSpecificity))
 				{
 					((IStyle)newBase).UnApply(target);
@@ -667,13 +696,13 @@ namespace Microsoft.Maui.Controls
 				(BasedOn ?? GetBasedOnResource(target))?.ApplyClassSetters(target, owner, newBase);
 
 			foreach (var setter in Setters)
-				setter.Apply(target, (SetterSpecificity)specificity);
+				setter.Apply(target, specificity);
 		}
 
 		bool HasHigherSpecificity(BindableObject target, SetterSpecificity specificity)
 		{
 			lock (_targets)
-				return _targets.TryGetValue(target, out var existing) && (SetterSpecificity)existing > specificity;
+				return _targets.TryGetValue(target, out var existing) && existing.Specificity > specificity;
 		}
 
 		/// <summary>
