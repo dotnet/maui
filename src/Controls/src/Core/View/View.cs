@@ -91,7 +91,6 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>It is unlikely that an application developer would want to create an instance of <see cref="View"/> on their own.</remarks>
 		protected internal View()
 		{
-			_gestureManager = new GestureManager(this);
 			_gestureRecognizers.CollectionChanged += (sender, args) =>
 			{
 				void AddItems(IList newItems)
@@ -191,20 +190,41 @@ namespace Microsoft.Maui.Controls
 			get { return _gestureRecognizers; }
 		}
 
-		ObservableCollection<IGestureRecognizer> _compositeGestureRecognizers;
+		CompositeGestureRecognizerCollection _compositeGestureRecognizers;
 		IList<IGestureRecognizer> IGestureController.CompositeGestureRecognizers
 		{
 			get
 			{
 				if (_compositeGestureRecognizers == null)
 				{
-					_compositeGestureRecognizers = new ObservableCollection<IGestureRecognizer>();
+					_compositeGestureRecognizers = new CompositeGestureRecognizerCollection(this);
 					CheckPointerOver();
 				}
 
 				return _compositeGestureRecognizers;
 			}
 		}
+
+		// The platform gesture machinery is only needed once the view has gestures (including span,
+		// pointer-over and drag/drop recognizers, which all end up in the composite collection).
+		sealed class CompositeGestureRecognizerCollection : ObservableCollection<IGestureRecognizer>
+		{
+			readonly View _owner;
+
+			public CompositeGestureRecognizerCollection(View owner) => _owner = owner;
+
+			protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+			{
+				base.OnCollectionChanged(e);
+
+				if (Count > 0)
+					_owner.EnsureGestureManager();
+			}
+		}
+
+		void EnsureGestureManager() => _gestureManager ??= new GestureManager(this);
+
+		internal GestureManager GestureManagerForTesting => _gestureManager;
 
 		protected internal override void ChangeVisualState()
 		{
@@ -293,11 +313,15 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		Thickness IView.Margin => Margin;
 		partial void HandlerChangedPartial();
-		GestureManager _gestureManager;
+		GestureManager? _gestureManager;
 
 		private protected override void OnHandlerChangedCore()
 		{
 			base.OnHandlerChangedCore();
+
+			// Once created, the gesture manager follows handler changes itself
+			if (_gestureManager is null && Handler is IViewHandler handler && GestureManager.IsRequiredWithoutGestures(handler))
+				EnsureGestureManager();
 
 			HandlerChangedPartial();
 		}

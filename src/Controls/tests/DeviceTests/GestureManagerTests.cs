@@ -37,7 +37,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
+				// Views only create their gesture manager once they have gestures
 				var view = new Label();
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
 				var services = new CountingServiceProvider();
 
 				// A handler that satisfies IViewHandler but is not an IPlatformViewHandler and does
