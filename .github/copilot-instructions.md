@@ -294,6 +294,38 @@ git commit -m "Fix: Description of the change"
 - Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
 - The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
 - `write_agent`/`read_agent` work only with background agents; sync task results are final.
+- Respect tool limits: `read_bash` waits at most 600 seconds; stop processes with
+  `kill <numeric PID>`, never `pkill`/`killall`; the local session store uses SQLite syntax.
+- A shell tool can report success while its command exits nonzero. Check the exit code.
+- If a command or dependency is missing, probe once and change strategy; do not retry it.
+
+### Evidence before claims
+
+- Mark each non-trivial claim as **verified**, citing the command, test or link, or as a **hypothesis**.
+- "No behaviour change", "safe", "stuck" and "cannot pass" need a concrete check. If you cannot check, say so.
+- A clean diff, a quiet session or repeated idle notifications do not prove a stall. Check recent
+  activity and child sessions first. Ignore repeated idle notifications that contain nothing new.
+- Reproduce the behaviour before criticising code or a test, and verify a result where the user
+  will see it, against every stated requirement.
+
+### Performance measurements
+
+- Before an A/B comparison, record the experiment contract: baseline and candidate commits, build
+  configuration and arguments, SDK, workload, device serial and host load. Build the baseline from
+  the baseline commit.
+- Compare only runs whose contracts match; otherwise rerun. Measure the population or time window
+  the user requested, and ask before substituting another.
+- Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
+  idle, discard interrupted runs, and report inconclusive results as inconclusive.
+- On Android, select the device in every layer (`adb -s <serial>` and MSBuild `-p:Device=<serial>`, which sets `AdbTarget`;
+  `ADB_TARGET` alone is not enough), then verify which device ran.
+- Check free disk and emulator storage before long builds, traces or installs. Delete only outputs you created.
+
+### Delegation
+
+- Quote the user's requirements and exclusions word for word in delegated prompts, and pass on
+  known failing-test names.
+- Before publishing a child's work, compare its diff with those exclusions and with sibling PRs.
 
 ### Documentation
 - Update XML documentation for public APIs
