@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Platform
 			get => _clip is not null && _clip.TryGetTarget(out var clip) ? clip : null;
 			set
 			{
-				WeakReferenceExtensions.SetWeakTarget(ref _clip, value);
+				_clip = value is null ? null : new(value);
 
 				if (value is not null)
 				{

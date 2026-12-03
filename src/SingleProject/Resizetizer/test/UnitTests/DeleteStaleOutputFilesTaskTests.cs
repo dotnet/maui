@@ -24,7 +24,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			var task = GetNewTask(root, kept);
 
 			Assert.True(task.Execute());
-			Assert.True(task.DeletedFiles);
 			Assert.True(File.Exists(kept));
 			Assert.False(File.Exists(stale));
 		}
@@ -50,7 +49,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			var task = GetNewTask(root);
 
 			Assert.True(task.Execute());
-			Assert.False(task.DeletedFiles);
 			Assert.Empty(LogErrorEvents);
 		}
 

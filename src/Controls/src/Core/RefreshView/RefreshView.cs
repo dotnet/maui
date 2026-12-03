@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Content))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(RefreshViewHandler))]
 	public partial class RefreshView : ContentView, IElementConfiguration<RefreshView>, IRefreshView, ICommandElement
 	{
 		readonly Lazy<PlatformConfigurationRegistry<RefreshView>> _platformConfigurationRegistry;
@@ -35,11 +34,11 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsRefreshing"/>.</summary>
 		public static readonly BindableProperty IsRefreshingProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsRefreshing), typeof(RefreshView), false, BindingMode.TwoWay, coerceValue: OnIsRefreshingPropertyCoerced, propertyChanged: OnIsRefreshingPropertyChanged);
+			BindableProperty.Create(nameof(IsRefreshing), typeof(bool), typeof(RefreshView), BooleanBoxes.FalseBox, BindingMode.TwoWay, coerceValue: OnIsRefreshingPropertyCoerced, propertyChanged: OnIsRefreshingPropertyChanged);
 
-		static void OnIsRefreshingPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
+		static void OnIsRefreshingPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			bool value = newValue;
+			bool value = (bool)newValue;
 
 			if (!value)
 				return;
@@ -49,10 +48,10 @@ namespace Microsoft.Maui.Controls
 			refreshView.Command?.Execute(refreshView.CommandParameter);
 		}
 
-		static bool OnIsRefreshingPropertyCoerced(BindableObject bindable, bool value)
+		static object OnIsRefreshingPropertyCoerced(BindableObject bindable, object value)
 		{
 			RefreshView view = (RefreshView)bindable;
-			bool newValue = value;
+			bool newValue = (bool)value;
 
 			// IsRefreshing can always be toggled to false
 			if (!newValue)
@@ -72,13 +71,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsRefreshing
 		{
-			get { return GetValue((BindableProperty<bool>)IsRefreshingProperty); }
-			set { SetValue((BindableProperty<bool>)IsRefreshingProperty, value); }
+			get { return (bool)GetValue(IsRefreshingProperty); }
+			set { SetValue(IsRefreshingProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
 		public static readonly BindableProperty CommandProperty =
-			BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(RefreshView),
+			BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(RefreshView),
 			propertyChanging: CommandElement.OnCommandChanging,
 			propertyChanged: CommandElement.OnCommandChanged);
 
@@ -88,8 +87,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand Command
 		{
-			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
-			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
+			get { return (ICommand)GetValue(CommandProperty); }
+			set { SetValue(CommandProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
@@ -111,43 +110,43 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="RefreshColor"/>.</summary>
 		public static readonly BindableProperty RefreshColorProperty =
-			BindableProperty<Color>.CreateCompatible(nameof(RefreshColor), typeof(RefreshView), null);
+			BindableProperty.Create(nameof(RefreshColor), typeof(Color), typeof(RefreshView), null);
 
 		/// <summary>
 		/// Gets or sets the color of the refresh indicator.
 		/// </summary>
 		public Color RefreshColor
 		{
-			get { return GetValue((BindableProperty<Color>)RefreshColorProperty); }
-			set { SetValue((BindableProperty<Color>)RefreshColorProperty, value); }
+			get { return (Color)GetValue(RefreshColorProperty); }
+			set { SetValue(RefreshColorProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="IsRefreshEnabled"/>.</summary>
 		public static readonly BindableProperty IsRefreshEnabledProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsRefreshEnabled), typeof(RefreshView), true,
+			BindableProperty.Create(nameof(IsRefreshEnabled), typeof(bool), typeof(RefreshView), BooleanBoxes.TrueBox,
 				propertyChanged: OnIsRefreshEnabledPropertyChanged, coerceValue: CoerceIsRefreshEnabledProperty);
 
 		bool _isRefreshEnabledExplicit = (bool)IsRefreshEnabledProperty.DefaultValue;
 
-		static bool CoerceIsRefreshEnabledProperty(BindableObject bindable, bool value)
+		static object CoerceIsRefreshEnabledProperty(BindableObject bindable, object value)
 		{
 			if (bindable is RefreshView refreshView)
 			{
-				refreshView._isRefreshEnabledExplicit = value;
+				refreshView._isRefreshEnabledExplicit = (bool)value;
 				return refreshView._isRefreshEnabledExplicit && CommandElement.GetCanExecute(refreshView, CommandProperty);
 			}
 
 			return false;
 		}
 
-		static void OnIsRefreshEnabledPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
+		static void OnIsRefreshEnabledPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var refreshView = (RefreshView)bindable;
 			if (refreshView == null)
 				return;
 
 			// If IsRefreshEnabled becomes false and we're refreshing, stop the refresh
-			if (!newValue && refreshView.IsRefreshing)
+			if (!(bool)newValue && refreshView.IsRefreshing)
 				refreshView.IsRefreshing = false;
 		}
 
@@ -157,8 +156,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsRefreshEnabled
 		{
-			get { return GetValue((BindableProperty<bool>)IsRefreshEnabledProperty); }
-			set { SetValue((BindableProperty<bool>)IsRefreshEnabledProperty, value); }
+			get { return (bool)GetValue(IsRefreshEnabledProperty); }
+			set { SetValue(IsRefreshEnabledProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <inheritdoc/>
