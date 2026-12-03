@@ -2,17 +2,17 @@
 
 namespace Microsoft.Maui.Graphics
 {
-	internal class ArcFlattener
+	internal readonly struct ArcFlattener
 	{
-		private float _cx;
-		private float _cy;
-		private float _diameter;
-		private float _radius;
-		private float _fx;
-		private float _fy;
-		private float _sweep;
-		private float _startAngle;
-		private PointF _startPoint;
+		private readonly float _cx;
+		private readonly float _cy;
+		private readonly float _diameter;
+		private readonly float _radius;
+		private readonly float _fx;
+		private readonly float _fy;
+		private readonly float _sweep;
+		private readonly float _startAngle;
+		private readonly PointF _startPoint;
 
 		public ArcFlattener(
 			float x,
@@ -76,8 +76,71 @@ namespace Microsoft.Maui.Graphics
 			return new PointF(x, y);
 		}
 
+		internal void AddFlattenedBounds(ref PathF.BoundsAccumulator bounds, float flatness)
+		{
+			var n = GetSegmentCount(flatness);
+			bounds.Add(_startPoint);
+			float step = 1f / n;
+			float percentage = 0;
+			for (var i = 1; i < n; i++)
+			{
+				percentage += step;
+				bounds.Add(GetPointOnArc(percentage));
+			}
+			bounds.Add(GetPointOnArc(1));
+		}
+
+		internal void AddExtrema(ref PathF.BoundsAccumulator bounds)
+		{
+			bounds.Add(_startPoint);
+			bounds.Add(GetPointOnArc(1));
+			var start = (double)_startAngle % 360;
+			if (start < 0)
+				start += 360;
+
+			for (var angle = 0; angle < 360; angle += 90)
+			{
+				var distance = _sweep < 0 ? start - angle : angle - start;
+				if (distance < 0)
+					distance += 360;
+				if (distance <= Math.Abs(_sweep))
+				{
+					var rx = _radius * _fx;
+					var ry = _radius * _fy;
+					bounds.Add(angle switch
+					{
+						0 => new PointF(_cx + rx, _cy),
+						90 => new PointF(_cx, _cy - ry),
+						180 => new PointF(_cx - rx, _cy),
+						_ => new PointF(_cx, _cy + ry),
+					});
+				}
+			}
+		}
+
 		public PathF CreateFlattenedPath(
 			float flatness = .5f)
+		{
+			var n = GetSegmentCount(flatness);
+			var path = new PathF();
+			path.MoveTo(_startPoint);
+
+			float step = 1f / n;
+			float percentage = 0;
+
+			for (var i = 1; i < n; i++)
+			{
+				percentage += step;
+				var point = GetPointOnArc(percentage);
+				path.LineTo(point);
+			}
+
+			path.LineTo(GetPointOnArc(1));
+
+			return path;
+		}
+
+		private int GetSegmentCount(float flatness)
 		{
 			var found = false;
 			var n = 1;
@@ -101,22 +164,7 @@ namespace Microsoft.Maui.Graphics
 				}
 			}
 
-			var path = new PathF();
-			path.MoveTo(_startPoint);
-
-			float step = 1f / n;
-			float percentage = 0;
-
-			for (var i = 1; i < n; i++)
-			{
-				percentage += step;
-				var point = GetPointOnArc(percentage);
-				path.LineTo(point);
-			}
-
-			path.LineTo(GetPointOnArc(1));
-
-			return path;
+			return n;
 		}
 	}
 }
