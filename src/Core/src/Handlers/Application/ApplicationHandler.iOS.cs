@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
@@ -88,39 +88,17 @@ namespace Microsoft.Maui.Handlers
 				_handle = handle;
 			}
 
-			// SAFETY: ClassHandle is the registered NSApplication class object and
-			// +sharedApplication takes no arguments and returns an object pointer,
-			// which matches the declared objc_msgSend signature.
 			public static NSApplication SharedApplication =>
-				new(unsafe(NativeHandle_objc_msgSend(ClassHandle, SharedApplicationSelector)));
+				new(NativeHandle_objc_msgSend(ClassHandle, SharedApplicationSelector));
 
-			public void Terminate()
-			{
-				// SAFETY: _handle is the NSApplication singleton returned by +sharedApplication,
-				// which lives for the whole process. -terminate: takes one object argument (nil is
-				// allowed) and returns void, which matches the declared objc_msgSend signature.
-				unsafe
-				{
-					void_objc_msgSend_NativeHandle(_handle, TerminateSelector, NativeHandle.Zero);
-				}
-			}
+			public void Terminate() =>
+				void_objc_msgSend_NativeHandle(_handle, TerminateSelector, NativeHandle.Zero);
 
-			/// <summary>Sends a message that takes no arguments and returns an object pointer.</summary>
-			/// <safety>
-			/// <paramref name="receiver"/> must be a live Objective-C object or class, and
-			/// <paramref name="selector"/> must name a method on it with exactly this signature.
-			/// </safety>
 			[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-			static unsafe extern NativeHandle NativeHandle_objc_msgSend(NativeHandle receiver, NativeHandle selector);
+			static extern NativeHandle NativeHandle_objc_msgSend(NativeHandle receiver, NativeHandle selector);
 
-			/// <summary>Sends a message that takes one object-pointer argument and returns void.</summary>
-			/// <safety>
-			/// <paramref name="receiver"/> must be a live Objective-C object, <paramref name="selector"/>
-			/// must name a method on it with exactly this signature, and <paramref name="arg1"/> must be
-			/// nil or a live object of the type the method expects.
-			/// </safety>
 			[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-			static unsafe extern void void_objc_msgSend_NativeHandle(NativeHandle receiver, NativeHandle selector, NativeHandle arg1);
+			static extern void void_objc_msgSend_NativeHandle(NativeHandle receiver, NativeHandle selector, NativeHandle arg1);
 		}
 #endif
 	}

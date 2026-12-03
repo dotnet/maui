@@ -33,34 +33,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				throw new ArgumentNullException(nameof(context));
 
 			_context = context;
-			ShellContentNavigationFragment.ActiveActionModeCloser ??= CloseActiveActionModes;
-		}
-
-		static void CloseActiveActionModes(AView view)
-		{
-			if (view is AListView listView)
-			{
-				// Unwrap HeaderViewListAdapter — ListViewRenderer adds header/footer views
-				var adapter = listView.Adapter;
-				if (adapter is HeaderViewListAdapter headerAdapter)
-				{
-					adapter = headerAdapter.WrappedAdapter;
-				}
-
-				if (adapter is CellAdapter cellAdapter)
-				{
-					cellAdapter.CloseContextActions();
-				}
-				return;
-			}
-
-			if (view is ViewGroup viewGroup)
-			{
-				for (int i = 0; i < viewGroup.ChildCount; i++)
-				{
-					CloseActiveActionModes(viewGroup.GetChildAt(i));
-				}
-			}
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete

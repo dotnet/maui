@@ -1233,9 +1233,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			context.TextMatrix = CGAffineTransform.MakeIdentity();
 			context.TextMatrix.Translate(ix, iy);
 
-			var attributedString = text.AsNSAttributedString(font, fontSize, fontColor?.ToHex(), true);
+			var attributedString = text.AsNSAttributedStringForCanvas(font, fontSize, fontColor?.ToHex());
 			if (attributedString == null)
 				return;
+
+			var hasStrikethrough = HasStrikethrough(text);
 
 			// Create the frame setter with the attributed string.
 			var framesetter = new CTFramesetter(attributedString);
@@ -1267,13 +1269,165 @@ namespace Microsoft.Maui.Graphics.Platform
 					context.TranslateCTM(-ix, -iy);
 				}
 
-				frame.Draw(context);
+				// Core Text can render the standard strikethrough attribute itself, but it does
+				// not inherit the CGContext fill. The canvas conversion uses a private marker
+				// instead, so this pass is the only renderer and the strike follows the text color.
+				// Isolate the frame drawing state and paint the decorated runs over the same layout.
+				if (hasStrikethrough)
+				{
+					context.SaveState();
+					frame.Draw(context);
+					context.RestoreState();
+
+					DrawStrikethroughs(context, frame, path, rect, font, fontSize, fontColor);
+				}
+				else
+				{
+					frame.Draw(context);
+				}
+
 				frame.Dispose();
 			}
 
 			framesetter.Dispose();
 			attributedString.Dispose();
 			context.RestoreState();
+		}
+
+		static bool HasStrikethrough(IAttributedText text)
+		{
+			if (text?.Runs == null)
+				return false;
+
+			foreach (var run in text.Runs)
+			{
+				if (run.Attributes?.GetStrikethrough() == true)
+					return true;
+			}
+
+			return false;
+		}
+
+		static void DrawStrikethroughs(
+			CGContext context,
+			CTFrame frame,
+			CGPath framePath,
+			CGRect frameBounds,
+			IFont font,
+			float fontSize,
+			Color fontColor)
+		{
+			var lines = frame.GetLines();
+			if (lines.Length == 0)
+				return;
+
+			var origins = new CGPoint[lines.Length];
+			frame.GetLineOrigins(new NSRange(0, 0), origins);
+
+			var currentPath = context.IsPathEmpty() ? null : context.CopyPath();
+
+			context.SaveState();
+			try
+			{
+				context.BeginPath();
+				context.AddPath(framePath);
+				context.Clip();
+
+				for (var i = 0; i < lines.Length; i++)
+				{
+					var line = lines[i];
+					using (line)
+					{
+						var lineOrigin = origins[i];
+
+						foreach (var run in line.GetGlyphRuns())
+						{
+							using (run)
+							{
+								if (run.GlyphCount == 0)
+									continue;
+
+								var attributes = run.GetAttributes();
+								if (attributes is null)
+									continue;
+
+								var dictionary = attributes.Dictionary;
+								if (dictionary is null
+									|| !dictionary.TryGetValue(AttributedTextExtensions.MauiStrikethroughAttribute, out var strike)
+									|| strike is not NSNumber number
+									|| number.Int32Value <= 0)
+									continue;
+
+								var positions = run.GetPositions();
+								var advances = run.GetAdvances();
+								if (positions.Length == 0 || advances.Length != positions.Length)
+									continue;
+
+								var minX = float.MaxValue;
+								var maxX = float.MinValue;
+
+								for (var glyph = 0; glyph < positions.Length; glyph++)
+								{
+									var start = (float)positions[glyph].X;
+									var end = start + (float)advances[glyph].Width;
+
+									if (start > end)
+										(start, end) = (end, start);
+
+									minX = Math.Min(minX, start);
+									maxX = Math.Max(maxX, end);
+								}
+
+								if (maxX <= minX)
+									continue;
+
+								using var runFont = attributes.Font ?? font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
+								var thickness = Math.Max((float)runFont.UnderlineThickness, 0.5f);
+								var baseline = (float)(frameBounds.Y + lineOrigin.Y + positions[0].Y);
+								var strikeCenter = baseline + (float)runFont.XHeightMetric / 2f;
+								var strikeBounds = new CGRect(
+									frameBounds.X + (float)lineOrigin.X + minX,
+									strikeCenter - thickness / 2f,
+									maxX - minX,
+									thickness);
+
+								using var attributedColor = attributes.ForegroundColor;
+								using var fallbackColor = attributedColor is null && fontColor is not null ? fontColor.AsCGColor() : null;
+								var runColor = attributedColor ?? fallbackColor;
+
+								if (runColor is null)
+								{
+									context.FillRect(strikeBounds);
+								}
+								else
+								{
+									context.SaveState();
+									try
+									{
+										context.SetFillColor(runColor);
+										context.FillRect(strikeBounds);
+									}
+									finally
+									{
+										context.RestoreState();
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			finally
+			{
+				context.RestoreState();
+
+				if (currentPath is not null)
+				{
+					context.BeginPath();
+					context.AddPath(currentPath);
+					currentPath.Dispose();
+				}
+			}
 		}
 
 		public override void SetShadow(SizeF offset, float blur, Color color)

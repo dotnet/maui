@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -77,18 +76,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// CarouselView - must not keep every IndicatorView it was assigned to alive.
 			var sharedItemsSource = new ObservableCollection<string> { "a", "b", "c" };
 
-			var weakIndicatorView = CreateIndicatorView(sharedItemsSource);
+			WeakReference weakIndicatorView;
+			{
+				var indicatorView = new IndicatorView();
+				indicatorView.ItemsSource = sharedItemsSource;
+				weakIndicatorView = new WeakReference(indicatorView);
+			}
 
 			Assert.False(await weakIndicatorView.WaitForCollect(), "IndicatorView should not be alive!");
 			GC.KeepAlive(sharedItemsSource);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateIndicatorView(ObservableCollection<string> itemsSource)
-		{
-			var indicatorView = new IndicatorView();
-			indicatorView.ItemsSource = itemsSource;
-			return new WeakReference(indicatorView);
 		}
 
 		[Fact, Category(TestCategory.Memory)]

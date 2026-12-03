@@ -422,49 +422,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					// Invoking a nested tab queues WinUI's ShowHideChildren on CompositionTarget.Rendering.
-					// Navigation can finish synchronously, before that callback uses the tab's live template.
-					await WaitForCompositionRendering();
-
 					// The test can apply the template again, so look the button up again
-					var flyout = navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout;
-					if (flyout?.IsOpen == true)
-					{
-						var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-						void OnClosed(object sender, object args) => closed.TrySetResult();
-
-						flyout.Closed += OnClosed;
-						try
-						{
-							flyout.Hide();
-							await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-						}
-						finally
-						{
-							flyout.Closed -= OnClosed;
-						}
-					}
-
-					// Closing the flyout can queue more native rendering work; keep the window alive for it.
-					await WaitForCompositionRendering();
+					navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout.Hide();
 				}
 			});
-		}
-
-		static async Task WaitForCompositionRendering()
-		{
-			var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			void OnRendering(object sender, object args) => rendered.TrySetResult();
-
-			UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
-			try
-			{
-				await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			}
-			finally
-			{
-				UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
-			}
 		}
 
 		static async Task<WNavigationViewItem> OpenOverflowMenuAndGetItem(NavigationView navView, WButton overflowButton, BaseShellItem shellItem)
