@@ -157,6 +157,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			_entries[index] = new Entry(property, specificity, values);
+			_appliedTheme = AppTheme.Unspecified;
 			values.ApplyValue(_owner, property, specificity);
 		}
 

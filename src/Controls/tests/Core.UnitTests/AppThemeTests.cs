@@ -298,6 +298,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ThemeSetterAddedWhileDetachedRefreshesOnReattach()
+		{
+			var label = new Label();
+			var textColorSetter = new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } };
+			textColorSetter.Apply(label, SetterSpecificity.DefaultValue);
+			var page = new ContentPage { Content = label };
+			app.LoadPage(page);
+			app.UserAppTheme = AppTheme.Dark;
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			page.Content = null;
+			app.UserAppTheme = AppTheme.Dark;
+			label.Style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = new AppThemeBinding { Light = Colors.Yellow, Dark = Colors.Blue } } }
+			};
+			Assert.Equal(Colors.Blue, label.BackgroundColor);
+
+			app.UserAppTheme = AppTheme.Light;
+			page.Content = label;
+			Assert.Equal(Colors.Yellow, label.BackgroundColor);
+		}
+
+		[Fact]
 		public void StyleThemeSetterWithDynamicResourceValuesFollowsThemeAndResource()
 		{
 			var page = new ContentPage();
