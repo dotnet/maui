@@ -441,6 +441,26 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <inheritdoc/>
+		protected override LayoutConstraint ComputeConstraintForView(View view)
+		{
+			// Padding and stroke thickness are fixed insets, so the content is fixed along each axis the border is,
+			// unless its alignment sizes it to its own content.
+			var result = LayoutConstraint.None;
+
+			if ((Constraint & LayoutConstraint.HorizontallyFixed) != 0 && view.HorizontalOptions.Alignment == LayoutAlignment.Fill)
+			{
+				result |= LayoutConstraint.HorizontallyFixed;
+			}
+
+			if ((Constraint & LayoutConstraint.VerticallyFixed) != 0 && view.VerticalOptions.Alignment == LayoutAlignment.Fill)
+			{
+				result |= LayoutConstraint.VerticallyFixed;
+			}
+
+			return result;
+		}
+
+		/// <inheritdoc/>
 		protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
