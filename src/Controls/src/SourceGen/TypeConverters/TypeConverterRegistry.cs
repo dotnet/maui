@@ -69,7 +69,6 @@ internal static class TypeConverterRegistry
 		Register(new ListStringConverter());
 		Register(new PointCollectionConverter());
 		Register(new PathGeometryConverter());
-		Register(new StrokeShapeConverter());
 		Register(new LayoutOptionsConverter());
 		Register(new ConstraintConverter());
 		Register(new BindablePropertyConverter());
