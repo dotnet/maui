@@ -78,6 +78,29 @@ namespace Microsoft.Maui.Controls
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
 
+		/// <summary>
+		/// The value of the property on an object that stores none, read from the object's own state. For properties
+		/// that object maintains itself, such as the frame components of a <see cref="VisualElement"/>: it raises
+		/// the change notifications without storing a value, so most objects never need a context for them. A context,
+		/// once something creates one (a binding, an animation), starts from this value and takes over.
+		/// </summary>
+		internal Func<BindableObject, T> InstanceDefault { get; private set; }
+
+		// isSet: whether IsSet reports the held value as set (it was stored before the object held it itself).
+		internal BindableProperty<T> WithInstanceDefault(Func<BindableObject, T> instanceDefault, Func<BindableObject, bool> isSet = null)
+		{
+			InstanceDefault = instanceDefault;
+			_instanceDefaultIsSet = isSet;
+			HasInstanceDefault = true;
+			return this;
+		}
+
+		Func<BindableObject, bool> _instanceDefaultIsSet;
+
+		internal override bool IsInstanceDefaultSet(BindableObject bindable) => _instanceDefaultIsSet?.Invoke(bindable) ?? false;
+
+		private protected override object GetInstanceDefault(BindableObject bindable) => BindableObject.BindablePropertyContext<T>.Box(InstanceDefault(bindable));
+
 		/// <summary>Creates a new instance of the <see cref="BindableProperty{T}"/> class.</summary>
 		/// <param name="propertyName">The name of the bindable property.</param>
 		/// <param name="declaringType">The type of the declaring object.</param>
@@ -136,7 +159,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var context = new BindableObject.BindablePropertyContext<T> { Property = this };
 			var creator = TypedDefaultValueCreator;
-			context.SetValue(SetterSpecificity.DefaultValue, creator != null ? creator(bindable) : TypedDefaultValue);
+			context.SetValue(SetterSpecificity.DefaultValue, creator != null ? creator(bindable) : InstanceDefault is { } instanceDefault ? instanceDefault(bindable) : TypedDefaultValue);
 
 			if (creator != null)
 				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
@@ -160,7 +183,7 @@ namespace Microsoft.Maui.Controls
 			if (!_properties.TryGetValue(property.InternalId, out var context))
 			{
 				if (property.TypedDefaultValueCreator is null)
-					return property.TypedDefaultValue;
+					return property.InstanceDefault is null ? property.TypedDefaultValue : property.InstanceDefault(this);
 				context = CreateContext(property);
 			}
 
@@ -389,6 +412,18 @@ namespace Microsoft.Maui.Controls
 				OnBindablePropertySetCompleted(property, false);
 			}
 		}
+
+		// The notifications of a change to a property the object holds itself instead of storing it (see
+		// BindableProperty<T>.InstanceDefault), in the order a typed set raises them. The object makes the new value
+		// readable between the two calls.
+		internal void OnUnstoredPropertyChanging<T>(BindableProperty<T> property, T original, T value)
+		{
+			property.TypedPropertyChanging?.Invoke(this, original, value);
+			NotifyPropertyChanging(property);
+		}
+
+		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value)
+			=> OnBindablePropertySet(property, original, value);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)
