@@ -289,8 +289,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (height <= 0)
 				height = parent.MeasuredHeight;
 
-			//if (!IsVerticalItemsLayout())
-				//return height;
+			if (!IsVerticalItemsLayout())
+			return height;
 
 			var headerFooterHeight = parent.Context.ToPixels(_headerHeight + _footerHeight);
 			return Math.Abs((int)(height - headerFooterHeight));
