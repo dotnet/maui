@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (AppThemeSetterValues.CanApply(targetObject, Value, specificity, out var themedElement, out var themeValues))
+			if (AppThemeSetterValues.CanApply(targetObject, Property, Value, specificity, out var themedElement, out var themeValues))
 				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
 			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);

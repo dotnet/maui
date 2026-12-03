@@ -32,9 +32,11 @@ namespace Microsoft.Maui.Controls
 		/// binding path, because <see cref="BindableObject.SetBinding(BindableProperty, BindingBase, SetterSpecificity)"/>
 		/// demotes higher manual values for those.
 		/// </remarks>
-		internal static bool CanApply(BindableObject target, object? value, SetterSpecificity specificity, out Element element, out AppThemeBinding values)
+		internal static bool CanApply(BindableObject target, BindableProperty property, object? value, SetterSpecificity specificity, out Element element, out AppThemeBinding values)
 		{
-			if (target is Element e && value is AppThemeBinding binding && specificity < SetterSpecificity.FromBinding && binding.HasOnlyConstantValues)
+			if (target is Element e && value is AppThemeBinding binding && specificity < SetterSpecificity.FromBinding &&
+				binding.HasOnlyConstantValues && !e.GetIsBound(property) &&
+				(e.AppThemeSetterValues?.IndexOf(property) ?? -1) < 0)
 			{
 				element = e;
 				values = binding;
@@ -63,10 +65,24 @@ namespace Microsoft.Maui.Controls
 			if (index < 0)
 				return false;
 
-			setterValues.RemoveAt(index);
-			if (setterValues._count == 0)
-				element.AppThemeSetterValues = null;
+			setterValues.RemoveEntry(index);
+			return true;
+		}
 
+		internal bool TryTakeBinding(BindableProperty property, out AppThemeBinding binding, out SetterSpecificity specificity)
+		{
+			var index = IndexOf(property);
+			if (index < 0)
+			{
+				binding = null!;
+				specificity = default;
+				return false;
+			}
+
+			var entry = _entries[index];
+			RemoveEntry(index);
+			binding = (AppThemeBinding)entry.Values.Clone();
+			specificity = entry.Specificity;
 			return true;
 		}
 
@@ -133,12 +149,23 @@ namespace Microsoft.Maui.Controls
 			values.ApplyValue(_owner, property, specificity);
 		}
 
-		void RemoveAt(int index)
+		void RemoveEntry(int index)
 		{
 			_count--;
 			if (index < _count)
 				Array.Copy(_entries, index + 1, _entries, index, _count - index);
 			_entries[_count] = default;
+			if (_count == 0)
+				_owner.AppThemeSetterValues = null;
+		}
+
+		int IndexOf(BindableProperty property)
+		{
+			for (var i = 0; i < _count; i++)
+				if (_entries[i].Property == property)
+					return i;
+
+			return -1;
 		}
 
 		int IndexOf(BindableProperty property, SetterSpecificity specificity)

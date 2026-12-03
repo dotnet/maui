@@ -51,6 +51,12 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
+			=> ApplyToTarget(context, bindObj, targetProperty, fromBindingContextChanged, specificity, setValue: true);
+
+		internal void AttachToExistingValue(Element target, BindableProperty property, SetterSpecificity specificity)
+			=> ApplyToTarget(target.BindingContext, target, property, false, specificity, setValue: false);
+
+		void ApplyToTarget(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity, bool setValue)
 		{
 			// BindableObject always calls Unapply before re-applying, but don't rely on it: a second Apply
 			// without Unapply must not leave a listener on the previous target or register a duplicate one.
@@ -65,7 +71,8 @@ namespace Microsoft.Maui.Controls
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
-			ApplyCore(false);
+			if (setValue)
+				ApplyCore(false);
 			Subscribe();
 		}
 

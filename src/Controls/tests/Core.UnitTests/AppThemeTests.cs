@@ -182,6 +182,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ThemedSetterDoesNotWriteToOverriddenTwoWayBinding()
+		{
+			var model = new ThemeTextModel { Text = "original" };
+			var baseStyle = new Style(typeof(Entry))
+			{
+				Setters = { new Setter { Property = Entry.TextProperty, Value = new Binding(nameof(ThemeTextModel.Text), BindingMode.TwoWay) } }
+			};
+			var style = new Style(typeof(Entry))
+			{
+				BasedOn = baseStyle,
+				Setters = { new Setter { Property = Entry.TextProperty, Value = new AppThemeBinding { Light = "light", Dark = "dark" } } }
+			};
+			var entry = new Entry { BindingContext = model, Style = style };
+			app.LoadPage(new ContentPage { Content = entry });
+			Assert.Equal("light", entry.Text);
+			Assert.Equal("original", model.Text);
+
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Equal("dark", entry.Text);
+			Assert.Equal("original", model.Text);
+		}
+
+		[Fact]
+		public void BindingSetAfterThemedSetterTakesPrecedenceUntilRemoved()
+		{
+			var entry = new Entry
+			{
+				BindingContext = new ThemeTextModel { Text = "original" },
+				Style = new Style(typeof(Entry))
+				{
+					Setters = { new Setter { Property = Entry.TextProperty, Value = new AppThemeBinding { Light = "light", Dark = "dark" } } }
+				}
+			};
+			app.LoadPage(new ContentPage { Content = entry });
+			entry.SetBinding(Entry.TextProperty, new Binding(nameof(ThemeTextModel.Text), BindingMode.TwoWay));
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal("original", entry.Text);
+			Assert.Equal("original", ((ThemeTextModel)entry.BindingContext).Text);
+
+			entry.RemoveBinding(Entry.TextProperty);
+			Assert.Equal("dark", entry.Text);
+		}
+
+		sealed class ThemeTextModel
+		{
+			public string Text { get; set; }
+		}
+
+		[Fact]
 		public void ExplicitStyleThemeSetterRevealsImplicitStyleThemeSetterWhenRemoved()
 		{
 			var page = new ContentPage();
