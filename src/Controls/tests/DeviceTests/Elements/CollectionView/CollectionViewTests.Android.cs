@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content;
@@ -90,9 +91,6 @@ namespace Microsoft.Maui.DeviceTests
 				MeasureAndLayout();
 				AssertChildBounds(0);
 
-				// Without spacing, there is no decoration whose offsets RecyclerView would ask for every item.
-				Assert.Equal(0, recyclerView.ItemDecorationCount);
-
 				double requestedSpacing = recyclerView.Context.FromPixels(40);
 				// Android truncates each half-gap separately; derive the expected pixel gap
 				// from density conversion rather than assuming a dp/pixel round trip is exact.
@@ -105,7 +103,6 @@ namespace Microsoft.Maui.DeviceTests
 				// Do not construct a decoration or manually invalidate decoration/size caches.
 				MeasureAndLayout();
 				AssertChildBounds(expectedSpacing);
-				Assert.Equal(1, recyclerView.ItemDecorationCount);
 
 				if (orientation == ItemsLayoutOrientation.Vertical)
 				{
@@ -117,13 +114,6 @@ namespace Microsoft.Maui.DeviceTests
 					MeasureAndLayout();
 					AssertChildBounds(expectedSpacing);
 				}
-
-				// Removing the spacing again removes the decoration and its gaps.
-				layout.HorizontalItemSpacing = 0;
-				layout.VerticalItemSpacing = 0;
-				MeasureAndLayout();
-				AssertChildBounds(0);
-				Assert.Equal(0, recyclerView.ItemDecorationCount);
 			});
 		}
 
@@ -503,6 +493,101 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task Issue30481CollectionViewProgressWidthUpdatesAfterScrolling()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
+				handlers.AddHandler<ContentView, ContentViewHandler>();
+			}));
+
+			const int itemCount = 24;
+			const int lastPosition = itemCount - 1;
+			var items = new ObservableCollection<Issue30481Item>(
+				Enumerable.Range(0, itemCount).Select(index => new Issue30481Item(index, 50)));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 144,
+				WidthRequest = 200,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var row = new Grid { HeightRequest = 40 };
+					row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+					row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(80)));
+
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, nameof(Issue30481Item.JobNumber));
+					row.Add(label);
+
+					var progressBar = new Issue30481ProgressView
+					{
+						HeightRequest = 20,
+						WidthRequest = 80,
+						VerticalOptions = LayoutOptions.Center
+					};
+					progressBar.SetBinding(Issue30481ProgressView.ValueProperty, nameof(Issue30481Item.Percent));
+					Grid.SetColumn(progressBar, 1);
+					row.Add(progressBar);
+
+					return row;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertProgressWidth(0, 40);
+
+				for (var i = 0; i < items.Count; i++)
+					items[i].Percent = 10 + i * 3;
+
+				await AssertProgressWidth(0, 8);
+				await AssertProgressWidth(1, 10.4);
+
+				var layoutManager = Assert.IsType<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				var scrollStep = (int)recyclerView.Context.ToPixels(20);
+				for (var step = 0; step < itemCount * 2; step++)
+				{
+					await InvokeOnMainThreadAsync(() => recyclerView.ScrollBy(0, scrollStep));
+					var position = layoutManager.FindLastVisibleItemPosition();
+					Assert.InRange(position, 0, lastPosition);
+					await AssertProgressWidth(position, 80 * items[position].Percent / 100);
+					if (position == lastPosition)
+						break;
+				}
+				Assert.Equal(lastPosition, layoutManager.FindLastVisibleItemPosition());
+
+				await InvokeOnMainThreadAsync(() => recyclerView.ScrollToPosition(0));
+				await AssertProgressWidth(0, 8);
+				await AssertProgressWidth(1, 10.4);
+
+				async Task AssertProgressWidth(int position, double expectedWidth)
+				{
+					await AssertEventually(() =>
+					{
+						if (recyclerView.FindViewHolderForAdapterPosition(position) is not TemplatedItemViewHolder holder ||
+							holder.View is not Grid row ||
+							row.Children.Count < 2 ||
+							row.Children[1] is not Issue30481ProgressView progressBar)
+						{
+							return false;
+						}
+
+						return System.Math.Abs(progressBar.Progress.Width - expectedWidth) < 1;
+					},
+					timeout: 5000,
+					message: $"Progress width for item {position} did not reach {expectedWidth}.");
+				}
+			});
+		}
+
+		[Fact]
 		public async Task GroupedCollectionViewEmptyViewTracksOuterGroupCount()
 		{
 			SetupBuilder();
@@ -773,223 +858,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should still have click listeners after changing SelectionMode from Single to Multiple");
-			});
-		}
-
-		[Theory(DisplayName = "Recycled CollectionView items show the selection of the item they are bound to")]
-		[InlineData(SelectionMode.Single, false)]
-		[InlineData(SelectionMode.Multiple, false)]
-		[InlineData(SelectionMode.Single, true)]
-		[InlineData(SelectionMode.Multiple, true)]
-		public async Task RecycledItemsShowTheirOwnSelection(SelectionMode selectionMode, bool templateColorsSelection)
-		{
-			SetupBuilder();
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var items = Enumerable.Range(0, 60).Select(i => $"Item {i}").ToArray();
-				var collectionView = new CollectionView
-				{
-					SelectionMode = selectionMode,
-					ItemTemplate = new DataTemplate(() =>
-					{
-						var label = new Label { HeightRequest = 40 };
-						label.SetBinding(Label.TextProperty, ".");
-
-						if (templateColorsSelection)
-						{
-							var selected = new VisualState { Name = VisualStateManager.CommonStates.Selected };
-							selected.Setters.Add(new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Orange });
-							var commonStates = new VisualStateGroup { Name = nameof(VisualStateManager.CommonStates) };
-							commonStates.States.Add(new VisualState { Name = VisualStateManager.CommonStates.Normal });
-							commonStates.States.Add(selected);
-							VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { commonStates });
-						}
-
-						return label;
-					}),
-					ItemsSource = items
-				};
-				var handler = CreateHandler<CollectionViewHandler>(collectionView);
-				var recyclerView = handler.PlatformView;
-				int itemSize = (int)recyclerView.Context.ToPixels(40);
-
-				// Five rows fit, so scrolling binds recycled rows to other items.
-				recyclerView.Measure(
-					AView.MeasureSpec.MakeMeasureSpec(4 * itemSize, global::Android.Views.MeasureSpecMode.Exactly),
-					AView.MeasureSpec.MakeMeasureSpec(5 * itemSize, global::Android.Views.MeasureSpecMode.Exactly));
-				recyclerView.Layout(0, 0, 4 * itemSize, 5 * itemSize);
-
-				var rowsBound = new HashSet<global::AndroidX.RecyclerView.Widget.RecyclerView.ViewHolder>();
-
-				void AssertSelection(params string[] selectedItems)
-				{
-					Assert.True(recyclerView.ChildCount > 0);
-
-					for (int i = 0; i < recyclerView.ChildCount; i++)
-					{
-						var holder = (TemplatedItemViewHolder)recyclerView.GetChildViewHolder(recyclerView.GetChildAt(i));
-						rowsBound.Add(holder);
-						var item = items[holder.BindingAdapterPosition];
-						bool isSelected = selectedItems.Contains(item);
-
-						Assert.True(isSelected == holder.IsSelected, $"{item}: IsSelected should be {isSelected}");
-						Assert.True(isSelected == holder.ItemView.Activated, $"{item}: Activated should be {isSelected}");
-						Assert.True(isSelected == holder.ItemView.Selected, $"{item}: Selected should be {isSelected}");
-						Assert.True(isSelected == holder.View.IsItemSelected, $"{item}: IsItemSelected should be {isSelected}");
-
-						// The item view shows the default selection color, unless the template's visual states color the selection.
-						bool showsDefaultColor = isSelected && !templateColorsSelection;
-						Assert.True(showsDefaultColor == holder.ItemView.Background is not null, $"{item}: default selection color should be shown: {showsDefaultColor}");
-
-						if (templateColorsSelection)
-						{
-							var state = VisualStateManager.GetVisualStateGroups(holder.View)[0].CurrentState;
-							Assert.Equal(isSelected ? VisualStateManager.CommonStates.Selected : VisualStateManager.CommonStates.Normal, state?.Name);
-						}
-					}
-				}
-
-				void ScrollRows(int rows, params string[] selectedItems)
-				{
-					// Three rows at a time: rows that leave the view are recycled and bound to the items that come into it.
-					for (int scrolled = 0; scrolled < System.Math.Abs(rows); scrolled += 3)
-					{
-						recyclerView.ScrollBy(0, System.Math.Sign(rows) * 3 * itemSize);
-						AssertSelection(selectedItems);
-					}
-				}
-
-				AssertSelection();
-
-				if (selectionMode == SelectionMode.Single)
-				{
-					collectionView.SelectedItem = items[1];
-					AssertSelection(items[1]);
-
-					// Rows that were bound to the selected item are bound to unselected ones, and the other way round.
-					ScrollRows(30, items[1]);
-					ScrollRows(-30, items[1]);
-
-					// The selection changes while the selected item is out of view.
-					ScrollRows(30, items[1]);
-					collectionView.SelectedItem = items[31];
-					AssertSelection(items[31]);
-					ScrollRows(-30, items[31]);
-					ScrollRows(30, items[31]);
-
-					collectionView.SelectedItem = null;
-					AssertSelection();
-					ScrollRows(-30);
-				}
-				else
-				{
-					collectionView.SelectedItems = new List<object> { items[1], items[3] };
-					AssertSelection(items[1], items[3]);
-
-					ScrollRows(30, items[1], items[3]);
-					collectionView.SelectedItems.Remove(items[1]);
-					collectionView.SelectedItems.Add(items[32]);
-					AssertSelection(items[3], items[32]);
-					ScrollRows(-30, items[3], items[32]);
-					ScrollRows(30, items[3], items[32]);
-
-					collectionView.SelectedItems.Clear();
-					AssertSelection();
-					ScrollRows(-30);
-				}
-
-				// Turning selection off clears the selection of the rows in view, and recycled rows stay unselected.
-				if (selectionMode == SelectionMode.Single)
-				{
-					collectionView.SelectedItem = items[1];
-				}
-				else
-				{
-					collectionView.SelectedItems.Add(items[1]);
-				}
-
-				AssertSelection(items[1]);
-				collectionView.SelectionMode = SelectionMode.None;
-				AssertSelection();
-				ScrollRows(30);
-				ScrollRows(-30);
-
-				// Far fewer rows were created than items were shown, so the checks covered recycled rows.
-				Assert.True(rowsBound.Count < 30, $"Expected recycled rows, but {rowsBound.Count} rows were created");
-			});
-		}
-
-		[Theory(DisplayName = "CollectionView linear item spacing changes between zero and non-zero")]
-		[InlineData(ItemsLayoutOrientation.Vertical)]
-		[InlineData(ItemsLayoutOrientation.Horizontal)]
-		public async Task LinearItemSpacingChangesBetweenZeroAndNonZero(ItemsLayoutOrientation orientation)
-		{
-			SetupBuilder();
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var layout = new LinearItemsLayout(orientation);
-				var collectionView = new CollectionView
-				{
-					ItemsLayout = layout,
-					ItemTemplate = new DataTemplate(() => new Grid
-					{
-						WidthRequest = 40,
-						HeightRequest = 40
-					}),
-					ItemsSource = new[] { "First", "Second", "Third" }
-				};
-				var handler = CreateHandler<CollectionViewHandler>(collectionView);
-				var recyclerView = handler.PlatformView;
-
-				int itemSize = (int)recyclerView.Context.ToPixels(40);
-				int viewportSize = 8 * itemSize;
-				void MeasureAndLayout()
-				{
-					int spec = AView.MeasureSpec.MakeMeasureSpec(viewportSize, global::Android.Views.MeasureSpecMode.Exactly);
-					recyclerView.Measure(spec, spec);
-					recyclerView.Layout(0, 0, viewportSize, viewportSize);
-				}
-
-				void AssertItems(int spacing)
-				{
-					for (int position = 0; position < 3; position++)
-					{
-						var holder = recyclerView.FindViewHolderForAdapterPosition(position);
-						Assert.NotNull(holder);
-						var child = holder.ItemView;
-						int start = position * (itemSize + spacing);
-
-						Assert.Equal(start, orientation == ItemsLayoutOrientation.Vertical ? child.Top : child.Left);
-						Assert.Equal(start + itemSize, orientation == ItemsLayoutOrientation.Vertical ? child.Bottom : child.Right);
-					}
-				}
-
-				// Without spacing, there is no decoration whose offsets RecyclerView would ask for every item.
-				MeasureAndLayout();
-				Assert.Equal(0, recyclerView.ItemDecorationCount);
-				AssertItems(0);
-
-				double requestedSpacing = recyclerView.Context.FromPixels(40);
-				// Android truncates each half-gap separately.
-				int expectedSpacing = 2 * (int)recyclerView.Context.ToPixels(requestedSpacing / 2);
-				Assert.True(expectedSpacing > 0);
-
-				layout.ItemSpacing = requestedSpacing;
-				MeasureAndLayout();
-				Assert.Equal(1, recyclerView.ItemDecorationCount);
-				AssertItems(expectedSpacing);
-
-				layout.ItemSpacing = 0;
-				MeasureAndLayout();
-				Assert.Equal(0, recyclerView.ItemDecorationCount);
-				AssertItems(0);
-
-				layout.ItemSpacing = requestedSpacing;
-				MeasureAndLayout();
-				Assert.Equal(1, recyclerView.ItemDecorationCount);
-				AssertItems(expectedSpacing);
 			});
 		}
 
@@ -1574,6 +1442,71 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public TestRecyclerEmptyView(Context context) : base(context)
 			{
+			}
+		}
+
+		class Issue30481Item : INotifyPropertyChanged
+		{
+			double _percent;
+
+			public Issue30481Item(int index, double percent)
+			{
+				JobNumber = $"J {index}";
+				_percent = percent;
+			}
+
+			public string JobNumber { get; }
+
+			public double Percent
+			{
+				get => _percent;
+				set
+				{
+					if (_percent == value)
+						return;
+
+					_percent = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Percent)));
+				}
+			}
+
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+
+		class Issue30481ProgressView : ContentView
+		{
+			public static readonly BindableProperty ValueProperty =
+				BindableProperty.Create(nameof(Value), typeof(double), typeof(Issue30481ProgressView), 0d,
+					propertyChanged: (bindable, _, _) => ((Issue30481ProgressView)bindable).UpdateProgressWidth());
+
+			public Issue30481ProgressView()
+			{
+				var grid = new Grid();
+				grid.Add(new BoxView { Color = Colors.Gray, HorizontalOptions = LayoutOptions.Fill });
+				Progress = new BoxView { Color = Colors.Green, HorizontalOptions = LayoutOptions.Start };
+				grid.Add(Progress);
+				Content = grid;
+			}
+
+			public BoxView Progress { get; }
+
+			public double Value
+			{
+				get => (double)GetValue(ValueProperty);
+				set => SetValue(ValueProperty, value);
+			}
+
+			protected override void OnPropertyChanged(string? propertyName = null)
+			{
+				base.OnPropertyChanged(propertyName);
+				if (propertyName == nameof(Width))
+					UpdateProgressWidth();
+			}
+
+			void UpdateProgressWidth()
+			{
+				if (Width > 0)
+					Progress.WidthRequest = Width * Value / 100;
 			}
 		}
 

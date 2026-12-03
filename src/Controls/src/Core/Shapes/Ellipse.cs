@@ -2,15 +2,13 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that draws an ellipse or circle.
 	/// </summary>
-	[ElementHandler(typeof(ShapeViewHandler))]
-	public sealed partial class Ellipse : Shape, IShape, INativeShape
+	public sealed partial class Ellipse : Shape, IShape
 	{
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Ellipse"/> class.
@@ -32,21 +30,6 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				Handler?.UpdateValue(nameof(IShapeView.Shape));
 			}
-		}
-
-		bool INativeShape.TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness)
-		{
-			cornerRadius = 0;
-			if (CanUseNativeShape)
-			{
-				kind = NativeShapeKind.Ellipse;
-				strokeThickness = (float)StrokeThickness;
-				return true;
-			}
-
-			kind = NativeShapeKind.None;
-			strokeThickness = 0;
-			return false;
 		}
 
 		public override PathF GetPath()

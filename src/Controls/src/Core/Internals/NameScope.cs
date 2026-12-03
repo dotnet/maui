@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Internals
 	{
 		/// <summary>Bindable property for <see cref="NameScope"/>.</summary>
 		public static readonly BindableProperty NameScopeProperty =
-			BindableProperty<INameScope>.CreateCompatible("NameScope", typeof(NameScope), default(INameScope));
+			BindableProperty.CreateAttached("NameScope", typeof(INameScope), typeof(NameScope), default(INameScope));
 
 		readonly Dictionary<string, object> _names = new(StringComparer.Ordinal);
 		readonly Dictionary<object, string> _values = new Dictionary<object, string>();
@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!RuntimeFeature.AreNamescopesSupported)
 				throw new NotSupportedException("Namescopes are not supported. Please enable the feature switch 'Microsoft.Maui.RuntimeFeature.AreNamescopesSupported' to keep using namescopes.");
 
-			return bindable.GetValue((BindableProperty<INameScope>)NameScopeProperty);
+			return (INameScope)bindable.GetValue(NameScopeProperty);
 		}
 
 		/// <summary>Attaches a namescope to the bindable object.</summary>
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.Internals
 				throw new NotSupportedException("Namescopes are not supported. Please enable the feature switch 'Microsoft.Maui.RuntimeFeature.AreNamescopesSupported' to keep using namescopes.");
 
 			if (bindable.GetValue(NameScopeProperty) == null)
-				bindable.SetValue((BindableProperty<INameScope>)NameScopeProperty, value);
+				bindable.SetValue(NameScopeProperty, value);
 		}
 
 		void INameScope.UnregisterName(string name)
