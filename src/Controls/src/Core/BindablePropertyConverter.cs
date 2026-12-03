@@ -10,7 +10,6 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Microsoft.Maui.Controls;
 
 /// <summary>A TypeConverter that converts strings to <see cref="BindableProperty"/> instances.</summary>
-[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.BindablePropertyConverter")]
 public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConverter
 {
 	public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

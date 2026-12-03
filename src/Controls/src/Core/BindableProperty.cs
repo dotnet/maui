@@ -249,6 +249,8 @@ namespace Microsoft.Maui.Controls
 
 		internal int ImplicitStyleRemovalOrder { get; set; }
 
+		internal bool AcceptsNullResourceUpdates { get; set; }
+
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 
 		internal CreateDefaultValueDelegate DefaultValueCreator { get; }

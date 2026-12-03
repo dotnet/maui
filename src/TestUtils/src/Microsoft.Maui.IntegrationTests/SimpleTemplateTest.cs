@@ -106,7 +106,7 @@ public class SimpleTemplateTest : BaseTemplateTests
 		buildProps.Add("EmitCompilerGeneratedFiles=true");
 		buildProps.Add($"CompilerGeneratedFilesOutputPath={generatedFilesDirectory}");
 
-		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: DotNetCurrent, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: $"{DotNetCurrent}-android", properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build with _MauiBindingInterceptorsSupport={bindingInterceptorsSupport}.");
 		var generatedFiles = Directory.GetFiles(generatedFilesDirectory, "*.g.cs", SearchOption.AllDirectories);
 		Assert.Single(generatedFiles, path => path.EndsWith("QueryProperties.g.cs", StringComparison.Ordinal));

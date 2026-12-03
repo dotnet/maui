@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Platform;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
@@ -10,7 +11,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		where TElement : Element, IView
 	{
 		bool _invalidateParentWhenMovedToWindow;
-		object? IElementHandler.PlatformView => Subviews.Length > 0 ? Subviews[0] : this;
+		object? IElementHandler.PlatformView
+		{
+			get
+			{
+				var subviews = Subviews;
+				if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				{
+					for (int i = 0; i < subviews.Length; i++)
+					{
+						if (!MauiContextFlyoutPopover.IsPresenterSubview(subviews[i]))
+							return subviews[i];
+					}
+
+					return this;
+				}
+
+				return subviews.Length > 0 ? subviews[0] : this;
+			}
+		}
 
 		public virtual UIViewController? ViewController => null;
 

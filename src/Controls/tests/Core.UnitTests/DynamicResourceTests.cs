@@ -139,6 +139,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingDynamicResourceToNullClearsValueButMissingResourceDoesNot()
+		{
+			var label = new Label
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "old", "old text" },
+					{ "empty", null }
+				}
+			};
+
+			label.SetDynamicResource(Label.TextProperty, "old");
+			Assert.Equal("old text", label.Text);
+
+			label.SetDynamicResource(Label.TextProperty, "missing");
+			Assert.Equal("old text", label.Text);
+
+			label.SetDynamicResource(Label.TextProperty, "empty");
+			Assert.Null(label.Text);
+		}
+
+		[Fact]
 		public void RemoveDynamicResourceStopsUpdating()
 		{
 			var label = new Label
@@ -151,6 +173,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.RemoveDynamicResource(Label.TextProperty);
 			label.Resources["foo"] = "BAR";
 			Assert.Equal("FOO", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NullResourceUpdateClearsClassBaseButNotOrdinarySubscriber(bool subscribeToClassFirst)
+		{
+			var ordinaryProperty = BindableProperty.CreateAttached("Ordinary", typeof(object), typeof(DynamicResourceTests), null);
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var defaultColor = label.TextColor;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", baseStyle },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" }
+				},
+				Content = label
+			};
+
+			if (subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+			label.SetDynamicResource(ordinaryProperty, "base");
+			if (!subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
+
+			parent.Resources["base"] = null;
+
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
 		}
 
 		[Fact]
@@ -217,6 +276,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				inner.Resources.Remove("foo");
 			Assert.Equal(replaceDictionary ? 1 : 0, notifications);
 			Assert.Equal(replaceDictionary ? "OUTER" : "INNER", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ImplicitResourceResolutionDistinguishesMissingFromNull(bool remove)
+		{
+			var first = BindableProperty.Create("FirstResource", typeof(object), typeof(Label), "DEFAULT");
+			var second = BindableProperty.Create("SecondResource", typeof(object), typeof(Label), "DEFAULT");
+			first.ImplicitStyleRemovalOrder = 1;
+			second.ImplicitStyleRemovalOrder = 2;
+			var label = new Label { Resources = new ResourceDictionary { { "resource", "INITIAL" } } };
+			label.SetDynamicResource(first, "resource");
+			label.SetDynamicResource(second, "resource");
+			Assert.Equal("INITIAL", label.GetValue(first));
+			Assert.Equal("INITIAL", label.GetValue(second));
+
+			if (remove)
+				Assert.True(label.Resources.Remove("resource"));
+			else
+				label.Resources["resource"] = null;
+
+			Assert.Equal(remove ? "DEFAULT" : null, label.GetValue(first));
+			Assert.Equal(remove ? "DEFAULT" : null, label.GetValue(second));
 		}
 
 		[Theory]
@@ -491,6 +574,73 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.SetDynamicResource(Label.TextProperty, "foo");
 
 			Assert.Equal("FOO", label.Text);
+		}
+
+		[Fact]
+		public void ManyDynamicResourcesTrackRegistrationChangesAfterParentRefresh()
+		{
+			var parentResources = new ResourceDictionary();
+			for (var i = 0; i < 20; i++)
+				parentResources.Add("unrelated" + i, "UNRELATED");
+			for (var i = 0; i < ManyResourceView.Properties.Length; i++)
+				parentResources.Add("k" + i, "P1-" + i);
+			parentResources.Add("late", "P1-late");
+			parentResources.Add("vs", "P1-vs");
+			var parent1 = new ContentView { Resources = parentResources };
+			var parent2 = new ContentView { Resources = new ResourceDictionary { { "k3", "P2-3" }, { "k9", "P2-9" }, { "vs", "P2-vs" } } };
+
+			var view = new ManyResourceView();
+			for (var i = 0; i < 9; i++)
+				view.SetDynamicResource(ManyResourceView.Properties[i], "k" + i);
+
+			view.Parent = parent1;
+			for (var i = 0; i < 9; i++)
+				Assert.Equal("P1-" + i, view.Get(i));
+
+			// Registrations made after the element has refreshed from its parent must keep tracking.
+			view.SetDynamicResource(ManyResourceView.Properties[9], "k9");
+			view.SetDynamicResource(ManyResourceView.Properties[0], "late");
+			view.SetDynamicResource(ManyResourceView.Properties[2], "vs", SetterSpecificity.VisualStateSetter);
+			view.RemoveDynamicResource(ManyResourceView.Properties[1]);
+			Assert.Equal("P1-9", view.Get(9));
+			Assert.Equal("P1-late", view.Get(0));
+			Assert.Equal("P1-vs", view.Get(2));
+
+			parentResources["k9"] = "P1-9b";
+			parentResources["late"] = "P1-late-b";
+			parentResources["k0"] = "P1-0b";
+			parentResources["k1"] = "P1-1b";
+			parentResources["k2"] = "P1-2b";
+			parentResources["vs"] = "P1-vs-b";
+			Assert.Equal("P1-9b", view.Get(9));
+			Assert.Equal("P1-late-b", view.Get(0));
+			Assert.Equal("P1-1", view.Get(1));
+			Assert.Equal("P1-vs-b", view.Get(2));
+
+			view.RemoveDynamicResource(ManyResourceView.Properties[2], SetterSpecificity.VisualStateSetter);
+			parentResources["vs"] = "P1-vs-c";
+			Assert.Equal("P1-vs-b", view.Get(2));
+
+			view.Parent = parent2;
+			Assert.Equal("P2-3", view.Get(3));
+			Assert.Equal("P2-9", view.Get(9));
+			Assert.Equal("P1-4", view.Get(4));
+			Assert.Equal("P1-1", view.Get(1));
+		}
+
+		class ManyResourceView : View
+		{
+			public static readonly BindableProperty[] Properties = CreateProperties();
+
+			static BindableProperty[] CreateProperties()
+			{
+				var properties = new BindableProperty[10];
+				for (var i = 0; i < properties.Length; i++)
+					properties[i] = BindableProperty.Create("P" + i, typeof(string), typeof(ManyResourceView));
+				return properties;
+			}
+
+			public string Get(int index) => (string)GetValue(Properties[index]);
 		}
 
 		class DynamicResourceOrderView : View

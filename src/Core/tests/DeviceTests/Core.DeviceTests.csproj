@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <TargetFrameworks>$(MauiDeviceTestsPlatforms)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <SingleProject>true</SingleProject>
@@ -15,6 +16,8 @@
     <RuntimeIdentifiers Condition="$(TargetFramework.Contains('-android'))">android-arm64;android-x64</RuntimeIdentifiers>
     <IsTestProject>true</IsTestProject>
     <ExcludeMicrosoftNetTestSdk>true</ExcludeMicrosoftNetTestSdk>
+    <!-- NativeViewPeerTests.iOS.cs calls objc_msgSend directly. -->
+    <AllowUnsafeBlocks Condition="$(TargetFramework.Contains('-ios')) or $(TargetFramework.Contains('-maccatalyst'))">true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <Import Project="$(MauiSrcDirectory)Microsoft.Maui.TestUtils.DeviceTests.Runners.props" />
@@ -41,11 +44,6 @@
 
   <PropertyGroup Condition="'$(WindowsPackageType)' == 'None'">
     <DefineConstants>$(DefineConstants);UNPACKAGED</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup>
-    <!-- enable compilation of bindings with Source -->
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
   </PropertyGroup>
 
   <ItemGroup>

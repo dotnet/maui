@@ -12,7 +12,6 @@ namespace Microsoft.Maui.Controls
 	/// Sets a property value within a <see cref="Style"/> or <see cref="TriggerBase"/>.
 	/// </summary>
 	[ContentProperty(nameof(Value))]
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.SetterValueProvider")]
 	[RequireService(
 		[typeof(IValueConverterProvider),
 		 typeof(XamlLineInfo)])]

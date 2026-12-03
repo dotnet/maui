@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Xml.Linq;
 using Xunit;
 
@@ -12,6 +13,48 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		public MauiResizetizerTargetsTests(ITestOutputHelper output)
 			: base(output)
 		{
+		}
+
+		[Theory]
+		[InlineData("18.5", false, false)]
+		[InlineData("18.6", false, true)]
+		[InlineData("18.5", true, true)]
+		public void ResizetizerChecksMinimumMSBuildVersion(string version, bool disabled, bool succeeds)
+		{
+			Directory.CreateDirectory(DestinationDirectory);
+			var targetFile = Path.Combine(DestinationDirectory, "Resizetizer.targets");
+			// MSBuildVersion is reserved. Substitute only its source so the real imported
+			// target, version threshold, error, and BeforeTargets wiring are still tested.
+			File.WriteAllText(targetFile, File.ReadAllText(GetTargetFile())
+				.Replace("$(MSBuildVersion)", "$(TestMSBuildVersion)", StringComparison.Ordinal));
+			var projectFile = Path.Combine(DestinationDirectory, "CheckVersion.proj");
+			File.WriteAllText(projectFile,
+				$"""
+				<Project>
+				  <PropertyGroup>
+				    <IntermediateOutputPath>obj\</IntermediateOutputPath>
+				    <TestMSBuildVersion>{version}</TestMSBuildVersion>
+				    <DisableResizetizer>{(disabled ? "true" : "false")}</DisableResizetizer>
+				  </PropertyGroup>
+				  <Import Project="{SecurityElement.Escape(targetFile)}" />
+				  <Target Name="ProcessMauiAssets">
+				    <Message Importance="high" Text="Reached asset processing." />
+				  </Target>
+				  <Target Name="Validate" DependsOnTargets="ProcessMauiAssets" />
+				</Project>
+				""");
+
+			var output = RunDotnetMSBuild(projectFile, expectedExitCode: succeeds ? 0 : 1);
+			if (succeeds)
+			{
+				Assert.Contains("Reached asset processing.", output, StringComparison.Ordinal);
+				Assert.DoesNotContain("Microsoft.Maui.Resizetizer requires MSBuild", output, StringComparison.Ordinal);
+			}
+			else
+			{
+				Assert.Contains($"Microsoft.Maui.Resizetizer requires MSBuild 18.6 or later, but this build is running MSBuild {version}. Update Visual Studio or the .NET SDK.", output, StringComparison.Ordinal);
+				Assert.DoesNotContain("Reached asset processing.", output, StringComparison.Ordinal);
+			}
 		}
 
 		[Fact]
@@ -166,7 +209,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				element.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => new XAttribute(a.Name.LocalName, a.Value)),
 				element.Nodes().Select(n => n is XElement child ? StripNamespace(child) : n));
 
-		string RunDotnetMSBuild(string projectFile)
+		string RunDotnetMSBuild(string projectFile, int expectedExitCode = 0)
 		{
 			const int timeoutMilliseconds = 60_000;
 			var startInfo = new ProcessStartInfo
@@ -203,7 +246,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Output.WriteLine(output);
 			Output.WriteLine(error);
 
-			Assert.Equal(0, process.ExitCode);
+			Assert.Equal(expectedExitCode, process.ExitCode);
 
 			return output + error;
 		}

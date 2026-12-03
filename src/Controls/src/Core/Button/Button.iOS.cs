@@ -169,6 +169,20 @@ namespace Microsoft.Maui.Controls
 			return new Size(bounds.Width, bounds.Height);
 		}
 
+		bool _configuredImageLayoutRequested;
+		bool _mappingPaddingDuringArrange;
+		((NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? Requested, NSDirectionalEdgeInsets Applied)? _arrangedConfiguredPadding;
+
+		bool ShouldMapConfiguredImageLayout(UIButton platformButton) =>
+			platformButton.Configuration is not null &&
+			platformButton.CurrentImage is not null &&
+			!string.IsNullOrEmpty(platformButton.CurrentTitle) &&
+			HasExplicitTextAlignment &&
+			IsSetExplicitly(ContentLayoutProperty);
+
+		bool HasExplicitTextAlignment =>
+			IsSetExplicitly(HorizontalTextAlignmentProperty) || IsSetExplicitly(VerticalTextAlignmentProperty);
+
 		/// <summary>
 		/// Calculate and layout the image and title insets of the UIButton.
 		/// </summary>
@@ -189,10 +203,66 @@ namespace Microsoft.Maui.Controls
 
 			var imageInsets = new UIEdgeInsets();
 			var titleInsets = new UIEdgeInsets();
+			nfloat? justifiedTitleWidth = null;
 
 			var image = platformButton.CurrentImage;
+			if (HasTextAlignment(HorizontalTextAlignmentProperty))
+				button.Handler?.UpdateValue(nameof(HorizontalTextAlignment));
+			if (HasTextAlignment(VerticalTextAlignmentProperty))
+				button.Handler?.UpdateValue(nameof(VerticalTextAlignment));
 
-			if (image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle))
+			bool hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
+			bool imageGroup = image is not null && hasTitle;
+			if (button.Handler is ButtonHandler)
+			{
+				bool requested = ShouldMapConfiguredImageLayout(platformButton);
+				if (_configuredImageLayoutRequested != requested)
+				{
+					// Image availability and UIButton.Configuration can change outside the ContentLayout mapper.
+					_configuredImageLayoutRequested = requested;
+					button.Handler.UpdateValue(nameof(ContentLayout));
+				}
+			}
+
+			if (platformButton.Configuration is not null)
+			{
+				(button.Handler as ButtonHandler)?.RestoreLegacyAlignmentInsets(platformButton);
+				if (button.Handler is ButtonHandler handler && !_mappingPaddingDuringArrange)
+				{
+					var requested = GetConfiguredContentInsets(platformButton);
+					if (requested is null && !handler.HasConfiguredContentInsetsOverride)
+					{
+						_arrangedConfiguredPadding = null;
+						return;
+					}
+
+					var current = platformButton.Configuration.ContentInsets;
+					// Compare against the final insets, which the app's Padding mapper can customize.
+					if (_arrangedConfiguredPadding is not { } last ||
+						!Nullable.Equals(last.Requested, requested) || !last.Applied.Equals(current))
+					{
+						_mappingPaddingDuringArrange = true;
+						try
+						{
+							button.Handler.UpdateValue(nameof(Padding));
+							_arrangedConfiguredPadding = platformButton.Configuration is { } config
+								? (requested, config.ContentInsets) : null;
+						}
+						finally
+						{
+							_mappingPaddingDuringArrange = false;
+						}
+					}
+				}
+				return;
+			}
+
+			_arrangedConfiguredPadding = null;
+			if (button.Handler is ButtonHandler legacyHandler)
+			{
+				legacyHandler.UpdateConfiguredContentInsets(platformButton, null);
+			}
+			if (imageGroup)
 			{
 				var padding = button.Padding;
 				if (padding.IsNaN)
@@ -202,6 +272,16 @@ namespace Microsoft.Maui.Controls
 				var titleRect = ComputeTitleRect(platformButton, button, image, size.Width, size.Height, borderWidth, padding, false);
 
 				var titleWidth = titleRect.Width;
+				// A mapper can override either of the native settings for managed Justify.
+				if (button.HorizontalTextAlignment == TextAlignment.Justify &&
+					platformButton.HorizontalAlignment == UIControlContentHorizontalAlignment.Fill &&
+					platformButton.TitleLabel?.TextAlignment == UITextAlignment.Justified)
+				{
+					var imageSpace = layout.Position is ButtonContentLayout.ImagePosition.Left or ButtonContentLayout.ImagePosition.Right
+						? (double)image.Size.Width + layout.Spacing : 0;
+					titleWidth = (nfloat)Math.Max(0, size.Width - padding.HorizontalThickness - borderWidth * 2 - imageSpace);
+					justifiedTitleWidth = titleWidth;
+				}
 				var titleHeight = titleRect.Height;
 				var imageWidth = image.Size.Width;
 				var imageHeight = image.Size.Height;
@@ -264,13 +344,94 @@ namespace Microsoft.Maui.Controls
 			}
 
 #pragma warning disable CA1416, CA1422
+			var alignmentHandler = button.Handler as ButtonHandler;
 			if (platformButton.ImageEdgeInsets != imageInsets ||
 				platformButton.TitleEdgeInsets != titleInsets)
 			{
 				platformButton.ImageEdgeInsets = imageInsets;
 				platformButton.TitleEdgeInsets = titleInsets;
 			}
+
+			if (justifiedTitleWidth is { } textWidth)
+			{
+				var contentRect = platformButton.ContentRectForBounds(new CGRect(0, 0, size.Width, size.Height));
+				var nativeTitleRect = platformButton.TitleRectForContentRect(contentRect);
+				titleInsets.Right += nativeTitleRect.Width - textWidth;
+				platformButton.TitleEdgeInsets = titleInsets;
+			}
+
+			if (image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle) &&
+				(button.IsSetExplicitly(HorizontalTextAlignmentProperty) || button.IsSetExplicitly(VerticalTextAlignmentProperty)))
+			{
+				var unalignedImageInsets = imageInsets;
+				var unalignedTitleInsets = titleInsets;
+				AlignImageAndTitle(platformButton, button, size, ref imageInsets, ref titleInsets);
+				alignmentHandler?.RecordLegacyAlignmentInsets(unalignedImageInsets, unalignedTitleInsets, imageInsets, titleInsets);
+				platformButton.ImageEdgeInsets = imageInsets;
+				platformButton.TitleEdgeInsets = titleInsets;
+			}
+			else
+			{
+				alignmentHandler?.ForgetLegacyAlignmentInsets();
+			}
 #pragma warning restore CA1416, CA1422
+		}
+
+		void AlignImageAndTitle(UIButton platformButton, Button button, Rect size, ref UIEdgeInsets imageInsets, ref UIEdgeInsets titleInsets)
+		{
+			var contentRect = platformButton.ContentRectForBounds(new CGRect(0, 0, size.Width, size.Height));
+			var imageRect = platformButton.ImageRectForContentRect(contentRect);
+			var titleRect = platformButton.TitleRectForContentRect(contentRect);
+			var left = Math.Min((double)imageRect.Left, (double)titleRect.Left);
+			var top = Math.Min((double)imageRect.Top, (double)titleRect.Top);
+			var width = Math.Max((double)imageRect.Right, (double)titleRect.Right) - left;
+			var height = Math.Max((double)imageRect.Bottom, (double)titleRect.Bottom) - top;
+			var padding = button.Padding.IsNaN ? ButtonHandler.DefaultPadding : button.Padding;
+			var border = Math.Max(0, button.BorderWidth);
+			double offsetX = 0;
+			double offsetY = 0;
+
+			if (button.IsSetExplicitly(HorizontalTextAlignmentProperty))
+			{
+				var available = Math.Max(0, size.Width - padding.HorizontalThickness - border * 2 - width);
+				var rtl = ((IVisualElementController)button).EffectiveFlowDirection.IsRightToLeft();
+				var alignment = platformButton.HorizontalAlignment switch
+				{
+					UIControlContentHorizontalAlignment.Leading => TextAlignment.Start,
+					UIControlContentHorizontalAlignment.Trailing => TextAlignment.End,
+					UIControlContentHorizontalAlignment.Left => rtl ? TextAlignment.End : TextAlignment.Start,
+					UIControlContentHorizontalAlignment.Right => rtl ? TextAlignment.Start : TextAlignment.End,
+					UIControlContentHorizontalAlignment.Fill => TextAlignment.Justify,
+					_ => TextAlignment.Center
+				};
+				if (rtl)
+				{
+					alignment = alignment == TextAlignment.Start ? TextAlignment.End : alignment == TextAlignment.End ? TextAlignment.Start : alignment;
+				}
+
+				offsetX = padding.Left + border - left + (alignment is TextAlignment.Start or TextAlignment.Justify ? 0 : alignment == TextAlignment.End ? available : available / 2);
+			}
+
+			if (button.IsSetExplicitly(VerticalTextAlignmentProperty))
+			{
+				var available = Math.Max(0, size.Height - padding.VerticalThickness - border * 2 - height);
+				var alignment = platformButton.VerticalAlignment switch
+				{
+					UIControlContentVerticalAlignment.Top => TextAlignment.Start,
+					UIControlContentVerticalAlignment.Bottom => TextAlignment.End,
+					_ => TextAlignment.Center
+				};
+				offsetY = padding.Top + border - top + (alignment == TextAlignment.Start ? 0 : alignment == TextAlignment.End ? available : available / 2);
+			}
+
+			imageInsets.Left += (nfloat)offsetX;
+			imageInsets.Right -= (nfloat)offsetX;
+			imageInsets.Top += (nfloat)offsetY;
+			imageInsets.Bottom -= (nfloat)offsetY;
+			titleInsets.Left += (nfloat)offsetX;
+			titleInsets.Right -= (nfloat)offsetX;
+			titleInsets.Top += (nfloat)offsetY;
+			titleInsets.Bottom -= (nfloat)offsetY;
 		}
 
 		/// <summary>
@@ -444,13 +605,58 @@ namespace Microsoft.Maui.Controls
 
 		private static void MapPadding(IButtonHandler handler, Button button)
 		{
-			handler.PlatformView.UpdateContentLayout(button);
+			if (handler.PlatformView is not { } platformView)
+				return;
+
+			if (handler is ButtonHandler buttonHandler && platformView.Configuration is not null)
+				buttonHandler.UpdateConfiguredContentInsets(platformView, button.GetConfiguredContentInsets(platformView));
+
+			if (!button._mappingPaddingDuringArrange)
+				platformView.UpdateContentLayout(button);
+		}
+
+		(NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? GetConfiguredContentInsets(UIButton platformView)
+		{
+			if (string.IsNullOrEmpty(platformView.CurrentTitle) || !HasExplicitTextAlignment)
+				return null;
+
+			var padding = Padding.IsNaN ? ButtonHandler.DefaultPadding : Padding;
+			var borderWidth = Math.Max(0, BorderWidth);
+			var rtl = platformView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			var insets = new NSDirectionalEdgeInsets(
+				(nfloat)(padding.Top + borderWidth), (nfloat)((rtl ? padding.Right : padding.Left) + borderWidth),
+				(nfloat)(padding.Bottom + borderWidth), (nfloat)((rtl ? padding.Left : padding.Right) + borderWidth));
+			return (insets, IsSetExplicitly(HorizontalTextAlignmentProperty), IsSetExplicitly(VerticalTextAlignmentProperty));
+		}
+
+		static void MapConfiguredImageLayout(IButtonHandler handler, UIButton platformButton, Button button)
+		{
+			if (handler is not ButtonHandler buttonHandler)
+				return;
+
+			(NSDirectionalRectEdge, nfloat)? imageLayout = null;
+			button._configuredImageLayoutRequested = button.ShouldMapConfiguredImageLayout(platformButton);
+			if (button._configuredImageLayoutRequested)
+			{
+				var layout = button.ContentLayout;
+				var placement = layout.Position switch
+				{
+					ButtonContentLayout.ImagePosition.Left => NSDirectionalRectEdge.Leading,
+					ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
+					ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
+					_ => NSDirectionalRectEdge.Bottom
+				};
+				imageLayout = (placement, (nfloat)layout.Spacing);
+			}
+
+			buttonHandler.UpdateConfiguredImageLayout(platformButton, imageLayout);
 		}
 
 		public static void MapText(IButtonHandler handler, Button button)
 		{
 			handler.PlatformView?.UpdateText(button);
 			handler.UpdateValue(nameof(CharacterSpacing));
+			UpdateTextAlignmentAfterTextChange(handler, button);
 		}
 
 		internal static void MapBorderWidth(IButtonHandler handler, Button button)
@@ -463,6 +669,8 @@ namespace Microsoft.Maui.Controls
 			base.OnHandlerChangingCore(args);
 			_originalImageSize = CGSize.Empty;
 			_originalCGImage = null;
+			_configuredImageLayoutRequested = false;
+			_arrangedConfiguredPadding = null;
 		}
 	}
 }

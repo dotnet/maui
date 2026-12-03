@@ -121,8 +121,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Controls the <see cref = "Shell" /> search functionality.
 		/// </summary>
+		/// <remarks>
+		/// The property's <see cref="BindableProperty.ReturnType"/> is <see cref="ISearchHandlerController"/> so that
+		/// platform search views can be trimmed from apps that never create a <see cref="SearchHandler"/>.
+		/// Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
+		/// </remarks>
 		public static readonly BindableProperty SearchHandlerProperty =
-			BindableProperty.CreateAttached("SearchHandler", typeof(SearchHandler), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty.CreateAttached("SearchHandler", typeof(ISearchHandlerController), typeof(Shell), null, BindingMode.OneTime,
+				validateValue: static (bindable, value) => value is null or SearchHandler,
 				propertyChanged: OnSearchHandlerPropertyChanged);
 
 		static void OnSearchHandlerPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -1459,15 +1465,8 @@ namespace Microsoft.Maui.Controls
 		NavigationType _pendingNavigationType;
 
 		/// <summary>Initializes a new instance of the <see cref="Shell"/> class.</summary>
-		// Preserve MenuShellItem which is reached through event-driven and interface-dispatch
-		// code paths that the trimmer cannot statically trace.
-		// The IL2026/IL2111/IL3050 diagnostics originate from the TypeConverter base class hierarchy
-		// (ShellItemConverter : TypeConverter) whose inherited members like GetProperties/GetEditor
-		// carry RequiresUnreferencedCode. These base methods are never called by MAUI.
-		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MenuShellItem))]
-		[UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
-		[UnconditionalSuppressMessage("Trimming", "IL2111:ReflectionToDynamicallyAccessedMembers", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
-		[UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
+		// Preserve MenuShellItem's public properties for string-based bindings in flyout item templates.
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MenuShellItem))]
 		public Shell()
 		{
 			Toolbar = new ShellToolbar(this);
