@@ -117,6 +117,47 @@ protected override void DisconnectHandler(RecyclerView platformView)
 - Handler methods are called on UI thread by default
 - If accessing from background thread, use `platformView.Post(() => { })`
 
+## Java peers and JNI cost
+
+Every managed object that wraps a Java object (a *peer*) costs a JNI global reference, a peer
+registry entry and GC handles, and the GC bridge has to process it. Throwaway peers created during
+startup stay registered for seconds, because no GC runs early in startup (dotnet/android's
+`StartupNoGCRegion`). Each navigation in the sample app created and collected about 3,000
+peers. Most came from the patterns below. Measuring:
+[`docs/design/MeasuringAllocations.md`](../../docs/design/MeasuringAllocations.md).
+
+- **Don't subscribe a C# event on every view for framework-wide concerns.** `view.FocusChange +=`,
+  `Touch +=`, `KeyPress +=` and similar create a Java `I*ListenerImplementor` per view. Use one
+  listener per window or activity (for example `ViewTreeObserver.OnGlobalFocusChangeListener`,
+  #41202), or subscribe only for views that need it. Android allows one `On*Listener` per view, so
+  a shared `SetOn*Listener` would replace (or be replaced by) user listeners.
+- **Don't unsubscribe what you never subscribed.** A dotnet/android event `-=` allocates even when
+  nothing was added. Track a bool (`_touchHandlerAdded`, #41181).
+- **Read primitives, not boxed Java values.** `ValueAnimator.AnimatedValue` returns a new
+  `Java.Lang.Float` peer every frame. Use `AnimatedFraction` for 0..1 animators (#41185).
+  `FindViewWithTag(string)` creates a `Java.Lang.String` peer and walks the tree. Keep a reference
+  to the view instead (#41185).
+- **Don't create `Rect`, `RectF`, `Paint`, `Matrix`, `Path` or `FontMetricsInt` per layout or
+  draw.** Reuse a field, share immutable defaults process-wide, or move the sequence into one call
+  to a Java helper in `PlatformInterop.java` (for example `PlatformInterop.SetClipBounds`, or a new
+  `setLineHeight` helper) (#41182, #41185).
+
+  ```csharp
+  // Don't: a Rect peer per layout pass
+  ClipBounds = new ARect(0, 0, Width, Height);
+  // Do: one JNI call, no peer
+  PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
+  ```
+
+- **Cache system lookups that only change on configuration changes.** `DeviceDisplay.MainDisplayInfo`
+  created about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache it and
+  invalidate from `IComponentCallbacks.OnConfigurationChanged` (#41182).
+- **Release what you create on hot paths.** Dispose animators and listeners when the animation ends,
+  and use one listener object for update and end callbacks (#41185).
+- **Guard with a device test** that counts
+  `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` around repeated calls
+  (#41182).
+
 ## Quick Reference
 
 | Issue | Solution |

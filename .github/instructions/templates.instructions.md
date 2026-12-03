@@ -82,7 +82,21 @@ When making changes to templates:
 2. For comprehensive testing, use the `build.ps1` script in the Templates directory to pack, install, and test the template
 3. Verify the generated project compiles for all target platforms
 
-## 6. Quick Reference Table
+## 6. Runtime Cost of Template Content
+
+Template content is the first MAUI app many developers run and measure, so its startup cost
+matters. Every element in a `DataTemplate` or reusable control is created per item.
+
+- Don't put per-item placeholders, loading indicators or hidden subtrees in list items. Use one
+  page-level placeholder while data loads. Removing a per-item `SfShimmer` placeholder from
+  `TaskView` and `ProjectCardView` cut the sample app's retained heap by about 770 KB (18%)
+  (#41149).
+- Elements hidden with `IsVisible="False"` or replaced by a toggle are still created, styled and
+  kept alive. Prefer creating content only when it's shown.
+- Measure template changes on a device in Release, as described in
+  [`docs/design/MeasuringAllocations.md`](../../docs/design/MeasuringAllocations.md).
+
+## 7. Quick Reference Table
 
 | Directive Type | Wrapper Needed | Example |
 | --- | --- | --- |
