@@ -14,10 +14,11 @@ no findings and the relevant tests pass. Maintainers still decide whether the PR
 The command comment is hidden as resolved once it's processed, like the other `/review` commands. `/review autopilot`
 is excluded from the full `/review` trigger and from missed-command recovery.
 
-If the loop already finished or stopped (`s/autopilot-waiting-for-maintainer-review` or
-`s/autopilot-needs-maintainer-decision`) and the PR hasn't changed since that result (no new commits, comments or
-reviews, and no merge conflict), `/review autopilot` doesn't run again; it replies with a link to the last result. To
-run it anyway, remove that label and comment `/review autopilot` again.
+A new `/review autopilot` command rechecks the PR even if the head is unchanged or the previous loop finished
+or stopped. There is no need to remove a result label. It checks mergeability, the expert review on the current
+head, unresolved review threads, and test status to choose the next step. It can reuse a current-head review or
+test result, but replies from a previous loop do not count as answers to still-open threads. Automatic continuations
+of the same loop still count replies posted during that loop.
 
 ## The loop
 
@@ -92,8 +93,8 @@ the loop moves:
 | `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
 
-Stopping the loop, for any reason, removes all `s/autopilot-*` labels, and a new `/review autopilot` replaces
-`s/autopilot-waiting-for-maintainer-review`. Missing labels are created automatically.
+Stopping the loop clears the running and in-progress labels. A new `/review autopilot` needs no manual cleanup
+of the previous result label. Missing labels are created automatically.
 
 ### Fix rounds use two models
 
