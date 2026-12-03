@@ -1173,6 +1173,8 @@ safe-outputs:
     max: 1
     if-no-changes: "ignore"
     fallback-as-pull-request: false
+    # A PR merged during the round deletes its branch; next_round then ends the loop, so that's not a failure.
+    ignore-missing-branch-failure: true
     # Plain git push keeps the agent's commit SHAs, so thread replies can name the commit.
     signed-commits: false
     protected-files: blocked
