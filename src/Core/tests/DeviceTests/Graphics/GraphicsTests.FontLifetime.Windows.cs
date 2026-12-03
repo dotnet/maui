@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Hosting;
 using Xunit;
+using FontExtensions = Microsoft.Maui.Graphics.Platform.FontExtensions;
 
 namespace Microsoft.Maui.DeviceTests;
 
