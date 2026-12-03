@@ -118,8 +118,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Microsoft.Maui.Controls.FontAttributes"/> value.</value>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the time picker text. This is a bindable property.</summary>
@@ -135,16 +135,16 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether font auto-scaling is enabled. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if font auto-scaling is enabled; otherwise, <see langword="false"/>.</value>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets a value indicating whether the time picker is open. This is a bindable property.</summary>

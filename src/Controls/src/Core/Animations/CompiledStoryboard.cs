@@ -380,7 +380,7 @@ namespace Microsoft.Maui.Controls.Animations
 				{
 					if (!s_properties.TryGetValue(property, out var sample))
 					{
-						sample = BindableProperty.CreateAttached("AnimationSample", property.ReturnType, typeof(SampleProperties), property.DefaultValue);
+						sample = BindableProperty.CreateAttached("AnimationSample", property, typeof(SampleProperties));
 						s_properties[property] = sample;
 					}
 					return sample;

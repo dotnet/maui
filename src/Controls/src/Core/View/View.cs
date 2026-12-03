@@ -22,21 +22,19 @@ namespace Microsoft.Maui.Controls
 		protected internal IGestureController GestureController => this;
 
 		/// <summary>Bindable property for <see cref="VerticalOptions"/>.</summary>
-		public static readonly BindableProperty VerticalOptionsProperty =
-			BindableProperty.Create(nameof(VerticalOptions), typeof(LayoutOptions), typeof(View), LayoutOptions.Fill,
-									propertyChanged: (bindable, oldvalue, newvalue) =>
-									((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.VerticalOptionsChanged));
+		public static readonly BindableProperty VerticalOptionsProperty = BindableProperty<LayoutOptions>.CreateCompatible(nameof(VerticalOptions), typeof(View), LayoutOptions.Fill,
+								propertyChanged: (bindable, oldvalue, newvalue) =>
+								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.VerticalOptionsChanged));
 
 		/// <summary>Bindable property for <see cref="HorizontalOptions"/>.</summary>
-		public static readonly BindableProperty HorizontalOptionsProperty =
-			BindableProperty.Create(nameof(HorizontalOptions), typeof(LayoutOptions), typeof(View), LayoutOptions.Fill,
-									propertyChanged: (bindable, oldvalue, newvalue) =>
-									((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.HorizontalOptionsChanged));
+		public static readonly BindableProperty HorizontalOptionsProperty = BindableProperty<LayoutOptions>.CreateCompatible(nameof(HorizontalOptions), typeof(View), LayoutOptions.Fill,
+								propertyChanged: (bindable, oldvalue, newvalue) =>
+								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.HorizontalOptionsChanged));
 
 		/// <summary>Bindable property for <see cref="Margin"/>.</summary>
-		public static readonly BindableProperty MarginProperty =
-			BindableProperty.Create(nameof(Margin), typeof(Thickness), typeof(View), default(Thickness),
-									propertyChanged: MarginPropertyChanged);
+		public static readonly BindableProperty MarginProperty = BindableProperty<Thickness>.CreateCompatible(nameof(Margin), typeof(View), default(Thickness),
+								propertyChanged: (bindable, oldvalue, newvalue) =>
+								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.MarginChanged));
 
 		internal static readonly BindableProperty MarginLeftProperty =
 			BindableProperty.Create("MarginLeft", typeof(double), typeof(View), default(double),
@@ -44,9 +42,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnMarginLeftPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var margin = (Thickness)bindable.GetValue(MarginProperty);
+			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
 			margin.Left = (double)newValue;
-			bindable.SetValue(MarginProperty, margin);
+			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginTopProperty =
@@ -55,9 +53,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnMarginTopPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var margin = (Thickness)bindable.GetValue(MarginProperty);
+			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
 			margin.Top = (double)newValue;
-			bindable.SetValue(MarginProperty, margin);
+			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginRightProperty =
@@ -66,9 +64,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnMarginRightPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var margin = (Thickness)bindable.GetValue(MarginProperty);
+			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
 			margin.Right = (double)newValue;
-			bindable.SetValue(MarginProperty, margin);
+			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		internal static readonly BindableProperty MarginBottomProperty =
@@ -78,9 +76,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnMarginBottomPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var margin = (Thickness)bindable.GetValue(MarginProperty);
+			var margin = bindable.GetValue((BindableProperty<Thickness>)MarginProperty);
 			margin.Bottom = (double)newValue;
-			bindable.SetValue(MarginProperty, margin);
+			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
 		readonly ObservableCollection<IGestureRecognizer> _gestureRecognizers = new ObservableCollection<IGestureRecognizer>();
@@ -241,8 +239,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public LayoutOptions HorizontalOptions
 		{
-			get { return (LayoutOptions)GetValue(HorizontalOptionsProperty); }
-			set { SetValue(HorizontalOptionsProperty, value); }
+			get { return GetValue((BindableProperty<LayoutOptions>)HorizontalOptionsProperty); }
+			set { SetValue((BindableProperty<LayoutOptions>)HorizontalOptionsProperty, value); }
 		}
 
 		/// <summary>
@@ -250,8 +248,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Margin
 		{
-			get { return (Thickness)GetValue(MarginProperty); }
-			set { SetValue(MarginProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)MarginProperty); }
+			set { SetValue((BindableProperty<Thickness>)MarginProperty, value); }
 		}
 
 		/// <summary>
@@ -263,8 +261,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public LayoutOptions VerticalOptions
 		{
-			get { return (LayoutOptions)GetValue(VerticalOptionsProperty); }
-			set { SetValue(VerticalOptionsProperty, value); }
+			get { return GetValue((BindableProperty<LayoutOptions>)VerticalOptionsProperty); }
+			set { SetValue((BindableProperty<LayoutOptions>)VerticalOptionsProperty, value); }
 		}
 
 		/// <summary>
@@ -280,11 +278,6 @@ namespace Microsoft.Maui.Controls
 			}
 
 			base.OnBindingContextChanged();
-		}
-
-		static void MarginPropertyChanged(BindableObject bindable, object oldValue, object newValue)
-		{
-			((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.MarginChanged);
 		}
 
 		bool ValidateGesture(IGestureRecognizer gesture)
