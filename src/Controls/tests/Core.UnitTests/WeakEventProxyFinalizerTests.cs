@@ -79,12 +79,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static void CreateLabelsWithBackground(Brush background, int count)
+		static void CreateLabelsWithBackground(Brush background, int count, int baseline)
 		{
+			var labels = new Label[count];
 			for (int i = 0; i < count; i++)
 			{
-				_ = new Label { Background = background };
+				labels[i] = new Label { Background = background };
 			}
+
+			Assert.Equal(baseline + count, PropertyChangedSubscriberCount(background));
+			GC.KeepAlive(labels);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateTransformGroupReferencedByChild()
+		{
+			var group = new TransformGroup();
+			var child = new ScaleTransform(2, 2);
+			// A child that refers back to its group, e.g. through a handler that reads the group's value.
+			child.PropertyChanged += (_, _) => GC.KeepAlive(group);
+			group.Children.Add(child);
+			return new(group, trackResurrection: true);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateGradientBrushReferencedByStop()
+		{
+			var brush = new LinearGradientBrush();
+			var stop = new GradientStop(Colors.Red, 0);
+			stop.PropertyChanged += (_, _) => GC.KeepAlive(brush);
+			brush.GradientStops.Add(stop);
+			return new(brush, trackResurrection: true);
+		}
+
+		[Fact]
+		public void OwnerReferencedByAChildIsCollectedWithoutWaitingForFinalization()
+		{
+			// The cleanup must not reach the children: here a child refers back to its owner, which would keep the
+			// owner alive until the cleanup had been finalized.
+			var group = CreateTransformGroupReferencedByChild();
+			var brush = CreateGradientBrushReferencedByStop();
+
+			GC.Collect();
+
+			Assert.False(group.IsAlive, "TransformGroup survived a collection.");
+			Assert.False(brush.IsAlive, "LinearGradientBrush survived a collection.");
 		}
 
 		[Fact]
@@ -95,8 +134,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var background = new SolidColorBrush(Colors.Red);
 			var baseline = PropertyChangedSubscriberCount(background);
 
-			CreateLabelsWithBackground(background, 10);
-			Assert.Equal(baseline + 10, PropertyChangedSubscriberCount(background));
+			CreateLabelsWithBackground(background, 10, baseline);
 
 			GC.Collect();
 			GC.WaitForPendingFinalizers();

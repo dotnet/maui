@@ -131,6 +131,13 @@ namespace Microsoft.Maui.Controls
 				return ReferenceEquals(owner, grid);
 			}
 
+			// The owner is notified before ItemSizeChanged subscribers. Once anyone has subscribed, a new grid
+			// subscribes too, so that it is notified in the order it attached, as it would have been before.
+			if (_weakEventManager is not null)
+			{
+				return false;
+			}
+
 			if (_owner is null)
 			{
 				_owner = new WeakReference<Grid>(grid);

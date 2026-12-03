@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls
 	{
 		// Keyed by reference identity so distinct GradientStop instances that compare equal by value
 		// still get independent subscriptions.
-		WeakEventProxyDictionary<GradientStop> _stopSubscriptions;
+		Dictionary<GradientStop, RefCountedNotifyPropertyChangedProxy> _stopSubscriptions;
 
 		// Cached delegates: WeakNotifyXProxy only holds a WeakReference to the handler, so an
 		// inline method-group delegate would have no other root and could be collected on its own.
@@ -154,13 +154,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (_stopSubscriptions is null)
-			{
-				_stopSubscriptions = new(ReferenceEqualityComparer.Instance);
-				TrackWeakEventProxy(_stopSubscriptions);
-			}
-
-			var subscriptions = _stopSubscriptions.Subscriptions;
+			var subscriptions = _stopSubscriptions ??= new(ReferenceEqualityComparer.Instance);
 
 			if (subscriptions.TryGetValue(stop, out var existing))
 			{
@@ -170,7 +164,10 @@ namespace Microsoft.Maui.Controls
 
 			stop.Parent = this;
 			_stopChangedHandler ??= OnGradientStopPropertyChanged;
-			subscriptions[stop] = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
+			// Track only the proxy, never the dictionary: its keys are the stops, whose Parent is this brush.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
+			TrackWeakEventProxy(proxy);
+			subscriptions[stop] = proxy;
 		}
 
 		void UnsubscribeFromGradientStop(GradientStop stop)
@@ -180,7 +177,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var subscriptions = _stopSubscriptions?.Subscriptions;
+			var subscriptions = _stopSubscriptions;
 			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var proxy))
 			{
 				return;
@@ -195,11 +192,12 @@ namespace Microsoft.Maui.Controls
 			subscriptions.Remove(stop);
 			stop.Parent = null;
 			proxy.Unsubscribe();
+			UntrackWeakEventProxy(proxy);
 		}
 
 		void UnsubscribeFromAllGradientStops()
 		{
-			var subscriptions = _stopSubscriptions?.Subscriptions;
+			var subscriptions = _stopSubscriptions;
 			if (subscriptions is null)
 			{
 				return;
@@ -209,6 +207,7 @@ namespace Microsoft.Maui.Controls
 			{
 				subscription.Key.Parent = null;
 				subscription.Value.Unsubscribe();
+				UntrackWeakEventProxy(subscription.Value);
 			}
 
 			subscriptions.Clear();

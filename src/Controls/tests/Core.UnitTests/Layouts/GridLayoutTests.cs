@@ -332,6 +332,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void RowDefinitionsNotifyExistingSubscribersBeforeANewGrid()
+		{
+			var definitions = new RowDefinitionCollection();
+			var row = new RowDefinition();
+			object seen = "unset";
+			EventHandler handler = (_, _) => seen = row.BindingContext;
+			definitions.ItemSizeChanged += handler;
+			var grid = new Grid { BindingContext = "grid", RowDefinitions = definitions };
+
+			definitions.Add(row);
+
+			// The subscriber was there first, so it runs before the grid hands the row its binding context.
+			Assert.Null(seen);
+			Assert.Equal("grid", row.BindingContext);
+			GC.KeepAlive(handler);
+		}
+
+		[Fact]
+		public void SharedRowDefinitionsNotifyGridsInTheOrderTheyAttached()
+		{
+			var definitions = new RowDefinitionCollection();
+			var first = new Grid { BindingContext = "first", RowDefinitions = definitions };
+			var second = new Grid { BindingContext = "second", RowDefinitions = definitions };
+			first.RowDefinitions = new RowDefinitionCollection();
+			var third = new Grid { BindingContext = "third", RowDefinitions = definitions };
+			var row = new RowDefinition();
+
+			definitions.Add(row);
+
+			// Each grid hands the shared row its own context, so the last grid notified wins.
+			Assert.Equal("third", row.BindingContext);
+			GC.KeepAlive(second);
+			GC.KeepAlive(third);
+		}
+
+		[Fact]
 		public void RowDefinitionsReassignedToAnotherGridInvalidateIt()
 		{
 			var first = new Grid();

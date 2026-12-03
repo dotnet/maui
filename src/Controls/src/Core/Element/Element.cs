@@ -80,6 +80,10 @@ namespace Microsoft.Maui.Controls
 		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
 			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
 
+		/// <summary>Stops tracking a proxy that this element discarded.</summary>
+		private protected void UntrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, proxy);
+
 		string _styleId;
 
 		IReadOnlyList<Element> _logicalChildrenReadonly;

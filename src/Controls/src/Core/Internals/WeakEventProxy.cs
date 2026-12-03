@@ -57,6 +57,43 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>Stops tracking <paramref name="finalizer"/>'s <paramref name="proxy"/>, if it is tracked.</summary>
+		/// <remarks>
+		/// Untrack proxies an owner discards, so this object does not keep them, or anything an owner keys them by, alive.
+		/// </remarks>
+		public static void Untrack(WeakEventProxyFinalizer? finalizer, IWeakEventProxy proxy)
+			=> finalizer?.Remove(proxy);
+
+		void Remove(IWeakEventProxy proxy)
+		{
+			if (ReferenceEquals(_first, proxy))
+			{
+				if (_more is { Count: > 0 } more)
+				{
+					_first = more[more.Count - 1];
+					more.RemoveAt(more.Count - 1);
+				}
+				else
+				{
+					_first = null;
+				}
+
+				return;
+			}
+
+			if (_more is { } list)
+			{
+				for (int i = 0; i < list.Count; i++)
+				{
+					if (ReferenceEquals(list[i], proxy))
+					{
+						list.RemoveAt(i);
+						return;
+					}
+				}
+			}
+		}
+
 		~WeakEventProxyFinalizer()
 		{
 			_first?.Unsubscribe();
@@ -67,26 +104,6 @@ namespace Microsoft.Maui.Controls
 				{
 					more[i].Unsubscribe();
 				}
-			}
-		}
-	}
-
-	/// <summary>Unsubscribes every proxy in a dictionary of reference-counted subscriptions.</summary>
-	sealed class WeakEventProxyDictionary<TKey> : IWeakEventProxy
-		where TKey : notnull
-	{
-		public WeakEventProxyDictionary(IEqualityComparer<TKey>? comparer = null)
-		{
-			Subscriptions = new Dictionary<TKey, RefCountedNotifyPropertyChangedProxy>(comparer);
-		}
-
-		public Dictionary<TKey, RefCountedNotifyPropertyChangedProxy> Subscriptions { get; }
-
-		public void Unsubscribe()
-		{
-			foreach (var proxy in Subscriptions.Values)
-			{
-				proxy.Unsubscribe();
 			}
 		}
 	}

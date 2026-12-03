@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	[ContentProperty("Children")]
 	public sealed class TransformGroup : Transform
 	{
-		WeakEventProxyDictionary<INotifyPropertyChanged> _subscribedTransforms;
+		readonly Dictionary<INotifyPropertyChanged, RefCountedNotifyPropertyChangedProxy> _subscribedTransforms = new();
 		WeakNotifyCollectionChangedProxy _childrenCollectionChangedProxy;
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		NotifyCollectionChangedEventHandler _childrenCollectionChanged;
@@ -122,27 +122,22 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		void SubscribeToTransformPropertyChanged(INotifyPropertyChanged item)
 		{
-			if (_subscribedTransforms is null)
-			{
-				_subscribedTransforms = new();
-				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _subscribedTransforms);
-			}
-
-			var subscriptions = _subscribedTransforms.Subscriptions;
-			if (subscriptions.TryGetValue(item, out var subscription))
+			if (_subscribedTransforms.TryGetValue(item, out var subscription))
 			{
 				subscription.Count++;
 				return;
 			}
 
 			_transformPropertyChanged ??= OnTransformPropertyChanged;
-			subscriptions[item] = new RefCountedNotifyPropertyChangedProxy(item, _transformPropertyChanged);
+			// Track only the proxy, never the dictionary, whose keys are the child transforms.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(item, _transformPropertyChanged);
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+			_subscribedTransforms[item] = proxy;
 		}
 
 		void UnsubscribeFromTransformPropertyChanged(INotifyPropertyChanged item)
 		{
-			var subscriptions = _subscribedTransforms?.Subscriptions;
-			if (subscriptions is null || !subscriptions.TryGetValue(item, out var subscription))
+			if (!_subscribedTransforms.TryGetValue(item, out var subscription))
 			{
 				return;
 			}
@@ -154,18 +149,19 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 
 			subscription.Unsubscribe();
-			subscriptions.Remove(item);
+			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
+			_subscribedTransforms.Remove(item);
 		}
 
 		void ClearAllTransformSubscriptions()
 		{
-			if (_subscribedTransforms is null)
+			foreach (var subscription in _subscribedTransforms.Values)
 			{
-				return;
+				subscription.Unsubscribe();
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
 			}
 
-			_subscribedTransforms.Unsubscribe();
-			_subscribedTransforms.Subscriptions.Clear();
+			_subscribedTransforms.Clear();
 		}
 
 		void OnTransformPropertyChanged(object sender, PropertyChangedEventArgs args)
