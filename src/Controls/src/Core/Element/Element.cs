@@ -728,7 +728,7 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Implementors must call the base method.</remarks>
 		protected virtual void OnParentSet()
 		{
-			ParentSet?.Invoke(this, EventArgs.Empty);
+			_parentSet.Invoke(this, EventArgs.Empty);
 			ApplyStyleSheets();
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(null);
 		}
@@ -1269,7 +1269,14 @@ namespace Microsoft.Maui.Controls
 			OnResourceChanged(property, value, specificity);
 		}
 
-		internal event EventHandler ParentSet;
+		internal event EventHandler ParentSet
+		{
+			add => _parentSet.Add(value);
+			remove => _parentSet.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _parentSet;
 
 		internal virtual void SetChildInheritedBindingContext(Element child, object context)
 		{

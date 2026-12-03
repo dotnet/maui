@@ -69,7 +69,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value changes.
 		/// </summary>
-		public event PropertyChangedEventHandler PropertyChanged;
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add => _propertyChanged.Add(value);
+			remove => _propertyChanged.Remove(value);
+		}
+
+		// Every binding whose source is this object subscribes here, e.g. one per item for a RelativeSource binding
+		// to a shared ancestor.
+		ScalableEventHandler<PropertyChangedEventHandler> _propertyChanged;
 
 		/// <summary>
 		/// Occurs when a property value is changing.
@@ -79,7 +87,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
 		/// </summary>
-		public event EventHandler BindingContextChanged;
+		public event EventHandler BindingContextChanged
+		{
+			add => _bindingContextChanged.Add(value);
+			remove => _bindingContextChanged.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _bindingContextChanged;
 
 		/// <summary>
 		/// Clears any value that is previously set for a bindable property.
@@ -444,7 +459,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected virtual void OnBindingContextChanged()
 		{
-			BindingContextChanged?.Invoke(this, EventArgs.Empty);
+			_bindingContextChanged.Invoke(this, EventArgs.Empty);
 		}
 
 		/// <summary>
@@ -452,7 +467,10 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that has changed.</param>
 		protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-			=> PropertyChanged?.Invoke(this, ChangedEventArgsFor(propertyName));
+		{
+			if (_propertyChanged.HasHandlers)
+				_propertyChanged.Invoke(this, ChangedEventArgsFor(propertyName));
+		}
 
 		/// <summary>
 		/// Raises the <see cref="PropertyChanging"/> event.
