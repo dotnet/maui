@@ -75,12 +75,12 @@ import microsoft.maui.R;
 public class PlatformInterop {
 
     public static void requestLayoutIfNeeded(View view) {
-        if (view.getTag(R.id.maui_pending_layout_request) != null) {
+        if (!view.isInLayout() && !isRecyclerViewComputingLayout(view)) {
+            view.requestLayout();
             return;
         }
 
-        if (!view.isInLayout() && !isRecyclerViewComputingLayout(view)) {
-            view.requestLayout();
+        if (view.getTag(R.id.maui_pending_layout_request) != null) {
             return;
         }
 
@@ -96,8 +96,8 @@ public class PlatformInterop {
             layout pass, so treat RecyclerView.isComputingLayout() the same way.
 
             Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
-            layout pass has finished. Only one retry is kept per view; the marker is cleared before replaying so later
-            invalidations can schedule another retry. If layout is still in progress, the replay posts again.
+            layout pass has finished. Only deferred requests are coalesced; requests made after layout can run
+            immediately. The marker is cleared before replaying so the retry can post again if layout is still in progress.
         */
         view.setTag(R.id.maui_pending_layout_request, Boolean.TRUE);
         if (!view.post(() -> {

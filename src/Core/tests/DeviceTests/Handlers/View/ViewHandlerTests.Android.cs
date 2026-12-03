@@ -60,11 +60,14 @@ namespace Microsoft.Maui.DeviceTests
 
 					outer.ComputingLayout = false;
 					first.DuringLayout = second.DuringLayout = false;
+					first.RequestLayoutIfNeeded();
+					Assert.Equal(firstRequests + 1, first.LayoutRequests);
+
 					first.ReplayRequest();
 					second.ReplayRequest();
 					Assert.Empty(first.PendingRequests);
 					Assert.Empty(second.PendingRequests);
-					Assert.Equal(firstRequests + 1, first.LayoutRequests);
+					Assert.Equal(firstRequests + 2, first.LayoutRequests);
 					Assert.Equal(secondRequests + 1, second.LayoutRequests);
 				}
 			});
