@@ -137,20 +137,6 @@ on:
             if (comments.some(c => c.id > context.payload.comment.id && c.user?.type === 'User' && COMMAND.test(c.body || ''))) {
               return core.info('A newer /review autopilot command supersedes this one.');
             }
-            // Unchanged since the last result: running again would repeat it. Removing the result label forces a run.
-            const result = ['waiting-for-maintainer-review', 'needs-maintainer-decision'].map(p => `s/autopilot-${p}`).find(l => current.has(l));
-            if (result && !hasLabel && pr.state === 'open' && pr.mergeable !== false) {
-              const all = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
-              const last = all.filter(c => c.user?.type === 'Bot' && /^## MAUI Autopilot — (Ready|Stopped)/.test(c.body || '')).pop();
-              const at = last?.created_at || '';
-              const { data: head } = last ? await github.rest.repos.getCommit({ ...repo, ref: pr.head.sha }) : { data: null };
-              const reviews = last ? await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 }) : [];
-              if (last && (head.commit.committer?.date || '9') < at && !all.some(c => c.user?.type === 'User' && c.created_at > at && !COMMAND.test(c.body || '')) &&
-                  !reviews.some(r => r.user?.type === 'User' && (r.submitted_at || '') > at)) {
-                await github.rest.issues.createComment({ ...repo, issue_number: number, body: `@${requester} Nothing changed since the [last MAUI Autopilot result](${last.html_url}), so it didn't run again. Remove \`${result}\` and comment \`/review autopilot\` to run it anyway.` });
-                return core.info(`#${number}: unchanged since the last result.`);
-              }
-            }
           } else if (kicked) {
             if (!hasLabel) { await stopLoop(''); return core.info(`#${number}: the loop is not running.`); }
             let owner = await ownerOf(number);
