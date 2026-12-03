@@ -191,7 +191,7 @@ namespace Microsoft.Maui.Controls
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 
 			if (context == null)
-				return property.DefaultValue;
+				return property.GetDefaultValue(this);
 			return context.GetValueAsObject();
 		}
 
@@ -269,7 +269,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var bpcontext = GetContext(targetProperty ?? throw new ArgumentNullException(nameof(targetProperty)));
 			if (bpcontext == null)
-				return false;
+				return targetProperty.HasInstanceDefault && targetProperty.IsInstanceDefaultSet(this);
 			if ((bpcontext.Attributes & BindableContextAttributes.IsDefaultValueCreated) == BindableContextAttributes.IsDefaultValueCreated)
 				return true;
 			return bpcontext.Values.GetSpecificity() != SetterSpecificity.DefaultValue;
@@ -375,13 +375,13 @@ namespace Microsoft.Maui.Controls
 
 			if (oldBinding != null && specificity < oldSpecificity)
 			{
-				context.Bindings.SetValue(specificity, binding);
+				context.Rare.Bindings.SetValue(specificity, binding);
 				return;
 			}
 
 			oldBinding?.Unapply();
 
-			context.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
+			context.Rare.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
@@ -1229,7 +1229,7 @@ namespace Microsoft.Maui.Controls
 				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
-			context.Bindings.Remove(specificity);
+			context.Rare.Bindings.Remove(specificity);
 		}
 
 		/// <summary>
@@ -1302,12 +1302,19 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal abstract class TypedBindablePropertyContext : BindablePropertyContext
 		{
-			public int Count;
+			public int Count
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => TypedCount;
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				set => TypedCount = value;
+			}
+
 			public SetterSpecificity TopSpecificity;
 			public SetterSpecificity SecondSpecificity;
 
-			// Entries below the two highest, highest first. Fewer than 1% of contexts ever have them, so they are boxed.
-			OverflowValues _overflow;
+			// Entries below the two highest, highest first, are in Rare.Overflow. Fewer than 1% of contexts ever have
+			// them, so they are boxed.
 
 			private protected TypedBindablePropertyContext(bool boxesValues, bool keepsBoxes, bool cachesBoxes) : base(isTyped: true, boxesValues, keepsBoxes, cachesBoxes) { }
 
@@ -1381,7 +1388,7 @@ namespace Microsoft.Maui.Controls
 					return GetBoxedSlot(1);
 				if (Count >= 3)
 				{
-					var overflow = _overflow.Values;
+					ref var overflow = ref Rare.Overflow;
 					for (int i = 0; i < overflow.Count; i++)
 					{
 						if (overflow.GetSpecificityAt(i) == specificity)
@@ -1394,17 +1401,18 @@ namespace Microsoft.Maui.Controls
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected void SetOverflow(SetterSpecificity specificity, object value)
 			{
-				var overflow = _overflow ??= new OverflowValues();
-				int count = overflow.Values.Count;
-				overflow.Values.SetValue(specificity, value);
-				Count += overflow.Values.Count - count;
+				ref var overflow = ref Rare.Overflow;
+				int count = overflow.Count;
+				overflow.SetValue(specificity, value);
+				Count += overflow.Count - count;
 			}
 
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected object PopOverflow(out SetterSpecificity specificity)
 			{
-				var top = _overflow.Values.GetSpecificityAndValue();
-				_overflow.Values.Remove(top.Key);
+				ref var overflow = ref Rare.Overflow;
+				var top = overflow.GetSpecificityAndValue();
+				overflow.Remove(top.Key);
 				Count--;
 				specificity = top.Key;
 				return top.Value;
@@ -1413,14 +1421,10 @@ namespace Microsoft.Maui.Controls
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected void RemoveOverflow(SetterSpecificity specificity)
 			{
-				int count = _overflow.Values.Count;
-				_overflow.Values.Remove(specificity);
-				Count -= count - _overflow.Values.Count;
-			}
-
-			sealed class OverflowValues
-			{
-				public SetterSpecificityList<object> Values;
+				ref var overflow = ref Rare.Overflow;
+				int count = overflow.Count;
+				overflow.Remove(specificity);
+				Count -= count - overflow.Count;
 			}
 		}
 
@@ -1433,7 +1437,7 @@ namespace Microsoft.Maui.Controls
 			public void SetValue(SetterSpecificity specificity, object value)
 			{
 				if (specificity == SetterSpecificity.Animation)
-					_context.AnimationVersion++;
+					_context.IncrementAnimationVersion();
 				_context.ObjectValues.SetValue(specificity, value);
 			}
 
@@ -1464,10 +1468,83 @@ namespace Microsoft.Maui.Controls
 		{
 			public BindableContextAttributes Attributes;
 
-			public SetterSpecificityList<BindingBase> Bindings;
-
-			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
+
+			// Bindings, delayed setters, animation state and the typed overflow entries. Fewer than one context in ten
+			// ever needs any of them, so they live in a side object that is only allocated on first write.
+			RareState _rare;
+
+			internal sealed class RareState
+			{
+				public SetterSpecificityList<BindingBase> Bindings;
+				public Queue<SetValueArgs> DelayedSetters;
+				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+				public int AnimationVersion;
+				public SetterSpecificityList<object> Overflow;
+			}
+
+			static readonly SetterSpecificityList<BindingBase> s_noBindings;
+
+			/// <summary>The rare state, allocated on first use. Use it to change bindings.</summary>
+			public RareState Rare
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare ?? CreateRare();
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			RareState CreateRare() => _rare = new RareState();
+
+			/// <summary>The bindings, read-only: change them through <see cref="Rare"/>.</summary>
+			public ref readonly SetterSpecificityList<BindingBase> Bindings
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get
+				{
+					var rare = _rare;
+					if (rare is null)
+						return ref s_noBindings;
+					return ref rare.Bindings;
+				}
+			}
+
+			public Queue<SetValueArgs> DelayedSetters
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare?.DelayedSetters;
+				set
+				{
+					if (value is not null)
+						Rare.DelayedSetters = value;
+					else if (_rare is { } rare)
+						rare.DelayedSetters = null;
+				}
+			}
+
+			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
+			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare?.AnimationOwner;
+				set
+				{
+					if (value is not null)
+						Rare.AnimationOwner = value;
+					else if (_rare is { } rare)
+						rare.AnimationOwner = null;
+				}
+			}
+
+			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
+			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
+			// object read, so box identity can't tell.
+			public int AnimationVersion => _rare?.AnimationVersion ?? 0;
+
+			public void IncrementAnimationVersion() => Rare.AnimationVersion++;
+
+			// The number of values a typed context stores. Here rather than in TypedBindablePropertyContext so it shares
+			// the 8 bytes of Attributes, IsTyped and the boxing flags.
+			private protected int TypedCount;
 
 			// Untyped contexts are ObjectBindablePropertyContext; typed ones derive from TypedBindablePropertyContext and
 			// store their values unboxed instead. Neither carries the other's storage.
@@ -1491,7 +1568,7 @@ namespace Microsoft.Maui.Controls
 			// virtual call.
 			public readonly bool IsTyped;
 
-			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and AnimationVersion: that
+			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and TypedCount: that
 			// keeps untyped contexts from growing for TopBox, which they don't use.
 			[Flags]
 			enum Boxing : byte
@@ -1565,7 +1642,7 @@ namespace Microsoft.Maui.Controls
 				public void SetValue(SetterSpecificity specificity, object value)
 				{
 					if (specificity == SetterSpecificity.Animation)
-						_context.AnimationVersion++;
+						_context.IncrementAnimationVersion();
 					if (_context.IsTyped)
 						Typed.SetBoxedValue(specificity, value);
 					else
@@ -1576,7 +1653,7 @@ namespace Microsoft.Maui.Controls
 				public void CopyValue(SetterSpecificity from, SetterSpecificity to)
 				{
 					if (to == SetterSpecificity.Animation)
-						_context.AnimationVersion++;
+						_context.IncrementAnimationVersion();
 					if (_context.IsTyped)
 						Typed.SetBoxedValue(to, Typed.GetBoxedValue(from));
 					else
@@ -1592,13 +1669,6 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
-			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
-
-			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
-			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
-			// object read, so box identity can't tell.
-			public int AnimationVersion;
 		}
 
 		[InlineArray(SmallStackedPropertyContexts)]

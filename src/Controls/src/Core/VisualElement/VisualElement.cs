@@ -42,12 +42,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(VisualElement), true, propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
-		static readonly BindablePropertyKey XPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double));
+		// X, Y, Width and Height are read from the frame (see PublishedFrame) rather than stored, unless something
+		// creates a context for one of them (a binding to it, for example).
+		static readonly BindablePropertyKey XPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double)),
+			static bindable => bindable is VisualElement element ? element.PublishedFrame.X : 0d);
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
 		public static readonly BindableProperty XProperty = XPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey YPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Y), typeof(VisualElement), default(double));
+		static readonly BindablePropertyKey YPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Y), typeof(VisualElement), default(double)),
+			static bindable => bindable is VisualElement element ? element.PublishedFrame.Y : 0d);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
 		public static readonly BindableProperty YProperty = YPropertyKey.BindableProperty;
@@ -64,14 +68,24 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="TranslationY"/>.</summary>
 		public static readonly BindableProperty TranslationYProperty = BindableProperty<double>.CreateCompatible(nameof(TranslationY), typeof(VisualElement), 0d);
 
-		static readonly BindablePropertyKey WidthPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Width), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		static readonly BindablePropertyKey WidthPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Width), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => CoerceSize(value)),
+			static bindable => bindable is VisualElement element ? CoerceSize(element.PublishedFrame.Width) : -1d);
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
 		public static readonly BindableProperty WidthProperty = WidthPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey HeightPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Height), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		static readonly BindablePropertyKey HeightPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Height), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => CoerceSize(value)),
+			static bindable => bindable is VisualElement element ? CoerceSize(element.PublishedFrame.Height) : -1d);
+
+		static double CoerceSize(double value) => double.IsNaN(value) ? 0d : value;
+
+		static BindablePropertyKey FrameComponent(BindablePropertyKey key, Func<BindableObject, double> instanceDefault)
+		{
+			((BindableProperty<double>)key.BindableProperty).WithInstanceDefault(instanceDefault, static bindable => bindable is VisualElement { _frameAssigned: true });
+			return key;
+		}
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
 		public static readonly BindableProperty HeightProperty = HeightPropertyKey.BindableProperty;
@@ -2039,23 +2053,111 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_frame == bounds)
 				return;
+
+			// Readers of X, Y, Width and Height see the previous frame until each component is announced, as when they
+			// were stored one after the other.
+			var published = PublishedFrame;
 			_frame = bounds;
+			_frameAssigned = true;
+
+			var outerOwner = t_publishingFrameOwner;
+			var outerPublished = t_publishedFrame;
+			var wasPublishing = _publishingFrame;
+			t_publishingFrameOwner = this;
+			t_publishedFrame = published;
+			_publishingFrame = true;
 
 			BatchBegin();
-
-			X = bounds.X;
-			Y = bounds.Y;
-			var previousWidth = Width;
-			var previousHeight = Height;
-			Width = bounds.Width;
-			Height = bounds.Height;
-			if (previousHeight != Height || previousWidth != Width)
+			try
 			{
-				SizeAllocated(Width, Height);
-				SizeChanged?.Invoke(this, EventArgs.Empty);
+				var previousWidth = Width;
+				var previousHeight = Height;
+
+				// A notification handler may lay this element out again: that nested update announces the rest.
+				if (PublishFrameComponent(XProperty, XPropertyKey, bounds)
+					&& PublishFrameComponent(YProperty, YPropertyKey, bounds)
+					&& PublishFrameComponent(WidthProperty, WidthPropertyKey, bounds)
+					&& PublishFrameComponent(HeightProperty, HeightPropertyKey, bounds)
+					&& (previousHeight != Height || previousWidth != Width))
+				{
+					SizeAllocated(Width, Height);
+					SizeChanged?.Invoke(this, EventArgs.Empty);
+				}
+			}
+			finally
+			{
+				// An outer update of this element continues from what this one announced.
+				if (ReferenceEquals(outerOwner, this))
+					outerPublished = _frame;
+				t_publishingFrameOwner = outerOwner;
+				t_publishedFrame = outerPublished;
+				_publishingFrame = wasPublishing;
+
+				BatchCommit();
+			}
+		}
+
+		// The element whose frame is being announced on this thread, and the components announced so far. Nested
+		// updates of other elements save and restore them.
+		[ThreadStatic]
+		static VisualElement t_publishingFrameOwner;
+		[ThreadStatic]
+		static Rect t_publishedFrame;
+		bool _publishingFrame;
+
+		// Set by the first frame: X, Y, Width and Height then count as set, as when the frame stored them.
+		bool _frameAssigned;
+
+		// What X, Y, Width and Height return when they aren't stored. While an element of another layout pass, nested in
+		// this element's announcement, announces its frame, the components of this one not announced yet read as new.
+		Rect PublishedFrame => _publishingFrame && ReferenceEquals(t_publishingFrameOwner, this) ? t_publishedFrame : _frame;
+
+		// Announces one component of bounds: as the stored property it was, if something created a context for it,
+		// otherwise by raising the notifications of a set around making the new value readable. Returns false when a
+		// notification handler changed the frame, which leaves the rest to that nested update.
+		bool PublishFrameComponent(BindableProperty property, BindablePropertyKey key, Rect bounds)
+		{
+			var typed = (BindableProperty<double>)property;
+			double value = ReferenceEquals(property, XProperty) ? bounds.X
+				: ReferenceEquals(property, YProperty) ? bounds.Y
+				: ReferenceEquals(property, WidthProperty) ? CoerceSize(bounds.Width)
+				: CoerceSize(bounds.Height);
+
+			if (GetContext(property) is not null)
+			{
+				SetFrameComponent(ref t_publishedFrame, property, value);
+				SetValueTyped(key, value);
+			}
+			else
+			{
+				double original = GetValue(typed);
+				// The same comparison as a typed set's.
+				if (original.Equals(value))
+				{
+					SetFrameComponent(ref t_publishedFrame, property, value);
+					return _frame == bounds;
+				}
+
+				OnUnstoredPropertyChanging(typed, original, value);
+				if (_frame != bounds)
+					return false;
+				SetFrameComponent(ref t_publishedFrame, property, value);
+				OnUnstoredPropertyChanged(typed, original, value);
 			}
 
-			BatchCommit();
+			return _frame == bounds;
+		}
+
+		static void SetFrameComponent(ref Rect frame, BindableProperty property, double value)
+		{
+			if (ReferenceEquals(property, XProperty))
+				frame.X = value;
+			else if (ReferenceEquals(property, YProperty))
+				frame.Y = value;
+			else if (ReferenceEquals(property, WidthProperty))
+				frame.Width = value;
+			else
+				frame.Height = value;
 		}
 
 #nullable enable
