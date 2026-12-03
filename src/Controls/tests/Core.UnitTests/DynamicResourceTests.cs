@@ -492,6 +492,76 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ParentSetMergesLocalStyleClassBeforeUpdatingText()
+		{
+			var label = new Label
+			{
+				Resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } },
+				StyleClass = new[] { "accent" }
+			};
+			label.SetDynamicResource(Label.TextProperty, "text");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			Color observedColor = null;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = label.TextColor;
+			};
+
+			label.Parent = parent;
+
+			Assert.Equal("TEXT", label.Text);
+			Assert.Equal(Colors.Red, observedColor);
+		}
+
+		[Fact]
+		public void ParentSetKeepsAncestorOrderForStyleClassWithoutLocalMatch()
+		{
+			var label = new Label
+			{
+				Resources = new ResourceDictionary { { "unrelated", "LOCAL" } },
+				StyleClass = new[] { "accent" }
+			};
+			label.SetDynamicResource(Label.TextProperty, "text");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			var originalColor = label.TextColor;
+			var observedColor = Colors.Transparent;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = label.TextColor;
+			};
+
+			label.Parent = parent;
+
+			Assert.Equal("TEXT", label.Text);
+			Assert.Equal(originalColor, observedColor);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
 		public void ParentSetAppliesMultipleDynamicResourcesInFullSnapshotOrderWithoutListener()
 		{
 			var parent = new ContentView

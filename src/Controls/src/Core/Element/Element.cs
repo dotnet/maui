@@ -871,12 +871,30 @@ namespace Microsoft.Maui.Controls
 
 				// Refresh in the order the full key set of the new ancestors listed them.
 				e.SortInMergedResourceKeyOrder(keys, reached);
+				if (this is VisualElement && this is IResourcesProvider { IsResourcesCreated: true } provider)
+					PrioritizeMergedStyleClasses(keys, reached, provider.Resources);
+
 				for (var i = 0; i < reached && _dynamicResources != null; i++)
 					OnResourceKeyChanged(keys[i], e.Keys, e.Resolver);
 			}
 			finally
 			{
 				ArrayPool<string>.Shared.Return(keys, clearArray: true);
+			}
+		}
+
+		static void PrioritizeMergedStyleClasses(string[] keys, int count, ResourceDictionary resources)
+		{
+			int nextStyle = 0;
+			for (var i = 0; i < count; i++)
+			{
+				var key = keys[i];
+				if (!key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) || !resources.KeysContains(key))
+					continue;
+
+				if (i > nextStyle)
+					Array.Copy(keys, nextStyle, keys, nextStyle + 1, i - nextStyle);
+				keys[nextStyle++] = key;
 			}
 		}
 
