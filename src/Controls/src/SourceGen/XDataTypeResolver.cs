@@ -186,6 +186,8 @@ internal static class XDataTypeResolver
 				return default;
 
 			var target = GetParent(node);
+			if (target is not null && DoesNotInheritDataType(target, context))
+				return default;
 			var outer = target is null ? null : GetParent(target);
 			if (outer is null || !context.TryGetXDataTypeScope(outer, out scope))
 				return default;
@@ -213,7 +215,8 @@ internal static class XDataTypeResolver
 			return parentScope;
 		if (DoesNotInheritDataType(node, context))
 		{
-			return default;
+			// The node still gets a typed scope from its own BindingContext, if that is provable.
+			parentScope = default;
 		}
 		if (parentScope.Kind is XDataTypeScopeKind.None or XDataTypeScopeKind.Resolved
 			&& TryGetBindingContext(node, out var bindingContext))
@@ -561,7 +564,7 @@ internal static class XDataTypeResolver
 		return GetParent(node) is ElementNode parentNode
 			&& parentNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out INamedTypeSymbol? parentTypeSymbol)
 			&& parentTypeSymbol is not null
-			&& node.TryGetPropertyName(parentNode, out XmlName propertyName)
+			&& (node.Parent is ListNode listNode ? (INode)listNode : node).TryGetPropertyName(parentNode, out XmlName propertyName)
 			&& parentTypeSymbol.GetAllProperties(propertyName.LocalName, context).FirstOrDefault() is IPropertySymbol propertySymbol
 			&& propertySymbol.GetAttributes().Any(a => a.AttributeClass?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Xaml.DoesNotInheritDataTypeAttribute");
 	}

@@ -609,6 +609,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the list of <see cref="Behavior"/> objects associated to this element. This is a read-only bindable property.
 		/// </summary>
+		/// <remarks>Behaviors do not inherit the element's <see cref="BindableObject.BindingContext"/>, so bindings inside them do not inherit the enclosing <c>x:DataType</c>.</remarks>
+		[Xaml.DoesNotInheritDataType]
 		public IList<Behavior> Behaviors
 		{
 			get { return (IList<Behavior>)GetValue(BehaviorsProperty); }
