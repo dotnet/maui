@@ -119,6 +119,8 @@ namespace Microsoft.Maui.Maps.Platform
 
 			// Find the IMapPin associated with this annotation
 			IMapPin? pin = GetPinForAnnotation(annotation);
+			if (pin is not null)
+				EnsurePinImageSourceVersion(pin);
 
 			// Determine if we need a custom image view or the default marker view
 			bool hasCustomImage = pin?.ImageSource != null;
@@ -554,7 +556,7 @@ namespace Microsoft.Maui.Maps.Platform
 			_pinImageSourceVersions.Clear();
 			foreach (IMapPin pin in pins)
 			{
-				_pinImageSourceVersions[pin] = ++_nextPinImageSourceVersion;
+				EnsurePinImageSourceVersion(pin);
 			}
 
 			UpdateClusterImageVersion(handler.VirtualView);
@@ -570,6 +572,12 @@ namespace Microsoft.Maui.Maps.Platform
 					AddAnnotation(annotation);
 				}
 			}
+		}
+
+		void EnsurePinImageSourceVersion(IMapPin pin)
+		{
+			if (!_pinImageSourceVersions.ContainsKey(pin))
+				_pinImageSourceVersions.Add(pin, ++_nextPinImageSourceVersion);
 		}
 
 		internal void ClearMapElements()
