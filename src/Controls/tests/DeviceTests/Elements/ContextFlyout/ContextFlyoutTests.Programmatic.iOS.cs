@@ -1869,7 +1869,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				FlyoutBase.SetContextFlyout(label, remove ? null : CreateContextFlyout());
 				Assert.Empty(handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
-				Assert.Equal(!remove && OperatingSystem.IsMacCatalyst() ? 1 : 0,
+				Assert.Equal(!remove && (OperatingSystem.IsMacCatalyst() || RuntimeFeature.AreMobileContextFlyoutsEnabled) ? 1 : 0,
 					handler.PlatformView.Interactions.OfType<MauiUIContextMenuInteraction>().Count());
 
 				if (!remove)
