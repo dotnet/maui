@@ -335,6 +335,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var label = new Label { Style = style };
 			page.Content = label;
 			app.LoadPage(page);
+			Assert.True(label.GetIsBound(Label.TextColorProperty));
 			Assert.Equal(Colors.Green, label.TextColor);
 
 			app.UserAppTheme = AppTheme.Dark;
