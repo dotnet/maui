@@ -66,7 +66,7 @@ parameters:
   default:
     name: MAUI-DNCENG
     demands:
-      - ImageOverride -equals 1ESPT-Ubuntu24.04
+      - ImageOverride -equals 1ESPT-Ubuntu22.04
     os: linux
 
 resources:
