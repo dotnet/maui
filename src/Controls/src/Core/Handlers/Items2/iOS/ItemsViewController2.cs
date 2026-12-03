@@ -807,26 +807,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var frame = DetermineEmptyViewFrame();
 			_emptyViewSlotSize = frame.Size;
 			var isWrapped = _emptyUIView is GeneralWrapperView;
-			var hasSpace = frame.Width > 0 && frame.Height > 0;
+			var nativeFrame = frame;
 
-			if (_emptyViewFormsElement != null && ((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
+			// Frame is only defined without the RTL transform; AlignEmptyView restores it below.
+			_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
+
+			if (frame.Width > 0 && frame.Height > 0 && _emptyViewFormsElement != null &&
+				((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
 			{
-				if (hasSpace)
-				{
-					_emptyViewFormsElement.Measure(frame.Width, frame.Height);
+				_emptyViewFormsElement.Measure(frame.Width, frame.Height);
 
-					// Only wrapped content uses local coordinates; templates are direct CollectionView children.
-					var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : frame.ToRectangle();
-					_emptyViewFormsElement.Arrange(bounds);
+				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
+				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : frame.ToRectangle();
+				_emptyViewFormsElement.Arrange(bounds);
+
+				if (!isWrapped)
+				{
+					nativeFrame = CGRect.Intersect(_emptyUIView.Frame, frame);
+					if (nativeFrame.IsEmpty)
+						nativeFrame = new CGRect(frame.Location, CGSize.Empty);
 				}
 			}
 
-			// Collapse templates explicitly when their slot has no area; Arrange honors explicit size requests.
-			if ((_emptyViewFormsElement == null || isWrapped || !hasSpace) && !_emptyUIView.Frame.Equals(frame))
+			if (!_emptyUIView.Frame.Equals(nativeFrame))
 			{
-				// UIKit's Frame is undefined under a non-identity transform.
-				_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
-				_emptyUIView.Frame = frame;
+				_emptyUIView.Frame = nativeFrame;
 			}
 
 			AlignEmptyView();
