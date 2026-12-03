@@ -44,5 +44,6 @@ MAUIX2023 | XamlParsing | Error | XCodeRequiresSourceGen
 MAUIX2024 | XamlInflation | Warning | StyleTargetTypeMismatch
 MAUIX2025 | XamlInflation | Warning | ObsoleteFontSize
 MAUIX2026 | XamlInflation | Warning | ReadOnlyBindableProperty
+MAUIX2027 | XamlInflation | Warning | RelativeSourceBindingOnNonElement
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable
