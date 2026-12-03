@@ -297,6 +297,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void SharedRowDefinitionsInvalidateEveryGrid()
+		{
+			var row = new RowDefinition(GridLength.Auto);
+			var shared = new RowDefinitionCollection { row };
+			var first = new Grid { RowDefinitions = shared };
+			var second = new Grid { RowDefinitions = shared };
+			var firstHandler = ListenForInvalidation(first);
+			var secondHandler = ListenForInvalidation(second);
+
+			row.Height = new GridLength(42);
+
+			AssertInvalidated(firstHandler);
+			AssertInvalidated(secondHandler);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ReplacedRowDefinitionsNoLongerInvalidateGrid(bool shared)
+		{
+			var old = new RowDefinitionCollection();
+			// When shared, another grid owns the collection, so this one subscribes through ItemSizeChanged.
+			var owner = shared ? new Grid { RowDefinitions = old } : null;
+			var grid = new Grid { RowDefinitions = old };
+
+			grid.RowDefinitions = new RowDefinitionCollection();
+			var handler = ListenForInvalidation(grid);
+
+			old.Add(new RowDefinition());
+
+			handler.DidNotReceive().Invoke(Arg.Is(nameof(IView.InvalidateMeasure)), Arg.Any<object>());
+			GC.KeepAlive(owner);
+		}
+
+		[Fact]
+		public void RowDefinitionsReassignedToAnotherGridInvalidateIt()
+		{
+			var first = new Grid();
+			var definitions = first.RowDefinitions;
+			first.RowDefinitions = new RowDefinitionCollection();
+			var second = new Grid { RowDefinitions = definitions };
+			var handler = ListenForInvalidation(second);
+
+			definitions.Add(new RowDefinition());
+
+			AssertInvalidated(handler);
+		}
+
+		[Fact]
+		public async Task SharedRowDefinitionsDoNotLeakGrids()
+		{
+			// Long-lived collection, like one from App.Resources: the first grid becomes its owner and the
+			// second subscribes through ItemSizeChanged; neither may be kept alive by the collection.
+			var definitions = new RowDefinitionCollection { new RowDefinition() };
+			var (first, second) = CreateGridsWithRowDefinitions(definitions);
+
+			await TestHelpers.Collect();
+
+			Assert.False(await first.WaitForCollect(), "First grid should not be alive!");
+			Assert.False(await second.WaitForCollect(), "Second grid should not be alive!");
+
+			// A collection whose owner was collected can be owned again.
+			var grid = new Grid { RowDefinitions = definitions };
+			var handler = ListenForInvalidation(grid);
+			definitions.Add(new RowDefinition());
+			AssertInvalidated(handler);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference, WeakReference) CreateGridsWithRowDefinitions(RowDefinitionCollection definitions)
+			=> (new(new Grid { RowDefinitions = definitions }), new(new Grid { RowDefinitions = definitions }));
+
+		[Fact]
 		public void RowDefinitionsGetBindingContext()
 		{
 			var def = new RowDefinition();

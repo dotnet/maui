@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var colDef = new ColumnDefinitionCollection();
-				colDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
+				colDef.TryAttachOwner((Grid)bindable);
 				return colDef;
 			});
 
@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var rowDef = new RowDefinitionCollection();
-				rowDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
+				rowDef.TryAttachOwner((Grid)bindable);
 				return rowDef;
 			});
 
@@ -382,20 +382,24 @@ namespace Microsoft.Maui.Controls
 
 			if (oldValue is ColumnDefinitionCollection oldColDefs)
 			{
-				oldColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+				if (!oldColDefs.DetachOwner(gridLayout))
+					oldColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 			else if (oldValue is RowDefinitionCollection oldRowDefs)
 			{
-				oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+				if (!oldRowDefs.DetachOwner(gridLayout))
+					oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 
 			if (newValue is ColumnDefinitionCollection newColDefs)
 			{
-				newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				if (!newColDefs.TryAttachOwner(gridLayout))
+					newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
 			}
 			else if (newValue is RowDefinitionCollection newRowDefs)
 			{
-				newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				if (!newRowDefs.TryAttachOwner(gridLayout))
+					newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
 			}
 
 			gridLayout.DefinitionsChanged(bindable, EventArgs.Empty);
@@ -417,7 +421,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void DefinitionsChanged(object sender, EventArgs args)
+		internal void DefinitionsChanged(object sender, EventArgs args)
 		{
 			// Clear out the IGridLayout row/col defs; they'll be set up again next time they're accessed
 			_rowDefs = null;
