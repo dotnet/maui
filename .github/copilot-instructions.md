@@ -317,7 +317,7 @@ git commit -m "Fix: Description of the change"
   the user requested, and ask before substituting another.
 - Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
   idle, discard interrupted runs, and report inconclusive results as inconclusive.
-- On Android, select the device in every layer (`adb -s <serial>` and MSBuild `"-p:AdbTarget=-s <serial>"`;
+- On Android, select the device in every layer (`adb -s <serial>` and MSBuild `-p:Device=<serial>`, which sets `AdbTarget`;
   `ADB_TARGET` alone is not enough), then verify which device ran.
 - Check free disk and emulator storage before long builds, traces or installs. Delete only outputs you created.
 
