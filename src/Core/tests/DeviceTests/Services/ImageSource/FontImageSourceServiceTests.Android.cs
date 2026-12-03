@@ -145,6 +145,45 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(
 				bitmap.Height >= minimumHeight,
 				$"Expected the rendered bitmap to include the glyph's overhang. Original decoder height={legacyHeight}px, required height={minimumHeight}px, actual bounds={bitmap.Width}x{bitmap.Height}px at density {density}.");
+
+			// The cap widens above the ascender; the stem cannot color this pixel
+			// if the bitmap grows but the drawing baseline is not shifted.
+			var capX = (int)(fontSize * density * .1);
+			var capY = (int)(fontSize * density * .25);
+			Assert.Equal(Colors.Magenta.ToPlatform(), bitmap.GetPixel(capX, capY));
+		}
+
+		[Theory]
+		[InlineData("\uE001")]
+		[InlineData("\uE002")]
+		public async Task GetDrawableAsyncPreservesAdvanceWidthForHorizontalOverhang(string glyph)
+		{
+			const double fontSize = 100;
+			const string fontFamily = "Issue25673OverhangTest";
+
+			using var mauiApp = MauiApp.CreateBuilder()
+				.ConfigureFonts(fonts => fonts.AddFont("issue25673-overhang-test.ttf", fontFamily))
+				.ConfigureImageSources()
+				.Build();
+
+			var service = mauiApp.Services.GetRequiredService<IImageSourceServiceProvider>()
+				.GetRequiredImageSourceService<FontImageSourceStub>();
+			var imageSource = new FontImageSourceStub
+			{
+				Glyph = glyph,
+				Font = Font.OfSize(fontFamily, fontSize, enableScaling: false),
+				Color = Colors.Magenta,
+			};
+
+			using var result = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
+			var bitmap = Assert.IsType<BitmapDrawable>(result.Value).Bitmap;
+
+			// These glyphs have only horizontal overhang and a one-em advance.
+			var textSize = fontSize * MauiProgram.DefaultContext.Resources.DisplayMetrics.Density;
+			Assert.Equal((int)(textSize + .5), bitmap.Width);
+			Assert.Equal((int)(textSize + .5), bitmap.Height);
+			var sampleX = glyph == "\uE001" ? .1 : .9;
+			Assert.Equal(Colors.Magenta.ToPlatform(), bitmap.GetPixel((int)(textSize * sampleX), (int)(textSize * .5)));
 		}
 	}
 }

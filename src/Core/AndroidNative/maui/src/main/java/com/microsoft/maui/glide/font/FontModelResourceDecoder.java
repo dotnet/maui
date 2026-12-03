@@ -54,13 +54,14 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
 
         Rect bounds = new Rect();
         paint.getTextBounds(model.getGlyph(), 0, model.getGlyph().length(), bounds);
-        // Preserve the font's layout metrics while including any glyph overhang.
-        bounds.union(0, -baseline, paintWidth, paintHeight - baseline);
+        // Include vertical overhang without changing the existing horizontal sizing.
+        int top = Math.min(-baseline, bounds.top);
+        int bottom = Math.max(paintHeight - baseline, bounds.bottom);
 
-        Bitmap bmp = bitmapPool.get(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888);
+        Bitmap bmp = bitmapPool.get(paintWidth, bottom - top, Bitmap.Config.ARGB_8888);
 
         Canvas canvas = new Canvas(bmp);
-        canvas.drawText(model.getGlyph(), -bounds.left, -bounds.top, paint);
+        canvas.drawText(model.getGlyph(), 0, -top, paint);
 
         if (logger.isVerboseLoggable) logger.v(model.toString());
 
