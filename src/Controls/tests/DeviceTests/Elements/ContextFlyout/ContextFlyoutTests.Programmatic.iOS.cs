@@ -384,7 +384,17 @@ namespace Microsoft.Maui.DeviceTests
 						await AssertEventually(() => presenter.IsNativeMenuPresented);
 						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 						Assert.NotNull(button.ContextMenuInteraction);
+#if MACCATALYST
+						// Catalyst tracks this pull-down in AppKit, where UIKit's DismissMenu does not close it.
+						// Send Escape only to the current test process to exercise actual native dismissal.
+						const ushort escape = 53; // kVK_Escape
+						using var keyDown = new CGEvent(null, escape, true);
+						using var keyUp = new CGEvent(null, escape, false);
+						keyDown.PostToPid(Environment.ProcessId);
+						keyUp.PostToPid(Environment.ProcessId);
+#else
 						button.ContextMenuInteraction.DismissMenu();
+#endif
 						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any(),
 							message: "Native dismissal must remove the menu host without calling Remove.");
 						await AssertEventually(() => !handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any());
