@@ -209,6 +209,75 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HorizontalEmptyViewBypassesMandatorySnappingUntilItemsAppear()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			const double headerWidth = 110;
+			const double offsetInsideElement = 20;
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 180,
+				HeightRequest = 180,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal)
+				{
+					SnapPointsType = SnapPointsType.Mandatory,
+					SnapPointsAlignment = SnapPointsAlignment.Start
+				},
+				Header = new Label { Text = "Header", WidthRequest = headerWidth },
+				EmptyView = new Label { Text = "Empty", WidthRequest = 180 },
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", WidthRequest = 260 })
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var platformView = handler.Controller.CollectionView;
+				var indexPath = NSIndexPath.FromItemSection(0, 0);
+				var layout = platformView.CollectionViewLayout;
+				var emptyOffset = CGPoint.Empty;
+				await AssertEventually(() =>
+				{
+					var header = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
+					if (header is null || platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is null)
+						return false;
+
+					// The header is the only native layout attribute in this viewport, so Mandatory would snap to it.
+					emptyOffset = new CGPoint(header.Frame.X + offsetInsideElement, 0);
+					if (Math.Abs((double)header.Frame.Width - headerWidth) >= 1
+						|| platformView.ContentSize.Width <= emptyOffset.X + platformView.Bounds.Width)
+						return false;
+
+					var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(emptyOffset, platformView.Bounds.Size));
+					return attributes.Length == 1 && attributes[0].RepresentedElementKind == UICollectionElementKindSectionKey.Header;
+				});
+				Assert.Equal(emptyOffset, layout.TargetContentOffset(emptyOffset, new CGPoint(1, 0)));
+
+				items.Add("Item");
+				await AssertEventually(() =>
+				{
+					if (platformView.NumberOfItemsInSection(0) != 1
+						|| platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null
+						|| layout.LayoutAttributesForItem(indexPath) is not { } item)
+						return false;
+
+					var proposed = new CGPoint(item.Frame.X + offsetInsideElement, 0);
+					return item.Frame.Width > offsetInsideElement + platformView.Bounds.Width
+						&& platformView.ContentSize.Width > proposed.X + platformView.Bounds.Width
+						&& Math.Abs((double)(layout.TargetContentOffset(proposed, new CGPoint(1, 0)).X - item.Frame.X)) < 1;
+				}, message: "Mandatory snapping should align to the item after the EmptyView detaches.");
+				Assert.Same(layout, platformView.CollectionViewLayout);
+			});
+		}
+
+		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
 			EnsureHandlerCreated(builder =>
