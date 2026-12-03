@@ -2,11 +2,14 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
 using Xunit;
 
+using MauiResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -248,5 +251,83 @@ namespace TestApp
 		Assert.NotNull(generated);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.Internals.XamlServiceProvider(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("StaticResourceResolver", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MissingBasedOnDefersUntilStyleIsAppliedWithSiblingDictionary()
+	{
+		const string baseKey = "SiblingBaseForGeneratedStyle";
+		var derivedDictionary = CompileStyleDictionary($$"""BasedOn="{StaticResource {{baseKey}}}" """, baseKey);
+		var derived = Assert.IsType<Style>(derivedDictionary["Derived"]);
+		Assert.Equal(baseKey, derived.BaseResourceKey);
+		Assert.Null(derived.BasedOn);
+
+		var baseStyle = new Style(typeof(Label));
+		baseStyle.Setters.Add(new Setter { Property = Label.TextProperty, Value = "Inherited from sibling" });
+		var siblingDictionary = new MauiResourceDictionary { [baseKey] = baseStyle };
+		var layout = new Grid();
+		layout.Resources.MergedDictionaries.Add(derivedDictionary);
+		layout.Resources.MergedDictionaries.Add(siblingDictionary);
+		var label = new Label();
+		layout.Children.Add(label);
+		label.Style = derived;
+
+		Assert.Equal("Inherited from sibling", label.Text);
+	}
+
+	[Fact]
+	public void MissingStaticResourceOnAnotherStylePropertyThrows()
+	{
+		const string missingKey = "MissingClassForGeneratedStyle";
+		var invocation = Assert.Throws<TargetInvocationException>(
+			() => CompileStyleDictionary($$"""Class="{StaticResource {{missingKey}}}" """, missingKey));
+		var exception = invocation.InnerException;
+		Assert.IsType(typeof(Label).Assembly.GetType("Microsoft.Maui.Controls.Xaml.XamlParseException", throwOnError: true)!, exception);
+		Assert.Contains($"StaticResource not found for key {missingKey}", exception!.Message, StringComparison.Ordinal);
+	}
+
+	static MauiResourceDictionary CompileStyleDictionary(string styleAttribute, string resourceKey)
+	{
+		var xaml = $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    x:Class="TestApp.StyleDictionary">
+			    <Style x:Key="Derived" TargetType="Label" {{styleAttribute}} />
+			</ResourceDictionary>
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public partial class StyleDictionary : ResourceDictionary
+			{
+				public StyleDictionary() => InitializeComponent();
+			}
+			""";
+		var compilation = CreateMauiCompilation($"StaticResourceStyle_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "StyleDictionary.xaml"), xaml,
+			EnableIncrementalHotReload: false);
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains($"StaticResourceResolver.Resolve(\"{resourceKey}\"", StringComparison.Ordinal));
+
+		using var stream = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		stream.Position = 0;
+		var loadContext = new AssemblyLoadContext(compilation.AssemblyName, isCollectible: true);
+		try
+		{
+			var assembly = loadContext.LoadFromStream(stream);
+			return Assert.IsAssignableFrom<MauiResourceDictionary>(
+				Activator.CreateInstance(assembly.GetType("TestApp.StyleDictionary", throwOnError: true)!));
+		}
+		finally
+		{
+			loadContext.Unload();
+		}
 	}
 }
