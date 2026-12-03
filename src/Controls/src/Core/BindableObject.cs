@@ -438,6 +438,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void ApplyBindings()
 		{
+			(this as Element)?.AppThemeSetterValues?.Resume();
 			BindablePropertyContext bpContext = GetContext(BindingContextProperty);
 			var binding = bpContext?.Bindings.GetValue();
 			if (binding != null)
@@ -538,6 +539,7 @@ namespace Microsoft.Maui.Controls
 		{
 			foreach (var context in _properties.Values)
 				context.Bindings.GetValue()?.Unapply();
+			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
 
 		internal bool GetIsBound(BindableProperty targetProperty)

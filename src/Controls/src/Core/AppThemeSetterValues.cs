@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls
 		Entry[] _entries = new Entry[2];
 		int _count;
 		AppTheme _appliedTheme;
+		bool _suspended;
 
 		AppThemeSetterValues(Element owner) => _owner = owner;
 
@@ -35,7 +36,7 @@ namespace Microsoft.Maui.Controls
 		internal static bool CanApply(BindableObject target, BindableProperty property, object? value, SetterSpecificity specificity, out Element element, out AppThemeBinding values)
 		{
 			if (target is Element e && value is AppThemeBinding binding && specificity < SetterSpecificity.FromBinding &&
-				property != BindableObject.BindingContextProperty && property.BindingChanging is null &&
+				property != BindableObject.BindingContextProperty && !property.IsReadOnly && property.BindingChanging is null &&
 				binding.HasOnlyConstantValues && !e.GetIsBound(property) &&
 				(e.AppThemeSetterValues?.IndexOf(property) ?? -1) < 0)
 			{
@@ -123,11 +124,30 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ApplyIfThemeChanged(object? theme)
+		/// <summary>Stops following theme changes, like <see cref="AppThemeBinding.Unapply(bool)"/> for bound setters.</summary>
+		internal void Suspend() => _suspended = true;
+
+		/// <summary>Resumes following theme changes and reapplies the current theme values.</summary>
+		internal void Resume()
 		{
-			if (!AppThemeBinding.TryUpdateTheme(theme, ref _appliedTheme))
+			if (!_suspended)
 				return;
 
+			_suspended = false;
+			_appliedTheme = AppTheme.Unspecified;
+			ApplyAll();
+		}
+
+		void ApplyIfThemeChanged(object? theme)
+		{
+			if (_suspended || !AppThemeBinding.TryUpdateTheme(theme, ref _appliedTheme))
+				return;
+
+			ApplyAll();
+		}
+
+		void ApplyAll()
+		{
 			// Applying a value can run property-changed callbacks that apply or remove setters on this element.
 			if (_count == 1)
 			{

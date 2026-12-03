@@ -346,6 +346,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void UnapplyBindingsSuspendsConstantStyleThemeSetters()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+			};
+			var label = new SuspendableLabel { Style = style };
+			app.LoadPage(new ContentPage { Content = label });
+
+			label.Suspend();
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			label.Resume();
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void ReadOnlyPropertyStyleThemeSetterKeepsBinding()
+		{
+			var style = new Style(typeof(AppThemeResourceView))
+			{
+				Setters = { new Setter { Property = AppThemeResourceView.ReadOnlyThemeProperty, Value = new AppThemeBinding { Light = AppTheme.Light, Dark = AppTheme.Dark } } }
+			};
+			var view = new AppThemeResourceView { Style = style };
+
+			Assert.True(view.GetIsBound(AppThemeResourceView.ReadOnlyThemeProperty));
+		}
+
+		class SuspendableLabel : Label
+		{
+			public void Suspend() => UnapplyBindings();
+			public void Resume() => ApplyBindings();
+		}
+
+		[Fact]
 		public void ThemeChangeUsingUserAppTheme()
 		{
 			var label = new Label
@@ -612,6 +651,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		class AppThemeResourceView : View
 		{
 			public static readonly BindableProperty ThemeProperty = BindableProperty.Create(nameof(Theme), typeof(AppTheme), typeof(AppThemeResourceView), AppTheme.Unspecified);
+
+			static readonly BindablePropertyKey ReadOnlyThemePropertyKey = BindableProperty.CreateReadOnly("ReadOnlyTheme", typeof(AppTheme), typeof(AppThemeResourceView), AppTheme.Unspecified);
+			public static readonly BindableProperty ReadOnlyThemeProperty = ReadOnlyThemePropertyKey.BindableProperty;
 
 			public AppTheme Theme => (AppTheme)GetValue(ThemeProperty);
 		}
