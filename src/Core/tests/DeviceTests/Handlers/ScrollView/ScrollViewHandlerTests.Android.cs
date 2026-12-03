@@ -705,5 +705,44 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(sv.CanScrollVertically(1));
 			});
 		}
+
+		[Fact]
+		[Category(TestCategory.ScrollView)]
+		public async Task AnimatedScrollToReachesTargetAndFinishesOnce()
+		{
+			int finishedCount = 0;
+			var finished = new TaskCompletionSource();
+			MauiScrollView sv = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				sv = new MauiScrollView(MauiContext.Context);
+				var content = new global::Android.Views.View(MauiContext.Context);
+				content.SetMinimumHeight(5000);
+				sv.SetContent(content);
+
+				sv.Measure(
+					MeasureSpec.MakeMeasureSpec(500, global::Android.Views.MeasureSpecMode.Exactly),
+					MeasureSpec.MakeMeasureSpec(500, global::Android.Views.MeasureSpecMode.Exactly));
+				sv.Layout(0, 0, 500, 500);
+
+				sv.ScrollTo(0, 300, instant: false, () =>
+				{
+					finishedCount++;
+					finished.TrySetResult();
+				});
+			});
+
+			await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+			// Let any further (erroneous) end callbacks run before checking the count
+			await Task.Delay(100);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal(300, sv.ScrollY);
+				Assert.Equal(1, finishedCount);
+			});
+		}
 	}
 }
