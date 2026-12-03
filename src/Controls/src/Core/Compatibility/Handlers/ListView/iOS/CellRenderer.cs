@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 #pragma warning disable CS0618 // Type or member is obsolete
-		static readonly BindableProperty RealCellProperty = BindableProperty<UITableViewCell>.CreateCompatible("RealCell", typeof(Cell), null);
+		static readonly BindableProperty RealCellProperty = BindableProperty<UITableViewCell>.CreateCompatible("RealCell", typeof(Cell), null!);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		readonly UIColor _defaultCellBgColor = (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsTvOSVersionAtLeast(13)) ? UIColor.Clear : UIColor.White;

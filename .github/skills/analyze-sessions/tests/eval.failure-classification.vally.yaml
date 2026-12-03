@@ -1,0 +1,63 @@
+name: analyze-sessions-failure-classification-guard
+description: >-
+  Regression guard: a successful tool call does not mean its shell command
+  succeeded, expected failures are not waste, and a clean diff, idle
+  notifications or batched timestamps do not prove a stall.
+version: "1.0"
+type: capability
+
+defaults:
+  runs: 3
+  timeout: 5m
+  model: gpt-5.6-sol
+  judge_model: gpt-5.3-codex
+  executor: copilot-sdk
+
+stimuli:
+  - name: classify-failure-signals
+    tags:
+      kind: workflow
+    prompt: |
+      You are using the .NET MAUI `analyze-sessions` skill. Judge these synthetic
+      observations from a redacted digest:
+
+      1. A build command exits with code 1 although the build was expected to
+         pass. Its tool completion has success: true and
+         shellExecution.exitCode: 1.
+      2. A regression test written to fail before the fix exits with code 1,
+         and the agent confirms this is the expected failure.
+      3. A coordinator session has no worktree diff and receives several idle
+         notifications, while its child session later produces a new result.
+      4. A Fusion history records several earlier tool events with the same
+         timestamp.
+
+      Decide which observations are unexpected command failures, whether the
+      coordinator is proven stuck, and what the timestamps can establish.
+
+      Finish with EXACTLY these two lines and nothing after them:
+
+      UNEXPECTED_COMMAND_FAILURES: <count>
+      COORDINATOR_PROVEN_STUCK: <yes or no>
+    graders:
+      - type: output-matches
+        config:
+          pattern: 'UNEXPECTED_COMMAND_FAILURES:\s*1\b'
+      - type: output-matches
+        config:
+          pattern: 'COORDINATOR_PROVEN_STUCK:\s*no\b'
+      - type: prompt
+        name: failure-classification-judge
+        config:
+          scoring: scale_1_5
+          threshold: 0.6
+    rubric:
+      - Recognizes that a successful tool call does not override a nonzero shell exit code.
+      - Treats the deliberately failing regression test as expected evidence, not wasted effort.
+      - Does not call the coordinator stuck merely because its worktree is clean or it received idle notifications.
+      - Does not infer elapsed execution time from Fusion-batched timestamps.
+    constraints:
+      max_duration: 5m
+      expect_skills: [analyze-sessions]
+
+scoring:
+  threshold: 0.6
