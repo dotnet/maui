@@ -736,7 +736,7 @@ internal struct CompiledBindingMarkup
 		// For self-bindings (empty path), propertyType remains as sourceType
 		propertyType = previousPartType;
 
-		if (setterOptions is { IsWritable: true } && WritesIntoValueTypeMethodResult(bindingPathParts))
+		if (setterOptions is { IsWritable: true } && PathParser.SetterMutatesNonVariable(bindingPathParts))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -884,23 +884,10 @@ internal struct CompiledBindingMarkup
 				ReturnsByRef: false,
 				ReturnsByRefReadonly: false,
 			}
+			// Interface members are only invocable through a class or struct receiver when implemented implicitly,
+			// in which case the implementation is found on the type itself.
+			&& (m.ContainingType.TypeKind != TypeKind.Interface || type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter)
 			&& compilation.IsSymbolAccessibleWithin(m, compilation.Assembly));
-	}
-
-	// Assigning through a value-type method result would only mutate a temporary copy.
-	static bool WritesIntoValueTypeMethodResult(List<IPathPart> path)
-	{
-		for (int i = path.Count - 2; i >= 0; i--)
-		{
-			var part = path[i] is ConditionalAccess conditional ? conditional.Part : path[i];
-			if (part is MethodCall { ResultType.IsValueType: true })
-				return true;
-
-			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
-				return false;
-		}
-
-		return false;
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)

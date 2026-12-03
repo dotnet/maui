@@ -1216,7 +1216,7 @@ using Microsoft.Maui.Controls.Xaml;
 namespace Test;
 
 [XamlProcessing(XamlInflator.SourceGen)]
-public partial class TestPage : ContentPage
+public partial class TestPage : ContentPage, IReader
 {
 	public Item Item { get; set; } = new Item();
 	public Item[] Items { get; set; } = [];
@@ -1231,6 +1231,12 @@ public partial class TestPage : ContentPage
 	public Point ReadPoint() => default;
 	public string Format(string value) => value;
 	public void Reset() { }
+	string IReader.ReadExplicit() => "";
+}
+
+public interface IReader
+{
+	string ReadExplicit();
 }
 
 public class Item
@@ -1241,6 +1247,12 @@ public class Item
 public struct Point
 {
 	public int X { get; set; }
+	public Box Box { get; set; }
+}
+
+public struct Box
+{
+	public Item Item { get; set; }
 }
 """;
 
@@ -1275,6 +1287,7 @@ $$"""
 	[Theory]
 	[InlineData("{Binding ReadCount(), Mode=TwoWay}")]
 	[InlineData("{Binding ReadPoint().X, Mode=TwoWay}")]
+	[InlineData("{Binding ReadPoint().Box.Item.Name, Mode=TwoWay}")]
 	public void MethodResultIsNotWritable(string binding)
 	{
 		var (result, generated) = RunGenerator(MethodCallXaml(binding), MethodCallCode);
@@ -1310,6 +1323,7 @@ $$"""
 	[InlineData("{Binding Format()}")]
 	[InlineData("{Binding Reset()}")]
 	[InlineData("{Binding Missing()}")]
+	[InlineData("{Binding ReadExplicit()}")]
 	[InlineData("{Binding Path='Select(Count + 1)'}")]
 	[InlineData("{Binding Path='Select(value: Count)'}")]
 	[InlineData("{Binding Path='Select(receiver.Count).Name'}")]

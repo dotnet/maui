@@ -17,6 +17,7 @@ public class MethodCallTests
 	[InlineData("vm.ReadValue().FirstName", false)]
 	[InlineData("vm?.ReadValue().FirstName", false)]
 	[InlineData("vm.ReadValue().Person.FirstName", true)]
+	[InlineData("vm.ReadValue().Nested.Person.FirstName", false)]
 	[InlineData("vm.ReadPeople()[0].FirstName", true)]
 	[InlineData("vm.ReadName().ReadName().FirstName", true)]
 	[InlineData("(vm.ReadObject() as Person)?.FirstName", true)]
@@ -38,6 +39,11 @@ public class MethodCallTests
 			public struct Name
 			{
 				public string FirstName { get; set; }
+				public Person Person { get; set; }
+				public Nested Nested { get; set; }
+			}
+			public struct Nested
+			{
 				public Person Person { get; set; }
 			}
 			""";
@@ -150,6 +156,30 @@ public class MethodCallTests
 
 				public static void Bind<T>(Label label)
 					=> label.SetBinding(Label.TextProperty, static (Person vm) => {{path}});
+			}
+			""");
+
+		var diagnostic = Assert.Single(result.SourceGeneratorDiagnostics);
+		Assert.Equal("BSG0001", diagnostic.Id);
+	}
+
+	[Fact]
+	public void RejectsTypeArgumentsNestedInOpenGenericTypes()
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			public class Person
+			{
+				public string Read<T>() => "";
+			}
+
+			public class Outer<T>
+			{
+				public class Inner { }
+
+				public static void Bind(Label label)
+					=> label.SetBinding(Label.TextProperty, static (Person vm) => vm.Read<Inner>());
 			}
 			""");
 

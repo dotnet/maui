@@ -149,10 +149,28 @@ public class PathParser
 	// (fields and array elements through a ref, properties and indexers through copy-back), so the mutation
 	// propagates outwards until it reaches a reference-type container. If it reaches a read-only field, the
 	// setter would write to read-only memory through an UnsafeAccessor ref (or fail with CS1648). A method's
-	// value-type result is a temporary and cannot be written back.
+	// value-type result is a temporary and cannot be written back. Copy-back statements are also emitted for
+	// value-type properties and indexers followed by a reference-type part, so each of them is checked too.
 	internal bool SetterMutatesTemporaryOrReadOnlyField(IReadOnlyList<IPathPart> path)
+		=> SetterMutatesNonVariable(path, _readOnlyValueTypeFields);
+
+	public static bool SetterMutatesNonVariable(IReadOnlyList<IPathPart> path, IReadOnlyList<IPathPart>? readOnlyValueTypeFields = null)
 	{
-		for (int i = path.Count - 2; i >= 0; i--)
+		for (int mutated = path.Count - 1; mutated > 0; mutated--)
+		{
+			if ((mutated == path.Count - 1 || Setter.RequiresCopyBack(path, mutated))
+				&& ReceiverIsNonVariable(path, mutated, readOnlyValueTypeFields))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool ReceiverIsNonVariable(IReadOnlyList<IPathPart> path, int mutated, IReadOnlyList<IPathPart>? readOnlyValueTypeFields)
+	{
+		for (int i = mutated - 1; i >= 0; i--)
 		{
 			var part = Unwrap(path[i]);
 			if (part is MethodCall { ResultType.IsValueType: true })
@@ -165,11 +183,14 @@ public class PathParser
 				return false;
 			}
 
-			foreach (var readOnlyField in _readOnlyValueTypeFields)
+			if (readOnlyValueTypeFields is not null)
 			{
-				if (ReferenceEquals(part, readOnlyField))
+				foreach (var readOnlyField in readOnlyValueTypeFields)
 				{
-					return true;
+					if (ReferenceEquals(part, readOnlyField))
+					{
+						return true;
+					}
 				}
 			}
 		}
@@ -359,15 +380,15 @@ public class PathParser
 	{
 		IArrayTypeSymbol array => IsClosedAndNameable(array.ElementType),
 		INamedTypeSymbol { IsAnonymousType: false, TypeKind: not TypeKind.Error } named =>
-			IsAccessibleWithContainingTypes(named) && named.TypeArguments.All(IsClosedAndNameable),
+			named.IsAccessible() && named.TypeArguments.All(IsClosedAndNameable) && AreContainingTypesClosedAndNameable(named),
 		_ => false,
 	};
 
-	private static bool IsAccessibleWithContainingTypes(INamedTypeSymbol type)
+	private static bool AreContainingTypesClosedAndNameable(INamedTypeSymbol type)
 	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		for (INamedTypeSymbol? current = type.ContainingType; current is not null; current = current.ContainingType)
 		{
-			if (!current.IsAccessible())
+			if (!current.IsAccessible() || !current.TypeArguments.All(IsClosedAndNameable))
 			{
 				return false;
 			}
