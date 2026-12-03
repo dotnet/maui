@@ -652,6 +652,175 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ObjectReadsFollowEveryTypedWrite()
+		{
+			var target = new Target();
+			BindableProperty property = Target.ValueProperty;
+			Assert.Equal(1.0, target.GetValue(property));
+
+			target.Value = 2;
+			Assert.Equal(2.0, target.GetValue(property));
+			Assert.Equal(2.0, target.GetValue(property));
+
+			target.Value = 3;
+			Assert.Equal(3.0, target.GetValue(property));
+
+			target.Style = new Style(typeof(Target)) { Setters = { new Setter { Property = property, Value = 4.0 } } };
+			Assert.Equal(3.0, target.GetValue(property));
+
+			target.ClearValue(property);
+			Assert.Equal(4.0, target.GetValue(property));
+
+			target.Style = null;
+			Assert.Equal(1.0, target.GetValue(property));
+
+			target.Text = "a";
+			Assert.Equal("a", target.GetValue((BindableProperty)Target.TextProperty));
+			target.ClearValue(Target.TextProperty);
+			Assert.Equal("default", target.GetValue((BindableProperty)Target.TextProperty));
+		}
+
+		[Fact]
+		public void RepeatedObjectReadsOfATypedValueDoNotBox()
+		{
+			var target = new Target { Value = 5 };
+			BindableProperty property = Target.ValueProperty;
+			object first = target.GetValue(property);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				Assert.Same(first, target.GetValue(property));
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+
+		[Fact]
+		public void ObjectReadsReturnTheBoxOfTheLastObjectWrite()
+		{
+			var target = new Target();
+			BindableProperty property = Target.ClampedProperty;
+			object[] boxes = { 2.0, 3.0 };
+			void WriteAndRead(int i)
+			{
+				target.SetValue(property, boxes[i & 1]);
+				Assert.Same(boxes[i & 1], target.GetValue(property));
+			}
+
+			// Boxes are kept once the property is read through the object API.
+			target.SetValue(property, 1.0);
+			target.GetValue(property);
+			WriteAndRead(0);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				WriteAndRead(i);
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+			Assert.Equal(3.0, target.Clamped);
+		}
+
+		[Fact]
+		public void ObjectWritesBelowTheTwoHighestValuesDoNotBoxAgain()
+		{
+			var target = new Target();
+			BindableProperty property = Target.ClampedProperty;
+			target.Clamped = 2;
+			target.SetValue(property, 1.0, SetterSpecificity.Trigger);
+			object[] boxes = { 3.0, 4.0 };
+
+			target.SetValue(property, boxes[0], SetterSpecificity.FromBinding);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				target.SetValue(property, boxes[i & 1], SetterSpecificity.FromBinding);
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+			Assert.Equal(1.0, target.Clamped);
+			target.ClearValue(property, SetterSpecificity.Trigger);
+			Assert.Equal(2.0, target.Clamped);
+			target.ClearValue(property);
+			Assert.Equal(4.0, target.Clamped);
+		}
+
+		interface ICounter
+		{
+			void Increment();
+		}
+
+		struct Counter : ICounter
+		{
+			public int Value;
+			public void Increment() => Value++;
+		}
+
+		class CounterTarget : BindableObject
+		{
+			public static readonly BindableProperty<Counter> CounterProperty = BindableProperty<Counter>.Create("Counter", typeof(CounterTarget));
+		}
+
+		[Fact]
+		public void ObjectReadsDoNotFollowChangesToTheWrittenBoxOfAStruct()
+		{
+			var target = new CounterTarget();
+			BindableProperty property = CounterTarget.CounterProperty;
+			object box = new Counter { Value = 1 };
+
+			target.SetValue(property, box);
+			((ICounter)box).Increment();
+
+			Assert.Equal(1, target.GetValue(CounterTarget.CounterProperty).Value);
+			Assert.Equal(1, ((Counter)target.GetValue(property)).Value);
+
+			// Writing the changed box back is a real change, not a write of the stored instance.
+			target.SetValue(property, box);
+			Assert.Equal(2, target.GetValue(CounterTarget.CounterProperty).Value);
+			Assert.Equal(2, ((Counter)target.GetValue(property)).Value);
+		}
+
+		[Fact]
+		public void ObjectAndTypedReadsAgreeAfterNestedWrites()
+		{
+			var target = new Target();
+			BindableProperty property = Target.ValueProperty;
+			bool once = true;
+			target.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Target.Value) && once)
+				{
+					once = false;
+					target.SetValue(property, 7.0);
+				}
+			};
+			target.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Target.Value) && target.Value == 7.0)
+					target.Value = 8;
+			};
+
+			target.SetValue(property, 5.0);
+			Assert.Equal(target.Value, (double)target.GetValue(property));
+
+			target.SetValue(property, 9.0);
+			Assert.Equal(target.Value, (double)target.GetValue(property));
+		}
+
+		[Fact]
+		public void WritingBackTheStoredInstanceChangesNothing()
+		{
+			var target = new Target { Value = 5 };
+			BindableProperty property = Target.ValueProperty;
+			var notified = new List<string>();
+			target.PropertyChanging += (_, e) => notified.Add("changing " + e.PropertyName);
+			target.PropertyChanged += (_, e) => notified.Add("changed " + e.PropertyName);
+
+			target.SetValue(property, target.GetValue(property));
+			Assert.Empty(notified);
+			Assert.Equal(5.0, target.Value);
+
+			target.SetValue(property, 6.0);
+			Assert.Equal(new[] { "changing Value", "changed Value" }, notified);
+			Assert.Equal(6.0, target.GetValue(property));
+		}
+
+		[Fact]
 		public void ObjectViewKeepsItsValueWhenALowerSpecificityValueChanges()
 		{
 			var target = new Target();

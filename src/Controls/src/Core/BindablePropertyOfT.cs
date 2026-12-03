@@ -107,8 +107,9 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 
-		// Object writes (XAML, styles, bindings, legacy SetValue) already converted, validated and coerced the value:
-		// unbox it once and run the typed algorithm.
+		// Object writes (XAML, styles, bindings, legacy SetValue) already converted, validated and coerced the value, and
+		// BindableObject.SetTypedValue handed the rare cases needing the object pipeline to it: unbox the value once and
+		// run the typed algorithm.
 		internal override void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			T typed;
@@ -122,7 +123,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			bindable.SetValueTypedAfterCoerce(this, (BindableObject.BindablePropertyContext<T>)context, typed, attributes, specificity);
+			// Keep the caller's box for object reads only while something reads this property through the object API.
+			var typedContext = (BindableObject.BindablePropertyContext<T>)context;
+			bindable.SetValueTypedGuarded(this, typedContext, typed, attributes, specificity, typedContext.GetSpecificity(), typedContext.HasTopBox ? value : null);
 		}
 
 		internal override void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
@@ -243,26 +246,12 @@ namespace Microsoft.Maui.Controls
 
 			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContext(property));
 
-			// Same as SetValueTypedAfterCoerce, kept inline: compiled bindings write through here.
+			// The same check as for object writes (BindableObject.SetTypedValue), inline: compiled bindings write through here.
 			var originalSpecificity = context.GetSpecificity();
 			if (RequiresObjectPipeline(context, specificity, originalSpecificity))
 				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
 			else
 				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
-		}
-
-		// Object writes to a typed property, after the object pipeline converted, validated and coerced the value.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		internal void SetValueTypedAfterCoerce<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity)
-		{
-			var originalSpecificity = context.GetSpecificity();
-			if (RequiresObjectPipeline(context, specificity, originalSpecificity))
-			{
-				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
-				return;
-			}
-
-			SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
 		}
 
 		// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: typed writes hand those to
@@ -313,13 +302,14 @@ namespace Microsoft.Maui.Controls
 		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
-		void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
+		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null)
 		{
 			bool currentlyApplying = _applying;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying, flags, specificity, originalSpecificity);
+				SetValueActual(property, context, value, currentlyApplying, flags, specificity, originalSpecificity, box);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -345,7 +335,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box)
 		{
 			T original = context.GetValue();
 
@@ -369,6 +359,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			context.SetValue(specificity, value);
+			// Now the highest value: object reads return the caller's box, as an object-storing property would. Not for
+			// bool, whose boxes are shared, nor for other structs (see KeepsBoxes).
+			if ((typeof(T).IsPrimitive || typeof(T).IsEnum) && typeof(T) != typeof(bool) && box is not null)
+				context.AdoptTopBox(box);
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
 			// A PropertyChanging handler may have registered a dynamic resource: clear it as the object path does.
@@ -413,6 +407,16 @@ namespace Microsoft.Maui.Controls
 			T _top;
 			T _second;
 
+			public BindablePropertyContext() : base(boxesValues: typeof(T).IsValueType, keepsBoxes: typeof(T).IsPrimitive || typeof(T).IsEnum, cachesBoxes: typeof(T) != typeof(bool)) { }
+
+			// Every write to the highest value goes through here, keeping TopBox in step.
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			void SetTop(T value)
+			{
+				_top = value;
+				TopBox = typeof(T).IsValueType ? null : value;
+			}
+
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal static object Box(T value)
 				=> typeof(T) == typeof(bool) && value is bool b ? BooleanBoxes.Box(b) : value;
@@ -427,13 +431,13 @@ namespace Microsoft.Maui.Controls
 				int count = Count;
 				if (count == 0)
 				{
-					_top = value;
+					SetTop(value);
 					TopSpecificity = specificity;
 					Count = 1;
 				}
 				else if (TopSpecificity == specificity)
 				{
-					_top = value;
+					SetTop(value);
 				}
 				else if (count == 1)
 				{
@@ -441,7 +445,7 @@ namespace Microsoft.Maui.Controls
 					{
 						_second = _top;
 						SecondSpecificity = TopSpecificity;
-						_top = value;
+						SetTop(value);
 						TopSpecificity = specificity;
 					}
 					else
@@ -462,7 +466,7 @@ namespace Microsoft.Maui.Controls
 					{
 						_second = _top;
 						SecondSpecificity = TopSpecificity;
-						_top = value;
+						SetTop(value);
 						TopSpecificity = specificity;
 					}
 					else
@@ -483,13 +487,13 @@ namespace Microsoft.Maui.Controls
 				{
 					if (Count == 1)
 					{
-						_top = default;
+						SetTop(default);
 						TopSpecificity = default;
 						Count = 0;
 						return;
 					}
 
-					_top = _second;
+					SetTop(_second);
 					TopSpecificity = SecondSpecificity;
 					RefillSecond();
 				}
@@ -521,7 +525,7 @@ namespace Microsoft.Maui.Controls
 
 			private protected override object GetBoxedSlot(int slot) => Box(slot == 0 ? _top : slot == 1 ? _second : default);
 
-			public override void SetBoxedValue(SetterSpecificity specificity, object value) => SetValue(specificity, Unbox(value));
+			private protected override void SetBoxedValueCore(SetterSpecificity specificity, object value) => SetValue(specificity, Unbox(value));
 		}
 	}
 }

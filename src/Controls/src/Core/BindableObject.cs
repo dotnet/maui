@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Controls
 
 			if (context == null)
 				return property.DefaultValue;
-			return context.IsTyped ? context.Values.GetValue() : context.ObjectValues.GetValue();
+			return context.IsTyped ? ((TypedBindablePropertyContext)context).GetBoxedValue() : context.ObjectValues.GetValue();
 		}
 
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
@@ -733,9 +733,50 @@ namespace Microsoft.Maui.Controls
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
 			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
-				property.SetCoercedValue(this, context, value, attributes, privateAttributes, specificity);
+				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		}
+
+		// Out of line so the untyped object path keeps its inlining.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			// What the typed algorithm leaves to the object pipeline (re-entrancy, dynamic resources, animations, handler
+			// writes) goes there with the caller's box, rather than unboxed and boxed again.
+			if (RequiresObjectPipeline(context, specificity, context.GetSpecificity()))
+				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity);
+			// Writing back the stored instance (a handler refresh, a re-applied setter, the same Color from a theme
+			// binding) changes nothing: skip unboxing, comparing and storing it.
+			else if (context.IsTopInstance(value, specificity))
+				SetSameTypedValue(property, context);
+			else if (!context.TrySetBelowTheTwoHighest(specificity, value))
+				property.SetCoercedValue(this, context, value, attributes, privateAttributes, specificity);
+		}
+
+		// What a typed write of the value it already holds does after storing it (see SetValueTypedGuarded and
+		// SetValueActual<T>): no PropertyChanging/PropertyChanged, only the completion notification, under the same guard.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
+		{
+			bool currentlyApplying = _applying;
+			context.Attributes |= BindableContextAttributes.IsBeingSet;
+			try
+			{
+				context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+				if (_tracksPropertySets)
+					OnBindablePropertySetCompleted(property, false);
+
+				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+				if (delayQueue != null)
+					ApplyDelayedSetters(delayQueue);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1248,17 +1289,78 @@ namespace Microsoft.Maui.Controls
 			// Entries below the two highest, highest first. Fewer than 1% of contexts ever have them, so they are boxed.
 			OverflowValues _overflow;
 
-			private protected TypedBindablePropertyContext() : base(isTyped: true) { }
+			// The highest value as an object, so object reads (GetValue(BindableProperty), bindings, the handler, VS tooling)
+			// don't box it on every call. Always current for reference types, where it is the value itself. For value types
+			// (except bool) it is made by the first object read; once the property is read that way, an object write of a primitive or
+			// enum keeps the box it came in (as an object-storing property would), and any other write clears it, so writes
+			// to properties nobody reads through the object API never store a box.
+			private protected object TopBox;
+
+			private protected TypedBindablePropertyContext(bool boxesValues, bool keepsBoxes, bool cachesBoxes) : base(isTyped: true, boxesValues, keepsBoxes, cachesBoxes) { }
 
 			public SetterSpecificity GetSpecificity() => Count >= 1 ? TopSpecificity : default;
 			public SetterSpecificity GetClearedSpecificity() => Count >= 2 ? SecondSpecificity : default;
 
 			// The only per-T members of the object view. slot: 0 is the highest value, 1 the second one, anything else default(T).
 			private protected abstract object GetBoxedSlot(int slot);
-			public abstract void SetBoxedValue(SetterSpecificity specificity, object value);
+			private protected abstract void SetBoxedValueCore(SetterSpecificity specificity, object value);
+
+			public void SetBoxedValue(SetterSpecificity specificity, object value)
+			{
+				if (TrySetBelowTheTwoHighest(specificity, value))
+					return;
+
+				bool readThroughObjects = TopBox is not null;
+				SetBoxedValueCore(specificity, value);
+				if (readThroughObjects && KeepsBoxes && value is not null && TopSpecificity == specificity)
+					TopBox = value;
+			}
+
+			// Whether the highest value was read through the object API since it was stored.
+			public bool HasTopBox => TopBox is not null;
+
+			// The box of an object write that just stored the highest value.
+			public void AdoptTopBox(object box) => TopBox = box;
+
+			// Below the two highest values everything is stored boxed anyway: keep the caller's box rather than unbox and
+			// box the value again. Only an exact instance of the property type, which is what unboxing would accept. Such a
+			// write changes nothing visible (no notifications, no callbacks), unless the highest value is the handler's,
+			// which every other write removes first.
+			public bool TrySetBelowTheTwoHighest(SetterSpecificity specificity, object value)
+			{
+				if (!KeepsBoxes || Count < 2 || specificity >= SecondSpecificity || TopSpecificity == SetterSpecificity.FromHandler
+					|| value is null || value.GetType() != Property.ReturnType)
+					return false;
+
+				SetOverflow(specificity, value);
+				return true;
+			}
+
 			public abstract void Remove(SetterSpecificity specificity);
 
-			public object GetBoxedValue() => GetBoxedSlot(Count >= 1 ? 0 : -1);
+			// The highest value is default(T) while Count is 0, so slot 0 covers that case too.
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public object GetBoxedValue()
+			{
+				var box = TopBox;
+				return box is not null || !BoxesValues ? box : BoxTop();
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			object BoxTop()
+			{
+				var box = GetBoxedSlot(0);
+				if (CachesBoxes)
+					TopBox = box;
+				return box;
+			}
+
+			// Whether value is the very instance stored as the highest value at specificity: an object write of it can't
+			// change anything. Not for null, which a value type stores as a missing box, nor for a box a mutable struct may
+			// have been changed through.
+			public bool IsTopInstance(object value, SetterSpecificity specificity)
+				=> value is not null && ReferenceEquals(value, TopBox) && (KeepsBoxes || !BoxesValues) && Count >= 1 && TopSpecificity == specificity;
+
 			public object GetBoxedClearedValue() => GetBoxedSlot(Count >= 2 ? 1 : -1);
 
 			// Removing a lower or absent specificity leaves the effective value unchanged.
@@ -1268,7 +1370,7 @@ namespace Microsoft.Maui.Controls
 			public object GetBoxedValue(SetterSpecificity specificity)
 			{
 				if (Count >= 1 && TopSpecificity == specificity)
-					return GetBoxedSlot(0);
+					return GetBoxedValue();
 				if (Count >= 2 && SecondSpecificity == specificity)
 					return GetBoxedSlot(1);
 				if (Count >= 3)
@@ -1372,12 +1474,29 @@ namespace Microsoft.Maui.Controls
 			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
 			public ValuesView Values => new ValuesView(this);
 
-			private protected BindablePropertyContext(bool isTyped) => IsTyped = isTyped;
+			private protected BindablePropertyContext(bool isTyped, bool boxesValues = false, bool keepsBoxes = false, bool cachesBoxes = false)
+			{
+				IsTyped = isTyped;
+				BoxesValues = boxesValues;
+				KeepsBoxes = keepsBoxes;
+				CachesBoxes = cachesBoxes;
+			}
 
 			// Fixed by the concrete type: ObjectValues casts this to ObjectBindablePropertyContext when false.
 			// Untyped contexts use ObjectValues directly, so the legacy path pays a predictable branch instead of a
 			// virtual call.
 			public readonly bool IsTyped;
+
+			// A typed context whose values are value types, so object reads need a box.
+			private protected readonly bool BoxesValues;
+
+			// Values are primitives or enums: nothing can change a box of one, so a caller's box can be kept as the stored
+			// value. A box of another struct can be changed through an interface it implements.
+			private protected readonly bool KeepsBoxes;
+
+			// Object reads keep the box they make. Not for bool, whose boxes are shared: keeping one costs a write barrier and
+			// saves nothing.
+			private protected readonly bool CachesBoxes;
 
 			internal readonly struct ValuesView
 			{

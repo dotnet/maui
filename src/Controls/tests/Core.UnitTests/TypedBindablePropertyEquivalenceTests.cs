@@ -111,6 +111,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				((IElementController)e).SetValueFromRenderer(p, 0.4); snap();
 				e.ClearValue(p); snap(); e.Style = null; snap();
 			},
+			// Write back what an object read returned, as handler refreshes do: the same instance for a typed property.
+			["WriteBackReadValue"] = (e, p, set, snap) =>
+			{
+				set(0.5); var read = e.GetValue(p); e.SetValue(p, read); snap(); e.SetValue(p, read); set(0.6); e.SetValue(p, read); snap();
+				e.Style = new Style(typeof(Pair)) { Setters = { Set(p, 0.3) } }; e.ClearValue(p); read = e.GetValue(p); e.SetValue(p, read); snap();
+			},
 			["FromHandlerThenManual"] = (e, p, set, snap) =>
 			{
 				((IElementController)e).SetValueFromRenderer(p, 0.4); snap(); set(0.8); snap(); set(0.85); e.ClearValue(p); snap();
