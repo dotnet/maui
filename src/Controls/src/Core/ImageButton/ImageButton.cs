@@ -47,12 +47,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IsOpaque"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty IsOpaqueProperty = ImageElement.IsOpaqueProperty;
 
-		internal static readonly BindablePropertyKey IsLoadingPropertyKey = BindableProperty.CreateReadOnly(nameof(IsLoading), typeof(bool), typeof(ImageButton), default(bool));
+		internal static readonly BindablePropertyKey IsLoadingPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsLoading), typeof(ImageButton), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsLoading"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty IsLoadingProperty = IsLoadingPropertyKey.BindableProperty;
 
-		internal static readonly BindablePropertyKey IsPressedPropertyKey = BindableProperty.CreateReadOnly(nameof(IsPressed), typeof(bool), typeof(ImageButton), default(bool));
+		internal static readonly BindablePropertyKey IsPressedPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ImageButton), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsPressed"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
@@ -92,8 +92,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The color of the border. The default is <see langword="null"/>.</value>
 		public Color BorderColor
 		{
-			get { return (Color)GetValue(BorderElement.BorderColorProperty); }
-			set { SetValue(BorderElement.BorderColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)BorderElement.BorderColorProperty); }
+			set { SetValue((BindableProperty<Color>)BorderElement.BorderColorProperty, value); }
 		}
 
 		/// <summary>
@@ -103,8 +103,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The corner radius of the border. The default is -1, which indicates the platform default.</value>
 		public int CornerRadius
 		{
-			get { return (int)GetValue(CornerRadiusProperty); }
-			set { SetValue(CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<int>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<int>)CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -114,8 +114,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The width of the border. The default is 0.</value>
 		public double BorderWidth
 		{
-			get { return (double)GetValue(BorderWidthProperty); }
-			set { SetValue(BorderWidthProperty, value); }
+			get { return GetValue((BindableProperty<double>)BorderWidthProperty); }
+			set { SetValue((BindableProperty<double>)BorderWidthProperty, value); }
 		}
 
 		/// <summary>
@@ -125,8 +125,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>An <see cref="Microsoft.Maui.Aspect"/> value that determines how the image is scaled. The default is <see cref="Microsoft.Maui.Aspect.AspectFit"/>.</value>
 		public Aspect Aspect
 		{
-			get { return (Aspect)GetValue(AspectProperty); }
-			set { SetValue(AspectProperty, value); }
+			get { return GetValue((BindableProperty<Aspect>)AspectProperty); }
+			set { SetValue((BindableProperty<Aspect>)AspectProperty, value); }
 		}
 
 		/// <summary>
@@ -134,14 +134,14 @@ namespace Microsoft.Maui.Controls
 		/// This is a bindable property.
 		/// </summary>
 		/// <value><see langword="true"/> if the image is loading; otherwise, <see langword="false"/>.</value>
-		public bool IsLoading => (bool)GetValue(IsLoadingProperty);
+		public bool IsLoading => GetValue((BindableProperty<bool>)IsLoadingProperty);
 
 		/// <summary>
 		/// Gets a value indicating whether the image button is currently pressed.
 		/// This is a bindable property.
 		/// </summary>
 		/// <value><see langword="true"/> if the button is pressed; otherwise, <see langword="false"/>.</value>
-		public bool IsPressed => (bool)GetValue(IsPressedProperty);
+		public bool IsPressed => GetValue((BindableProperty<bool>)IsPressedProperty);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether the image should be rendered as opaque.
@@ -150,8 +150,8 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the image should be opaque; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
 		public bool IsOpaque
 		{
-			get { return (bool)GetValue(IsOpaqueProperty); }
-			set { SetValue(IsOpaqueProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsOpaqueProperty); }
+			set { SetValue((BindableProperty<bool>)IsOpaqueProperty, value); }
 		}
 
 		/// <summary>
@@ -165,8 +165,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand Command
 		{
-			get { return (ICommand)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
 		}
 
 		/// <summary>
@@ -188,8 +188,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource Source
 		{
-			get { return (ImageSource)GetValue(SourceProperty); }
-			set { SetValue(SourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)SourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)SourceProperty, value); }
 		}
 
 		protected override void OnBindingContextChanged()
@@ -240,7 +240,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="isLoading">The loading state to set.</param>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void SetIsLoading(bool isLoading) => SetValue(IsLoadingPropertyKey, isLoading);
+		public void SetIsLoading(bool isLoading) => SetValueTyped<bool>(IsLoadingPropertyKey, isLoading);
 
 		/// <summary>
 		/// For internal use by the .NET MAUI platform. Sets the <see cref="IsPressed"/> property.
@@ -248,7 +248,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="isPressed">The pressed state to set.</param>
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public void SetIsPressed(bool isPressed) =>
-			SetValue(IsPressedPropertyKey, isPressed);
+			SetValueTyped<bool>(IsPressedPropertyKey, isPressed);
 
 		/// <summary>
 		/// For internal use by the .NET MAUI platform. Triggers the <see cref="Clicked"/> event.
@@ -376,11 +376,11 @@ namespace Microsoft.Maui.Controls
 			(this as IButtonController).SendReleased();
 		}
 
-		double IButtonStroke.StrokeThickness => (double)GetValue(BorderWidthProperty);
+		double IButtonStroke.StrokeThickness => GetValue((BindableProperty<double>)BorderWidthProperty);
 
-		Color IButtonStroke.StrokeColor => (Color)GetValue(BorderColorProperty);
+		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
 
-		int IButtonStroke.CornerRadius => (int)GetValue(CornerRadiusProperty);
+		int IButtonStroke.CornerRadius => GetValue((BindableProperty<int>)CornerRadiusProperty);
 
 
 		WeakCommandSubscription ICommandElement.CleanupTracker

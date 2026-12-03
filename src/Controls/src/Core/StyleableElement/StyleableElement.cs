@@ -10,8 +10,8 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
 		public static readonly BindableProperty StyleProperty =
-			BindableProperty.Create(nameof(Style), typeof(Style), typeof(StyleableElement), default(Style),
-				propertyChanged: (bindable, oldvalue, newvalue) => ((StyleableElement)bindable)._mergedStyle.Style = (Style)newvalue);
+			BindableProperty<Style?>.CreateCompatible(nameof(Style), typeof(StyleableElement), default(Style),
+				propertyChanged: (bindable, oldvalue, newvalue) => ((StyleableElement)bindable)._mergedStyle.Style = newvalue);
 
 		internal readonly MergedStyle _mergedStyle;
 
@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the unique <see cref="Style"/> for this element.</summary>
 		public Style? Style
 		{
-			get { return (Style?)GetValue(StyleProperty); }
-			set { SetValue(StyleProperty, value); }
+			get { return GetValue((BindableProperty<Style?>)StyleProperty); }
+			set { SetValue((BindableProperty<Style?>)StyleProperty, value); }
 		}
 
 		/// <summary>Gets or sets the style classes for the element.</summary>

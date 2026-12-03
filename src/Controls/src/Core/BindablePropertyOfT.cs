@@ -102,8 +102,9 @@ namespace Microsoft.Maui.Controls
 			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: false);
 
 		internal static BindablePropertyKey CreateReadOnlyCompatible(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue,
-			CoerceValueDelegate<T> coerceValue = null)
-			=> new BindablePropertyKey(new BindableProperty<T>(propertyName, declaringType, defaultValue, BindingMode.OneWayToSource, null, null, null, coerceValue, null, isReadOnly: true, isStrict: false));
+			BindingMode defaultBindingMode = BindingMode.OneWayToSource, ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null,
+			BindingPropertyChangingDelegate<T> propertyChanging = null, CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
+			=> new BindablePropertyKey(new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: true, isStrict: false));
 
 		private protected override bool IsInstanceOfReturnType(object value) => value is T;
 

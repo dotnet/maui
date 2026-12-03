@@ -52,23 +52,23 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		public const string ActionSheetSignalName = "Microsoft.Maui.Controls.ShowActionSheet";
 
-		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty.Create(nameof(IgnoresContainerArea), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
+		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty<bool>.CreateCompatible(nameof(IgnoresContainerArea), typeof(Page), false);
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
-		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty.Create(nameof(BackgroundImageSource), typeof(ImageSource), typeof(Page), default(ImageSource));
+		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(BackgroundImageSource), typeof(Page), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="IsBusy"/>.</summary>
 		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
-		public static readonly BindableProperty IsBusyProperty = BindableProperty.Create(nameof(IsBusy), typeof(bool), typeof(Page), BooleanBoxes.FalseBox, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
+		public static readonly BindableProperty IsBusyProperty = BindableProperty<bool>.CreateCompatible(nameof(IsBusy), typeof(Page), false, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(Page), null);
+		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Page), null);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
-		public static readonly BindableProperty IconImageSourceProperty = BindableProperty.Create(nameof(IconImageSource), typeof(ImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
+		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Page>> _platformConfigurationRegistry;
 
@@ -106,8 +106,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource BackgroundImageSource
 		{
-			get { return (ImageSource)GetValue(BackgroundImageSourceProperty); }
-			set { SetValue(BackgroundImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -116,8 +116,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this icon might be shown in the flyout menu or a tab bar together with <see cref="Title"/>.</remarks>
 		public ImageSource IconImageSource
 		{
-			get { return (ImageSource)GetValue(IconImageSourceProperty); }
-			set { SetValue(IconImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)IconImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -130,8 +130,8 @@ namespace Microsoft.Maui.Controls
 		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
 		public bool IsBusy
 		{
-			get { return (bool)GetValue(IsBusyProperty); }
-			set { SetValue(IsBusyProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsBusyProperty); }
+			set { SetValue((BindableProperty<bool>)IsBusyProperty, value); }
 		}
 
 		/// <summary>
@@ -162,8 +162,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this title might be shown in the flyout menu or a tab bar together with <see cref="IconImageSource"/>.</remarks>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -198,8 +198,8 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public bool IgnoresContainerArea
 		{
-			get { return (bool)GetValue(IgnoresContainerAreaProperty); }
-			set { SetValue(IgnoresContainerAreaProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IgnoresContainerAreaProperty); }
+			set { SetValue((BindableProperty<bool>)IgnoresContainerAreaProperty, value); }
 		}
 
 		/// <summary>

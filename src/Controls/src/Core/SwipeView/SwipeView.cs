@@ -51,26 +51,26 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Threshold"/>.</summary>
 		public static readonly BindableProperty ThresholdProperty =
-			BindableProperty.Create(nameof(Threshold), typeof(double), typeof(SwipeView), default(double));
+			BindableProperty<double>.CreateCompatible(nameof(Threshold), typeof(SwipeView), default(double));
 
 		/// <summary>Bindable property for <see cref="LeftItems"/>.</summary>
 		public static readonly BindableProperty LeftItemsProperty =
-			BindableProperty.Create(nameof(LeftItems), typeof(SwipeItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
+			BindableProperty<SwipeItems>.CreateCompatible(nameof(LeftItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="RightItems"/>.</summary>
 		public static readonly BindableProperty RightItemsProperty =
-			BindableProperty.Create(nameof(RightItems), typeof(SwipeItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
+			BindableProperty<SwipeItems>.CreateCompatible(nameof(RightItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="TopItems"/>.</summary>
 		public static readonly BindableProperty TopItemsProperty =
-			BindableProperty.Create(nameof(TopItems), typeof(SwipeItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
+			BindableProperty<SwipeItems>.CreateCompatible(nameof(TopItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="BottomItems"/>.</summary>
 		public static readonly BindableProperty BottomItemsProperty =
-			BindableProperty.Create(nameof(BottomItems), typeof(SwipeItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
+			BindableProperty<SwipeItems>.CreateCompatible(nameof(BottomItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>
@@ -78,8 +78,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double Threshold
 		{
-			get { return (double)GetValue(ThresholdProperty); }
-			set { SetValue(ThresholdProperty, value); }
+			get { return GetValue((BindableProperty<double>)ThresholdProperty); }
+			set { SetValue((BindableProperty<double>)ThresholdProperty, value); }
 		}
 
 		/// <summary>
@@ -87,8 +87,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeItems LeftItems
 		{
-			get { return (SwipeItems)GetValue(LeftItemsProperty); }
-			set { SetValue(LeftItemsProperty, value); }
+			get { return GetValue((BindableProperty<SwipeItems>)LeftItemsProperty); }
+			set { SetValue((BindableProperty<SwipeItems>)LeftItemsProperty, value); }
 		}
 
 		/// <summary>
@@ -96,8 +96,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeItems RightItems
 		{
-			get { return (SwipeItems)GetValue(RightItemsProperty); }
-			set { SetValue(RightItemsProperty, value); }
+			get { return GetValue((BindableProperty<SwipeItems>)RightItemsProperty); }
+			set { SetValue((BindableProperty<SwipeItems>)RightItemsProperty, value); }
 		}
 
 		/// <summary>
@@ -105,8 +105,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeItems TopItems
 		{
-			get { return (SwipeItems)GetValue(TopItemsProperty); }
-			set { SetValue(TopItemsProperty, value); }
+			get { return GetValue((BindableProperty<SwipeItems>)TopItemsProperty); }
+			set { SetValue((BindableProperty<SwipeItems>)TopItemsProperty, value); }
 		}
 
 		/// <summary>
@@ -114,8 +114,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeItems BottomItems
 		{
-			get { return (SwipeItems)GetValue(BottomItemsProperty); }
-			set { SetValue(BottomItemsProperty, value); }
+			get { return GetValue((BindableProperty<SwipeItems>)BottomItemsProperty); }
+			set { SetValue((BindableProperty<SwipeItems>)BottomItemsProperty, value); }
 		}
 
 		bool ISwipeViewController.IsOpen
@@ -230,7 +230,7 @@ namespace Microsoft.Maui.Controls
 
 		SwipeItems SwipeItemsDefaultValueCreator() => new SwipeItems();
 
-		static object SwipeItemsDefaultValueCreator(BindableObject bindable)
+		static SwipeItems SwipeItemsDefaultValueCreator(BindableObject bindable)
 		{
 			var swipeView = ((SwipeView)bindable);
 			return swipeView.SwipeItemsDefaultValueCreator();

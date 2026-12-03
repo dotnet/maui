@@ -109,15 +109,15 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: (b, o, n) => ((RadioButton)b).OnValuePropertyChanged());
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty IsCheckedProperty = BindableProperty.Create(
-			nameof(IsChecked), typeof(bool), typeof(RadioButton), BooleanBoxes.FalseBox,
-			propertyChanged: (b, o, n) => ((RadioButton)b).OnIsCheckedPropertyChanged((bool)n),
+		public static readonly BindableProperty IsCheckedProperty = BindableProperty<bool>.CreateCompatible(
+			nameof(IsChecked), typeof(RadioButton), false,
+			propertyChanged: (b, o, n) => ((RadioButton)b).OnIsCheckedPropertyChanged(n),
 			defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="GroupName"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty GroupNameProperty = BindableProperty.Create(
-			nameof(GroupName), typeof(string), typeof(RadioButton), null,
-			propertyChanged: (b, o, n) => ((RadioButton)b).OnGroupNamePropertyChanged((string)o, (string)n));
+		public static readonly BindableProperty GroupNameProperty = BindableProperty<string>.CreateCompatible(
+			nameof(GroupName), typeof(RadioButton), null,
+			propertyChanged: (b, o, n) => ((RadioButton)b).OnGroupNamePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="TextColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
@@ -185,8 +185,8 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the radio button is checked; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
 		public bool IsChecked
 		{
-			get { return (bool)GetValue(IsCheckedProperty); }
-			set { SetValue(IsCheckedProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsCheckedProperty); }
+			set { SetValue((BindableProperty<bool>)IsCheckedProperty, value); }
 		}
 
 		/// <summary>
@@ -196,8 +196,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The group name. Radio buttons with the same group name are mutually exclusive. The default is <see langword="null"/>.</value>
 		public string GroupName
 		{
-			get { return (string)GetValue(GroupNameProperty); }
-			set { SetValue(GroupNameProperty, value); }
+			get { return GetValue((BindableProperty<string>)GroupNameProperty); }
+			set { SetValue((BindableProperty<string>)GroupNameProperty, value); }
 		}
 
 		/// <summary>
@@ -207,8 +207,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The text <see cref="Color"/>. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextColorProperty); }
-			set { SetValue(TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextColorProperty, value); }
 		}
 
 		/// <summary>
@@ -218,8 +218,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The character spacing value. The default is 0.0.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(CharacterSpacingProperty); }
-			set { SetValue(CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>
@@ -229,8 +229,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Microsoft.Maui.TextTransform"/> value. The default is <see cref="TextTransform.None"/>.</value>
 		public TextTransform TextTransform
 		{
-			get { return (TextTransform)GetValue(TextTransformProperty); }
-			set { SetValue(TextTransformProperty, value); }
+			get { return GetValue((BindableProperty<TextTransform>)TextTransformProperty); }
+			set { SetValue((BindableProperty<TextTransform>)TextTransformProperty, value); }
 		}
 
 		/// <summary>
@@ -251,8 +251,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The font family name. The default is <see langword="null"/>, which uses the platform default font.</value>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>
@@ -285,8 +285,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The border width in device-independent units. The default is 0.</value>
 		public double BorderWidth
 		{
-			get { return (double)GetValue(BorderWidthProperty); }
-			set { SetValue(BorderWidthProperty, value); }
+			get { return GetValue((BindableProperty<double>)BorderWidthProperty); }
+			set { SetValue((BindableProperty<double>)BorderWidthProperty, value); }
 		}
 
 		/// <summary>
@@ -296,8 +296,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The border <see cref="Color"/>. The default is <see langword="null"/>.</value>
 		public Color BorderColor
 		{
-			get { return (Color)GetValue(BorderColorProperty); }
-			set { SetValue(BorderColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)BorderColorProperty); }
+			set { SetValue((BindableProperty<Color>)BorderColorProperty, value); }
 		}
 
 		/// <summary>
@@ -307,8 +307,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The corner radius in device-independent units. The default is -1, which indicates the platform default.</value>
 		public int CornerRadius
 		{
-			get { return (int)GetValue(CornerRadiusProperty); }
-			set { SetValue(CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<int>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<int>)CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -764,11 +764,11 @@ namespace Microsoft.Maui.Controls
 
 		IView IContentView.PresentedContent => ((this as IControlTemplated).TemplateRoot as IView) ?? (Content as IView);
 
-		double IButtonStroke.StrokeThickness => (double)GetValue(BorderWidthProperty);
+		double IButtonStroke.StrokeThickness => GetValue((BindableProperty<double>)BorderWidthProperty);
 
-		Color IButtonStroke.StrokeColor => (Color)GetValue(BorderColorProperty);
+		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
 
-		int IButtonStroke.CornerRadius => (int)GetValue(CornerRadiusProperty);
+		int IButtonStroke.CornerRadius => GetValue((BindableProperty<int>)CornerRadiusProperty);
 
 		bool IRadioButton.IsChecked
 		{

@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(RoundRectangle), new CornerRadius());
+			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(RoundRectangle), new CornerRadius());
 
 		/// <summary>
 		/// Gets or sets the corner radius for the round rectangle.
@@ -25,8 +25,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <remarks>When specifying corner radii, the order of values is top left, top right, bottom left, and bottom right.</remarks>
 		public CornerRadius CornerRadius
 		{
-			set { SetValue(CornerRadiusProperty, value); }
-			get { return (CornerRadius)GetValue(CornerRadiusProperty); }
+			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
 		}
 		double _fallbackWidth;
 		double _fallbackHeight;

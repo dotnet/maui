@@ -15,8 +15,8 @@ namespace Microsoft.Maui.Controls
 		readonly Dictionary<IView, GridInfo> _viewInfo = new();
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
-		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty.Create(nameof(ColumnDefinitions),
-			typeof(ColumnDefinitionCollection), typeof(Grid), null, validateValue: (bindable, value) => value != null,
+		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions),
+			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var colDef = new ColumnDefinitionCollection();
@@ -25,8 +25,8 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
-		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty.Create(nameof(RowDefinitions),
-			typeof(RowDefinitionCollection), typeof(Grid), null, validateValue: (bindable, value) => value != null,
+		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions),
+			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var rowDef = new RowDefinitionCollection();
@@ -137,8 +137,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ColumnDefinitionCollectionTypeConverter))]
 		public ColumnDefinitionCollection ColumnDefinitions
 		{
-			get { return (ColumnDefinitionCollection)GetValue(ColumnDefinitionsProperty); }
-			set { SetValue(ColumnDefinitionsProperty, value); }
+			get { return GetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty); }
+			set { SetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty, value); }
 		}
 
 		/// <summary>Provides the interface for the bound property that gets or sets the collection of RowDefinition objects that control the heights of each row.</summary>
@@ -148,8 +148,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(RowDefinitionCollectionTypeConverter))]
 		public RowDefinitionCollection RowDefinitions
 		{
-			get { return (RowDefinitionCollection)GetValue(RowDefinitionsProperty); }
-			set { SetValue(RowDefinitionsProperty, value); }
+			get { return GetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty); }
+			set { SetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty, value); }
 		}
 
 		/// <summary>Gets or sets the amount of space between rows in the Grid. This is a bindable property.</summary>

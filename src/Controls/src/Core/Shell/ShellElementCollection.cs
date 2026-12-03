@@ -301,8 +301,8 @@ namespace Microsoft.Maui.Controls
 						// Check whether the displayed page is in the current ShellContent
 						if (displayedPage is not null && shellContent is IShellContentController contentController && contentController.Page == displayedPage)
 						{
-							var shellContentValue = (bool)shellContent.GetValue(Shell.TabBarIsVisibleProperty);
-							var pageValue = (bool)displayedPage.GetValue(Shell.TabBarIsVisibleProperty);
+							var shellContentValue = shellContent.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
+							var pageValue = displayedPage.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
 
 							if (shellContentValue != pageValue)
 							{
