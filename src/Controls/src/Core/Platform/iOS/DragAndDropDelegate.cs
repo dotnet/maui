@@ -3,6 +3,7 @@
 using System;
 #if MACCATALYST
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 #endif
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
@@ -22,6 +23,7 @@ namespace Microsoft.Maui.Controls.Platform
 		PlatformDragStartingEventArgs _platformDragStartingEventArgs;
 #if MACCATALYST
 		static readonly ConcurrentDictionary<string, CustomLocalStateData> s_dragStates = new();
+		static readonly ConditionalWeakTable<NSItemProvider, NSItemProvider> s_dragProviders = new();
 #endif
 
 		public DragAndDropDelegate(IPlatformViewHandler viewHandler)
@@ -88,7 +90,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var package = GetLocalState(session)?.DataPackage;
 
-			HandleDragLeave((View)_viewHandler.VirtualView, package, session.LocalDragSession, new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session));
+			HandleDragLeave((View)_viewHandler.VirtualView, package, session, new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session));
 		}
 
 		[Export("dropInteraction:sessionDidUpdate:")]
@@ -101,7 +103,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var platformArgs = new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session);
 
-			var acceptedOperation = HandleDragOver((View)_viewHandler.VirtualView, package, session.LocalDragSession, platformArgs);
+			var acceptedOperation = HandleDragOver((View)_viewHandler.VirtualView, package, session, platformArgs);
 			if (acceptedOperation != DataPackageOperation.None)
 			{
 				if (platformArgs.DropProposal is not null)
@@ -139,7 +141,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (localSession != null)
 			{
 				var localItems = localSession.Items;
-				return localItems.Length > 0 ? localItems[0].LocalObject as CustomLocalStateData : null;
+				if (localItems.Length > 0)
+				{
+					if (localItems[0].LocalObject is CustomLocalStateData localState)
+						return localState;
+
+					if (localItems[0].LocalObject is not null)
+						return null;
+				}
 			}
 
 #if MACCATALYST
@@ -148,11 +157,20 @@ namespace Microsoft.Maui.Controls.Platform
 			var items = session.Items;
 			if (items.Length > 0)
 			{
+				CustomLocalStateData state = null;
 				foreach (var identifier in items[0].ItemProvider.RegisteredTypeIdentifiers)
 				{
-					if (s_dragStates.TryGetValue(identifier, out var state))
-						return state;
+					if (s_dragStates.TryGetValue(identifier, out var candidate))
+					{
+						// A reused provider can expose tokens for multiple active drags; don't guess which payload belongs to this drop.
+						if (state != null && !ReferenceEquals(state, candidate))
+							return null;
+
+						state = candidate;
+					}
 				}
+
+				return state;
 			}
 #endif
 			return null;
@@ -215,10 +233,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 					if (args.PlatformArgs.DragItems is UIDragItem[] dragItems)
 					{
-						foreach (var item in dragItems)
+						for (int i = 0; i < dragItems.Length; i++)
 						{
-							if (item.LocalObject is null)
-								SetLocalObject(item, handler, args.Data, session);
+							if (dragItems[i].LocalObject is null)
+								dragItems[i] = SetLocalObject(dragItems[i], handler, args.Data, session);
+#if MACCATALYST
+							else
+								dragItems[i] = IsolateReusedProvider(dragItems[i]);
+#endif
 						}
 						returnValue = dragItems;
 						return;
@@ -260,7 +282,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 					var dragItem = new UIDragItem(args.PlatformArgs.ItemProvider ?? itemProvider);
 
-					SetLocalObject(dragItem, handler, args.Data, session);
+					dragItem = SetLocalObject(dragItem, handler, args.Data, session);
 
 					if (args.PlatformArgs.PreviewProvider is not null)
 						dragItem.PreviewProvider = args.PlatformArgs.PreviewProvider;
@@ -273,8 +295,12 @@ namespace Microsoft.Maui.Controls.Platform
 			return returnValue ?? Array.Empty<UIDragItem>();
 		}
 
-		void SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
+		UIDragItem SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
 		{
+#if MACCATALYST
+			dragItem = IsolateReusedProvider(dragItem);
+#endif
+
 			var state = new CustomLocalStateData()
 			{
 				Handler = handler,
@@ -293,7 +319,29 @@ namespace Microsoft.Maui.Controls.Platform
 			});
 			s_dragStates[identifier] = state;
 #endif
+			return dragItem;
 		}
+
+#if MACCATALYST
+		static UIDragItem IsolateReusedProvider(UIDragItem dragItem)
+		{
+			var provider = dragItem.ItemProvider;
+			if (s_dragProviders.TryGetValue(provider, out var originalProvider))
+			{
+				var isolatedItem = new UIDragItem((NSItemProvider)originalProvider.Copy())
+				{
+					LocalObject = dragItem.LocalObject,
+					PreviewProvider = dragItem.PreviewProvider
+				};
+				s_dragProviders.Add(isolatedItem.ItemProvider, originalProvider);
+				return isolatedItem;
+			}
+
+			// Keep an untagged copy so later drags using this provider don't inherit stale MAUI tokens.
+			s_dragProviders.Add(provider, (NSItemProvider)provider.Copy());
+			return dragItem;
+		}
+#endif
 
 		void HandleDropCompleted(View element, PlatformDropCompletedEventArgs platformArgs)
 		{
@@ -301,7 +349,7 @@ namespace Microsoft.Maui.Controls.Platform
 			SendEventArgs<DragGestureRecognizer>(rec => rec.SendDropCompleted(args), element);
 		}
 
-		bool HandleDragLeave(View element, DataPackage dataPackage, IUIDragSession session, PlatformDragEventArgs platformArgs)
+		bool HandleDragLeave(View element, DataPackage dataPackage, IUIDragDropSession session, PlatformDragEventArgs platformArgs)
 		{
 			var viewHandlerRef = new WeakReference(_viewHandler);
 			var sessionRef = session is null ? null : new WeakReference(session);
@@ -324,7 +372,7 @@ namespace Microsoft.Maui.Controls.Platform
 			return validTarget;
 		}
 
-		DataPackageOperation HandleDragOver(View element, DataPackage dataPackage, IUIDragSession session, PlatformDragEventArgs platformArgs)
+		DataPackageOperation HandleDragOver(View element, DataPackage dataPackage, IUIDragDropSession session, PlatformDragEventArgs platformArgs)
 		{
 			var viewHandlerRef = new WeakReference(_viewHandler);
 			var sessionRef = session is null ? null : new WeakReference(session);
