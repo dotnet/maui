@@ -621,11 +621,18 @@ public class Maui39983Tests
 	[InlineData(false, "")]
 	[InlineData(false, "String")]
 	[InlineData(false, "Int32")]
+	[InlineData(false, "SolidColorBrush")]
+	[InlineData(false, "", true)]
 	[InlineData(true, "")]
 	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool shared, string literalType, bool positional = false)
 	{
 		var sharing = shared ? "" : """x:Shared="False" """;
-		var sibling = literalType.Length == 0 ? "" : $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""";
+		var sibling = literalType switch
+		{
+			"" => "",
+			"SolidColorBrush" => """<SolidColorBrush x:Key="Added" Color="Red" />""",
+			_ => $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""",
+		};
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
 		{
 			["MainPage.xaml"] = new($$"""
@@ -660,6 +667,8 @@ public class Maui39983Tests
 				Assert.Equal("42", dictionary["Added"]);
 			if (literalType == "Int32")
 				Assert.Equal(42, dictionary["Added"]);
+			if (literalType == "SolidColorBrush")
+				Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(dictionary["Added"]).Color);
 			var style = Assert.IsType<Style>(dictionary[key]);
 			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
 			if (shared)

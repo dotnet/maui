@@ -2044,7 +2044,7 @@ static class UpdateComponentCodeWriter
 			: null;
 	}
 
-	// Defer the extension until lookup, after its literal siblings have been registered.
+	// Defer the extension until lookup, after independent keyed siblings have been registered.
 	// The siblings cannot look up the style themselves or occupy its registration key.
 	static bool CanDeferLegacyStyleInBatch(ElementNode style, ElementNode resource, IReadOnlyList<ElementNode> additions, string styleKey)
 		=> style.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
@@ -2054,12 +2054,13 @@ static class UpdateComponentCodeWriter
 			&& style.CollectionItems.All(child => child is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri, Name: "Setter" } } setter
 				&& setter.CollectionItems.Count == 0 && setter.Properties.Values.All(value => value is ValueNode))
 			&& additions.All(other => other == resource
-				|| ((CreateValuesVisitor.IsXaml2009LanguagePrimitive(other)
-						|| other.XmlType is { NamespaceUri: XamlParser.X2006Uri, Name: "String" })
-					&& other.Properties.Count == 1
-					&& other.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string siblingKey }
+				|| (other.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string siblingKey }
 					&& siblingKey != styleKey
-					&& other.CollectionItems.Count == 1 && other.CollectionItems[0] is ValueNode { Value: string }));
+					&& (CreateValuesVisitor.IsXaml2009LanguagePrimitive(other)
+						|| other.XmlType.NamespaceUri == XamlParser.X2006Uri && other.XmlType.Name == "String"
+						|| other.XmlType is { NamespaceUri: XamlParser.MauiUri, Name: "SolidColorBrush" })
+					&& other.Properties.Values.All(value => value is ValueNode)
+					&& other.CollectionItems.All(value => value is ValueNode)));
 
 	static void SetResourceOuterNames(
 		IndentedTextWriter codeWriter,
