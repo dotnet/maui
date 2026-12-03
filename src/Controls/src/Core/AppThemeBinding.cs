@@ -42,7 +42,9 @@ namespace Microsoft.Maui.Controls
 		internal override void Apply(bool fromTarget)
 		{
 			base.Apply(fromTarget);
-			ApplyCore();
+			// fromTarget means the target value changed (including our own SetValue); there is no source to update.
+			if (!fromTarget)
+				ApplyCore();
 		}
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
