@@ -41,6 +41,11 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	public IDictionary<INode, ILocalValue> Variables { get; } = new Dictionary<INode, ILocalValue>();
 	public IReadOnlyDictionary<ElementNode, string>? NodeIds { get; set; }
 	public bool UseLocalResourceFactories { get; set; }
+	/// <summary>
+	/// When true, <c>{Binding}</c> and <c>{TemplateBinding}</c> extensions whose values are all known at compile time
+	/// are not instantiated; the binding is created directly from the XAML property values.
+	/// </summary>
+	public bool InlineBindingExtensions { get; set; } = true;
 	public void ReportDiagnostic(Diagnostic diagnostic)
 	{
 		if (ParentContext is not null)

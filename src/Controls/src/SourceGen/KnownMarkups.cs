@@ -408,6 +408,11 @@ internal class KnownMarkups
 
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
 
+		// When the extension isn't instantiated, convert its property values once and pass them directly.
+		var inlinedValues = extVariable is InlinedBindingExtensionValue inlinedExtension
+			? BindingExtensionInlining.GetPropertyExpressions(markupNode, inlinedExtension, writer, context)
+			: null;
+
 		if (extVariable is not null)
 		{
 			// Determine the source type for compiled binding based on the binding's Source configuration:
@@ -487,6 +492,7 @@ internal class KnownMarkups
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
+					InlinedValues = inlinedValues,
 				};
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
@@ -519,7 +525,12 @@ internal class KnownMarkups
 			: "null";
 
 		string expression;
-		if (extVariable != null)
+		if (inlinedValues is not null)
+		{
+			value = CreateBindingFromInlinedValues(inlinedValues, isTemplateBinding);
+			return true;
+		}
+		else if (extVariable != null)
 		{
 			var source = isTemplateBinding
 			? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
@@ -604,6 +615,31 @@ internal class KnownMarkups
 			return true;
 		}
 
+
+		static string CreateBindingFromInlinedValues(Dictionary<string, string> values, bool isTemplateBinding)
+		{
+			string Get(string name, string defaultValue) => values.TryGetValue(name, out var v) ? v : defaultValue;
+
+			var source = isTemplateBinding
+				? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
+				: Get("Source", "null");
+			var expression = new StringBuilder("new global::Microsoft.Maui.Controls.Binding(")
+				.Append(Get("Path", "global::Microsoft.Maui.Controls.Binding.SelfPath")).Append(", ")
+				.Append(Get("Mode", "global::Microsoft.Maui.Controls.BindingMode.Default")).Append(", ")
+				.Append(Get("Converter", "null")).Append(", ")
+				.Append(Get("ConverterParameter", "null")).Append(", ")
+				.Append(Get("StringFormat", "null")).Append(", ")
+				.Append(source).Append(')');
+
+			var initializers = new[] { "UpdateSourceEventName", "ConverterCulture", "FallbackValue", "TargetNullValue" }
+				.Where(values.ContainsKey)
+				.Select(name => $"{name} = {values[name]}")
+				.ToList();
+			if (initializers.Count > 0)
+				expression.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
+
+			return expression.ToString();
+		}
 
 		static string GetBindingPath(ElementNode node)
 		{
