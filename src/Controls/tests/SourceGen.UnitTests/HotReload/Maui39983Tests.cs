@@ -623,6 +623,7 @@ public class Maui39983Tests
 	[InlineData(false, "Int32")]
 	[InlineData(false, "SolidColorBrush")]
 	[InlineData(false, "", true)]
+	[InlineData(false, "String", true)]
 	[InlineData(true, "")]
 	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool shared, string literalType, bool positional = false)
 	{

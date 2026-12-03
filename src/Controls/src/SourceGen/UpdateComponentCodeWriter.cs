@@ -2060,8 +2060,11 @@ static class UpdateComponentCodeWriter
 	// The siblings cannot look up the style themselves or occupy its registration key.
 	static bool CanDeferLegacyStyleInBatch(ElementNode style, ElementNode resource, IReadOnlyList<ElementNode> additions, string styleKey)
 		=> style.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
-			&& target is ElementNode extension && extension.CollectionItems.Count == 0
-			&& extension.Properties.All(pair => pair.Key.LocalName == "TypeName" && pair.Value is ValueNode)
+			&& target is ElementNode extension
+			&& ((extension.CollectionItems.Count == 0
+					&& extension.Properties.All(pair => pair.Key.LocalName == "TypeName" && pair.Value is ValueNode))
+				|| (extension.Properties.Count == 0 && extension.CollectionItems.Count == 1
+					&& extension.CollectionItems[0] is ValueNode { Value: string }))
 			&& style.Properties.All(pair => pair.Value == target || pair.Key == XmlName.xShared)
 			&& style.CollectionItems.All(child => child is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri, Name: "Setter" } } setter
 				&& setter.CollectionItems.Count == 0 && setter.Properties.Values.All(value => value is ValueNode))
