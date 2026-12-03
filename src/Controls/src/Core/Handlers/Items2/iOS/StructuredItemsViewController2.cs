@@ -266,7 +266,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var bounds = CollectionView.Bounds;
 
 			// Keep the EmptyView's desired width when the header and footer fill the viewport.
-			nfloat desiredWidth = CollectionView.ViewWithTag(EmptyTag)?.SizeThatFits(bounds.Size).Width ?? 0;
+			var desiredWidth = MeasureEmptyViewWidth(bounds.Size);
 			var width = Math.Max(0, Math.Max(bounds.Width - layout.HeaderWidth - layout.FooterWidth, desiredWidth));
 
 			return new CGRect(layout.HeaderWidth, 0, width, bounds.Height);
