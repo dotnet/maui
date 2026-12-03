@@ -199,6 +199,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.NotSame(rows, grid.RowDefinitions);
 		}
 
+		[Fact]
+		public void StyledVisualStateGroupsDoNotCreateTheDefaultList()
+		{
+			var groups = new VisualStateGroupList { new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = "Normal" }, new VisualState { Name = "Disabled" } } } };
+			var style = new Style(typeof(Label)) { Setters = { new Setter { Property = VisualStateManager.VisualStateGroupsProperty, Value = groups } } };
+			var label = new Label { Style = style };
+
+			Assert.True(HasDeferredDefault(label, VisualStateManager.VisualStateGroupsProperty));
+			Assert.True(VisualStateManager.GoToState(label, "Disabled"));
+			// Reads of the effective value leave the default deferred.
+			Assert.True(HasDeferredDefault(label, VisualStateManager.VisualStateGroupsProperty));
+			Assert.False(VisualStateManager.GetVisualStateGroups(label).IsDefault);
+
+			label.Style = null;
+
+			Assert.False(HasDeferredDefault(label, VisualStateManager.VisualStateGroupsProperty));
+			var restored = VisualStateManager.GetVisualStateGroups(label);
+			Assert.True(restored.IsDefault);
+			Assert.Same(label, restored.VisualElement);
+		}
+
 		static bool HasDeferredDefault(BindableObject bindable, BindableProperty property)
 		{
 			// The enumerator reads values above the default without creating it.

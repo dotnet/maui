@@ -132,7 +132,7 @@ namespace Microsoft.Maui.Controls
 		void ClearValueCore(BindableProperty property, SetterSpecificity specificity)
 		{
 
-			BindablePropertyContext bpcontext = GetContext(property);
+			BindablePropertyContext bpcontext = GetContextForUpdate(property);
 			if (bpcontext == null)
 				return;
 
@@ -320,7 +320,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void RemoveBinding(BindableProperty property, SetterSpecificity specificity)
 		{
-			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			BindablePropertyContext context = GetContextForUpdate(property ?? throw new ArgumentNullException(nameof(property)));
 
 			if (context != null && context.Bindings.Count > 0)
 				RemoveBinding(property, context, specificity);
@@ -1185,10 +1185,21 @@ namespace Microsoft.Maui.Controls
 			bindable.OnBindingContextChanged();
 		}
 
-		// Anything but a write or a read of a value above the default may observe the default value, so a deferred one
-		// is created here.
+		// For reads of the effective value and its specificity: a deferred default value is created only while it is the
+		// effective value. Anything that reads or exposes a lower value (clearing, removing a binding, animations) uses
+		// GetContextForUpdate.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal BindablePropertyContext GetContext(BindableProperty property)
+		{
+			if (!_properties.TryGetValue(property.InternalId, out var context))
+				return null;
+			EnsureDefaultValueForRead(context);
+			return context;
+		}
+
+		// Creates a deferred default value: the caller may read or expose values below the effective one.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		BindablePropertyContext GetContextForUpdate(BindableProperty property)
 		{
 			if (!_properties.TryGetValue(property.InternalId, out var context))
 				return null;
