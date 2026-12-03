@@ -62,7 +62,8 @@ The loop stops when:
 - the tests pass,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
-- the PR is closed,
+- the PR is closed. A PR merged while a fix round is still running deletes its branch; the push is then skipped
+  rather than failed, so no workflow-failure issue is filed,
 - the maintainer who started the loop loses write access.
 
 ### Errors are reported on the PR
