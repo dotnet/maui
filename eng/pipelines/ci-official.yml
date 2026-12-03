@@ -172,6 +172,7 @@ extends:
           dependsOnStage: Pack
 
     # CodeQL for the compiled languages (C# and Java), in the scheduled and manual builds of main.
+    # See docs/CODEQL.md for an overview of the CodeQL scans of this pipeline and why there are several.
     # CodeQL scans a language at most every 72 hours for each branch and BuildIdentifier, and a failed scan still blocks
     # the next one for 72 hours. The 1ES template starts CodeQL right after the checkout, and CodeQL fails its scan when
     # the job fails later, in the provisioning for example. Here CodeQL starts after the provisioning, and the build is

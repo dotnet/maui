@@ -455,58 +455,11 @@ otherwise production-release validation reports missing signing certificates
 on these analysis-only copies. This classification does not disable `APIScan@2`
 or change signing and validation of the actual release artifacts.
 
-### CodeQL for the compiled languages
+### CodeQL
 
-The official pipeline scans C# and Java in the `CodeQL` stage (job `CodeQL
-Windows`). The stage runs after `Pack`, whatever the result of `Pack` is, in the
-scheduled and manual builds of `main`. Its job builds the shipping projects
-(`/p:BuildPackageProjects=true`) between explicit `CodeQL3000Init@0` and
-`CodeQL3000Finalize@0` tasks. `ci-official.yml` turns off the compiled scan
-that the 1ES template injects into every job; the SDL Sources job still scans
-the interpreted languages.
-
-The `CodeQLNoBuild` stage scans the same languages without a build, in the same
-builds. It has one Linux job for each language (`CodeQL csharp Linux (no
-build)` and `CodeQL java Linux (no build)`), and it does not depend on any
-other stage, so a failed `Pack` stage cannot stop it. Each job has its own
-`BuildIdentifier`, `CodeQL_nobuild_<language>_Linux`, so it has its own 72 hour
-window.
-
-- With build mode `none`, the `CodeQL Initialize` step reads the source files
-  and creates the database (this is where the time goes), and `CodeQL
-  Finalize` uploads it. The status table of the `Initialize` step says
-  `database created` instead of `database initialized`.
-- The languages have separate jobs because `CodeQL Finalize` uploads none of
-  the databases of a job when one of them fails to finalize, for example when
-  CodeQL cannot process any Java file.
-- The databases are less complete than the ones from a build. There is no
-  generated code (for example the output of the XAML source generator), and
-  the restore fails for the projects that target the platform workloads, so
-  the types from NuGet packages and from the platform bindings are unresolved.
-  The scan also reads the test, sample and template projects.
-
-Both stages are kept on purpose. The `CodeQL` stage has the more complete
-databases, but it can't scan when `Pack macOS` fails. The `CodeQLNoBuild` stage
-doesn't depend on `Pack`. They use different `BuildIdentifier`s, so CodeQL
-could report the same finding twice (not seen so far). If that happens, decide
-which of the two stages to keep. If the `CodeQL` stage goes, also remove the
-`BuildPackageProjects` condition in `eng/Build.props`.
-
-The following applies to all compiled scans:
-
-- CodeQL scans each repository, branch, language and `BuildIdentifier` at most
-  every 72 hours, and a failed scan still blocks the next one. A green job does
-  not mean that a scan happened. Read the `|Language|Status|Message|` table in
-  the log of the `CodeQL Initialize` step: `skipped` with
-  `Last csharp database from ...` means that no scan was due.
-- In a traced build (the `CodeQL` stage), if any step in the job has failed
-  before `CodeQL Finalize` runs, CodeQL drops the database of each compiled
-  language ("Pipeline failed or was canceled; cannot create database for
-  compiled language"). Keep the build the only step between the two tasks, and
-  start CodeQL after the provisioning.
-- The tasks read `Codeql.<Name>` variables, and a task input with the same name
-  overrides the variable. `variables.yml` sets `Codeql.Enabled` to `false`, so
-  `CodeQL Initialize` passes `Enabled: true`.
+The CodeQL scans of the official pipeline (SDL Sources, `CodeQL Windows` and
+`CodeQL Linux`) are described in [docs/CODEQL.md](../../docs/CODEQL.md). A green
+CodeQL job doesn't mean that a scan happened. See "Reading a run" there.
 
 ## Test count deduplication
 
