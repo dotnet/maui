@@ -10,6 +10,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class IndicatorViewTests : BaseTestFixture
 	{
 		[Fact]
+		public void IIndicatorViewIndicatorsShapeIsReusedUntilShapeChanges()
+		{
+			var indicatorView = new IndicatorView();
+			IIndicatorView view = indicatorView;
+
+			var circle = Assert.IsType<Controls.Shapes.Ellipse>(view.IndicatorsShape);
+			Assert.Same(circle, view.IndicatorsShape);
+			Assert.True(view.IsCircleShape());
+
+			indicatorView.IndicatorsShape = IndicatorShape.Square;
+			var square = Assert.IsType<Controls.Shapes.Rectangle>(view.IndicatorsShape);
+			Assert.Same(square, view.IndicatorsShape);
+			Assert.False(view.IsCircleShape());
+
+			indicatorView.IndicatorsShape = IndicatorShape.Circle;
+			Assert.IsType<Controls.Shapes.Ellipse>(view.IndicatorsShape);
+			Assert.True(view.IsCircleShape());
+		}
+
+		[Fact]
 		public void IndicatorStackLayoutNoItems_ResetIndicators_ShouldHaveNoChildren()
 		{
 			// Arrange

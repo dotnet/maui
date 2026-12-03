@@ -283,7 +283,20 @@ namespace Microsoft.Maui.Controls
 
 		Paint IIndicatorView.IndicatorColor => IndicatorColor?.AsPaint();
 		Paint IIndicatorView.SelectedIndicatorColor => SelectedIndicatorColor?.AsPaint();
-		IShape IIndicatorView.IndicatorsShape => IndicatorsShape == IndicatorShape.Square ? new Shapes.Rectangle() : new Shapes.Ellipse();
+		IShape _indicatorsShape;
+
+		IShape IIndicatorView.IndicatorsShape
+		{
+			get
+			{
+				// Shapes are full Views; cache the one matching the current IndicatorsShape
+				// rather than allocating a new one on every handler read.
+				if (IndicatorsShape == IndicatorShape.Square)
+					return _indicatorsShape is Shapes.Rectangle ? _indicatorsShape : _indicatorsShape = new Shapes.Rectangle();
+
+				return _indicatorsShape is Shapes.Ellipse ? _indicatorsShape : _indicatorsShape = new Shapes.Ellipse();
+			}
+		}
 		Maui.ILayout ITemplatedIndicatorView.IndicatorsLayoutOverride => (IndicatorTemplate != null) ? IndicatorLayout as Maui.ILayout : null;
 
 		int IIndicatorView.Position
