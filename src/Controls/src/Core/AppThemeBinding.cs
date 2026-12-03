@@ -52,6 +52,8 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
+			// BindableObject always calls Unapply before re-applying, but don't rely on it: a second Apply
+			// without Unapply must not leave a listener on the previous target or register a duplicate one.
 			Unsubscribe();
 			if (bindObj is Element element)
 			{
