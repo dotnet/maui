@@ -36,6 +36,21 @@ public class TouchBehavior : PlatformBehavior<View>
 }
 """;
 
+	const string OrdinaryRelativeSource = """
+
+public sealed class RelativeSource
+{
+}
+""";
+
+	const string CustomRelativeSourceExtension = """
+
+public sealed class RelativeSourceExtension : IMarkupExtension
+{
+	public object ProvideValue(IServiceProvider serviceProvider) => new object();
+}
+""";
+
 	static string Page(string content) =>
 $$"""
 <?xml version="1.0" encoding="UTF-8"?>
@@ -103,6 +118,24 @@ $$"""
 
 		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
 		Assert.Contains("RowDefinition", warning.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("""<Binding Source="{local:RelativeSource}" />""", CustomRelativeSourceExtension)]
+	[InlineData("""<Binding><Binding.Source><local:RelativeSource /></Binding.Source></Binding>""", OrdinaryRelativeSource)]
+	public void CustomRelativeSource_DoesNotEmitWarning(string binding, string sourceType)
+	{
+		var (result, _) = RunGenerator(Page($$"""
+			<Label>
+				<Label.Behaviors>
+					<local:CommandBehavior x:DataType="{x:Null}">
+						<local:CommandBehavior.Command>{{binding}}</local:CommandBehavior.Command>
+					</local:CommandBehavior>
+				</Label.Behaviors>
+			</Label>
+			"""), CodeBehind + "\n" + sourceType);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2027");
 	}
 
 	[Theory]

@@ -986,7 +986,7 @@ static class SetPropertyHelpers
 	/// </summary>
 	static void ReportRelativeSourceBindingOnNonElement(ITypeSymbol targetType, string localName, ElementNode bindingNode, SourceGenContext context)
 	{
-		if (!IsRelativeSourceBinding(bindingNode))
+		if (!IsRelativeSourceBinding(bindingNode, context))
 			return;
 
 		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
@@ -1000,12 +1000,20 @@ static class SetPropertyHelpers
 		context.ReportDiagnostic(Diagnostic.Create(Descriptors.RelativeSourceBindingOnNonElement, location, localName, targetType.Name));
 	}
 
-	static bool IsRelativeSourceBinding(ElementNode bindingNode)
+	static bool IsRelativeSourceBinding(ElementNode bindingNode, SourceGenContext context)
 	{
-		if (bindingNode.XmlType.Name is "TemplateBinding" or "TemplateBindingExtension")
-			return true;
+		switch (bindingNode.XmlType.Name)
+		{
+			case "TemplateBinding" or "TemplateBindingExtension":
+				return IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.TemplateBindingExtension", context);
+			case "Binding" or "BindingExtension":
+				break;
+			default:
+				return false;
+		}
 
-		if (bindingNode.XmlType.Name is not ("Binding" or "BindingExtension"))
+		if (!IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.BindingExtension", context)
+			&& !IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Binding", context))
 			return false;
 
 		if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var source)
@@ -1014,8 +1022,13 @@ static class SetPropertyHelpers
 			return false;
 
 		return source is ElementNode sourceNode
-			&& sourceNode.XmlType.Name is "RelativeSource" or "RelativeSourceExtension";
+			&& IsFrameworkType(sourceNode, "Microsoft.Maui.Controls.Xaml.RelativeSourceExtension", context);
 	}
+
+	static bool IsFrameworkType(ElementNode node, string metadataName, SourceGenContext context)
+		=> node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+			&& type is not null
+			&& SymbolEqualityComparer.Default.Equals(type, context.Compilation.GetTypeByMetadataName(metadataName));
 
 	static bool CanAdd(ILocalValue parentVar, string localName, IFieldSymbol? bpFieldSymbol, bool attached, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
