@@ -1324,6 +1324,16 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `src/Controls/tests/Core.UnitTests`, `src/Controls/tests/Xaml.UnitTests`, `src/Controls/tests/SourceGen.UnitTests`
    and `src/Core/tests/UnitTests` build on Linux, for example
    `dotnet test src/Controls/tests/Core.UnitTests/Controls.Core.UnitTests.csproj --filter "FullyQualifiedName~<Test>"`.
+   No workloads are installed, so a plain build of `SourceGen.UnitTests` fails with NETSDK1147, and the
+   `Include*TargetFrameworks=false` switches leave its netstandard2.0 generators unrestored (CS0234/CS0518).
+   Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
+   restoring (use the `net<major>.0` TFM from `global.json`, e.g. `net12.0`):
+   `dotnet restore src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj -p:TargetFrameworks=net12.0`,
+   then `dotnet restore <proj> -p:TargetFrameworks=netstandard2.0` for `src/Controls/src/SourceGen/Controls.SourceGen.csproj`,
+   `src/Controls/src/SourceGen.CodeFixes/Controls.SourceGen.CodeFixes.csproj`,
+   `src/Controls/src/BindingSourceGen/Controls.BindingSourceGen.csproj` and
+   `src/Core/src/HybridWebViewSourceGen/Core.HybridWebViewSourceGen.csproj`, then
+   `dotnet test --project src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj --no-restore -p:TargetFrameworks=net12.0 --filter-class '<Class>'`.
    Device and UI tests can't run here; the loop runs them through `/review run-tests` later.
 5. **Commit** the chosen changes on `work_branch`, one commit per item, with a message naming the
    finding or failing test. Use `git add <paths>`, never `git add -A`. Do not rewrite or squash the
