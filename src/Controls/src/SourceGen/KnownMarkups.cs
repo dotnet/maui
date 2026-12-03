@@ -1339,7 +1339,8 @@ internal class KnownMarkups
 		var values = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
 		foreach (var property in node.Properties)
 		{
-			if (!InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(property.Key.LocalName) || property.Value is not ValueNode valueNode)
+			// Expressions must stay in the property-setting pass, after named fields have been assigned.
+			if (!InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(property.Key.LocalName) || property.Value is not ValueNode { Value: string } valueNode)
 				return false;
 			values[property.Key.LocalName] = valueNode;
 		}

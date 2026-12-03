@@ -180,6 +180,30 @@ public class CustomValueView : View
 	}
 
 	[Fact]
+	public void EvaluatesInferredOnIdiomExpressionAfterNamedElementInitialization()
+	{
+		var (result, generated) = RunGenerator(GetXaml("""
+<VerticalStackLayout xmlns:xaml="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml">
+	<Label x:Name="caption" Text="Ready" />
+	<Label>
+		<Label.Text>
+			<xaml:OnIdiomExtension Default="{this.caption.Text}" />
+		</Label.Text>
+	</Label>
+</VerticalStackLayout>
+"""), Code);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		var fieldInitialization = generated.IndexOf("this.caption = ", StringComparison.Ordinal);
+		var textInitialization = generated.IndexOf("Label.TextProperty, \"Ready\")", StringComparison.Ordinal);
+		var expressionEvaluation = generated.IndexOf("this.caption.Text", StringComparison.Ordinal);
+		Assert.True(fieldInitialization >= 0, generated);
+		Assert.True(textInitialization >= 0, generated);
+		Assert.True(expressionEvaluation > Math.Max(fieldInitialization, textInitialization), generated);
+	}
+
+	[Fact]
 	public void KeepsWrapperWithIncrementalHotReload()
 	{
 		var (result, generated) = RunGenerator(GetXaml("<Grid Grid.Row=\"{OnIdiom 1, Desktop=2}\" />"), Code, enableIncrementalHotReload: true);
