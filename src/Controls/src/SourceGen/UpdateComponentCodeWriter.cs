@@ -339,6 +339,18 @@ static class UpdateComponentCodeWriter
 				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 
 				var localNames = names.Count > 0 ? CollectLocalResourceNames(snapshot, snapshot) : null;
+				var scopeContext = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
+					typeCache, rootType, projectItem, diagnosticReporter: static _ => { });
+
+				bool ReferencesStyleKey(ElementNode extension, INode origin)
+				{
+					if (!TryGetExtensionArgument(extension, "Key", out var key))
+						return true;
+					if (!unknownKey && !keys.Contains(key))
+						return false;
+					var owner = origin as ElementNode ?? origin.Parent as ElementNode ?? origin.Parent?.Parent as ElementNode;
+					return owner is null || KnownMarkups.GetResourceNodeIncludingLazy(owner, scopeContext, key) is null;
+				}
 
 				bool ReferencesStyle(ElementNode element, INode origin) =>
 					(localNames is not null && referenceType is not null
@@ -350,7 +362,7 @@ static class UpdateComponentCodeWriter
 					|| (staticResourceType is not null && IsStaticResourceExtension(element.XmlType.Name)
 						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var resourceType)
 						&& SymbolEqualityComparer.Default.Equals(resourceType, staticResourceType)
-						&& (unknownKey || !TryGetExtensionArgument(element, "Key", out var key) || keys.Contains(key)));
+						&& ReferencesStyleKey(element, origin));
 
 				return snapshot.CollectionItems.Concat(snapshot.Properties.Values).Any(node =>
 					!replacedStylesInSnapshot.Contains(node)

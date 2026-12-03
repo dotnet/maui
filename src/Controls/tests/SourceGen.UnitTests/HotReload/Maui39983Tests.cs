@@ -749,6 +749,61 @@ public class Maui39983Tests
 			Assert.Equal(Colors.Blue, second.Color);
 		});
 	}
+
+	[MetadataUpdateTheory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RetargetWithShadowedStaticResource_UpdatesLiveDictionary(bool nested)
+	{
+		const string consumer = """<BoxView BindingContext="{StaticResource Microsoft.Maui.Controls.Label}" />""";
+		var content = nested ? $$"""
+			<VerticalStackLayout>
+			    <VerticalStackLayout.Children>
+			        <BoxView BindingContext="{StaticResource Microsoft.Maui.Controls.Label}">
+			            <BoxView.Resources>
+			                <x:String x:Key="Unrelated">unrelated</x:String>
+			            </BoxView.Resources>
+			        </BoxView>
+			        <Label />
+			    </VerticalStackLayout.Children>
+			</VerticalStackLayout>
+			""" : consumer;
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    x:Class="Test39983.Styles">
+				    <Style x:Name="Accent" TargetType="{{target}}" />
+				    <ContentView x:Key="Preview">
+				        <ContentView.Resources>
+				            <x:String x:Key="Microsoft.Maui.Controls.Label">local label</x:String>
+				        </ContentView.Resources>
+				        {{content}}
+				    </ContentView>
+				</ResourceDictionary>
+				""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithShadowedStaticResource_UpdatesLiveDictionary),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button"));
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var preview = Assert.IsType<ContentView>(dictionary["Preview"]);
+			var box = nested
+				? Assert.IsType<BoxView>(Assert.IsType<VerticalStackLayout>(preview.Content).Children[0])
+				: Assert.IsType<BoxView>(preview.Content);
+			Assert.Equal("local label", box.BindingContext);
+			Assert.True(dictionary.ContainsKey(typeof(Label).FullName!));
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.False(dictionary.ContainsKey(typeof(Label).FullName!));
+			Assert.Equal(typeof(Button), Assert.IsType<Style>(dictionary[typeof(Button).FullName!]).TargetType);
+			Assert.Same(preview, dictionary["Preview"]);
+			Assert.Equal("local label", box.BindingContext);
+		});
+	}
+
 	[MetadataUpdateTheory]
 	[InlineData(true)]
 	[InlineData(false)]

@@ -1307,13 +1307,7 @@ internal class KnownMarkups
 		{
 			if (!n.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Resources"), out var resourcesNode))
 			{
-				var np = n.Parent;
-				if (np is ElementNode pen)
-					n = pen;
-				else if (np is ListNode lnp && lnp.Parent is ElementNode elnp)
-					n = elnp;
-				else
-					n = null;
+				n = GetResourceScopeParent(n);
 				continue;
 			}
 			//single resource in <Resources>
@@ -1358,10 +1352,13 @@ internal class KnownMarkups
 				}
 			}
 
-			n = n.Parent as ElementNode;
+			n = GetResourceScopeParent(n);
 		}
 		return null;
 	}
+
+	static ElementNode? GetResourceScopeParent(ElementNode node) =>
+		node.Parent is ListNode list ? list.Parent as ElementNode : node.Parent as ElementNode;
 
 	/// <summary>
 	/// Checks if a node is in the Variables dictionary of any context in the parent chain.
