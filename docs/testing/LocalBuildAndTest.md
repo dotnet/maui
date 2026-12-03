@@ -105,7 +105,7 @@ the same command releases them.
 | `MSB3027` / `MSB3021` file in use (on Windows) | MSBuild node or IDE holds the output | `dotnet build-server shutdown`; close VS if it has the solution open |
 | Path-too-long / "could not find a part of the path" (on Windows) | `MAX_PATH` exceeded | Enable long paths (see above) or use a shorter worktree root |
 | `NU1605` package downgrade (SkiaSharp/HarfBuzzSharp) | A dependency bump outpaced pinned versions | Check `eng/Versions.props`; on a fresh `main`, assume it may be a pre-existing break and check recent commits before changing your code |
-| `CS9362` unsafe member access | `MauiUpdatedMemorySafetyRules` is enabled | Use a safe API or a minimal `unsafe` context with a `// SAFETY:` comment. See [memory-safety instructions](../../.github/instructions/memory-safety.instructions.md); never suppress |
+| `CS9362` unsafe member access | `MemorySafetyRulesVersion` is `2` | Use a safe API or a minimal `unsafe` context with a `// SAFETY:` comment. See [memory-safety instructions](../../.github/instructions/memory-safety.instructions.md); never suppress |
 | XamlC / source-generator errors that make no sense for your change | Stale BuildTasks | Rebuild `Microsoft.Maui.BuildTasks.slnf` |
 | Errors persist after changing SDK | Reused MSBuild node | `dotnet build-server shutdown` |
 | CLI crashes in telemetry code | Preview SDK telemetry bug | Set `DOTNET_CLI_TELEMETRY_OPTOUT=1` |
