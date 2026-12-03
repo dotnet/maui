@@ -326,6 +326,31 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		}
 
 		[Fact]
+		public void Unpackaged_Failed_Save_Preserves_Committed_Preferences()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+				preferences.Set("existing", "committed");
+
+				// Fail at the staging path without protecting the committed file from a direct write.
+				Directory.CreateDirectory($"{path}.tmp");
+				Assert.Throws<UnauthorizedAccessException>(() => preferences.Set("existing", "uncommitted"));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.Equal("committed", reloaded.Get<string>("existing", null));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
 		public async Task Unpackaged_Concurrent_Sets_Do_Not_Throw()
 		{
 			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
