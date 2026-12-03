@@ -65,6 +65,10 @@ repository="$PWD"
 pwsh eng/automation/devskim/Invoke-DevSkimScan.ps1 -DevSkim /tmp/devskim/devskim -OutputDirectory /tmp/devskim-reports
 ```
 
+Some PowerShell packages, such as the Homebrew one, set `DOTNET_ROOT` to their own runtime. Then DevSkim can't find
+.NET 10 and exits with code 150. In that case, set `$env:DOTNET_ROOT` to your .NET 10 installation inside `pwsh`,
+before you run the script.
+
 ## Update DevSkim
 
 1. Change the version in `stage-devskim.yml`.
