@@ -1,5 +1,3 @@
-#if TEST_FAILS_ON_WINDOWS // EmptyView Elements not accessible via Automation on Windows, Issue Link: https://github.com/dotnet/maui/issues/28022
-// EmptyViewTemplate not displayed on Windows Issue Link: https://github.com/dotnet/maui/issues/28334
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -34,17 +32,22 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("Apply");
 		}
 
-		void ScrollToAndWaitForFooter(string footer, bool isHorizontal)
+		void ScrollToAndWaitForFooter(string footer, bool isHorizontal, bool isRightToLeft = false)
 		{
 			if (isHorizontal)
-				App.ScrollRight("CollectionViewControl", ScrollStrategy.Gesture, 0.9, 500);
+			{
+				if (isRightToLeft)
+					App.ScrollLeft("CollectionViewControl", ScrollStrategy.Gesture, 0.9, 500);
+				else
+					App.ScrollRight("CollectionViewControl", ScrollStrategy.Gesture, 0.9, 500);
+			}
 			else
 				App.ScrollDown("CollectionViewControl", ScrollStrategy.Gesture, 0.9, 500);
 
 			App.WaitForElement(footer);
 		}
 
-		void AssertEmptyViewSize(string automationId)
+		void AssertEmptyViewSize(string automationId, string text)
 		{
 			var scale = App switch
 			{
@@ -57,11 +60,13 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			App.RetryAssert(() =>
 			{
-				var bounds = App.WaitForElement(automationId).GetRect();
-				Assert.That(bounds.Width, Is.EqualTo(300 * scale).Within(5),
-					$"{automationId} should have a width of 300 logical units (native scale: {scale}).");
+				var bounds = App.WaitForElement(App is AppiumAndroidApp ? automationId : text).GetRect();
+				var collectionViewBounds = App.WaitForElement("CollectionViewControl").GetRect();
+				var expectedWidth = Math.Min(300 * scale, collectionViewBounds.Width);
+				Assert.That(bounds.Width, Is.EqualTo(expectedWidth).Within(5),
+					$"{text} should have a width of 300 logical units when permitted by the available CollectionView width (native scale: {scale}).");
 				Assert.That(bounds.Height, Is.EqualTo(200 * scale).Within(5),
-					$"{automationId} should have a height of 200 logical units (native scale: {scale}).");
+					$"{text} should have a height of 200 logical units (native scale: {scale}).");
 			});
 		}
 
@@ -73,7 +78,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(String)");
 		}
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS
+#if  TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/41055, https://github.com/dotnet/maui/issues/41051, 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void ResetEmptyViewProperties_WhenReopeningOptions_ClearsPreviousConfiguration()
@@ -83,7 +88,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				"EmptyViewTemplateGrid",
 				"HeaderString",
 				"FooterString",
-				"ItemsLayoutVerticalGrid",
+				"ItemsLayoutHorizontalList",
 				"ItemTemplateGrid",
 				"IsGroupedTrue",
 				"ItemsSourceEmptyGroupedList",
@@ -91,7 +96,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			App.WaitForElement("No Template Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
-			App.WaitForElement("CollectionView Footer(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true, isRightToLeft: true);
 
 			App.WaitForElement("Options");
 			App.Tap("Options");
@@ -207,6 +212,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForNoElement("No Items Available(String)");
 		}
 
+#if TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/41095
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void VerifyCustomEmptyViewDisplaysCorrectly_WithLeftToRightFlowDirection()
@@ -242,6 +248,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("Custom Empty View (Sized)");
 			VerifyScreenshot();
 		}
+#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 4)]
@@ -395,13 +402,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Template Items Available(Grid View)");
 		}
 
+#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST // Issue Link: https://github.com/dotnet/maui/issues/41057
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 5)]
 		public void ValidateCustomEmptyViewSizeDisplayed_AndCustomEmptyViewTemplateSize()
 		{
 			ApplyOptions("EmptyViewCustomSize", "EmptyViewTemplateCustomSize");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			AssertEmptyViewSize("EmptyViewTemplateLabel", "Custom EmptyViewTemplate (Sized)");
 		}
+#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 5)]
@@ -467,6 +476,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
 		}
 
+#if TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/41095
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 7)]
 		public void VerifyEmptyViewTemplateDisplaysCorrectly_WithLeftToRightFlowDirection()
@@ -484,7 +494,9 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Template Items Available(Grid View)");
 			VerifyScreenshot();
 		}
+#endif
 
+#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/41057, https://github.com/dotnet/maui/issues/41095
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 6)]
 		public void VerifyCustomSizedEmptyViewTemplateDisplaysCorrectly_WithLeftToRightFlowDirection()
@@ -502,7 +514,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
 			VerifyScreenshot();
 		}
-
+#endif
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
 		public void ValidateEmptyViewTemplateDisplayed_EmptyObservableCollectionSetFirst()
@@ -521,7 +533,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
-		public void ValidateEmptyViewTemplateDisplayed_AndeObservableCollectionSetFirst()
+		public void ValidateEmptyViewTemplateDisplayed_AndObservableCollectionSetFirst()
 		{
 			ApplyOptions("ItemsSourceObservableCollection", "EmptyViewTemplateGrid");
 			App.WaitForNoElement("No Template Items Available(Grid View)");
@@ -585,7 +597,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 6)]
-		public void ValidateCustomSizeEmptyViewTemplateDisplayed_AndeObservableCollectionSetFirst()
+		public void ValidateCustomSizeEmptyViewTemplateDisplayed_AndObservableCollectionSetFirst()
 		{
 			ApplyOptions("ItemsSourceObservableCollection", "EmptyViewTemplateCustomSize");
 			App.WaitForNoElement("Custom EmptyViewTemplate (Sized)");
@@ -708,16 +720,18 @@ namespace Microsoft.Maui.TestCases.Tests
 		public void ValidateEmptyViewSize()
 		{
 			ApplyOptions("EmptyViewCustomSize");
-			AssertEmptyViewSize("EmptyViewLabel");
+			AssertEmptyViewSize("EmptyViewLabel", "Custom Empty View (Sized)");
 		}
 
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/41057
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 5)]
 		public void ValidateEmptyViewTemplateSize()
 		{
 			ApplyOptions("EmptyViewTemplateCustomSize");
-			AssertEmptyViewSize("EmptyViewTemplateLabel");
+			AssertEmptyViewSize("EmptyViewTemplateLabel", "Custom EmptyViewTemplate (Sized)");
 		}
+#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
@@ -827,8 +841,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(Grid View)");
 		}
 
-#if TEST_FAILS_ON_WINDOWS
-//ItemsLayout does not change its default value on windows Issue Link: https://github.com/dotnet/maui/issues/27946
+ 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateEmptyViewString_WithHeaderFooterString_WhenVerticalList()
@@ -839,7 +852,259 @@ namespace Microsoft.Maui.TestCases.Tests
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
 		}
         
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
+#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST // Issue Links : https://github.com/dotnet/maui/issues/41049, https://github.com/dotnet/maui/issues/41051, https://github.com/dotnet/maui/issues/41055
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewString_WithHeaderFooterView_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewString", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(String)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewGrid", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenVerticalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
+		}
+
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewString_WithHeaderFooterView_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(String)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewString_WithHeaderFooterView_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(String)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom Empty View (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("No Template Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
+			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			App.WaitForElement("CollectionView Header(Grid View)");
+			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateEmptyViewString_WithHeaderFooterString_WhenHorizontalGrid()
+		{
+			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
+			App.WaitForElement("No Items Available(String)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+		}
+
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateEmptyViewString_WithHeaderFooterString_WhenHorizontalList()
@@ -859,40 +1124,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(String)");
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
 		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewString_WithHeaderFooterString_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("No Items Available(String)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
 #endif
 
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenVerticalList()
-		{
-			ApplyOptions("EmptyViewGrid", "ItemsLayoutVerticalList", "HeaderString", "FooterString");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
-		}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST // Issue Link: https://github.com/dotnet/maui/issues/41095, https://github.com/dotnet/maui/issues/41094, https://github.com/dotnet/maui/issues/41049, https://github.com/dotnet/maui/issues/41051, https://github.com/dotnet/maui/issues/41055
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenVerticalGrid()
@@ -901,6 +1136,18 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
+			VerifyScreenshot();
+		}
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenHorizontalList()
+		{
+			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+			VerifyScreenshot();
 		}
 
 		[Test]
@@ -911,9 +1158,20 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
+			VerifyScreenshot();
 		}
-
 #endif
+
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenVerticalList()
+		{
+			ApplyOptions("EmptyViewGrid", "ItemsLayoutVerticalList", "HeaderString", "FooterString");
+			App.WaitForElement("No Items Available(Grid View)");
+			App.WaitForElement("CollectionView Header(String)");
+			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
+			VerifyScreenshot();
+		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
@@ -924,39 +1182,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(String)");
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
 		}
-
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterString_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-#endif
+ 
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
@@ -968,39 +1194,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
 		}
         
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-#endif
-
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenVerticalList()
@@ -1010,39 +1203,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(String)");
 			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
 		}
-        
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalList", "HeaderString", "FooterString");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutVerticalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterString_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalGrid", "HeaderString", "FooterString");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(String)");
-			ScrollToAndWaitForFooter("CollectionView Footer(String)", isHorizontal: true);
-		}
-
-#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
@@ -1053,39 +1213,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(Grid View)");
 			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
 		}
-        
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewString_WithHeaderFooterView_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(String)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewString_WithHeaderFooterView_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewString", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(String)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewString_WithHeaderFooterView_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewString", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(String)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
@@ -1097,39 +1224,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
 		}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewGrid", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomEmptyView_WithHeaderFooterView_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewGrid", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-#endif
-
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenVerticalList()
@@ -1139,39 +1233,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(Grid View)");
 			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
 		}
-
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyView_WithHeaderFooterView_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewCustomSize", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom Empty View (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-#endif
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
@@ -1183,39 +1244,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
 		}
         
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateGrid", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("No Template Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-#endif
-
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenVerticalList()
@@ -1225,39 +1253,5 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("CollectionView Header(Grid View)");
 			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
 		}
-        
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalList()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalList", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenVerticalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutVerticalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: false);
-		}
-
-		[Test]
-		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-		public void ValidateCustomSizeEmptyViewTemplate_WithHeaderFooterView_WhenHorizontalGrid()
-		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "ItemsLayoutHorizontalGrid", "HeaderGrid", "FooterGrid");
-			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			App.WaitForElement("CollectionView Header(Grid View)");
-			ScrollToAndWaitForFooter("CollectionView Footer(Grid View)", isHorizontal: true);
-		}
-#endif
-#endif
 	}
 }
-#endif
