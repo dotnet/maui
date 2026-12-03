@@ -26,7 +26,7 @@ parameters:
     type: object
     default:
       name: Azure Pipelines
-      vmImage: ubuntu-22.04
+      vmImage: ubuntu-24.04
 
   - name: iosPool
     type: object
@@ -1889,7 +1889,7 @@ stages:
         condition: in(dependencies.CopilotReview.result, 'Succeeded', 'SucceededWithIssues', 'Failed', 'Canceled')
         pool:
           name: Azure Pipelines
-          vmImage: ubuntu-22.04
+          vmImage: ubuntu-24.04
         timeoutInMinutes: 30
         variables:
           trustedGateResult: $[ dependencies.CopilotReview.outputs['RunGate.gateResult'] ]
@@ -3448,7 +3448,7 @@ stages:
           detectedCategories: $[ coalesce(stageDependencies.ReviewPR.CopilotReview.outputs['RunReview.detectedCategories'], stageDependencies.ReviewPR.CopilotReview.outputs['RunGate.detectedCategories'], stageDependencies.ReviewPR.CopilotReview.outputs['RunDetect.detectedCategories']) ]
         pool:
           name: Azure Pipelines
-          vmImage: ubuntu-22.04
+          vmImage: ubuntu-24.04
         timeoutInMinutes: 30
         steps:
           - checkout: self
@@ -3566,7 +3566,7 @@ stages:
           deepStageResult: $[ stageDependencies.RunDeepUITests.RunUITests.result ]
         pool:
           name: Azure Pipelines
-          vmImage: ubuntu-22.04
+          vmImage: ubuntu-24.04
         timeoutInMinutes: 30
         steps:
           # This job only downloads artifacts + runs the render/post scripts from
@@ -4683,7 +4683,7 @@ stages:
         displayName: 'Remove PR review in-progress label'
         pool:
           name: Azure Pipelines
-          vmImage: ubuntu-22.04
+          vmImage: ubuntu-24.04
         timeoutInMinutes: 5
         steps:
           # This job only calls trusted GitHub/AzDO APIs, so it needs no source checkout.
@@ -4816,7 +4816,7 @@ stages:
         displayName: 'Publish Copilot token usage artifact'
         pool:
           name: Azure Pipelines
-          vmImage: ubuntu-22.04
+          vmImage: ubuntu-24.04
         timeoutInMinutes: 10
         # Pure telemetry must not red-fail a completed review even if the hosted
         # agent or artifact service is unavailable.

@@ -128,14 +128,14 @@ parameters:
   default:
     name: MAUI-DNCENG
     demands:
-      - ImageOverride -equals 1ESPT-Ubuntu22.04
+      - ImageOverride -equals 1ESPT-Ubuntu24.04
 
 - name: LinuxPool
   type: object
   default:
     name: MAUI-DNCENG
     demands:
-      - ImageOverride -equals 1ESPT-Ubuntu22.04
+      - ImageOverride -equals 1ESPT-Ubuntu24.04
     os: linux
 
 # The .NET 11 iOS compatibility workload recommends Xcode 27.0.
