@@ -11,13 +11,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
 		public static readonly BindableProperty StyleProperty =
 			BindableProperty<Style?>.CreateCompatible(nameof(Style), typeof(StyleableElement), default(Style),
-				propertyChanged: (bindable, oldvalue, newvalue) => ((StyleableElement)bindable)._mergedStyle.Style = newvalue);
+				propertyChanged: (bindable, oldvalue, newvalue) => ((StyleableElement)bindable).MergedStyle.Style = newvalue);
 
-		internal readonly MergedStyle _mergedStyle;
+		// Created on first use: most elements never get an explicit, implicit or class style.
+		internal MergedStyle? _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		public StyleableElement()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		/// <summary>Gets or sets the unique <see cref="Style"/> for this element.</summary>
@@ -49,8 +52,12 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ListStringTypeConverter))]
 		public IList<string> @class
 		{
-			get => _mergedStyle.StyleClass;
-			set => _mergedStyle.StyleClass = value;
+			get => _mergedStyle?.StyleClass!;
+			set
+			{
+				if (value is not null || _mergedStyle is not null)
+					MergedStyle.StyleClass = value;
+			}
 		}
 
 		IList<string> IStyleSelectable.Classes => StyleClass;
@@ -60,6 +67,6 @@ namespace Microsoft.Maui.Controls
 		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
 		/// </summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void InvalidateStyle() => _mergedStyle.Reapply();
+		public void InvalidateStyle() => _mergedStyle?.Reapply();
 	}
 }
