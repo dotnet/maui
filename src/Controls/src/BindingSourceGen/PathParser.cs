@@ -4,9 +4,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
-internal class PathParser
+public class PathParser
 {
-	private readonly GeneratorSyntaxContext _context;
+	private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
+		.WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+	private readonly SemanticModel _semanticModel;
+	private readonly Location _location;
 	private readonly bool _enabledNullable;
 	private readonly bool _updatedMemorySafetyRules;
 	private readonly List<(IPathPart Part, Location Location)> _unsafeReads = new();
@@ -14,10 +17,32 @@ internal class PathParser
 	private readonly List<IPathPart> _readOnlyValueTypeFields = new();
 
 	internal PathParser(GeneratorSyntaxContext context, bool enabledNullable)
+		: this(context.SemanticModel, context.Node.GetLocation(), enabledNullable)
 	{
-		_context = context;
+	}
+
+	private PathParser(SemanticModel semanticModel, Location location, bool enabledNullable)
+	{
+		_semanticModel = semanticModel;
+		_location = location;
 		_enabledNullable = enabledNullable;
-		_updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
+		_updatedMemorySafetyRules = MemorySafetyOptions.From(semanticModel.Compilation).UpdatedRules;
+	}
+
+	/// <summary>Parses a semantically resolved method invocation for compiled XAML binding paths.</summary>
+	public static Result<MethodCall> ParseInvocation(SemanticModel semanticModel, InvocationExpressionSyntax invocation)
+	{
+		var parser = new PathParser(semanticModel, invocation.GetLocation(), enabledNullable: true);
+		var result = parser.HandleInvocationExpression(invocation);
+		if (result.HasDiagnostics)
+		{
+			return Result<MethodCall>.Failure(result.Diagnostics);
+		}
+		if (parser._unsafeReads.Count > 0)
+		{
+			return Result<MethodCall>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(parser._unsafeReads[0].Location));
+		}
+		return Result<MethodCall>.Success((MethodCall)Unwrap(result.Value[result.Value.Count - 1]));
 	}
 
 	/// <summary>
@@ -176,18 +201,60 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleInvocationExpression(InvocationExpressionSyntax invocation)
 	{
-		if (invocation.ArgumentList.Arguments.Count != 0
-			|| _context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol
+		if (_semanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol
 			{
 				MethodKind: MethodKind.Ordinary,
 				IsStatic: false,
-				Parameters.Length: 0,
 				ReturnsVoid: false,
 				ReturnsByRef: false,
 				ReturnsByRefReadonly: false,
 			} method)
 		{
 			return HandleDefaultCase();
+		}
+
+		if (method.Parameters.Length != invocation.ArgumentList.Arguments.Count
+			|| method.Parameters.Any(static p => p.RefKind != RefKind.None || p.IsParams || !IsClosedAndNameable(p.Type)))
+		{
+			return HandleDefaultCase();
+		}
+
+		var arguments = new List<MethodArgument>();
+		for (int i = 0; i < method.Parameters.Length; i++)
+		{
+			var argument = invocation.ArgumentList.Arguments[i];
+			if (argument.NameColon is not null || argument.RefKindKeyword != default
+				|| _semanticModel.GetConversion(argument.Expression).IsUserDefined)
+			{
+				return HandleDefaultCase();
+			}
+
+			var parameterType = method.Parameters[i].Type.ToDisplayString(TypeFormat);
+			var constant = _semanticModel.GetConstantValue(argument.Expression);
+			if (constant.HasValue)
+			{
+				var constantType = _semanticModel.GetTypeInfo(argument.Expression).Type;
+				if (constantType is not null && !IsClosedAndNameable(constantType))
+				{
+					return HandleDefaultCase();
+				}
+				arguments.Add(new MethodArgument(parameterType, default,
+					FormatConstant(constant.Value, constantType)));
+				continue;
+			}
+
+			if (!IsRootedArgumentPath(argument.Expression))
+			{
+				return HandleDefaultCase();
+			}
+
+			var argumentPath = ParsePath(argument.Expression);
+			if (argumentPath.HasDiagnostics)
+			{
+				return argumentPath;
+			}
+
+			arguments.Add(new MethodArgument(parameterType, new EquatableArray<IPathPart>(argumentPath.Value.ToArray())));
 		}
 
 		var result = invocation.Expression switch
@@ -213,15 +280,77 @@ internal class PathParser
 			_ => throw new InvalidOperationException(),
 		};
 		var typeArguments = method.IsGenericMethod
-			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>"
+			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(TypeFormat)))}>"
 			: string.Empty;
 		var part = new MethodCall(
 			name,
 			method.ReturnType.CreateTypeDescription(_enabledNullable),
-			typeArguments);
+			typeArguments,
+			new EquatableArray<MethodArgument>(arguments.ToArray()));
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	private static string FormatConstant(object? value, ITypeSymbol? type)
+	{
+		if (value is null)
+		{
+			return "null";
+		}
+
+		var literal = value switch
+		{
+			float number when float.IsNaN(number) => "float.NaN",
+			float number when float.IsPositiveInfinity(number) => "float.PositiveInfinity",
+			float number when float.IsNegativeInfinity(number) => "float.NegativeInfinity",
+			double number when double.IsNaN(number) => "double.NaN",
+			double number when double.IsPositiveInfinity(number) => "double.PositiveInfinity",
+			double number when double.IsNegativeInfinity(number) => "double.NegativeInfinity",
+			float number => SyntaxFactory.Literal(number).Text,
+			double number => SyntaxFactory.Literal(number).Text,
+			decimal number => SyntaxFactory.Literal(number).Text,
+			long number => SyntaxFactory.Literal(number).Text,
+			ulong number => SyntaxFactory.Literal(number).Text,
+			uint number => SyntaxFactory.Literal(number).Text,
+			_ => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)
+				?? throw new NotSupportedException($"Unsupported constant type: {value.GetType()}"),
+		};
+		// Preserve boxing and overload semantics, including enum and small integral constants.
+		return type is null ? literal : $"({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})";
+	}
+
+	private bool IsRootedArgumentPath(ExpressionSyntax expression)
+	{
+		// Argument reads are emitted outside the caller's type. Do not silently use a captured
+		// value, a static member, or an inaccessible accessor instead of a source dependency.
+		// Nested method arguments are checked by HandleInvocationExpression, which also
+		// recognizes constants there. Indexer arguments still need the path checks here.
+		foreach (var node in expression.DescendantNodesAndSelf(static node => node is not ArgumentListSyntax))
+		{
+			if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+			{
+				var symbol = _semanticModel.GetSymbolInfo(node).Symbol;
+				if (symbol is not null && (symbol.IsStatic || !symbol.IsGetterAccessible()))
+				{
+					return false;
+				}
+			}
+		}
+
+		return expression switch
+		{
+			IdentifierNameSyntax identifier => _semanticModel.GetSymbolInfo(identifier).Symbol is IParameterSymbol parameter
+				&& parameter.Ordinal == 0
+				&& parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction },
+			MemberAccessExpressionSyntax member => IsRootedArgumentPath(member.Expression),
+			ElementAccessExpressionSyntax element => IsRootedArgumentPath(element.Expression),
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member } => IsRootedArgumentPath(member.Expression),
+			ConditionalAccessExpressionSyntax conditional => IsRootedArgumentPath(conditional.Expression),
+			ParenthesizedExpressionSyntax parenthesized => IsRootedArgumentPath(parenthesized.Expression),
+			UnsafeExpressionSyntax unsafeExpression => IsRootedArgumentPath(unsafeExpression.Expression),
+			_ => false,
+		};
 	}
 
 	// Generated code lives outside the user's type, so type arguments must not reference
@@ -256,14 +385,14 @@ internal class PathParser
 		}
 
 		var member = memberAccess.Name.Identifier.Text;
-		var typeInfo = _context.SemanticModel.GetTypeInfo(memberAccess).Type;
-		var symbol = _context.SemanticModel.GetSymbolInfo(memberAccess).Symbol;
+		var typeInfo = _semanticModel.GetTypeInfo(memberAccess).Type;
+		var symbol = _semanticModel.GetSymbolInfo(memberAccess).Symbol;
 
 		// Handle known special cases when symbol or type are not resolved at compile time
 		if (symbol == null || typeInfo == null)
 		{
 			// Try to infer from known patterns (e.g., RelayCommand properties)
-			var expressionType = _context.SemanticModel.GetTypeInfo(memberAccess.Expression).Type;
+			var expressionType = _semanticModel.GetTypeInfo(memberAccess.Expression).Type;
 			if (expressionType != null && TryHandleSpecialCases(member, expressionType, out var specialCasePart) && specialCasePart != null)
 			{
 				result.Value.Add(specialCasePart);
@@ -303,7 +432,7 @@ internal class PathParser
 		pathPart = null;
 
 		// Check for RelayCommand-generated properties
-		if (expressionType.TryGetRelayCommandPropertyType(memberName, _context.SemanticModel.Compilation, out var commandType)
+		if (expressionType.TryGetRelayCommandPropertyType(memberName, _semanticModel.Compilation, out var commandType)
 			&& commandType != null)
 		{
 			var memberType = commandType.CreateTypeDescription(_enabledNullable);
@@ -322,7 +451,7 @@ internal class PathParser
 		}
 
 		// Check for ObservableProperty-generated properties
-		if (expressionType.TryGetObservablePropertyType(memberName, _context.SemanticModel.Compilation, out var propertyType)
+		if (expressionType.TryGetObservablePropertyType(memberName, _semanticModel.Compilation, out var propertyType)
 			&& propertyType != null)
 		{
 			var memberType = propertyType.CreateTypeDescription(_enabledNullable);
@@ -351,9 +480,9 @@ internal class PathParser
 			return result;
 		}
 
-		var elementAccessSymbol = _context.SemanticModel.GetSymbolInfo(elementAccess).Symbol;
-		var elementType = _context.SemanticModel.GetTypeInfo(elementAccess).Type;
-		var receiverType = _context.SemanticModel.GetTypeInfo(elementAccess.Expression).Type;
+		var elementAccessSymbol = _semanticModel.GetSymbolInfo(elementAccess).Symbol;
+		var elementType = _semanticModel.GetTypeInfo(elementAccess).Type;
+		var receiverType = _semanticModel.GetTypeInfo(elementAccess.Expression).Type;
 
 		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementAccess.ArgumentList.Arguments, elementAccess);
 		if (elementAccessResult.HasDiagnostics)
@@ -386,9 +515,9 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)
 	{
-		var symbol = _context.SemanticModel.GetSymbolInfo(memberBinding).Symbol;
+		var symbol = _semanticModel.GetSymbolInfo(memberBinding).Symbol;
 		var member = memberBinding.Name.Identifier.Text;
-		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
+		var typeInfo = _semanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
 		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable));
 		TrackUnsafeMember(symbol, part, memberBinding.Name);
@@ -399,10 +528,10 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleElementBindingExpression(ElementBindingExpressionSyntax elementBinding)
 	{
-		var elementAccessSymbol = _context.SemanticModel.GetSymbolInfo(elementBinding).Symbol;
-		var elementType = _context.SemanticModel.GetTypeInfo(elementBinding).Type;
+		var elementAccessSymbol = _semanticModel.GetSymbolInfo(elementBinding).Symbol;
+		var elementType = _semanticModel.GetTypeInfo(elementBinding).Type;
 		var receiverType = elementBinding.Parent is ConditionalAccessExpressionSyntax conditionalAccess
-			? _context.SemanticModel.GetTypeInfo(conditionalAccess.Expression).Type
+			? _semanticModel.GetTypeInfo(conditionalAccess.Expression).Type
 			: null;
 
 		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementBinding.ArgumentList.Arguments, elementBinding);
@@ -425,7 +554,7 @@ internal class PathParser
 		}
 
 		var castTo = asExpression.Right;
-		var typeInfo = _context.SemanticModel.GetTypeInfo(castTo).Type;
+		var typeInfo = _semanticModel.GetTypeInfo(castTo).Type;
 		if (typeInfo == null)
 		{
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(castTo.GetLocation()));
@@ -445,7 +574,7 @@ internal class PathParser
 			return result;
 		}
 
-		var typeInfo = _context.SemanticModel.GetTypeInfo(castExpression.Type).Type;
+		var typeInfo = _semanticModel.GetTypeInfo(castExpression.Type).Type;
 		if (typeInfo == null)
 		{
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(castExpression.GetLocation()));
@@ -459,7 +588,7 @@ internal class PathParser
 
 	private Result<List<IPathPart>> HandleDefaultCase()
 	{
-		return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(_context.Node.GetLocation()));
+		return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(_location));
 	}
 
 	private Result<List<IPathPart>> CreateIndexAccess(
@@ -475,7 +604,7 @@ internal class PathParser
 		}
 
 		var indexExpression = argumentList[0].Expression;
-		object? indexValue = _context.SemanticModel.GetConstantValue(indexExpression).Value;
+		object? indexValue = _semanticModel.GetConstantValue(indexExpression).Value;
 		if (indexValue is null)
 		{
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(indexExpression.GetLocation()));

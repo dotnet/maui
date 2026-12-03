@@ -76,7 +76,11 @@ public class MethodCallTests
 	}
 
 	[Theory]
-	[InlineData("vm.ReadName(1)", "public string ReadName(int value) => \"\";")]
+	[InlineData("vm.ReadName(1 + vm.Value)", "public int Value; public string ReadName(int value) => \"\";")]
+	[InlineData("vm.ReadName(value: 1)", "public string ReadName(int value) => \"\";")]
+	[InlineData("vm.ReadName(ref vm.Value)", "public int Value; public string ReadName(ref int value) => \"\";")]
+	[InlineData("vm.ReadName((int?)vm.Value)", "public int Value; public string ReadName(int? value) => \"\";")]
+	[InlineData("vm.ReadName(1)", "public string ReadName(params int[] values) => \"\";")]
 	[InlineData("vm.ReadName()", "public string ReadName(int value = 0) => \"\";")]
 	[InlineData("vm.ReadName()", "public string ReadName(params int[] values) => \"\";")]
 	[InlineData("Person.ReadName()", "public static string ReadName() => \"\";")]
@@ -151,6 +155,261 @@ public class MethodCallTests
 
 		var diagnostic = Assert.Single(result.SourceGeneratorDiagnostics);
 		Assert.Equal("BSG0001", diagnostic.Id);
+	}
+
+	[Theory]
+	[InlineData("#nullable enable")]
+	[InlineData("#nullable disable")]
+	public void GeneratesArgumentPathsAndConstants(string nullable)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			{{nullable}}
+			using Microsoft.Maui.Controls;
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, static (Person vm) => vm.Pick(vm.Child.Name, vm.Values[0], -2, "Hello", System.DayOfWeek.Monday).Name);
+			public class Person
+			{
+				public Person Child { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public int[] Values { get; set; } = [];
+				public Person Pick(string name, int value, int offset, string prefix, System.DayOfWeek day) => this;
+			}
+			""");
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.True(result.Binding!.SetterOptions.IsWritable);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("\"Child\"", code, StringComparison.Ordinal);
+		Assert.Contains("\"Name\"", code, StringComparison.Ordinal);
+		Assert.Contains("\"Values\"", code, StringComparison.Ordinal);
+		Assert.Contains("(source.Child.Name)", code, StringComparison.Ordinal);
+		Assert.Contains("(global::System.DayOfWeek)(1)", code, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("vm.Pick(vm.Number).Text")]
+	[InlineData("vm.Pick(vm.Child?.Number).Text")]
+	[InlineData("vm.Pick(vm.Pick(vm.Number).Number).Text")]
+	[InlineData("vm.Pick(vm.Read(System.DayOfWeek.Monday).Number).Text")]
+	[InlineData("vm.Read<int?>(vm.Child?.Number).Text")]
+	[InlineData("vm.Read<double>(double.NaN).Text")]
+	[InlineData("vm.Read<double>(double.PositiveInfinity).Text")]
+	[InlineData("vm.Read<float>(float.NegativeInfinity).Text")]
+	[InlineData("vm.Read<string?>(null).Text")]
+	[InlineData("vm.Read<Model>(vm).Text")]
+	[InlineData("vm.Read<object>(1f).Text")]
+	[InlineData("vm.Read<object>(79228162514264337593543950335m).Text")]
+	public void PreservesArgumentTypesAndNestedCalls(string path)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, static (Model vm) => {{path}});
+			public class Model
+			{
+				public int Number { get; set; }
+				public Model? Child { get; set; }
+				public string Text { get; set; } = "";
+				public Model Pick(int value) => this;
+				public Model Pick(int? value) => this;
+				public Model Read<T>(T value) => this;
+			}
+			""");
+		AssertExtensions.AssertNoDiagnostics(result);
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void ArgumentReadsRespectMemorySafety(bool updatedRules, bool acceptsObligations)
+	{
+		var path = acceptsObligations ? "unsafe(vm.Pick(vm.Number).Text)" : "vm.Pick(vm.Number).Text";
+		var result = SourceGenHelpers.RunWithMemorySafetyRules($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Model
+			{
+				public unsafe int Number => 1;
+				public string Text { get; set; } = "";
+				public Model Pick(int number) => this;
+				public static unsafe void Bind(Label label)
+					=> label.SetBinding(Label.TextProperty, static (Model vm) => {{path}});
+			}
+			""", updatedRules, allowUnsafe: true);
+		if (updatedRules && !acceptsObligations)
+		{
+			Assert.Equal("BSG0012", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+		}
+		else
+		{
+			AssertExtensions.AssertNoDiagnostics(result);
+		}
+	}
+
+	[Fact]
+	public void NullReceiverDoesNotStopArgumentSubscriptions()
+	{
+		var values = RunScenario("""
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node? Receiver { get; set; }
+				public Node Argument { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public string Format(string name) => Name + name;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var argument = new Node { Name = "A" };
+					var vm = new Node { Argument = argument };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Receiver?.Format(p.Argument.Name), BindingMode.OneWay);
+					var initial = label.Text;
+					vm.Receiver = new Node { Name = "Prefix:" };
+					argument.Name = "B";
+					argument.Raise("Name");
+					var updated = label.Text;
+					vm.Raise("Unrelated");
+					return new[] { initial, updated, label.Text };
+				}
+			}
+			""");
+		Assert.Equal([null, "Prefix:B", "Prefix:B"], values);
+	}
+
+	[Fact]
+	public void ThrowingArgumentDoesNotStopReceiverAndSiblingSubscriptions()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node? Receiver { get; set; }
+				public Node Sibling { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Node GetArgument() => Receiver ?? throw new InvalidOperationException();
+				public string Format(string first, string second) => first + second;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var vm = new Node { Sibling = new Node { Name = "A" } };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty,
+						static (Node p) => p.Receiver?.Format(p.GetArgument().Name, p.Sibling.Name), BindingMode.OneWay);
+					var initial = label.Text;
+					vm.Receiver = new Node { Name = "Prefix:" };
+					vm.Raise("Receiver");
+					var receiverUpdated = label.Text;
+					vm.Receiver = null;
+					vm.Raise("Receiver");
+					vm.Receiver = new Node { Name = "Second:" };
+					vm.Sibling.Name = "B";
+					vm.Sibling.Raise("Name");
+					return new[] { initial, receiverUpdated, label.Text };
+				}
+			}
+			""");
+		Assert.Equal([null, "Prefix:A", "Second:B"], values);
+	}
+
+	[Fact]
+	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
+	{
+		var values = RunScenario("""
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node Child { get; set; } = null!;
+				public Node Result { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Node Pick(string first, string second) => Result;
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var vm = new Node { Result = new Node { Name = "Before" } };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.Child.Name, p.Result.Name).Name,
+						BindingMode.OneWay, fallbackValue: "Fallback");
+					var initial = label.Text;
+					vm.Child = new Node();
+					vm.Result.Name = "After";
+					vm.Result.Raise("Name");
+					return new[] { initial, label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["Fallback", "After"], values);
+	}
+
+	[Theory]
+	[InlineData("#nullable enable")]
+	[InlineData("#nullable disable")]
+	public void ArgumentDependenciesRefreshRewireAndWriteBack(string nullable)
+	{
+		var values = RunScenario($$"""
+			{{nullable}}
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				string text = "";
+				public string Text { get => text; set { text = value; Raise(nameof(Text)); } }
+				public Node Child { get; set; }
+				public Node Result { get; set; }
+				public Node Pick(string name, string culture, int offset) => Result;
+				public string Format(string name, string culture) => name + ":" + culture;
+				public event PropertyChangedEventHandler PropertyChanged;
+				public void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var person = new Node { Text = "A" };
+					var settings = new Node { Text = "en" };
+					var vm = new Node { Child = person, Result = settings };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Format(p.Child?.Text, p.Result?.Text), BindingMode.OneWay);
+					var values = new string[12];
+					values[0] = label.Text;
+					person.Text = "B"; values[1] = label.Text;
+					settings.Text = "fr"; values[2] = label.Text;
+					vm.Child = null; vm.Raise("Child"); values[3] = label.Text;
+					settings.Text = "de"; values[4] = label.Text;
+					vm.Child = new Node { Text = "C" }; vm.Raise("Child"); values[5] = label.Text;
+					person.Text = "Detached"; values[6] = label.Text;
+					label.RemoveBinding(Label.TextProperty);
+					settings.Text = "Removed"; values[7] = label.Text;
+					var target = new Node { Text = "Initial" };
+					vm.Result = target;
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Pick(p.Child.Text, "fixed", 1).Text, BindingMode.TwoWay));
+					values[8] = label.Text;
+					label.Text = "Edited"; values[9] = target.Text;
+					vm.Result = new Node { Text = "New" };
+					vm.Child.Text = "D"; values[10] = label.Text;
+					target.Text = "Detached result"; values[11] = label.Text;
+					return values;
+				}
+			}
+			""");
+		Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de", "Initial", "Edited", "New", "New"], values);
 	}
 
 	[Fact]
