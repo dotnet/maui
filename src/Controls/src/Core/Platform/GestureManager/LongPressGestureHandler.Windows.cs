@@ -14,9 +14,6 @@ namespace Microsoft.Maui.Controls.Platform
 		readonly IPlatformViewHandler _handler;
 		readonly Dictionary<LongPressGestureRecognizer, DispatcherTimer> _timers = new();
 		WinPoint _startPosition;
-		MauiPoint? _startPositionInWindow;
-		XamlRoot? _startXamlRoot;
-		UIElement? _startRootContent;
 		readonly HashSet<LongPressGestureRecognizer> _firedRecognizers = new();
 
 		public LongPressGestureHandler(IPlatformViewHandler handler)
@@ -69,17 +66,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var pointerPoint = e.GetCurrentPoint(container);
 			_startPosition = pointerPoint.Position;
-			_startXamlRoot = container.XamlRoot;
-			_startRootContent = _startXamlRoot?.Content as UIElement;
-			_startPositionInWindow = null;
-			if (_startRootContent is not null)
-			{
-				var windowPoint = container.TransformToVisual(_startRootContent).TransformPoint(_startPosition);
-				_startPositionInWindow = new MauiPoint(windowPoint.X, windowPoint.Y);
-			}
 			_firedRecognizers.Clear();
 
-			StartTimers(view, _startPositionInWindow, _startXamlRoot, _startRootContent);
+			Func<IElement?, MauiPoint?>? getPosition = null;
+			if (container.XamlRoot is { Content: UIElement rootContent } xamlRoot)
+			{
+				var windowPoint = container.TransformToVisual(rootContent).TransformPoint(_startPosition);
+				getPosition = CreatePositionLookup(_handler, windowPoint, xamlRoot, rootContent);
+			}
+
+			StartTimers(view, getPosition);
 
 			// Don't set e.Handled - allow other gesture handlers to process
 		}
@@ -127,7 +123,7 @@ namespace Microsoft.Maui.Controls.Platform
 			CancelTimers();
 		}
 
-		void StartTimers(View view, MauiPoint? positionInWindow, XamlRoot? xamlRoot, UIElement? rootContent)
+		void StartTimers(View view, Func<IElement?, MauiPoint?>? getPosition)
 		{
 			// Snapshot recognizers to avoid collection-modified issues in timer callbacks
 			var longPressRecognizers = view.GestureRecognizers.OfType<LongPressGestureRecognizer>().ToList();
@@ -150,9 +146,6 @@ namespace Microsoft.Maui.Controls.Platform
 					if (!_firedRecognizers.Add(recognizer))
 						return;
 
-					Func<IElement?, MauiPoint?> getPosition = (relativeTo) =>
-						CalculatePosition(relativeTo, positionInWindow, xamlRoot, rootContent, _handler);
-
 					recognizer.SendLongPressed(view, getPosition);
 					recognizer.SendLongPressing(view, GestureStatus.Completed, getPosition);
 				};
@@ -161,53 +154,44 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		static MauiPoint? CalculatePosition(
-			IElement? relativeTo,
-			MauiPoint? positionInWindow,
-			XamlRoot? xamlRoot,
-			UIElement? rootContent,
-			IPlatformViewHandler? handler)
+		static Func<IElement?, MauiPoint?> CreatePositionLookup(
+			IPlatformViewHandler handler,
+			WinPoint windowPoint,
+			XamlRoot xamlRoot,
+			UIElement rootContent)
 		{
-			if (handler == null)
-			{
-				return null;
-			}
+			var handlerReference = new WeakReference<IPlatformViewHandler>(handler);
+			var rootReference = new WeakReference<XamlRoot>(xamlRoot);
+			var contentReference = new WeakReference<UIElement>(rootContent);
 
-			var virtualView = handler.VirtualView as View;
-			if (virtualView == null)
+			return relativeTo =>
 			{
-				return null;
-			}
+				if (!handlerReference.TryGetTarget(out var currentHandler) ||
+					currentHandler.VirtualView is not View ||
+					(currentHandler.ContainerView ?? currentHandler.PlatformView) is not FrameworkElement container ||
+					container.XamlRoot is not { Content: UIElement currentContent } currentRoot ||
+					!rootReference.TryGetTarget(out var originalRoot) ||
+					!ReferenceEquals(currentRoot, originalRoot) ||
+					!contentReference.TryGetTarget(out var originalContent) ||
+					!ReferenceEquals(currentContent, originalContent))
+				{
+					return null;
+				}
 
-			var container = (handler.ContainerView ?? handler.PlatformView) as FrameworkElement;
-			if (container == null)
-			{
-				return null;
-			}
+				if (relativeTo is null)
+				{
+					return new MauiPoint(windowPoint.X, windowPoint.Y);
+				}
 
-			if (positionInWindow is not { } windowPoint ||
-				xamlRoot is null ||
-				rootContent is null ||
-				!ReferenceEquals(container.XamlRoot, xamlRoot) ||
-				!ReferenceEquals(xamlRoot.Content, rootContent))
-			{
-				return null;
-			}
+				if (relativeTo.Handler?.PlatformView is not UIElement element ||
+					!ReferenceEquals(element.XamlRoot, currentRoot))
+				{
+					return null;
+				}
 
-			if (relativeTo is null)
-			{
-				return windowPoint;
-			}
-
-			if (relativeTo.Handler?.PlatformView is not UIElement element ||
-				!ReferenceEquals(element.XamlRoot, xamlRoot))
-			{
-				return null;
-			}
-
-			var point = rootContent.TransformToVisual(element)
-				.TransformPoint(new WinPoint(windowPoint.X, windowPoint.Y));
-			return new MauiPoint(point.X, point.Y);
+				var point = currentContent.TransformToVisual(element).TransformPoint(windowPoint);
+				return new MauiPoint(point.X, point.Y);
+			};
 		}
 
 		void CancelTimer(LongPressGestureRecognizer recognizer)
