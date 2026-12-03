@@ -67,6 +67,18 @@ public sealed class TargetTypeConversionsNullableTint(bool canConvert)
 	public static implicit operator Brush(TargetTypeConversionsNullableTint tint) => tint._canConvert ? Brush.Blue : null;
 }
 
+public class TargetTypeConversionsPassThrough : IValueConverter
+{
+	public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => value;
+	public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => value;
+}
+
+public class TargetTypeConversionsFirstValue : IMultiValueConverter
+{
+	public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) => values[0];
+	public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) => null;
+}
+
 // BindableProperty<T>.Create is strict: object writes must already have the property type.
 public class TargetTypeConversionsStrictView : View
 {
@@ -228,11 +240,81 @@ public partial class TargetTypeConversions : ContentPage
 			Assert.Equal(typeof(string), BindingTargetType(page.oneWayLabel, Label.TextProperty));
 			Assert.Equal(typeof(Brush), BindingTargetType(page.swatchBox, VisualElement.BackgroundProperty));
 
-			// A derived type needs no conversion; the string format and the write-back of TwoWay bindings take the value of the source.
+			// The getter applies the string format.
+			Assert.Equal(typeof(string), BindingTargetType(page.formattedLabel, Label.TextProperty));
+
+			// A derived type needs no conversion; the write-back of TwoWay bindings takes the value of the source.
 			Assert.Equal(typeof(List<string>), BindingTargetType(page.items, ItemsView.ItemsSourceProperty));
-			Assert.Equal(typeof(int), BindingTargetType(page.formattedLabel, Label.TextProperty));
 			Assert.Equal(typeof(int), BindingTargetType(page.countEntry, Entry.TextProperty));
 			Assert.Equal(typeof(int), BindingTargetType(page.slider, Slider.ValueProperty));
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void RuntimeTypedValuesAreConvertedAsAtRuntime(XamlInflator inflator)
+		{
+			var page = Create(inflator);
+			var vm = (TargetTypeConversionsViewModel)page.BindingContext;
+
+			Assert.Equal("#5", page.formattedLabel.Text);
+			AssertBrush(Colors.Blue, page.converterBox.Background);
+			AssertBrush(Colors.Green, page.dynamicBox.Background);
+
+			vm.Count = 6;
+			vm.Swatch = Colors.Yellow;
+			Application.Current.Resources["AppColor"] = Colors.Purple;
+			Assert.Equal("#6", page.formattedLabel.Text);
+			AssertBrush(Colors.Yellow, page.converterBox.Background);
+			AssertBrush(Colors.Purple, page.dynamicBox.Background);
+
+			// A value with no conversion still reaches the runtime's conversion, as before.
+			Application.Current.Resources["AppColor"] = Brush.Orange;
+			Assert.Same(Brush.Orange, page.dynamicBox.Background);
+		}
+
+		[Fact]
+		internal void StrictPropertiesAcceptRuntimeTypedValues()
+		{
+			var page = Create(XamlInflator.SourceGen);
+			var vm = (TargetTypeConversionsViewModel)page.BindingContext;
+
+			// A converter's or a MultiBinding's result, and dynamic resources set directly, by a style and by a theme binding.
+			AssertBrush(Colors.Blue, page.strictConverted.Fill);
+			AssertBrush(Colors.Blue, page.strictMulti.Fill);
+			AssertBrush(Colors.Green, page.strictDynamic.Fill);
+			AssertBrush(Colors.Green, page.strictStyled.Fill);
+			AssertBrush(Colors.Green, page.strictThemeDynamic.Fill);
+			Assert.Equal(5d, page.strictTwoWay.Size);
+
+			vm.Swatch = Colors.Yellow;
+			Application.Current.Resources["AppColor"] = Colors.Purple;
+			AssertBrush(Colors.Yellow, page.strictConverted.Fill);
+			AssertBrush(Colors.Yellow, page.strictMulti.Fill);
+			AssertBrush(Colors.Purple, page.strictDynamic.Fill);
+			AssertBrush(Colors.Purple, page.strictStyled.Fill);
+			AssertBrush(Colors.Purple, page.strictThemeDynamic.Fill);
+
+			Application.Current.UserAppTheme = AppTheme.Dark;
+			AssertBrush(Colors.Red, page.strictThemeDynamic.Fill);
+
+			// The TwoWay binding writes back in the type of the source.
+			page.strictTwoWay.Size = 7;
+			Assert.Equal(7, vm.Count);
+		}
+
+		[Fact]
+		internal void StrictPropertiesDropRuntimeTypedValuesConvertedAtRuntime()
+		{
+			// Without the generated conversions, a strict property rejects the Colors. A dynamic resource conversion is
+			// kept on the property once generated code has set it, so forget any left by other tests.
+			TargetTypeConversionsStrictView.FillProperty.ResourceConversion = null;
+			var page = Create(XamlInflator.Runtime);
+
+			Assert.Null(page.strictConverted.Fill);
+			Assert.Null(page.strictMulti.Fill);
+			Assert.Null(page.strictDynamic.Fill);
+			Assert.Null(page.strictStyled.Fill);
+			Assert.Null(page.strictThemeDynamic.Fill);
 		}
 
 		[Fact]

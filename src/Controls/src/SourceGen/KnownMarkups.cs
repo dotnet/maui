@@ -6,6 +6,7 @@ using System.Text;
 using System.Xml;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
@@ -1118,6 +1119,10 @@ internal class KnownMarkups
 
 				if (bpFieldSymbol is not null && TargetTypeConversion.TryConvertThemeValue(local.ValueAccessor, local.Type, propertyType, context.Compilation) is string converted)
 					return converted;
+
+				// A dynamic resource is applied by the binding when the theme changes: its values are converted then.
+				if (bpFieldSymbol is not null)
+					SetPropertyHelpers.SetTargetConversion(writer, local, propertyType, context);
 
 				return local.ValueAccessor;
 			}

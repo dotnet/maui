@@ -288,7 +288,7 @@ public partial class TestPage
 				}
 			};
 			
-			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
+			var __binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
 				getter: source => (source.Product?.Size ?? default, true),
 				setter,
 				listenerCount: 2,
@@ -299,6 +299,8 @@ public partial class TestPage
 					if (source.Product is not { } part1) return;
 					listeners.Listen(part1, "Size");
 				});
+			global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(__binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)(__xsgValue.ToString()), sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
+			return __binding;
 		}
 	}
 }
@@ -708,7 +710,7 @@ public partial class TestPage
 				}
 			};
 
-			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
+			var __binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
 				getter: source => (source.CurrentPerson?.Id ?? extension.TargetNullValue as int? ?? default, true),
 				setter,
 				listenerCount: 2,
@@ -722,6 +724,8 @@ public partial class TestPage
 			{
 				TargetNullValue = extension.TargetNullValue,
 			};
+			global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(__binding, static (object? __xsgObject) => __xsgObject switch { int __xsgValue => (object?)(__xsgValue.ToString()), sbyte __xsgValue => (object?)(__xsgValue.ToString()), byte __xsgValue => (object?)(__xsgValue.ToString()), short __xsgValue => (object?)(__xsgValue.ToString()), ushort __xsgValue => (object?)(__xsgValue.ToString()), uint __xsgValue => (object?)(__xsgValue.ToString()), long __xsgValue => (object?)(__xsgValue.ToString()), char __xsgValue => (object?)(__xsgValue.ToString()), float __xsgValue => (object?)(__xsgValue.ToString()), ulong __xsgValue => (object?)(__xsgValue.ToString()), double __xsgValue => (object?)(__xsgValue.ToString()), bool __xsgValue => (object?)(__xsgValue.ToString()), _ => __xsgObject });
+			return __binding;
 		}
 
 		

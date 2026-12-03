@@ -142,17 +142,102 @@ $"""
 		Assert.Contains("listenerCount: 0,", generated, System.StringComparison.Ordinal);
 	}
 
+	const string IntToString = "int __xsgValue => (object?)(__xsgValue.ToString())";
+	const string ColorToBrushArm = "global::Microsoft.Maui.Graphics.Color __xsgValue => (object?)((global::Microsoft.Maui.Controls.Brush)(global::Microsoft.Maui.Graphics.Color)__xsgValue ?? (object?)__xsgValue)";
+
 	[Theory]
 	[InlineData("""<Label Text="{Binding Count, Mode=TwoWay}" />""")]
-	[InlineData("""<Label Text="{Binding Count, StringFormat='{0:N0}'}" />""")]
 	[InlineData("""<Label Text="{Binding Count, TargetNullValue='none'}" />""")]
 	[InlineData("""<Label Text="{Binding MaybeCount}" />""")]
 	[InlineData("""<Label Text="{Binding Count, Converter={x:Null}}" />""")]
-	public void BindingKeepsTheTypeOfTheSource(string body)
+	public void BindingThatKeepsTheSourceTypeConvertsAtRuntimeWithAGeneratedConversion(string body)
 	{
 		var generated = Generate(body);
 
 		Assert.DoesNotContain("string?>(", generated, System.StringComparison.Ordinal);
-		Assert.DoesNotContain("ToString()", generated, System.StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(__binding, static (object? __xsgObject) => __xsgObject switch {", generated, System.StringComparison.Ordinal);
+		Assert.Contains(IntToString, generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void StringFormatIsAppliedInTheGetter()
+	{
+		var generated = Generate("""<Label Text="{Binding Count, StringFormat='#{0:N0}', Mode=OneWay}" />""");
+
+		Assert.Contains("TypedBinding<global::Test.Item, string?>(", generated, System.StringComparison.Ordinal);
+		Assert.Contains("getter: source => (global::System.String.Format(\"#{0:N0}\", (object?)(source.Count)), true),", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("StringFormat = extension.StringFormat", generated, System.StringComparison.Ordinal);
+	}
+
+	[Theory]
+	// The value rejects the format specifier, or the format is malformed: the runtime applies the unformatted value.
+	[InlineData("""<Label Text="{Binding Count, StringFormat='{0:Q}'}" />""")]
+	[InlineData("""<Label Text="{Binding Count, StringFormat='{1}'}" />""")]
+	// A type with no sample value could implement IFormattable and reject the specifier.
+	[InlineData("""<Label Text="{Binding Hue, StringFormat='{0:X}'}" />""")]
+	// The formatted string is converted to a non-string property at runtime.
+	[InlineData("""<Slider Value="{Binding Count, StringFormat='{0}'}" />""")]
+	public void StringFormatThatCouldFailIsLeftToTheRuntime(string body)
+	{
+		var generated = Generate(body);
+
+		Assert.DoesNotContain("String.Format", generated, System.StringComparison.Ordinal);
+		Assert.Contains("StringFormat = extension.StringFormat", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConverterResultIsConvertedByItsRuntimeType()
+	{
+		var generated = Generate("""<BoxView Background="{Binding Swatch, Converter={x:Null}, Mode=OneWay}" />""");
+
+		Assert.Contains($"TargetValueConversion.SetConversion(__binding, static (object? __xsgObject) => __xsgObject switch {{ {ColorToBrushArm}, _ => __xsgObject }});", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MultiBindingResultIsConvertedByItsRuntimeType()
+	{
+		var generated = Generate("""
+			<BoxView>
+				<BoxView.Background>
+					<MultiBinding StringFormat="{}{0}">
+						<Binding Path="Swatch" />
+					</MultiBinding>
+				</BoxView.Background>
+			</BoxView>
+			""");
+
+		Assert.Contains($"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(multiBinding, static (object? __xsgObject) => __xsgObject switch {{ {ColorToBrushArm}, _ => __xsgObject }});", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DynamicResourcesAreConvertedByTheirRuntimeType()
+	{
+		var generated = Generate("""
+			<Border Stroke="{DynamicResource AppColor}">
+				<Border.Style>
+					<Style TargetType="Border">
+						<Setter Property="Stroke" Value="{DynamicResource AppColor}" />
+						<Setter Property="Background" Value="{AppThemeBinding Light={DynamicResource AppColor}, Dark={StaticResource LocalColor}}" />
+					</Style>
+				</Border.Style>
+			</Border>
+			""");
+
+		var conversion = $"static (object? __xsgObject) => __xsgObject switch {{ {ColorToBrushArm}, _ => __xsgObject }}";
+		Assert.Contains($"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetDynamicResource(border, global::Microsoft.Maui.Controls.Border.StrokeProperty, dynamicResourceExtension.Key, {conversion});", generated, System.StringComparison.Ordinal);
+		// The setter's resource, and the theme binding's.
+		Assert.Equal(2, generated.Split([$", {conversion});"], System.StringSplitOptions.None).Length - 1 - 1);
+		Assert.Contains("global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(dynamicResourceExtension1, ", generated, System.StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(dynamicResourceExtension2, ", generated, System.StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DynamicResourceWithNothingToConvertIsSetAsBefore()
+	{
+		// Color properties convert with a type converter, which the runtime keeps doing.
+		var generated = Generate("""<Label TextColor="{DynamicResource AppColor}" />""");
+
+		Assert.Contains("((global::Microsoft.Maui.Controls.Internals.IDynamicResourceHandler)label).SetDynamicResource(global::Microsoft.Maui.Controls.Label.TextColorProperty, ", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("TargetValueConversion", generated, System.StringComparison.Ordinal);
 	}
 }

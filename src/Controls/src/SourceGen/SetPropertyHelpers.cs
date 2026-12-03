@@ -542,7 +542,34 @@ static class SetPropertyHelpers
 	}
 
 	static void SetDynamicResource(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol fieldSymbol, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
-		=> writer.WriteLine($"((global::Microsoft.Maui.Controls.Internals.IDynamicResourceHandler){parentVar.ValueAccessor}).SetDynamicResource({fieldSymbol.ToFQDisplayString()}, {(getNodeValue(valueNode, context.Compilation.ObjectType)).ValueAccessor}.Key);");
+	{
+		var key = $"{getNodeValue(valueNode, context.Compilation.ObjectType).ValueAccessor}.Key";
+
+		// The resource can hold a value of any type: convert it to the property type as the runtime would, without looking
+		// the conversion up.
+		if (parentVar.Type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject")!, context)
+			&& TargetTypeConversion.TryCreateConversionLambda(fieldSymbol.GetBPTypeAndConverter(context)?.type, context.Compilation) is string conversion)
+		{
+			writer.WriteLine($"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetDynamicResource({parentVar.ValueAccessor}, {fieldSymbol.ToFQDisplayString()}, {key}, {conversion});");
+			return;
+		}
+
+		writer.WriteLine($"((global::Microsoft.Maui.Controls.Internals.IDynamicResourceHandler){parentVar.ValueAccessor}).SetDynamicResource({fieldSymbol.ToFQDisplayString()}, {key});");
+	}
+
+	/// <summary>
+	/// For a dynamic resource or a <c>MultiBinding</c>, whose values have a type known only at runtime, emits the
+	/// conversion of those values to the type of the property they are applied to.
+	/// </summary>
+	internal static void SetTargetConversion(IndentedTextWriter writer, ILocalValue value, ITypeSymbol? propertyType, SourceGenContext context)
+	{
+		var type = value.Type.ToFQDisplayString();
+		if (type is not ("global::Microsoft.Maui.Controls.Internals.DynamicResource" or "global::Microsoft.Maui.Controls.MultiBinding"))
+			return;
+
+		if (TargetTypeConversion.TryCreateConversionLambda(propertyType, context.Compilation) is string conversion)
+			writer.WriteLine($"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion({value.ValueAccessor}, {conversion});");
+	}
 
 	static bool CanConnectEvent(ILocalValue parentVar, string localName, INode valueNode, bool attached, SourceGenContext context)
 	{
@@ -1040,11 +1067,16 @@ static class SetPropertyHelpers
 
 				// Setter.Value is applied to the bindable property in Setter.Property: convert it to that property's type.
 				if (localName == "Value" && node.Parent is ElementNode setterNode
-					&& parentVar.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter"
-					&& TryConvertToPropertyType(localVar, GetSetterPropertyType(setterNode, context), context) is string converted)
+					&& parentVar.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter")
 				{
-					writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {converted};");
-					return;
+					var setterPropertyType = GetSetterPropertyType(setterNode, context);
+					if (TryConvertToPropertyType(localVar, setterPropertyType, context) is string converted)
+					{
+						writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {converted};");
+						return;
+					}
+
+					SetTargetConversion(writer, localVar, setterPropertyType, context);
 				}
 
 				string intermediateCast = HasDoubleImplicitConversion(localVar.Type, property.Type, context, out var conv) ? "(" + conv!.ReturnType.ToFQDisplayString() + ")" : string.Empty;
@@ -1085,6 +1117,7 @@ static class SetPropertyHelpers
 		if (bpFieldSymbol != null)
 		{
 			// Normal case: we have the BP field symbol
+			SetTargetConversion(writer, localVariable, bpFieldSymbol.GetBPTypeAndConverter(context)?.type, context);
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpFieldSymbol.ToFQDisplayString()}, {localVariable.ValueAccessor});");
 		}
 		else

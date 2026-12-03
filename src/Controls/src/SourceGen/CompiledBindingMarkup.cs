@@ -245,7 +245,7 @@ internal struct CompiledBindingMarkup
 
 		// When the binding only writes to the target, its getter converts the value to the type of the target property,
 		// so the runtime neither looks up the conversion nor converts the value: a BindableProperty<T> target takes it unboxed.
-		if (TryGetTargetConversion(binding, propertyType, propertyFlags, hasConverterCulture, targetProperty, targetPropertyType, out var convertedType, out var convertedGetter, out var checkDefaultMode, out var convertedIsOneTime))
+		if (TryGetTargetConversion(binding, propertyType, propertyFlags, hasConverterCulture, targetProperty, targetPropertyType, out var convertedType, out var convertedGetter, out var convertedFlags, out var checkDefaultMode, out var convertedIsOneTime))
 		{
 			if (checkDefaultMode)
 			{
@@ -254,7 +254,7 @@ internal struct CompiledBindingMarkup
 				code.Indent++;
 			}
 
-			AppendTypedBindingCreation(code, binding, convertedType!, convertedGetter!, "setter: null", convertedIsOneTime, propertyFlags, hasConverterCulture, isTemplateBinding);
+			AppendTypedBindingCreation(code, binding, convertedType!, convertedGetter!, "setter: null", convertedIsOneTime, convertedFlags, hasConverterCulture, isTemplateBinding, conversionLambda: null);
 
 			if (checkDefaultMode)
 			{
@@ -353,7 +353,14 @@ internal struct CompiledBindingMarkup
 		}
 
 		// TypedBinding creation
-		AppendTypedBindingCreation(code, binding, binding.PropertyType.ToString(), GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression), "setter", isOneTime, propertyFlags, hasConverterCulture, isTemplateBinding);
+		// The binding keeps the type of its source: values that need a conversion (from the source, or the result of its
+		// value converter) are converted at runtime, by a conversion generated here rather than looked up.
+		string? conversionLambda = null;
+		if (targetPropertyType is not null
+			&& (propertyFlags.HasFlag(BindingPropertyFlags.Converter) || !SymbolEqualityComparer.Default.Equals(propertyType, targetPropertyType)))
+			conversionLambda = TargetTypeConversion.TryCreateConversionLambda(targetPropertyType, _context.Compilation, propertyType);
+
+		AppendTypedBindingCreation(code, binding, binding.PropertyType.ToString(), GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression), "setter", isOneTime, propertyFlags, hasConverterCulture, isTemplateBinding, conversionLambda);
 
 		if (generateShouldUseSetter)
 		{
@@ -699,9 +706,9 @@ internal struct CompiledBindingMarkup
 		return true;
 	}
 
-	static void AppendTypedBindingCreation(IndentedTextWriter code, BindingInvocationDescription binding, string propertyType, string getterExpression, string setterExpression, bool isOneTime, BindingPropertyFlags propertyFlags, bool hasConverterCulture, bool isTemplateBinding)
+	static void AppendTypedBindingCreation(IndentedTextWriter code, BindingInvocationDescription binding, string propertyType, string getterExpression, string setterExpression, bool isOneTime, BindingPropertyFlags propertyFlags, bool hasConverterCulture, bool isTemplateBinding, string? conversionLambda)
 	{
-		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {propertyType}>(");
+		code.WriteLine($"{(conversionLambda is null ? "return" : "var __binding =")} new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {propertyType}>(");
 		code.Indent++;
 		code.WriteLine($"getter: source => ({getterExpression}, true),");
 		code.WriteLine($"{setterExpression},");
@@ -764,6 +771,12 @@ internal struct CompiledBindingMarkup
 		{
 			code.WriteLine(";");
 		}
+
+		if (conversionLambda is not null)
+		{
+			code.WriteLine($"global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(__binding, {conversionLambda});");
+			code.WriteLine("return __binding;");
+		}
 	}
 
 	bool TryGetTargetConversion(
@@ -775,21 +788,36 @@ internal struct CompiledBindingMarkup
 		ITypeSymbol? targetPropertyType,
 		out string? convertedType,
 		out string? convertedGetter,
+		out BindingPropertyFlags convertedFlags,
 		out bool checkDefaultMode,
 		out bool isOneTime)
 	{
 		convertedType = null;
 		convertedGetter = null;
+		convertedFlags = propertyFlags;
 		checkDefaultMode = false;
 		isOneTime = false;
 
 		if (targetProperty is null || targetPropertyType is null)
 			return false;
 
-		// A converter, a string format and a target null value take the value of the source.
-		if ((propertyFlags & (BindingPropertyFlags.Converter | BindingPropertyFlags.ConverterParameter | BindingPropertyFlags.StringFormat | BindingPropertyFlags.TargetNullValue)) != 0
+		// A converter and a target null value take the value of the source.
+		if ((propertyFlags & (BindingPropertyFlags.Converter | BindingPropertyFlags.ConverterParameter | BindingPropertyFlags.TargetNullValue)) != 0
 			|| hasConverterCulture)
 			return false;
+
+		// A literal string format is applied in the getter, as BindingBase.GetSourceValue applies it, when it can't fail.
+		string? stringFormat = null;
+		if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
+		{
+			if (targetPropertyType.SpecialType != SpecialType.System_String
+				|| !_node.Properties.TryGetValue("StringFormat", out INode formatNode)
+				|| formatNode is not ValueNode { Value: string format }
+				|| !CanFormatWithoutException(format, propertyType))
+				return false;
+			stringFormat = format;
+			convertedFlags &= ~BindingPropertyFlags.StringFormat;
+		}
 
 		// The target is written back to the source only in the type of the source, so the conversion is folded into the
 		// getter only when the binding never writes back: it is OneWay or OneTime, or its path can't be written.
@@ -820,7 +848,9 @@ internal struct CompiledBindingMarkup
 
 		var getterExpression = GenerateGetterExpression(binding, sourceVariableName: "source");
 		// A value whose type derives from the property type is already accepted as it is, even by a strict property.
-		convertedGetter = TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation, forBinding: true);
+		convertedGetter = stringFormat is not null
+			? $"global::System.String.Format({Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(stringFormat, quote: true)}, (object?)({getterExpression}))"
+			: TargetTypeConversion.TryConvert($"({getterExpression})", propertyType, targetPropertyType, _context.Compilation, forBinding: true);
 		if (convertedGetter is null)
 			return false;
 
@@ -828,6 +858,68 @@ internal struct CompiledBindingMarkup
 			? targetPropertyType.ToFQDisplayString()
 			: $"{targetPropertyType.ToFQDisplayString()}?";
 		return true;
+	}
+
+	// string.Format throws a FormatException for a malformed format, or a format specifier the value rejects; the
+	// runtime then applies the unformatted value. The format is tried here on a value of the same type; a type with no
+	// sample value may implement IFormattable, so its format can't have a specifier.
+	static bool CanFormatWithoutException(string format, ITypeSymbol valueType)
+	{
+		if (valueType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+			valueType = nullable.TypeArguments[0];
+
+		// An object value can be Binding.DoNothing, which the runtime doesn't format.
+		if (valueType.SpecialType == SpecialType.System_Object || valueType.TypeKind is TypeKind.TypeParameter or TypeKind.Error)
+			return false;
+
+		object? sample = valueType.SpecialType switch
+		{
+			SpecialType.System_Boolean => true,
+			SpecialType.System_Char => 'a',
+			SpecialType.System_SByte => (sbyte)1,
+			SpecialType.System_Byte => (byte)1,
+			SpecialType.System_Int16 => (short)1,
+			SpecialType.System_UInt16 => (ushort)1,
+			SpecialType.System_Int32 => 1,
+			SpecialType.System_UInt32 => 1u,
+			SpecialType.System_Int64 => 1L,
+			SpecialType.System_UInt64 => 1UL,
+			SpecialType.System_Single => 1.5f,
+			SpecialType.System_Double => 1.5d,
+			SpecialType.System_Decimal => 1.5m,
+			SpecialType.System_String => "a",
+			SpecialType.System_DateTime => new DateTime(2000, 1, 1),
+			_ => valueType.ToFQDisplayString() switch
+			{
+				"global::System.DateTimeOffset" => new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero),
+				"global::System.TimeSpan" => TimeSpan.FromMinutes(1),
+				"global::System.Guid" => Guid.Empty,
+				_ => null,
+			},
+		};
+
+		var probe = new FormatProbe();
+		try
+		{
+			string.Format(System.Globalization.CultureInfo.InvariantCulture, format, sample ?? probe);
+		}
+		catch (FormatException)
+		{
+			return false;
+		}
+
+		return sample is not null || !probe.HasFormat;
+	}
+
+	sealed class FormatProbe : IFormattable
+	{
+		public bool HasFormat { get; private set; }
+
+		public string ToString(string? format, IFormatProvider? formatProvider)
+		{
+			HasFormat |= !string.IsNullOrEmpty(format);
+			return string.Empty;
+		}
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)

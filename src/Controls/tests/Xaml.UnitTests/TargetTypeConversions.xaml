@@ -11,6 +11,11 @@
             <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource LocalColor}, Dark={StaticResource AppColor}}" />
             <Setter Property="Padding" Value="{StaticResource LocalPadding}" />
         </Style>
+        <local:TargetTypeConversionsPassThrough x:Key="PassThrough" />
+        <local:TargetTypeConversionsFirstValue x:Key="FirstValue" />
+        <Style x:Key="DynamicStrictStyle" TargetType="local:TargetTypeConversionsStrictView">
+            <Setter Property="Fill" Value="{DynamicResource AppColor}" />
+        </Style>
         <Style x:Key="AppResourceBorder" TargetType="Border">
             <Setter Property="Stroke" Value="{StaticResource AppColor}" />
             <Setter Property="Padding" Value="{StaticResource AppPadding}" />
@@ -34,5 +39,19 @@
         <BoxView x:Name="derivedPaintBox" Background="{StaticResource DerivedPaint}" />
         <BoxView x:Name="polymorphicBox" Background="{Binding Tint, Mode=OneWay}" />
         <BoxView x:Name="nullableConversionBox" Background="{Binding NullableTint, Mode=OneWay}" />
+        <BoxView x:Name="converterBox" Background="{Binding Swatch, Converter={StaticResource PassThrough}}" />
+        <BoxView x:Name="dynamicBox" Background="{DynamicResource AppColor}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictConverted" Fill="{Binding Swatch, Converter={StaticResource PassThrough}}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictMulti">
+            <local:TargetTypeConversionsStrictView.Fill>
+                <MultiBinding Converter="{StaticResource FirstValue}">
+                    <Binding Path="Swatch" />
+                </MultiBinding>
+            </local:TargetTypeConversionsStrictView.Fill>
+        </local:TargetTypeConversionsStrictView>
+        <local:TargetTypeConversionsStrictView x:Name="strictDynamic" Fill="{DynamicResource AppColor}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictStyled" Style="{StaticResource DynamicStrictStyle}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictThemeDynamic" Fill="{AppThemeBinding Light={DynamicResource AppColor}, Dark={StaticResource LocalColor}}" />
+        <local:TargetTypeConversionsStrictView x:Name="strictTwoWay" Size="{Binding Count, Mode=TwoWay}" />
     </VerticalStackLayout>
 </ContentPage>
