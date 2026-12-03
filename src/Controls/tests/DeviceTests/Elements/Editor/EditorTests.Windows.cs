@@ -69,6 +69,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task SettingTextBelowLongTextThresholdBeforeLoadMovesCaretToEnd()
+		{
+			var editor = new Editor { Text = "Initial text", IsEnabled = false };
+			var text = new string('x', 63_999);
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var platformEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
+				Assert.False(platformEditor.IsLoaded);
+
+				editor.CursorPosition = 1;
+				editor.SelectionLength = 2;
+				Assert.Equal(1, platformEditor.SelectionStart);
+				Assert.Equal(2, platformEditor.SelectionLength);
+				Assert.Equal(1, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+
+				editor.Text = text;
+
+				Assert.Equal(text, platformEditor.Text);
+				Assert.Equal(text.Length, platformEditor.SelectionStart);
+				Assert.Equal(text.Length, editor.CursorPosition);
+				Assert.Equal(0, platformEditor.SelectionLength);
+				Assert.Equal(0, editor.SelectionLength);
+			});
+		}
+
+		[Fact]
 		public async Task SettingLongTextAfterLoadMovesCaretToEnd()
 		{
 			var editor = new Editor { Text = "Initial text", IsEnabled = false };
