@@ -32,8 +32,8 @@ namespace Microsoft.Maui.Controls.Platform
 		partial void CheckModalOperationInvalidated(int version, bool requirePendingModal, ref bool invalidated) =>
 			invalidated = version != _modalRootPromotionVersion || (requirePendingModal && _modalPages.Count == 0);
 
-		partial void CheckModalPushAbandoned(NavigationStepRequest request, ref bool abandoned) =>
-			abandoned = !_modalPages.Contains(request);
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned) =>
+			abandoned = operationVersion != _modalRootPromotionVersion && !_modalPages.Contains(request);
 
 		partial void TrackStartingModalPush(Page modal) => _startingModalPushes.Add(modal);
 

@@ -606,7 +606,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		partial void CaptureModalOperationVersion(ref int version);
 		partial void CheckModalOperationInvalidated(int version, bool requirePendingModal, ref bool invalidated);
-		partial void CheckModalPushAbandoned(NavigationStepRequest request, ref bool abandoned);
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned);
 		partial void TrackStartingModalPush(Page modal);
 		partial void UntrackStartingModalPush(Page modal);
 
@@ -716,9 +716,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public async Task PushModalAsync(Page modal, bool animated)
 		{
+			var operationVersion = GetModalOperationVersion();
 			await _waitForModalToFinishTask;
 
-			var operationVersion = GetModalOperationVersion();
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
+
 			TrackStartingModalPush(modal);
 			try
 			{
@@ -737,7 +740,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_modalPages.Add(request);
 			_window.AddLogicalChild(modal);
 
-			if (IsModalPushAbandoned(request))
+			if (IsModalPushAbandoned(request, operationVersion))
 				return;
 
 			if (FireLifeCycleEvents)
@@ -745,7 +748,7 @@ namespace Microsoft.Maui.Controls.Platform
 				previousPage?.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Push));
 			}
 
-			if (IsModalPushAbandoned(request))
+			if (IsModalPushAbandoned(request, operationVersion))
 				return;
 
 			if (_window.Page is Shell shell)
@@ -765,7 +768,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			// Root replacement can invalidate this request even if the page is replaced again.
-			if (IsModalPushAbandoned(request))
+			if (IsModalPushAbandoned(request, operationVersion))
 			{
 				return;
 			}
@@ -782,12 +785,12 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					await PushModalPlatformAsync(modal, animated);
 
-					if (!IsModalPushAbandoned(request))
+					if (!IsModalPushAbandoned(request, operationVersion))
 						modal.NavigationProxy.Inner = _window.Navigation;
 				}
 
 				// The modal may have become the window root while it was being presented.
-				if (IsModalPushAbandoned(request))
+				if (IsModalPushAbandoned(request, operationVersion))
 				{
 					return;
 				}
@@ -796,13 +799,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (FireLifeCycleEvents)
 			{
 				previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push));
-				if (IsModalPushAbandoned(request))
+				if (IsModalPushAbandoned(request, operationVersion))
 					return;
 
 				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push));
 			}
 
-			if (IsModalPushAbandoned(request))
+			if (IsModalPushAbandoned(request, operationVersion))
 				return;
 
 			_window.OnModalPushed(modal);
@@ -811,10 +814,10 @@ namespace Microsoft.Maui.Controls.Platform
 				SyncModalStackWhenPlatformIsReady();
 		}
 
-		bool IsModalPushAbandoned(NavigationStepRequest request)
+		bool IsModalPushAbandoned(NavigationStepRequest request, int operationVersion)
 		{
 			bool abandoned = false;
-			CheckModalPushAbandoned(request, ref abandoned);
+			CheckModalPushAbandoned(request, operationVersion, ref abandoned);
 			return abandoned;
 		}
 
