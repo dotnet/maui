@@ -133,12 +133,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					var intent = CreateIntentForExternalUri(uri);
 					_webViewHandler.Context.StartActivity(intent);
 				}
-				catch (URISyntaxException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<URISyntaxException>(ex, "java.net.URISyntaxException"))
 				{
 					// This can occur if there is a problem with the URI formatting given its specified scheme.
 					// Other platforms will silently ignore formatting issues, so we do the same here.
 				}
-				catch (ActivityNotFoundException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<ActivityNotFoundException>(ex, "android.content.ActivityNotFoundException"))
 				{
 					// Do nothing if there is no activity to handle the intent. This is consistent with the
 					// behavior on other platforms when a URL with an unknown scheme is clicked.
@@ -148,6 +148,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return callbackArgs.UrlLoadingStrategy != UrlLoadingStrategy.OpenInWebView;
 		}
+
+		// The runtime can surface a Java exception through a base wrapper type (for example
+		// Java.Lang.RuntimeException for android.content.ActivityNotFoundException), so also match the Java class.
+		private static bool IsJavaException<TException>(Java.Lang.Throwable exception, string javaClassName)
+			where TException : Java.Lang.Throwable
+			=> exception is TException || string.Equals(exception.Class?.Name, javaClassName, StringComparison.Ordinal);
 
 		internal static Intent CreateIntentForExternalUri(Uri uri)
 		{
