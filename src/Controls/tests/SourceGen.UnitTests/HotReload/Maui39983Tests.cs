@@ -278,15 +278,10 @@ public class Maui39983Tests
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
 		{
 			public string TypeName { get; set; } = "";
-			public bool NeedsReady { get; set; }
+			public static int TargetEvaluations { get; private set; }
 			public virtual global::System.Type ProvideValue(global::System.IServiceProvider provider)
 			{
-				if (NeedsReady)
-				{
-					var target = (global::Microsoft.Maui.Controls.Xaml.IProvideValueTarget)provider.GetService(
-						typeof(global::Microsoft.Maui.Controls.Xaml.IProvideValueTarget))!;
-					_ = ((global::Microsoft.Maui.Controls.ResourceDictionary)target.TargetObject)["Ready"];
-				}
+				TargetEvaluations++;
 				return typeof(global::Microsoft.Maui.Controls.Label);
 			}
 			object global::Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(global::System.IServiceProvider provider) =>
@@ -406,10 +401,9 @@ public class Maui39983Tests
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			                    xmlns:local="clr-namespace:Test39983"
 			                    x:Class="Test39983.Styles">
-			    <Style TargetType="{local:Type TypeName=Label, NeedsReady=True}" x:Shared="{{shared}}" BasedOn="{StaticResource Base}">
+			    <Style TargetType="{local:Type TypeName=Label}" x:Shared="{{shared}}" BasedOn="{StaticResource Base}">
 			        <Setter Property="Label.TextColor" Value="Red" />
 			    </Style>
-			    <x:String x:Key="Ready">ready</x:String>
 			    <Style x:Key="Base" TargetType="Label" />
 			</ResourceDictionary>
 			""";
@@ -422,10 +416,14 @@ public class Maui39983Tests
 		harness.RunLive(generation, live =>
 		{
 			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var evaluations = dictionary.GetType().Assembly.GetType("Test39983.TypeExtension")!.GetProperty("TargetEvaluations")!;
+			Assert.Equal(0, Assert.IsType<int>(evaluations.GetValue(null)));
 			var key = typeof(Label).FullName!;
 			var style = Assert.IsType<Style>(dictionary[key]);
+			Assert.Equal(1, Assert.IsType<int>(evaluations.GetValue(null)));
 			Assert.Same(dictionary["Base"], style.BasedOn);
 			Assert.Equal(shared, ReferenceEquals(style, dictionary[key]));
+			Assert.Equal(shared ? 1 : 2, Assert.IsType<int>(evaluations.GetValue(null)));
 		});
 	}
 
