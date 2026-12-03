@@ -654,7 +654,12 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
-					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0 || generation != _itemsUpdateScrollGeneration)
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
+					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
 						return;
