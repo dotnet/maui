@@ -688,8 +688,15 @@ jobs:
             const baseBroken = /\bMAUI_AUTOPILOT_BASE_BROKEN\b/.test(noop);
             const incompleteRound = async () => {
               if (baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
-              if (/\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop))
-                return noop.slice(0, 300);
+              const blocked = /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i;
+              if (blocked.test(noop)) return noop.slice(0, 300);
+              // Without a noop, the round's own comment is its explanation: an incomplete attempt still gets the retry.
+              if (!noop) {
+                const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+                const note = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
+                const text = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim();
+                if (/\bincomplete\b/i.test(text) || blocked.test(text)) return text.slice(0, 300);
+              }
               return (await readLog('agent')).match(/Failed to get response from the AI model; retried[^\n"]{0,200}/)?.[0] || '';
             };
             const incomplete = await incompleteRound();
