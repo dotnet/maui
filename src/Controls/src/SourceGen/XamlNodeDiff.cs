@@ -60,7 +60,8 @@ readonly struct NodeDiff(
 	string nodeId,
 	IReadOnlyList<PropertyDiff> propertyChanges,
 	XmlType? nodeXmlType = null,
-	ElementNode? newNode = null)
+	ElementNode? newNode = null,
+	ElementNode? oldNode = null)
 {
 	/// <summary>
 	/// Stable ID for this node. <c>""</c> for root, <c>"0"</c>, <c>"1"</c>, etc. for children
@@ -82,6 +83,12 @@ readonly struct NodeDiff(
 	/// rather than by mutating the registered value object.
 	/// </summary>
 	public ElementNode? NewNode { get; } = newNode;
+
+	/// <summary>
+	/// The previous element, used when the patch depends on a value the live object can't report
+	/// (e.g. the implicit resource key of a <c>Style</c> whose <c>TargetType</c> changed).
+	/// </summary>
+	public ElementNode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -492,7 +499,7 @@ static class XamlNodeDiff
 		}
 
 		if (propDiffs.Count > 0)
-			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode));
+			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode, oldNode));
 
 		// If x:DataType changed on this node, propagate to all descendant bindings
 		bool childForceRefresh = forceBindingRefresh || xDataTypeChanged;
@@ -701,7 +708,7 @@ static class XamlNodeDiff
 				{
 					var contentName = new XmlName("", "__MAUI_Content__");
 					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString());
-					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode));
+					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode, oldNode));
 				}
 			}
 			else

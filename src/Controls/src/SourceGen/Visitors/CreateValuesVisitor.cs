@@ -10,11 +10,9 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 using static LocationHelpers;
 
-class CreateValuesVisitor : IXamlNodeVisitor
+class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = null, string? runtimeStyleTarget = null) : IXamlNodeVisitor
 {
-	public CreateValuesVisitor(SourceGenContext context) => Context = context;
-
-	SourceGenContext Context { get; }
+	SourceGenContext Context { get; } = context;
 	IndentedTextWriter Writer => Context.Writer;
 
 	public TreeVisitingMode VisitingMode => TreeVisitingMode.BottomUp;
@@ -367,6 +365,16 @@ class CreateValuesVisitor : IXamlNodeVisitor
 
 	public void Visit(ElementNode node, INode parentNode)
 	{
+		if (node == runtimeStyle && runtimeStyleTarget is not null)
+		{
+			var styleType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")!;
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, styleType);
+			Writer.WriteLine($"var {variableName} = new {styleType.ToFQDisplayString()}({runtimeStyleTarget});");
+			Context.Variables[node] = new LocalVariable(styleType, variableName);
+			node.RegisterSourceInfo(Context, Writer);
+			return;
+		}
+
 		// Skip lazy RD resources - they will be created inside lambda in SetPropertiesVisitor
 		if (node.IsLazyResource(parentNode, Context))
 			return;
