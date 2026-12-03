@@ -44,11 +44,6 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 				anchor.LayoutChange += OnAnchorLayout;
 			}
 			_pendingPicker = picker;
-
-			// A child laid out before its parent was attached is not laid out again
-			// unless something requests it, so IsLaidOut would never become true.
-			if (anchor.IsAttachedToWindow && !anchor.IsLaidOut && !anchor.IsInLayout)
-				anchor.RequestLayout();
 			return;
 		}
 

@@ -12,12 +12,15 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty("Text")]
 	public class Span : GestureElement, IFontElement, IStyleElement, ITextElement, ILineHeightElement, IDecorableTextElement, IStyleSelectable
 	{
-		internal readonly MergedStyle _mergedStyle;
+		// Created on first use: most spans never get an explicit, implicit or class style.
+		internal MergedStyle _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		/// <summary>Creates a new Span instance.</summary>
 		public Span()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		/// <summary>
@@ -25,11 +28,11 @@ namespace Microsoft.Maui.Controls
 		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
 		/// </summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void InvalidateStyle() => _mergedStyle.Reapply();
+		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
 		public static readonly BindableProperty StyleProperty = BindableProperty<Style>.CreateCompatible(nameof(Style), typeof(Span), default(Style),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((Span)bindable)._mergedStyle.Style = newvalue, defaultBindingMode: BindingMode.OneWay);
+			propertyChanged: (bindable, oldvalue, newvalue) => ((Span)bindable).MergedStyle.Style = newvalue, defaultBindingMode: BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="TextDecorations"/>.</summary>
 		public static readonly BindableProperty TextDecorationsProperty = DecorableTextElement.TextDecorationsProperty;
@@ -58,8 +61,12 @@ namespace Microsoft.Maui.Controls
 		[TypeConverter(typeof(ListStringTypeConverter))]
 		public IList<string> @class
 		{
-			get => _mergedStyle.StyleClass;
-			set => _mergedStyle.StyleClass = value;
+			get => _mergedStyle?.StyleClass;
+			set
+			{
+				if (value is not null || _mergedStyle is not null)
+					MergedStyle.StyleClass = value;
+			}
 		}
 
 		IList<string> IStyleSelectable.Classes => StyleClass;

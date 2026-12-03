@@ -4,7 +4,6 @@
 
   <PropertyGroup>
     <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFrameworks>$(MauiDeviceTestsPlatforms)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <SingleProject>true</SingleProject>

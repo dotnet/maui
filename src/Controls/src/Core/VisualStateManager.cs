@@ -259,12 +259,15 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public class VisualStateGroupList : IList<VisualStateGroup>
 	{
-		readonly IList<VisualStateGroup> _internalList;
+		// Created on first mutation: most elements only ever see the empty default list.
+		WatchList<VisualStateGroup> _internalList;
 		internal bool IsDefault { get; private set; }
 
 		// Used to check for duplicate names; we keep it around because it's cheaper to create it once and clear it
 		// than to create one every time we need to validate
-		readonly HashSet<string> _names = new HashSet<string>(StringComparer.Ordinal);
+		HashSet<string> _names;
+
+		WatchList<VisualStateGroup> InternalList => _internalList ??= new WatchList<VisualStateGroup>(ValidateAndNotify, OnGroupAdded, OnGroupRemoving);
 
 		void Validate(IList<VisualStateGroup> groups)
 		{
@@ -273,6 +276,7 @@ namespace Microsoft.Maui.Controls
 			// If we only have 1 group, no need to worry about duplicate group names
 			if (groupCount > 1)
 			{
+				_names ??= new HashSet<string>(StringComparer.Ordinal);
 				_names.Clear();
 
 				// Using a for loop to avoid allocating an enumerator
@@ -289,6 +293,7 @@ namespace Microsoft.Maui.Controls
 			// State names must be unique within this group list, so we'll iterate over all the groups
 			// and their states and add the state names to a HashSet; we throw an exception if a duplicate shows up
 
+			_names ??= new HashSet<string>(StringComparer.Ordinal);
 			_names.Clear();
 
 			// Using nested for loops to avoid allocating enumerators
@@ -326,7 +331,6 @@ namespace Microsoft.Maui.Controls
 		public VisualStateGroupList(bool isDefault)
 		{
 			IsDefault = isDefault;
-			_internalList = new WatchList<VisualStateGroup>(ValidateAndNotify, OnGroupAdded, OnGroupRemoving);
 		}
 
 		void OnGroupAdded(VisualStateGroup group)
@@ -374,7 +378,7 @@ namespace Microsoft.Maui.Controls
 
 		void ValidateAndNotify(object sender, EventArgs eventArgs)
 		{
-			ValidateAndNotify(_internalList);
+			ValidateAndNotify(InternalList);
 		}
 
 		void ValidateAndNotify(IList<VisualStateGroup> groups)
@@ -389,12 +393,12 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc />
 		public IEnumerator<VisualStateGroup> GetEnumerator()
 		{
-			return _internalList.GetEnumerator();
+			return _internalList?.GetEnumerator() ?? ((IEnumerable<VisualStateGroup>)Array.Empty<VisualStateGroup>()).GetEnumerator();
 		}
 
 		IEnumerator IEnumerable.GetEnumerator()
 		{
-			return ((IEnumerable)_internalList).GetEnumerator();
+			return GetEnumerator();
 		}
 
 		/// <inheritdoc />
@@ -409,7 +413,7 @@ namespace Microsoft.Maui.Controls
 			// remove it so the explicitly-added group takes precedence.
 			if (!string.IsNullOrEmpty(item.Name))
 			{
-				for (int i = _internalList.Count - 1; i >= 0; i--)
+				for (int i = Count - 1; i >= 0; i--)
 				{
 					if (string.Equals(_internalList[i].Name, item.Name, StringComparison.Ordinal))
 					{
@@ -419,25 +423,25 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			_internalList.Add(item);
+			InternalList.Add(item);
 		}
 
 		/// <inheritdoc />
 		public void Clear()
 		{
-			_internalList.Clear();
+			_internalList?.Clear();
 		}
 
 		/// <inheritdoc />
 		public bool Contains(VisualStateGroup item)
 		{
-			return _internalList.Contains(item);
+			return _internalList?.Contains(item) ?? false;
 		}
 
 		/// <inheritdoc />
 		public void CopyTo(VisualStateGroup[] array, int arrayIndex)
 		{
-			_internalList.CopyTo(array, arrayIndex);
+			InternalList.CopyTo(array, arrayIndex);
 		}
 
 		/// <inheritdoc />
@@ -448,11 +452,11 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(item));
 			}
 
-			return _internalList.Remove(item);
+			return _internalList?.Remove(item) ?? false;
 		}
 
 		/// <inheritdoc />
-		public int Count => _internalList.Count;
+		public int Count => _internalList?.Count ?? 0;
 
 		/// <inheritdoc />
 		public bool IsReadOnly => false;
@@ -460,7 +464,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc />
 		public int IndexOf(VisualStateGroup item)
 		{
-			return _internalList.IndexOf(item);
+			return _internalList?.IndexOf(item) ?? -1;
 		}
 
 		/// <inheritdoc />
@@ -471,18 +475,18 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(item));
 			}
 
-			_internalList.Insert(index, item);
+			InternalList.Insert(index, item);
 		}
 
 		/// <inheritdoc />
 		public void RemoveAt(int index)
 		{
-			_internalList.RemoveAt(index);
+			InternalList.RemoveAt(index);
 		}
 
 		public VisualStateGroup this[int index]
 		{
-			get => _internalList[index];
+			get => InternalList[index];
 			set
 			{
 				if (value == null)
@@ -490,7 +494,7 @@ namespace Microsoft.Maui.Controls
 					throw new ArgumentNullException(nameof(value));
 				}
 
-				var oldItem = _internalList[index];
+				var oldItem = InternalList[index];
 				if (ReferenceEquals(oldItem, value))
 				{
 					return;
@@ -969,7 +973,10 @@ namespace Microsoft.Maui.Controls
 
 		internal static bool HasVisualState(this VisualElement element, string name)
 		{
-			IList<VisualStateGroup> list = VisualStateManager.GetVisualStateGroups(element);
+			// Read without creating the default (empty) list: every View checks this whenever its visual state changes.
+			if (element.GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> list)
+				return false;
+
 			for (var i = 0; i < list.Count; i++)
 			{
 				VisualStateGroup group = list[i];
