@@ -140,7 +140,7 @@ namespace Microsoft.Maui.Controls
 				if (current is Application app)
 				{
 					hasKeys = true;
-					capacity += 1 + (app.SystemResources is ResourceDictionary systemDictionary ? systemDictionary.Count : 0);
+					capacity += 1 + (app.SystemResourcesIfKeysUnknown is ResourceDictionary systemDictionary ? systemDictionary.Count : Application.SystemStyleKeys.Length);
 				}
 			}
 
@@ -160,12 +160,19 @@ namespace Microsoft.Maui.Controls
 
 				if (element is Application app)
 				{
-					if (app.SystemResources is ResourceDictionary systemDictionary)
+					var systemResources = app.SystemResourcesIfKeysUnknown;
+					if (systemResources is ResourceDictionary systemDictionary)
 						systemDictionary.AddKeysTo(keys);
-					else if (app.SystemResources != null)
+					else if (systemResources != null)
 					{
-						foreach (var kvp in app.SystemResources)
+						foreach (var kvp in systemResources)
 							keys.Add(kvp.Key);
+					}
+					else
+					{
+						// Without creating the system resources, only these keys can be reached (see TryGetSystemResources).
+						foreach (var key in Application.SystemStyleKeys)
+							keys.Add(key);
 					}
 
 					keys.Add(AppThemeBinding.AppThemeResource);

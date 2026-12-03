@@ -725,6 +725,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ParentSetTracksBindableResourceRegisteredByStyleAppliedDuringTheSameParentSet()
+		{
+			var resourceLabel = new Label();
+			var style = new Style(typeof(BindableResourceView));
+			style.Setters.Add(new Setter { Property = BindableResourceView.ResourceProperty, Value = new DynamicResource("resource-label") });
+			var parent = new ContentView
+			{
+				BindingContext = "PARENT-CONTEXT",
+				// The style key comes first, so applying the style registers "resource-label" mid-refresh.
+				Resources = new ResourceDictionary {
+					{ "style", style },
+					{ "resource-label", resourceLabel },
+				}
+			};
+			var view = new BindableResourceView();
+			view.SetDynamicResource(VisualElement.StyleProperty, "style");
+
+			view.Parent = parent;
+
+			Assert.Same(resourceLabel, view.Resource);
+			Assert.Equal("PARENT-CONTEXT", resourceLabel.BindingContext);
+
+			view.BindingContext = "NEW-CONTEXT";
+			Assert.Equal("NEW-CONTEXT", resourceLabel.BindingContext);
+		}
+
+		[Fact]
+		public void AttachingAppThemeBindingDoesNotCreateSystemResources()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Dark };
+			var label = new Label();
+			label.SetAppThemeColor(Label.TextColorProperty, Colors.White, Colors.Black);
+			var page = new ContentPage { Content = new StackLayout { Children = { label } } };
+
+			app.AddWindow(new Window(page));
+
+			Assert.Equal(Colors.Black, label.TextColor);
+			Assert.Null(app.SystemResourcesIfCreated);
+		}
+
+		[Fact]
 		public void AttachingElementsDoesNotCreateSystemResources()
 		{
 			var app = new MockApplication();
