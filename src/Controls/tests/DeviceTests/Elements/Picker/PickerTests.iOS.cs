@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -66,11 +67,15 @@ namespace Microsoft.Maui.DeviceTests
 
 			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = true };
 			IViewHandler handler = CreateHandler<PickerHandler>(picker);
+			var field = (UIView)handler.PlatformView;
+			// Give UIKit a menu anchor before the pending open runs on attachment.
+			field.Frame = new CGRect(20, 20, 160, 44);
 			try
 			{
-				await ((UIView)handler.PlatformView).AttachAndRun(async () =>
+				await field.AttachAndRun(async () =>
 				{
-					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen,
+						message: "The pending Picker menu did not open after attachment.");
 					if (changeMode)
 					{
 						picker.Closed += (_, _) => handler.DisconnectHandler();
@@ -175,6 +180,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			var handler = CreateHandler<PickerHandler>(picker);
+			handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
 			try
 			{
 				await handler.PlatformView.AttachAndRun(async () =>

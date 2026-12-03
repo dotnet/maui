@@ -120,7 +120,11 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler.IsConnected() && handler is PickerHandler pickerHandler)
 			{
-				if (picker.IsOpen)
+				bool isOpen = picker.IsOpen;
+				if (pickerHandler._menuPopup?.ShouldMapIsOpen(isOpen) == false)
+					return;
+
+				if (isOpen)
 					pickerHandler.ShowDialog();
 				else
 					pickerHandler.DismissDialog();

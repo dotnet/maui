@@ -48,9 +48,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task MenuCanUnfocusFromOpened(bool material) => InvokeOnMainThreadAsync(async () =>
 		{
 			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			int openedCount = 0;
 			bool? focusedWhenOpened = null;
 			picker.Opened += (_, _) =>
 			{
+				if (++openedCount != 1)
+					return;
+
 				focusedWhenOpened = picker.IsFocused;
 				picker.Unfocus();
 			};
@@ -64,6 +68,7 @@ namespace Microsoft.Maui.DeviceTests
 					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
 					Assert.True(anchor.CallOnClick());
 					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+					Assert.Equal(1, openedCount);
 					Assert.True(focusedWhenOpened == true);
 					Assert.False(picker.IsFocused);
 				});
