@@ -622,6 +622,7 @@ public class Maui39983Tests
 	[InlineData(false, "String")]
 	[InlineData(false, "Int32")]
 	[InlineData(false, "SolidColorBrush")]
+	[InlineData(false, "Style")]
 	[InlineData(false, "", true)]
 	[InlineData(false, "String", true)]
 	[InlineData(true, "")]
@@ -632,6 +633,7 @@ public class Maui39983Tests
 		{
 			"" => "",
 			"SolidColorBrush" => """<SolidColorBrush x:Key="Added" Color="Red" />""",
+			"Style" => """<Style x:Key="Added" TargetType="Button" />""",
 			_ => $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""",
 		};
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
@@ -670,6 +672,8 @@ public class Maui39983Tests
 				Assert.Equal(42, dictionary["Added"]);
 			if (literalType == "SolidColorBrush")
 				Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(dictionary["Added"]).Color);
+			if (literalType == "Style")
+				Assert.Equal(typeof(Button), Assert.IsType<Style>(dictionary["Added"]).TargetType);
 			var style = Assert.IsType<Style>(dictionary[key]);
 			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
 			if (shared)

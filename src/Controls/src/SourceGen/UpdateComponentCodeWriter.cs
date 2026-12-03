@@ -2082,6 +2082,7 @@ static class UpdateComponentCodeWriter
 					&& siblingKey != styleKey
 					&& (CreateValuesVisitor.IsXaml2009LanguagePrimitive(other)
 						|| other.XmlType.NamespaceUri == XamlParser.X2006Uri && other.XmlType.Name == "String"
+						|| other.XmlType is { NamespaceUri: XamlParser.MauiUri, Name: "Style" }
 						|| other.XmlType is { NamespaceUri: XamlParser.MauiUri, Name: "SolidColorBrush" })
 					&& other.Properties.Values.All(value => value is ValueNode)
 					&& other.CollectionItems.All(value => value is ValueNode)));
