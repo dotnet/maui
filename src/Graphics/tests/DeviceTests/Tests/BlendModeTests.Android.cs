@@ -55,5 +55,5 @@ public class BlendModeTests
 			canvas.FillRectangle(bounds);
 		}
 	}
-	#endif
 }
+#endif
