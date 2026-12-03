@@ -1417,7 +1417,9 @@ internal class KnownMarkups
 		var lineInfo = (IXmlLineInfo)node;
 		var (line, position) = lineInfo.HasLineInfo() ? (lineInfo.LineNumber, lineInfo.LinePosition) : (0, 0);
 
-		value = $"{resolver.ToFQDisplayString()}.Resolve({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})";
+		// Match the nullable-oblivious IMarkupExtension.ProvideValue path this replaces.
+		// A null result must still reach the target (for example, deferred Style.BasedOn).
+		value = $"{resolver.ToFQDisplayString()}.Resolve({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})!";
 		return true;
 
 		static string? GetTypeOfExpression(ITypeSymbol type)

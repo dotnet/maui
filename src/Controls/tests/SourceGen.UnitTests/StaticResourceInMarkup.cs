@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
@@ -240,6 +241,35 @@ namespace TestApp
 		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
 		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExternalStaticResourceCompilesInStyleSettersAndThemeBindingsWithNullableWarningsAsErrors()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+			    <ContentPage.Resources>
+			        <Style TargetType="Label">
+			            <Setter Property="TextColor" Value="{StaticResource AppColor}" />
+			            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource LightColor}, Dark={StaticResource DarkColor}}" />
+			        </Style>
+			    </ContentPage.Resources>
+			</ContentPage>
+			""";
+		var compilation = (CSharpCompilation)CreateMauiCompilation();
+		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
+				ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("CS8600", ReportDiagnostic.Error)))
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppResourcePageCode, cancellationToken: TestContext.Current.CancellationToken));
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml);
+
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+
+		Assert.Empty(result.Diagnostics);
+		var generated = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal)).ToString();
+		foreach (var key in new[] { "AppColor", "LightColor", "DarkColor" })
+			Assert.Contains($"StaticResourceResolver.Resolve(\"{key}\"", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
