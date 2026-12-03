@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		FrameworkElement _emptyView;
 		View _formsEmptyView;
 		Orientation _orientation;
+		Microsoft.UI.Xaml.Thickness _emptyViewBaseMargin;
 
 		public FormsGridView()
 		{
@@ -161,6 +162,7 @@ namespace Microsoft.Maui.Controls.Platform
 			base.OnApplyTemplate();
 
 			_emptyViewContentControl = GetTemplateChild("EmptyViewContentControl") as ContentControl;
+			_emptyViewBaseMargin = _emptyViewContentControl?.Margin ?? new Microsoft.UI.Xaml.Thickness();
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
@@ -173,7 +175,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			FormsListView.ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _formsEmptyView, finalSize);
+			FormsListView.ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewBaseMargin, _formsEmptyView, finalSize);
 
 			return base.ArrangeOverride(finalSize);
 		}

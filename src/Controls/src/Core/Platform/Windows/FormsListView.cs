@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 		ScrollViewer _scrollViewer;
 		FrameworkElement _emptyView;
 		View _formsEmptyView;
+		Microsoft.UI.Xaml.Thickness _emptyViewBaseMargin;
 
 		public FormsListView()
 		{
@@ -68,6 +69,7 @@ namespace Microsoft.Maui.Controls.Platform
 			base.OnApplyTemplate();
 
 			_emptyViewContentControl = GetTemplateChild("EmptyViewContentControl") as ContentControl;
+			_emptyViewBaseMargin = _emptyViewContentControl?.Margin ?? new Microsoft.UI.Xaml.Thickness();
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
@@ -80,15 +82,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _formsEmptyView, finalSize);
+			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewBaseMargin, _formsEmptyView, finalSize);
 
 			return base.ArrangeOverride(finalSize);
 		}
 
 		internal static void ArrangeEmptyView(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
-			View formsEmptyView, global::Windows.Foundation.Size finalSize)
+			Microsoft.UI.Xaml.Thickness baseMargin, View formsEmptyView, global::Windows.Foundation.Size finalSize)
 		{
-			var margin = new Microsoft.UI.Xaml.Thickness();
+			var inset = new Microsoft.UI.Xaml.Thickness();
 			bool horizontal = ScrollViewer.GetVerticalScrollMode(listView) == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
 
 			if (emptyViewContentControl is not null
@@ -102,15 +104,21 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (horizontal)
 				{
-					margin.Left = padding.Left + header;
-					margin.Right = padding.Right + footer;
+					inset.Left = padding.Left + header;
+					inset.Right = padding.Right + footer;
 				}
 				else
 				{
-					margin.Top = padding.Top + header;
-					margin.Bottom = padding.Bottom + footer;
+					inset.Top = padding.Top + header;
+					inset.Bottom = padding.Bottom + footer;
 				}
 			}
+
+			var margin = new Microsoft.UI.Xaml.Thickness(
+				baseMargin.Left + inset.Left,
+				baseMargin.Top + inset.Top,
+				baseMargin.Right + inset.Right,
+				baseMargin.Bottom + inset.Bottom);
 
 			if (emptyViewContentControl is not null && emptyViewContentControl.Margin != margin)
 			{
