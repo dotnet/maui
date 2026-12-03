@@ -128,9 +128,9 @@ namespace Microsoft.Maui.Platform
 		internal static void UpdateTextColor(this TextView textView, Microsoft.Maui.Graphics.Color? textColor)
 		{
 			// Cache the original themed TextColors the first time this control is updated.
-			if (textView.TextColors is ColorStateList currentColors)
+			if (!defaultTextColors.TryGetValue(textView, out _) && textView.TextColors is ColorStateList currentColors)
 			{
-				defaultTextColors.GetValue(textView, _ => currentColors);
+				defaultTextColors.AddOrUpdate(textView, currentColors);
 			}
 
 			if (textColor is null)
@@ -245,8 +245,9 @@ namespace Microsoft.Maui.Platform
 
 		// Plain text is a java.lang.String. "is ISpanned" doesn't work here: in a trimmed app,
 		// formatted text (a SpannedString) can come back as a plain ICharSequence wrapper.
+		// The check runs in Java to avoid creating a peer for the text on every measure.
 		internal static bool IsTextSpanned(this TextView textView) =>
-			textView.TextFormatted is not Java.Lang.String;
+			PlatformInterop.IsTextSpanned(textView);
 
 		internal static void Focus(this TextView textView, FocusRequest request)
 		{

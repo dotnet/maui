@@ -16,6 +16,10 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.PaintDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -100,6 +104,87 @@ public class PlatformInterop {
         };
         
         view.post(runnable);
+    }
+
+    /**
+     * Lays out the view, mirroring the position within the parent's padded content box when
+     * the parent is right-to-left. Done in Java to avoid exposing the parent to .NET.
+     */
+    public static void layoutView(@NonNull View view, int left, int top, int right, int bottom) {
+        ViewParent parent = view.getParent();
+        if (parent instanceof View && parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+            View parentView = (View) parent;
+            int width = right - left;
+            left = parentView.getWidth() - parentView.getPaddingRight() - (left - parentView.getPaddingLeft()) - width;
+            right = left + width;
+        }
+
+        view.layout(left, top, right, bottom);
+    }
+
+    /**
+     * Gets whether the text of the TextView is anything other than a plain String, without
+     * exposing the CharSequence to .NET.
+     */
+    public static boolean isTextSpanned(@NonNull android.widget.TextView textView) {
+        return !(textView.getText() instanceof String);
+    }
+
+    /**
+     * Updates the background layer of a MAUI ripple background to a solid color without exposing
+     * the drawables to .NET. Does nothing if the layer already has the requested values.
+     * @return false if the view background is not a MAUI ripple background
+     */
+    public static boolean updateMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId, @ColorInt int color, int cornerRadius, int strokeWidth) {
+        if (!(view.getBackground() instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) view.getBackground();
+        if (ripple.getNumberOfLayers() < 2 ||
+            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
+            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
+            return false;
+        }
+
+        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
+        if (!(inner instanceof LayerDrawable)) {
+            return false;
+        }
+
+        LayerDrawable layers = (LayerDrawable) inner;
+        Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
+        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
+            return false;
+        }
+
+        if (background instanceof SolidBackgroundDrawable && ((SolidBackgroundDrawable) background).matches(color, cornerRadius, strokeWidth)) {
+            return true;
+        }
+
+        // The previous background may have had a gradient which cannot be un-set, so use a new drawable
+        layers.setDrawableByLayerId(backgroundLayerId, new SolidBackgroundDrawable(color, cornerRadius, strokeWidth));
+        ripple.invalidateSelf();
+        return true;
+    }
+
+    private static final class SolidBackgroundDrawable extends GradientDrawable {
+        private final int color;
+        private final int cornerRadius;
+        private final int strokeWidth;
+
+        SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
+            this.color = color;
+            this.cornerRadius = cornerRadius;
+            this.strokeWidth = strokeWidth;
+            setCornerRadius(cornerRadius);
+            setStroke(strokeWidth, Color.TRANSPARENT);
+            setColor(color);
+        }
+
+        boolean matches(int color, int cornerRadius, int strokeWidth) {
+            return this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
+        }
     }
 
     public static void removeFromParent(View view) {
@@ -767,6 +852,13 @@ public class PlatformInterop {
             return (Animatable) drawable;
         }
         return null;
+    }
+
+    /**
+     * Checks for a drawable without returning it, so no .NET peer is created for the drawable.
+     */
+    public static boolean hasImageViewDrawable(@NonNull ImageView imageView) {
+        return imageView.getDrawable() != null;
     }
 
     /*

@@ -52,6 +52,15 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		partial void OnSpanGestureRecognizersChanged()
+		{
+			// Span regions are skipped while no span has gesture recognizers, so calculate them now
+			if (Handler is ILabelHandler { PlatformView: { } platformView } && HasFormattedTextSpans)
+			{
+				platformView.RequestLayout();
+			}
+		}
+
 		public static void MapText(LabelHandler handler, Label label) => MapText((ILabelHandler)handler, label);
 		public static void MapLineBreakMode(LabelHandler handler, Label label) => MapLineBreakMode((ILabelHandler)handler, label);
 
@@ -99,6 +108,12 @@ namespace Microsoft.Maui.Controls
 
 			// don't attempt to layout if this is not a formatted text WITH some text
 			if (virtualView.TextType != TextType.Text || text?.Spans == null || text.Spans.Count == 0)
+			{
+				return;
+			}
+
+			// Span regions are only used to hit test span gesture recognizers
+			if (!virtualView.HasSpanGestureRecognizers())
 			{
 				return;
 			}

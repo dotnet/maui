@@ -342,6 +342,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			return refs;
 		}
+
+		[Fact]
+		public void HasSpanGestureRecognizersTracksSpanRecognizers()
+		{
+			var span = new Span { Text = "tap" };
+			var label = new Label { FormattedText = new FormattedString { Spans = { new Span { Text = "plain" }, span } } };
+
+			Assert.False(label.HasSpanGestureRecognizers());
+
+			var tap = new TapGestureRecognizer();
+			span.GestureRecognizers.Add(tap);
+			Assert.True(label.HasSpanGestureRecognizers());
+
+			span.GestureRecognizers.Remove(tap);
+			Assert.False(label.HasSpanGestureRecognizers());
+		}
 	}
 }
-

@@ -426,6 +426,32 @@ namespace Microsoft.Maui.Controls
 					// is never called, because the clear command is overridden.
 					break;
 			}
+
+			OnSpanGestureRecognizersChanged();
+		}
+
+		partial void OnSpanGestureRecognizersChanged();
+
+		/// <summary>
+		/// Gets whether any span has gesture recognizers, which are the only consumers of the span regions.
+		/// </summary>
+		internal bool HasSpanGestureRecognizers()
+		{
+			var spans = FormattedText?.Spans;
+			if (spans is null)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < spans.Count; i++)
+			{
+				if (spans[i].GestureRecognizers.Count > 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)
