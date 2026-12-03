@@ -112,6 +112,8 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
+The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
+for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
 An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
