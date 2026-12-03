@@ -48,6 +48,83 @@ namespace Microsoft.Maui.DeviceTests
 				return nativeView.Visibility == Microsoft.UI.Xaml.Visibility.Visible;
 			});
 		}
+
+		[Fact]
+		public async Task SettingLongTextBeforeLoadDoesNotMoveCaretToEnd()
+		{
+			var editor = new Editor { IsEnabled = false };
+			var handler = await CreateHandlerAsync<EditorHandler>(editor);
+			var text = new string('x', 64_000);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformEditor = GetPlatformControl(handler);
+				Assert.False(platformEditor.IsLoaded);
+
+				editor.Text = text;
+
+				Assert.Equal(text, platformEditor.Text);
+				Assert.Equal(0, platformEditor.SelectionStart);
+			});
+		}
+
+		[Fact]
+		public Task SettingTextBelowLongTextThresholdBeforeLoadMovesCaretToEnd()
+		{
+			var editor = new Editor { Text = "Initial text", IsEnabled = false };
+			var text = new string('x', 63_999);
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var platformEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
+				Assert.False(platformEditor.IsLoaded);
+
+				editor.CursorPosition = 1;
+				editor.SelectionLength = 2;
+				Assert.Equal(1, platformEditor.SelectionStart);
+				Assert.Equal(2, platformEditor.SelectionLength);
+				Assert.Equal(1, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+
+				editor.Text = text;
+
+				Assert.Equal(text, platformEditor.Text);
+				Assert.Equal(text.Length, platformEditor.SelectionStart);
+				Assert.Equal(text.Length, editor.CursorPosition);
+				Assert.Equal(0, platformEditor.SelectionLength);
+				Assert.Equal(0, editor.SelectionLength);
+			});
+		}
+
+		[Fact]
+		public async Task SettingLongTextAfterLoadMovesCaretToEnd()
+		{
+			var editor = new Editor { Text = "Initial text", IsEnabled = false };
+			var text = new string('x', 64_000);
+
+			await AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				var platformEditor = GetPlatformControl(handler);
+				Assert.True(platformEditor.IsLoaded);
+				Assert.Equal(Microsoft.UI.Xaml.FocusState.Unfocused, platformEditor.FocusState);
+
+				editor.CursorPosition = 1;
+				editor.SelectionLength = 2;
+				Assert.Equal(1, platformEditor.SelectionStart);
+				Assert.Equal(2, platformEditor.SelectionLength);
+				Assert.Equal(1, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+
+				editor.Text = text;
+
+				Assert.Equal(text, platformEditor.Text);
+				Assert.Equal(text.Length, platformEditor.SelectionStart);
+				Assert.Equal(text.Length, editor.CursorPosition);
+				Assert.Equal(0, platformEditor.SelectionLength);
+				Assert.Equal(0, editor.SelectionLength);
+			});
+		}
+
 		//src/Compatibility/Core/tests/WinUI/FlowDirectionTests.cs
 		[Theory]
 		[InlineData(true, FlowDirection.RightToLeft, WTextAlignment.Left, WFlowDirection.RightToLeft)]
