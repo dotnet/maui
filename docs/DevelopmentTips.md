@@ -272,6 +272,8 @@ If you want to test in-tree in VSCode, the `Build Platform Sample` command will 
 
 The PR and official unit-test stages enable MTP's HangDump extension with
 `-p:EnableUnitTestHangDump=true --hangdump --hangdump-timeout 10m --hangdump-type Mini`.
+`TestUtils.UnitTests` registers the extension explicitly in its custom MTP entry
+point when this property is enabled.
 After ten minutes without test activity, MTP records the in-progress tests, takes
 a small dump, and terminates the hung test process. Each build/test step also has
 a thirty-minute limit as a fallback for hangs outside test execution, leaving
