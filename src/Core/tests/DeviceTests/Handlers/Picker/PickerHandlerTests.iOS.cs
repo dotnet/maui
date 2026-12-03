@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -126,6 +127,8 @@ namespace Microsoft.Maui.DeviceTests
 					SelectedIndex = 1
 				};
 				var handler = CreateHandler(picker);
+				// AttachAndRun lays out the wrapper, not the native menu anchor.
+				handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
 				try
 				{
 					await handler.PlatformView.AttachAndRun(async () =>
@@ -149,9 +152,16 @@ namespace Microsoft.Maui.DeviceTests
 							return;
 						}
 
-						await AssertHelpers.AssertEventually(() => picker.IsOpen && picker.IsFocused);
+						await AssertHelpers.AssertEventually(() => picker.IsOpen && picker.IsFocused,
+							message: "The native Picker menu did not open.");
 						handler.Invoke(nameof(IPicker.Unfocus), null);
-						await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+						await AssertHelpers.AssertEventually(() => !picker.IsOpen,
+							message: "The native Picker menu did not close on Unfocus.");
+#if MACCATALYST
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						await AssertHelpers.AssertEventually(() => !button.Held,
+							message: "The native Picker button still holds the menu after Unfocus.");
+#endif
 						Assert.False(picker.IsFocused);
 						Assert.Equal(1, picker.SelectedIndex);
 					});

@@ -13,6 +13,7 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 	AView? _pendingAnchor;
 	IPicker? _pendingPicker;
 	int _presentation;
+	bool _publishingOpen;
 	bool _disposed;
 
 	internal PickerMenuPopup(Context context)
@@ -72,8 +73,29 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		}
 		UpdateSelection(picker);
 		picker.IsFocused = true;
-		if (_presentation == presentation && !_disposed && _popup.IsShowing)
-			picker.IsOpen = true;
+		if (_presentation == presentation && !_disposed && _popup.IsShowing && !picker.IsOpen)
+		{
+			_publishingOpen = true;
+			try
+			{
+				picker.IsOpen = true;
+			}
+			finally
+			{
+				_publishingOpen = false;
+			}
+		}
+	}
+
+	internal bool IsShowing => !_disposed && _popup.IsShowing;
+
+	internal bool ShouldMapIsOpen(bool isOpen)
+	{
+		// Opened can dismiss the popup before Controls maps IsOpen=true back
+		// to the handler. Ignore that echo, not a new request after IsOpen=false.
+		if (!isOpen)
+			_publishingOpen = false;
+		return !_publishingOpen;
 	}
 
 	void OnAnchorAttached(object? sender, AView.ViewAttachedToWindowEventArgs args) => TryShowPending(sender);
@@ -154,7 +176,9 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		if (picker is not null)
 		{
 			picker.IsFocused = false;
-			if (_presentation == presentation)
+			// A mapped close already set IsOpen to false. Echoing it can queue another
+			// close behind the reopen requested by a Closed subscriber.
+			if (_presentation == presentation && picker.IsOpen)
 				picker.IsOpen = false;
 		}
 	}
