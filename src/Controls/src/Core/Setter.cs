@@ -79,7 +79,9 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (Value is BindingBase binding)
+			if (AppThemeSetterValues.CanApply(targetObject, Value, specificity, out var themedElement, out var themeValues))
+				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
+			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.SetDynamicResource(Property, dynamicResource.Key, specificity);
@@ -107,6 +109,9 @@ namespace Microsoft.Maui.Controls
 
 			if (Property == null)
 				return;
+			// Remove a themed entry even if Value has changed since Apply (e.g. Hot Reload).
+			if (targetObject is Element themedElement)
+				AppThemeSetterValues.Remove(themedElement, Property, specificity);
 			if (Value is BindingBase binding)
 				targetObject.RemoveBinding(Property, specificity);
 			else if (Value is DynamicResource dynamicResource)

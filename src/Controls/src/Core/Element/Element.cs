@@ -63,6 +63,9 @@ namespace Microsoft.Maui.Controls
 
 		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
+		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
+		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
+
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
 		IEffectControlProvider _effectControlProvider;
@@ -891,6 +894,7 @@ namespace Microsoft.Maui.Controls
 				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
+			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources == null)
 				return;
 			if (_bindableResources == null)
@@ -952,8 +956,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void OnResourcesChangedKeys(IEnumerable<string> keys)
 		{
-			if (keys == null || (_changeHandlers == null && _dynamicResources == null))
+			if (keys == null)
 				return;
+
+			if (_changeHandlers == null && _dynamicResources == null)
+			{
+				AppThemeSetterValues?.OnResourcesChanged(keys, null, isRemoval: false);
+				return;
+			}
 
 			OnResourcesChangedKeys(keys, _resourceKeyResolver ??= ResolveResourceKey);
 		}
@@ -981,6 +991,8 @@ namespace Microsoft.Maui.Controls
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
+
+			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
 
 			if (_dynamicResources == null)
 				return;

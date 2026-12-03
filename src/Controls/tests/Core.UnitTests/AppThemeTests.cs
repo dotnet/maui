@@ -158,6 +158,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ConstantStyleThemeSetterFollowsThemeWithoutBinding()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+			};
+			var label = new Label { Style = style };
+			app.LoadPage(new ContentPage { Content = label });
+
+			Assert.False(label.GetIsBound(Label.TextColorProperty));
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			label.TextColor = Colors.Blue;
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			label.ClearValue(Label.TextColorProperty);
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void ExplicitStyleThemeSetterRevealsImplicitStyleThemeSetterWhenRemoved()
+		{
+			var page = new ContentPage();
+			page.Resources.Add(new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+			});
+			var explicitStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Yellow, Dark = Colors.Blue } } }
+			};
+			var label = new Label { Style = explicitStyle };
+			page.Content = label;
+			app.LoadPage(page);
+			Assert.Equal(Colors.Yellow, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			label.Style = null;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void StyleThemeSetterWithDynamicResourceValuesFollowsThemeAndResource()
+		{
+			var page = new ContentPage();
+			page.Resources["LightColor"] = Colors.Green;
+			page.Resources["DarkColor"] = Colors.Red;
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = new DynamicResource("LightColor"), Dark = new DynamicResource("DarkColor") } } }
+			};
+			var label = new Label { Style = style };
+			page.Content = label;
+			app.LoadPage(page);
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			page.Resources["DarkColor"] = Colors.Blue;
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
 		public void ThemeChangeUsingUserAppTheme()
 		{
 			var label = new Label
