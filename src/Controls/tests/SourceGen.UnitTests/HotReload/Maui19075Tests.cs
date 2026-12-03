@@ -1,0 +1,137 @@
+using System.Linq;
+using Microsoft.Maui.Graphics;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
+
+//https://github.com/dotnet/maui/issues/19075
+[Collection("XamlHotReloadTests")]
+public class Maui19075Tests
+{
+	const string SkipMarker = "skipped (not yet supported)";
+
+	const string PageSource = """
+		namespace Test19075;
+
+		public partial class MainPage : global::Microsoft.Maui.Controls.ContentPage
+		{
+			public MainPage() => InitializeComponent();
+		}
+
+		public class DrawingBox : global::Microsoft.Maui.Controls.GraphicsView
+		{
+			public int ContainerBackgroundChanges;
+
+			public static readonly global::Microsoft.Maui.Controls.BindableProperty ContainerBackgroundProperty =
+				global::Microsoft.Maui.Controls.BindableProperty.Create(nameof(ContainerBackground), typeof(global::Microsoft.Maui.Controls.Brush), typeof(DrawingBox), null,
+					propertyChanged: (b, o, n) => ((DrawingBox)b).ContainerBackgroundChanges++);
+
+			public global::Microsoft.Maui.Controls.Brush ContainerBackground
+			{
+				get => (global::Microsoft.Maui.Controls.Brush)GetValue(ContainerBackgroundProperty);
+				set => SetValue(ContainerBackgroundProperty, value);
+			}
+		}
+		""";
+
+	static string Page(string body) => $"""
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		             xmlns:local="clr-namespace:Test19075"
+		             x:Class="Test19075.MainPage">
+			<VerticalStackLayout>
+		{body}
+			</VerticalStackLayout>
+		</ContentPage>
+		""";
+
+	static string CustomBrush(string color) => Page($"""
+				<local:DrawingBox>
+					<local:DrawingBox.ContainerBackground>
+						<SolidColorBrush Color="{color}" />
+					</local:DrawingBox.ContainerBackground>
+				</local:DrawingBox>
+		""");
+
+	static string BackgroundBrush(string color) => Page($"""
+				<BoxView>
+					<BoxView.Background>
+						<LinearGradientBrush>
+							<GradientStop Color="{color}" Offset="0" />
+							<GradientStop Color="Blue" Offset="1" />
+						</LinearGradientBrush>
+					</BoxView.Background>
+				</BoxView>
+		""");
+
+	static string NamedBrush(string color) => Page($"""
+				<BoxView>
+					<BoxView.Background>
+						<SolidColorBrush x:Name="brush" Color="{color}" />
+					</BoxView.Background>
+				</BoxView>
+		""");
+
+	[MetadataUpdateFact]
+	public void NestedBrushOnCustomBindablePropertyIsReassigned()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushOnCustomBindablePropertyIsReassigned), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(CustomBrush("Green"), CustomBrush("Red"));
+		Assert.DoesNotContain(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var box = (GraphicsView)((VerticalStackLayout)page.Content).Children[0];
+			var property = (BindableProperty)box.GetType().GetField("ContainerBackgroundProperty")!.GetValue(null)!;
+			var changes = box.GetType().GetField("ContainerBackgroundChanges")!;
+			var before = (SolidColorBrush)box.GetValue(property);
+			Assert.Equal(Colors.Green, before.Color);
+			var changesBefore = (int)changes.GetValue(box)!;
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			var after = Assert.IsType<SolidColorBrush>(box.GetValue(property));
+			Assert.NotSame(before, after);
+			Assert.Equal(Colors.Red, after.Color);
+			Assert.Equal(changesBefore + 1, (int)changes.GetValue(box)!);
+		});
+	}
+
+	[MetadataUpdateFact]
+	public void NestedBrushOnBackgroundIsReassigned()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushOnBackgroundIsReassigned), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(BackgroundBrush("Green"), BackgroundBrush("Red"));
+		Assert.DoesNotContain(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var boxView = (BoxView)((VerticalStackLayout)page.Content).Children[0];
+			var before = Assert.IsType<LinearGradientBrush>(boxView.Background);
+			Assert.Equal(Colors.Green, before.GradientStops[0].Color);
+			var backgroundChanges = 0;
+			boxView.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == VisualElement.BackgroundProperty.PropertyName)
+					backgroundChanges++;
+			};
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			var after = Assert.IsType<LinearGradientBrush>(boxView.Background);
+			Assert.NotSame(before, after);
+			Assert.Equal(new[] { Colors.Red, Colors.Blue }, after.GradientStops.Select(s => s.Color));
+			Assert.Equal(1, backgroundChanges);
+		});
+	}
+
+	[MetadataUpdateFact]
+	public void NestedBrushWithXNameStaysSkipped()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushWithXNameStaysSkipped), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(NamedBrush("Green"), NamedBrush("Red"));
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+	}
+}

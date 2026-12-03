@@ -172,7 +172,8 @@ static class UpdateComponentCodeWriter
 						continue;
 					EmitRootPropertyChange(codeWriter, propDiff,
 						propDiff.PropertyName.LocalName == "Resources" ? rootType : rootNodeType ?? rootType,
-						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources);
+						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources,
+						nodeDiff.NewNode);
 				}
 				codeWriter.WriteLine();
 				continue;
@@ -233,7 +234,7 @@ static class UpdateComponentCodeWriter
 					{
 						if (propDiff.PropertyName == XmlName.xName)
 							continue;
-						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeDiff.NewNode);
 					}
 				}
 				else
@@ -1077,9 +1078,9 @@ static class UpdateComponentCodeWriter
 	}
 
 	/// <summary>
-	/// Emits an element-valued property while constructing a new element. This deliberately uses
-	/// the InitializeComponent visitor pipeline; mutations on existing elements continue through
-	/// <see cref="EmitPropertyChange"/> and retain their narrower supported surface.
+	/// Emits an element-valued property through the InitializeComponent visitor pipeline. Used while
+	/// constructing a new element, and by <see cref="TryEmitExistingElementComplexProperty"/> to
+	/// rebuild and reassign a single element value on an existing element.
 	/// </summary>
 	static bool TryEmitNewElementComplexProperty(
 		IndentedTextWriter codeWriter,
@@ -1184,6 +1185,97 @@ static class UpdateComponentCodeWriter
 		codeWriter.WriteLine("}");
 		context.FlushBufferedDiagnostics();
 		return true;
+	}
+
+	/// <summary>
+	/// Replaces an element-valued property (e.g. <c>&lt;Label.Background&gt;&lt;SolidColorBrush .../&gt;&lt;/Label.Background&gt;</c>)
+	/// on an existing element by rebuilding the value with the InitializeComponent visitor pipeline
+	/// and reassigning it. Outside templates, any edit inside such a property element surfaces as a
+	/// whole-property diff on the owner, so the value is always rebuilt rather than patched.
+	/// Only single values implicitly assignable to the property type are supported: collections,
+	/// templates, markup-extension elements and subtrees declaring <c>x:Name</c> keep the skip path.
+	/// </summary>
+	static bool TryEmitExistingElementComplexProperty(
+		IndentedTextWriter codeWriter,
+		ElementNode? ownerNode,
+		PropertyDiff propDiff,
+		INamedTypeSymbol ownerType,
+		string ownerExpression,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
+		var propName = propDiff.PropertyName.LocalName;
+		if (ownerNode is null
+			|| propDiff.NewNode is not ElementNode valueNode
+			|| propName.Contains('.')
+			|| !ownerNode.Properties.TryGetValue(propDiff.PropertyName, out var ownerValue)
+			|| !ReferenceEquals(ownerValue, valueNode)
+			|| ContainsXName(valueNode))
+			return false;
+
+		if (!valueNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var valueType)
+			|| valueType is null
+			|| InheritsFrom(valueType, "global::Microsoft.Maui.Controls.ElementTemplate")
+			|| valueType.AllInterfaces.Any(i => i.Name is "IMarkupExtension" or "IValueProvider"
+				&& i.ContainingNamespace?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Xaml"))
+			return false;
+
+		var property = FindProperty(ownerType, propName);
+		if (property is null || property.SetMethod is null || !IsAssignableTo(valueType, property.Type, compilation))
+			return false;
+
+		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
+		using var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
+		const string ownerLocal = "__uc_owner";
+		if (!TryEmitNewElementComplexProperty(captureWriter, ownerNode, valueNode, ownerLocal, ownerType,
+			compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return false;
+
+		captureWriter.Flush();
+		codeWriter.WriteLine("{");
+		codeWriter.Indent++;
+		codeWriter.WriteLine($"var {ownerLocal} = {ownerExpression};");
+		EmitRemoveBindingIfNeeded(codeWriter, ownerLocal, ownerType, propName);
+		foreach (var line in captureStringWriter.ToString().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+		{
+			if (!string.IsNullOrEmpty(line))
+				codeWriter.WriteLine(line);
+		}
+		codeWriter.Indent--;
+		codeWriter.WriteLine("}");
+		return true;
+	}
+
+	static bool ContainsXName(INode node)
+	{
+		if (node is ElementNode element)
+		{
+			if (element.Properties.ContainsKey(XmlName.xName))
+				return true;
+			foreach (var property in element.Properties.Values)
+			{
+				if (ContainsXName(property))
+					return true;
+			}
+			foreach (var child in element.CollectionItems)
+			{
+				if (ContainsXName(child))
+					return true;
+			}
+		}
+		else if (node is ListNode list)
+		{
+			foreach (var child in list.CollectionItems)
+			{
+				if (ContainsXName(child))
+					return true;
+			}
+		}
+		return false;
 	}
 
 	static bool ContainsInlineResources(INode node)
@@ -1985,7 +2077,8 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem,
 		IReadOnlyDictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
-		INode? previousResources)
+		INode? previousResources,
+		ElementNode? ownerNode)
 	{
 		var propName = propDiff.PropertyName.LocalName;
 
@@ -2036,6 +2129,8 @@ static class UpdateComponentCodeWriter
 
 			if (TryEmitMarkupNodeChange(codeWriter, propDiff, rootType, "this", isRoot: true, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				return;
+			if (TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, rootType, "this", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				return;
 			codeWriter.WriteLine($"// Complex root property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
 			return;
 		}
@@ -2066,7 +2161,8 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		ElementNode? ownerNode)
 	{
 		var propName = propDiff.PropertyName.LocalName;
 
@@ -2122,6 +2218,8 @@ static class UpdateComponentCodeWriter
 		if (propDiff.NewNode != null)
 		{
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				return;
+			if (nodeType != null && TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, nodeType, $"(({nodeType.ToFQDisplayString()}){varName}!)", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				return;
 			codeWriter.WriteLine($"// Complex property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
 			return;
