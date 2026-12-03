@@ -11,6 +11,10 @@ namespace Microsoft.Maui.Controls
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
+		// Element targets are held strongly while applied: the target's resources-changed listener
+		// already references this binding, so a weak reference would not let the target be collected
+		// any earlier. Other bindable objects are tracked weakly.
+		Element _targetElement;
 		WeakReference<BindableObject> _weakTarget;
 		BindableProperty _targetProperty;
 		SetterSpecificity specificity;
@@ -19,7 +23,6 @@ namespace Microsoft.Maui.Controls
 		// (see ResourcesExtensions). Listening on the target directly, instead of through a proxy
 		// Element with a DynamicResource, avoids allocating an Element per themed property.
 		Action<object, ResourcesChangedEventArgs> _resourcesChangedHandler;
-		Element _subscribedElement;
 		AppTheme _appliedTheme;
 
 		internal override BindingBase Clone()
@@ -49,43 +52,50 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
+			Unsubscribe();
+			if (bindObj is Element element)
+			{
+				_targetElement = element;
+				WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			}
+			else
+				WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
 			ApplyCore(false);
-			Subscribe(bindObj as Element);
+			Subscribe();
 		}
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
 			Unsubscribe();
+			_targetElement = null;
 
 			base.Unapply(fromBindingContextChanged);
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
 		}
 
-		void Subscribe(Element element)
+		void Subscribe()
 		{
-			Unsubscribe();
 			// Unspecified forces a reapply on the first notification, as the target may not have been
 			// attached to an Application when the value was first computed.
 			_appliedTheme = AppTheme.Unspecified;
-			if (element is null)
-				return;
-
-			_subscribedElement = element;
-			((IElementDefinition)element).AddResourcesChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
+			if (_targetElement is not null)
+				((IElementDefinition)_targetElement).AddResourcesChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
 		}
 
 		void Unsubscribe()
 		{
-			if (_subscribedElement is null)
-				return;
+			if (_targetElement is not null && _resourcesChangedHandler is not null)
+				((IElementDefinition)_targetElement).RemoveResourcesChangedListener(_resourcesChangedHandler);
+		}
 
-			((IElementDefinition)_subscribedElement).RemoveResourcesChangedListener(_resourcesChangedHandler);
-			_subscribedElement = null;
+		bool TryGetTarget(out BindableObject target)
+		{
+			target = _targetElement;
+			return target is not null || (_weakTarget is not null && _weakTarget.TryGetTarget(out target));
 		}
 
 		void OnTargetResourcesChanged(object sender, ResourcesChangedEventArgs e)
@@ -122,10 +132,8 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyCore(bool dispatch = false)
 		{
-			if (_weakTarget == null || !_weakTarget.TryGetTarget(out var target))
-			{
+			if (!TryGetTarget(out var target))
 				return;
-			}
 
 			if (dispatch)
 				ApplyWithDispatch(target);
@@ -192,7 +200,7 @@ namespace Microsoft.Maui.Controls
 		{
 			Application app;
 
-			if (_weakTarget?.TryGetTarget(out var target) == true &&
+			if (TryGetTarget(out var target) &&
 				target is VisualElement ve &&
 				ve?.Window?.Parent is Application a)
 			{
