@@ -393,6 +393,14 @@ internal partial class ElementWrapper : ContentControl
 		_observedContent = null;
 	}
 
+	internal void ReleaseContent()
+	{
+		UnwireContentSizeObserver();
+		// WinUI can measure a retired wrapper again; do not recreate its disconnected view.
+		VirtualView = null;
+		Content = null;
+	}
+
 	public ElementWrapper(IMauiContext context)
 	{
 		_context = context;
