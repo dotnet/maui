@@ -572,8 +572,8 @@ internal static class LayoutFactory2
 	}
 	internal class CustomUICollectionViewCompositionalLayout : UICollectionViewCompositionalLayout
 	{
-		static readonly string HeaderElementKind = UICollectionElementKindSectionKey.Header.ToString();
-		static readonly string FooterElementKind = UICollectionElementKindSectionKey.Footer.ToString();
+		static readonly string HeaderKind = UICollectionElementKindSectionKey.Header.ToString();
+		static readonly string FooterKind = UICollectionElementKindSectionKey.Footer.ToString();
 
 		LayoutSnapInfo _snapInfo;
 		ItemsLayout? _itemsLayout;
@@ -581,8 +581,6 @@ internal static class LayoutFactory2
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
 		nfloat _emptyViewWidth;
-		nfloat _headerWidth;
-		nfloat _footerWidth;
 		bool _emptyViewVisible;
 		bool _hasLaidOut;
 
@@ -608,99 +606,65 @@ internal static class LayoutFactory2
 				_currentSize = collectionView.Bounds.Size;
 			}
 
-			UpdateHeaderFooterWidths();
+			HeaderWidth = FooterWidth = 0;
+			if (_emptyViewVisible)
+			{
+				foreach (var attributes in GetAllBaseAttributes())
+				{
+					if (IsSupplementary(attributes, HeaderKind))
+						HeaderWidth = attributes.Frame.Width;
+					else if (IsSupplementary(attributes, FooterKind))
+						FooterWidth = attributes.Frame.Width;
+				}
+			}
 		}
 
-		/// <summary>
-		/// Width of the global header produced by the base horizontal layout (0 if none).
-		/// </summary>
-		internal nfloat HeaderWidth => _headerWidth;
+		internal nfloat HeaderWidth { get; private set; }
 
-		/// <summary>
-		/// Width of the global footer produced by the base horizontal layout (0 if none).
-		/// </summary>
-		internal nfloat FooterWidth => _footerWidth;
+		internal nfloat FooterWidth { get; private set; }
 
-		internal void MarkLaidOut() => _hasLaidOut = true;
-
-		internal void SetEmptyView(bool visible, nfloat width)
+		// The horizontal EmptyView is a plain subview the layout doesn't know about, so reserve its
+		// width between the global header and footer (#41051).
+		internal void SetEmptyView(CGRect frame)
 		{
+			var visible = frame.Width > 0 && frame.Height > 0 && _groupingInfo?.IsGrouped != true;
 			if (visible != _emptyViewVisible)
-			{
 				_hasLaidOut = false;
-			}
 
-			if (!visible || width < 0 || (_headerFooterInfo?.HasFooter == true && !_hasLaidOut))
-			{
-				width = 0;
-			}
-
-			if (_emptyViewVisible == visible && _emptyViewWidth == width)
-			{
+			// Wait for one layout pass so UIKit self-sizes the footer before it can move offscreen.
+			var width = visible && (_headerFooterInfo?.HasFooter != true || _hasLaidOut) ? frame.Width : 0;
+			if (visible == _emptyViewVisible && width == _emptyViewWidth)
 				return;
-			}
 
 			_emptyViewVisible = visible;
 			_emptyViewWidth = width;
 			InvalidateLayout();
 		}
 
-		bool IsHorizontal => Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal;
+		// Returns true when the EmptyView needs to be laid out again after this layout pass.
+		internal bool OnLayoutPassCompleted()
+		{
+			if (CollectionView is { Window: not null } collectionView && collectionView.Bounds.Width > 0 && collectionView.Bounds.Height > 0)
+				_hasLaidOut = true;
 
-		bool ReservesEmptyViewSpace =>
-			_emptyViewVisible
-			&& _emptyViewWidth > 0
-			&& IsHorizontal
-			&& _groupingInfo?.IsGrouped != true
-			&& CollectionView is not null;
+			return _emptyViewVisible;
+		}
 
-		static bool IsGlobalSupplementary(UICollectionViewLayoutAttributes attributes, string kind) =>
+		static bool IsSupplementary(UICollectionViewLayoutAttributes attributes, string kind) =>
 			attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView
 			&& attributes.RepresentedElementKind == kind;
 
-		void UpdateHeaderFooterWidths()
-		{
-			_headerWidth = 0;
-			_footerWidth = 0;
+		UICollectionViewLayoutAttributes[] GetAllBaseAttributes() =>
+			base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, base.CollectionViewContentSize)) ?? Array.Empty<UICollectionViewLayoutAttributes>();
 
-			if (!_emptyViewVisible || !IsHorizontal || _groupingInfo?.IsGrouped == true || CollectionView is null)
-			{
-				return;
-			}
-
-			var contentSize = base.CollectionViewContentSize;
-			var attributes = base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, contentSize));
-
-			if (attributes is null)
-			{
-				return;
-			}
-
-			for (var i = 0; i < attributes.Length; i++)
-			{
-				var attribute = attributes[i];
-				if (IsGlobalSupplementary(attribute, HeaderElementKind))
-				{
-					_headerWidth = attribute.Frame.Width;
-				}
-				else if (IsGlobalSupplementary(attribute, FooterElementKind))
-				{
-					_footerWidth = attribute.Frame.Width;
-				}
-			}
-		}
-
-		UICollectionViewLayoutAttributes AdjustFooterForEmptyView(UICollectionViewLayoutAttributes attributes)
+		UICollectionViewLayoutAttributes AdjustFooter(UICollectionViewLayoutAttributes attributes)
 		{
 			var frame = attributes.Frame;
-			var footerX = _headerWidth + _emptyViewWidth;
-
-			if (frame.X == footerX)
-			{
+			var footerX = HeaderWidth + _emptyViewWidth;
+			if (_emptyViewWidth <= 0 || frame.X == footerX || !IsSupplementary(attributes, FooterKind))
 				return attributes;
-			}
 
-			// Layout attributes may be cached by the base layout, so never mutate them in place.
+			// Base attributes may be cached, so adjust a copy.
 			var adjusted = (UICollectionViewLayoutAttributes)attributes.Copy();
 			adjusted.Frame = new CGRect(footerX, frame.Y, frame.Width, frame.Height);
 			return adjusted;
@@ -708,59 +672,25 @@ internal static class LayoutFactory2
 
 		public override UICollectionViewLayoutAttributes[] LayoutAttributesForElementsInRect(CGRect rect)
 		{
-			if (!ReservesEmptyViewSpace)
-			{
+			if (_emptyViewWidth <= 0)
 				return base.LayoutAttributesForElementsInRect(rect) ?? Array.Empty<UICollectionViewLayoutAttributes>();
-			}
 
-			// The collection has no items, so only the header and footer exist; query the whole base
-			// content so the footer is found even when its original position is outside `rect`.
-			var baseAttributes = base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, base.CollectionViewContentSize));
-
-			if (baseAttributes is null || baseAttributes.Length == 0)
+			// Only the header and footer exist; query all content so the moved footer isn't missed.
+			var result = new List<UICollectionViewLayoutAttributes>(2);
+			foreach (var attributes in GetAllBaseAttributes())
 			{
-				return Array.Empty<UICollectionViewLayoutAttributes>();
-			}
-
-			var count = 0;
-			for (var i = 0; i < baseAttributes.Length; i++)
-			{
-				var attributes = baseAttributes[i];
-				var adjusted = IsGlobalSupplementary(attributes, FooterElementKind)
-					? AdjustFooterForEmptyView(attributes)
-					: attributes;
-
+				var adjusted = AdjustFooter(attributes);
 				if (adjusted.Frame.IntersectsWith(rect))
-				{
-					baseAttributes[count++] = adjusted;
-				}
+					result.Add(adjusted);
 			}
 
-			if (count == 0)
-			{
-				return Array.Empty<UICollectionViewLayoutAttributes>();
-			}
-
-			if (count != baseAttributes.Length)
-			{
-				Array.Resize(ref baseAttributes, count);
-			}
-
-			return baseAttributes;
+			return result.ToArray();
 		}
 
 		public override UICollectionViewLayoutAttributes LayoutAttributesForSupplementaryView(NSString kind, NSIndexPath indexPath)
 		{
 			var attributes = base.LayoutAttributesForSupplementaryView(kind, indexPath);
-
-			if (attributes is not null
-				&& ReservesEmptyViewSpace
-				&& IsGlobalSupplementary(attributes, FooterElementKind))
-			{
-				return AdjustFooterForEmptyView(attributes);
-			}
-
-			return attributes!;
+			return attributes is null ? attributes! : AdjustFooter(attributes);
 		}
 
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
@@ -864,18 +794,17 @@ internal static class LayoutFactory2
 				{
 					bool hasGlobalHeaders = _headerFooterInfo?.HasHeader == true || _headerFooterInfo?.HasFooter == true;
 					bool hasGroupHeaders = _groupingInfo?.HasHeader == true || _groupingInfo?.HasFooter == true;
-					var contentSize = base.CollectionViewContentSize;
 
-					if (ReservesEmptyViewSpace)
+					if (_emptyViewWidth > 0)
 					{
-						var requiredWidth = _headerWidth + _emptyViewWidth + _footerWidth;
-						return new CGSize(Math.Max(contentSize.Width, requiredWidth),
+						var contentSize = base.CollectionViewContentSize;
+						return new CGSize(Math.Max(contentSize.Width, HeaderWidth + _emptyViewWidth + FooterWidth),
 							Math.Max(contentSize.Height, CollectionView.Bounds.Height));
 					}
 
 					if (hasGlobalHeaders || hasGroupHeaders)
 					{
-						return contentSize;
+						return base.CollectionViewContentSize;
 					}
 
 					if (CollectionView.NumberOfSections() > 0 &&

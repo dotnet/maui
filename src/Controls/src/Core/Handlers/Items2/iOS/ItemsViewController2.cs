@@ -263,19 +263,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
 
+			// Re-layout a horizontal EmptyView once UIKit has sized the header/footer (#41051).
 			if (IsHorizontal
-				&& ItemsView is StructuredItemsView
-				&& CollectionView is { } collectionView
-				&& collectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+				&& layout.OnLayoutPassCompleted())
 			{
-				// Let UIKit self-size a visible footer before moving it outside the viewport.
-				if (collectionView.Window is not null
-					&& collectionView.Bounds.Width > 0
-					&& collectionView.Bounds.Height > 0)
-				{
-					layout.MarkLaidOut();
-				}
-
 				LayoutEmptyView();
 			}
 		}

@@ -207,19 +207,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var emptyViewFrame = base.LayoutEmptyView();
 
-			if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
-			{
-				// Let the native layout reserve the EmptyView's space so the footer is placed after it
-				// and the content size covers header + EmptyView + footer (#41051).
-				var visible = IsHorizontal
-					&& ItemsView is not GroupableItemsView { IsGrouped: true }
-					&& emptyViewFrame.Width > 0
-					&& emptyViewFrame.Height > 0;
-				layout.SetEmptyView(visible, emptyViewFrame.Width);
-			}
-
 			if (IsHorizontal)
 			{
+				(CollectionView.CollectionViewLayout as LayoutFactory2.CustomUICollectionViewCompositionalLayout)?.SetEmptyView(emptyViewFrame);
 				return emptyViewFrame;
 			}
 
@@ -262,34 +252,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		CGRect DetermineHorizontalEmptyViewFrame()
 		{
 			var bounds = CollectionView.Bounds;
-			nfloat headerWidth = 0;
-			nfloat footerWidth = 0;
 
-			// Use the widths computed by the native layout instead of looking up header/footer cells by
-			// tag: reused or not-yet-laid-out cells report stale frames depending on property order.
-			if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
-			{
-				headerWidth = layout.HeaderWidth;
-				footerWidth = layout.FooterWidth;
-			}
+			// Use layout-computed widths: header/footer views found by tag can be stale depending on property order.
+			var layout = CollectionView.CollectionViewLayout as LayoutFactory2.CustomUICollectionViewCompositionalLayout;
+			nfloat headerWidth = layout?.HeaderWidth ?? 0;
+			nfloat footerWidth = layout?.FooterWidth ?? 0;
 
-			var width = bounds.Width - headerWidth - footerWidth;
-
-			// Preserve the EmptyView's desired width when the header and footer fill the viewport.
-			if (CollectionView.ViewWithTag(EmptyTag) is UIView emptyView)
-			{
-				var desiredWidth = emptyView.SizeThatFits(bounds.Size).Width;
-
-				if (width < desiredWidth)
-				{
-					width = desiredWidth;
-				}
-			}
-
-			if (width < 0)
-			{
-				width = 0;
-			}
+			// Keep the EmptyView's desired width when the header and footer fill the viewport.
+			nfloat desiredWidth = CollectionView.ViewWithTag(EmptyTag)?.SizeThatFits(bounds.Size).Width ?? 0;
+			var width = Math.Max(0, Math.Max(bounds.Width - headerWidth - footerWidth, desiredWidth));
 
 			return new CGRect(headerWidth, 0, width, bounds.Height);
 		}
