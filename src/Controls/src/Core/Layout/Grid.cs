@@ -389,12 +389,15 @@ namespace Microsoft.Maui.Controls
 				oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 
+			// A default collection restored by ClearValue was already subscribed by its creator: subscribe once.
 			if (newValue is ColumnDefinitionCollection newColDefs)
 			{
+				newColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 				newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
 			}
 			else if (newValue is RowDefinitionCollection newRowDefs)
 			{
+				newRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 				newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
 			}
 

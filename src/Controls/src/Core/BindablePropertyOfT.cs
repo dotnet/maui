@@ -250,6 +250,7 @@ namespace Microsoft.Maui.Controls
 				value = property.TypedCoerceValue(this, value);
 
 			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
+			ReplaceDeferredDefaultValue(context, specificity);
 
 			// The same check as for object writes (BindableObject.SetTypedValue), inline: compiled bindings write through here.
 			var originalSpecificity = context.GetSpecificity();

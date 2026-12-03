@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Shapes;
 using Xunit;
@@ -252,6 +253,60 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.False(HasDeferredDefault(collectionView, StructuredItemsView.ItemsLayoutProperty));
 			Assert.IsType<LinearItemsLayout>(collectionView.ItemsLayout);
+		}
+
+		[Fact]
+		public void RestoredGridDefinitionsDefaultIsSubscribedOnce()
+		{
+			var grid = new Grid();
+			grid.RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto));
+			grid.ClearValue(Grid.RowDefinitionsProperty);
+			var restored = grid.RowDefinitions;
+			int invalidated = 0;
+			grid.MeasureInvalidated += (_, _) => invalidated++;
+
+			restored.Add(new RowDefinition(GridLength.Star));
+
+			Assert.Equal(1, invalidated);
+
+			grid.RowDefinitions = new RowDefinitionCollection();
+			invalidated = 0;
+			restored.Add(new RowDefinition(GridLength.Star));
+
+			Assert.Equal(0, invalidated);
+		}
+
+		[Fact]
+		public void ThrowingCreatorLeavesTheDefaultDeferred()
+		{
+			bool fail = true;
+			var property = BindableProperty.Create("Foo", typeof(List<int>), typeof(Owner), null,
+				defaultValueCreator: _ => fail ? throw new InvalidOperationException() : new List<int>()).WithDeferredDefaultValueCreation();
+			var bindable = new Owner();
+			bindable.SetValue(property, new List<int>());
+
+			Assert.Throws<InvalidOperationException>(() => bindable.ClearValue(property));
+			fail = false;
+			bindable.ClearValue(property);
+
+			Assert.NotNull(bindable.GetValue(property));
+		}
+
+		[Fact]
+		public void WritingAtDefaultSpecificityReplacesTheDeferredDefault()
+		{
+			var recorder = new Recorder();
+			var property = CreateUntyped(recorder, defer: true);
+			var bindable = new Owner();
+			var local = new List<int>();
+			var asDefault = new List<int>();
+
+			bindable.SetValue(property, local);
+			bindable.SetValue(property, asDefault, SetterSpecificity.DefaultValue);
+			bindable.ClearValue(property);
+
+			Assert.Same(asDefault, bindable.GetValue(property));
+			Assert.Equal(0, recorder.Created);
 		}
 
 		static bool HasDeferredDefault(BindableObject bindable, BindableProperty property)

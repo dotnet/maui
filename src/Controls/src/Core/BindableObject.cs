@@ -742,6 +742,7 @@ namespace Microsoft.Maui.Controls
 				value = property.CoerceValue(this, value);
 
 			var context = GetOrCreateContextForWrite(property);
+			ReplaceDeferredDefaultValue(context, specificity);
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
 			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
@@ -1269,9 +1270,28 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void CreateDeferredDefaultValue(BindablePropertyContext context)
 		{
-			// Cleared first: the creator is arbitrary code and may read this property.
+			// Cleared first: the creator is arbitrary code and may read this property. Restored if it throws, so a later
+			// attempt creates the default instead of exposing the placeholder.
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueDeferred;
-			context.Values.SetValue(SetterSpecificity.DefaultValue, context.Property.DefaultValueCreator(this));
+			object value;
+			try
+			{
+				value = context.Property.DefaultValueCreator(this);
+			}
+			catch
+			{
+				context.Attributes |= BindableContextAttributes.IsDefaultValueDeferred;
+				throw;
+			}
+			context.Values.SetValue(SetterSpecificity.DefaultValue, value);
+		}
+
+		// A write at the default specificity replaces the placeholder: the written value is the default from now on.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		static void ReplaceDeferredDefaultValue(BindablePropertyContext context, SetterSpecificity specificity)
+		{
+			if (specificity == SetterSpecificity.DefaultValue)
+				context.Attributes &= ~BindableContextAttributes.IsDefaultValueDeferred;
 		}
 
 		void RemoveBinding(BindableProperty property, BindablePropertyContext context, SetterSpecificity specificity)
