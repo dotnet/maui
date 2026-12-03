@@ -152,6 +152,29 @@ namespace Microsoft.Maui.Controls
 
 		internal IResourceDictionary? SystemResources => _systemResources.Value;
 
+		internal IResourceDictionary? SystemResourcesIfCreated => _systemResources.IsValueCreated ? _systemResources.Value : null;
+
+		/// <summary>
+		/// Gets the system resources when they may contain <paramref name="key"/>, without creating them for
+		/// other keys. The built-in providers only define the <c>Device.Styles</c> keys, and creating them costs
+		/// a DependencyService lookup plus platform theme queries.
+		/// </summary>
+		internal bool TryGetSystemResources(string key, [NotNullWhen(true)] out IResourceDictionary? systemResources)
+		{
+			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) ? _systemResources.Value : null;
+			return systemResources is not null;
+		}
+
+#pragma warning disable CS0612 // Type or member is obsolete
+		static bool IsSystemStyleKey(string key) =>
+			key == Device.Styles.TitleStyleKey ||
+			key == Device.Styles.SubtitleStyleKey ||
+			key == Device.Styles.BodyStyleKey ||
+			key == Device.Styles.ListItemTextStyleKey ||
+			key == Device.Styles.ListItemDetailTextStyleKey ||
+			key == Device.Styles.CaptionStyleKey;
+#pragma warning restore CS0612 // Type or member is obsolete
+
 		/// <summary>
 		/// Sets the provider for app indexing and deep linking.
 		/// </summary>

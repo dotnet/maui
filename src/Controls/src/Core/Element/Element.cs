@@ -424,7 +424,8 @@ namespace Microsoft.Maui.Controls
 			RealParent = value;
 			if (RealParent != null)
 			{
-				OnParentResourcesChangedKeys(RealParent.GetMergedResourceKeySet());
+				if (RealParent.HasResourceScope())
+					OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(RealParent, _resourceKeyResolver ??= ResolveResourceKey));
 				((IElementDefinition)RealParent).AddResourcesChangedListener(ParentResourcesChangedHandler, includeRemovals: true);
 			}
 
@@ -797,6 +798,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
+			else if (e is ResourceScopeChangedEventArgs scopeChanged)
+				OnParentResourceScopeChanged(scopeChanged);
 			else if (e.IsRemoval)
 				OnParentResourcesRemoved(e);
 			else
@@ -827,12 +830,54 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Called when parent resources change, using keys only to avoid resolving lazy resources.
-		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
+		/// Called when the resources above this element were replaced by a new parent's. Only this element's own
+		/// DynamicResource keys are checked, instead of every key of the new ancestor chain.
 		/// </summary>
-		internal virtual void OnParentResourcesChangedKeys(IEnumerable<string> keys)
+		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			OnResourcesChangedKeys(keys);
+			if (_changeHandlers?.Count > 0)
+				InvokeResourcesChangedHandlers(e);
+
+			if (_dynamicResources == null)
+				return;
+
+			int count = 0;
+			foreach (var dynamicResource in _dynamicResources)
+				count += dynamicResource.Value.Count;
+
+			// Refreshing a resource can change DynamicResources (applying a style adds its setters'), so work from
+			// a snapshot of the keys.
+			var keys = ArrayPool<string>.Shared.Rent(count);
+			try
+			{
+				count = 0;
+				foreach (var dynamicResource in _dynamicResources)
+				{
+					var specificities = dynamicResource.Value;
+					for (var i = 0; i < specificities.Count; i++)
+					{
+						var key = specificities.GetValueAt(i);
+						if (key is not null && Array.IndexOf(keys, key, 0, count) < 0)
+							keys[count++] = key;
+					}
+				}
+
+				int reached = 0;
+				for (var i = 0; i < count; i++)
+				{
+					if (e.Reaches(keys[i]))
+						keys[reached++] = keys[i];
+				}
+
+				// Refresh in the order the full key set of the new ancestors listed them.
+				e.SortInMergedResourceKeyOrder(keys, reached);
+				for (var i = 0; i < reached && _dynamicResources != null; i++)
+					OnResourceKeyChanged(keys[i], e.Keys, e.Resolver);
+			}
+			finally
+			{
+				ArrayPool<string>.Shared.Return(keys, clearArray: true);
+			}
 		}
 
 		/// <summary>
@@ -946,18 +991,6 @@ namespace Microsoft.Maui.Controls
 			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
 		}
 
-		/// <summary>
-		/// Called when resources change, using keys only to avoid resolving lazy resources.
-		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
-		/// </summary>
-		internal void OnResourcesChangedKeys(IEnumerable<string> keys)
-		{
-			if (keys == null || (_changeHandlers == null && _dynamicResources == null))
-				return;
-
-			OnResourcesChangedKeys(keys, _resourceKeyResolver ??= ResolveResourceKey);
-		}
-
 		Func<string, object> _resourceKeyResolver;
 
 		object ResolveResourceKey(string key)
@@ -991,9 +1024,6 @@ namespace Microsoft.Maui.Controls
 					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
 				return;
 			}
-
-			if (_bindableResources == null)
-				_bindableResources = new List<BindableObject>();
 
 			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
 			if (keys is HashSet<string> keySet)
@@ -1145,6 +1175,7 @@ namespace Microsoft.Maui.Controls
 			var bindableObject = value as BindableObject;
 			if (bindableObject != null && (bindableObject as Element)?.Parent == null)
 			{
+				_bindableResources ??= new List<BindableObject>();
 				if (!_bindableResources.Contains(bindableObject))
 					_bindableResources.Add(bindableObject);
 				SetInheritedBindingContext(bindableObject, BindingContext);
