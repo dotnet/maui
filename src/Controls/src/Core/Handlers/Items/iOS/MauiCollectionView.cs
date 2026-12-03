@@ -194,6 +194,10 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 
 	internal bool NeedsCellLayout { get; set; }
 
+	// UIKit lays out before running a batch-update block, while the items source already
+	// contains the change that the block reports. Cell reconfiguration must wait until then.
+	internal bool IsPerformingItemsUpdate { get; set; }
+
 	public MauiCollectionView(CGRect frame, UICollectionViewLayout layout) : base(frame, layout)
 	{
 	}
