@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls
 	public class NavigableElement : StyleableElement, INavigationProxy
 	{
 		static readonly BindablePropertyKey NavigationPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(Navigation), typeof(INavigation), typeof(NavigableElement), default(INavigation));
+			BindableProperty<INavigation>.CreateReadOnlyCompatible(nameof(Navigation), typeof(NavigableElement), default(INavigation));
 
 		/// <summary>Bindable property for <see cref="Navigation"/>.</summary>
 		public static readonly BindableProperty NavigationProperty = NavigationPropertyKey.BindableProperty;
@@ -28,8 +28,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Binds to the <see cref="NavigationProperty"/> <see cref="BindableProperty"/>.</remarks>
 		public INavigation Navigation
 		{
-			get { return (INavigation)GetValue(NavigationProperty); }
-			internal set { SetValue(NavigationPropertyKey, value); }
+			get { return GetValue((BindableProperty<INavigation>)NavigationProperty); }
+			internal set { SetValueTyped<INavigation>(NavigationPropertyKey, value); }
 		}
 
 		/// <summary>Gets the cast of <see cref="Navigation"/> to a <see cref="Maui.Controls.Internals.NavigationProxy"/>.</summary>

@@ -49,7 +49,7 @@ public partial class PickerHandler
 				AccessibilityIdentifier = platformView.AccessibilityIdentifier
 			};
 			pickerHandler._menuButton = button;
-			pickerHandler._proxy.AttachMenuEditingGuard(platformView);
+			MauiPickerProxy.AttachMenuEditingGuard(platformView);
 			pickerHandler._fieldAccessibilityMembership = platformView.IsAccessibilityElement;
 			platformView.IsAccessibilityElement = false;
 			platformView.AddSubview(button);
@@ -163,7 +163,7 @@ public partial class PickerHandler
 		button.Menu = null;
 		button.RemoveFromSuperview();
 		button.Dispose();
-		_proxy.DetachMenuEditingGuard(platformView);
+		MauiPickerProxy.DetachMenuEditingGuard(platformView);
 		platformView.IsAccessibilityElement = _fieldAccessibilityMembership;
 		if (((IElementHandler)this).VirtualView is IPicker picker)
 		{

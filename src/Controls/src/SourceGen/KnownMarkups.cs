@@ -471,8 +471,11 @@ internal class KnownMarkups
 							&& staticValue.Type.SpecialType != SpecialType.System_Object
 							&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
 							dataTypeSymbol = staticValue.Type;
-						else if (sourceNode is ElementNode resourceNode)
-							XDataTypeResolver.TryGetStaticResourceType(resourceNode, context, out dataTypeSymbol);
+						else if (sourceNode is ElementNode valueNode)
+						{
+							if (!XDataTypeResolver.TryGetStaticResourceType(valueNode, context, out dataTypeSymbol))
+								XDataTypeResolver.TryGetConstructedValueType(valueNode, context, out dataTypeSymbol);
+						}
 					}
 					else
 						XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
@@ -846,12 +849,40 @@ internal class KnownMarkups
 			return value is not null;
 		}
 
+		/// <summary>
+		/// Returns the element that RelativeSource Self resolves to at runtime, or null when it
+		/// can't be determined. MultiBinding children use the element owning the MultiBinding, and
+		/// DataTrigger/BindingCondition bindings are cloned onto the element owning the trigger.
+		/// </summary>
 		static ElementNode? GetBindingTargetElement(ElementNode bindingNode)
 		{
 			var target = GetParentElement(bindingNode);
-			while (target is not null && (target.XmlType.Name == "Binding" || target.XmlType.Name == "BindingExtension"))
+			while (target is not null && target.XmlType.Name is "Binding" or "BindingExtension" or "MultiBinding")
 				target = GetParentElement(target);
-			return target;
+
+			if (target?.XmlType.Name == "BindingCondition")
+			{
+				target = GetParentElement(target);
+				if (target?.XmlType.Name != "MultiTrigger")
+					return null;
+			}
+			else if (target?.XmlType.Name != "DataTrigger")
+				return target;
+
+			// Only triggers declared in an element's own Triggers collection have a known target.
+			// Style triggers can be applied to any element.
+			var owner = GetParentElement(target);
+			if (owner is null || owner.XmlType.Name == "Style")
+				return null;
+			foreach (var property in owner.Properties)
+			{
+				if (property.Key.LocalName != "Triggers")
+					continue;
+				if (property.Value == target
+					|| (property.Value is ListNode list && list.CollectionItems.Contains(target)))
+					return owner;
+			}
+			return null;
 		}
 
 		static ITypeSymbol? TryGetControlTemplateTargetType(ElementNode node, SourceGenContext context)
@@ -1297,44 +1328,42 @@ internal class KnownMarkups
 	static ElementNode? GetResourceNode(ElementNode en, SourceGenContext context, string key)
 		=> GetResourceNodeCore(en, context, key, requireInVariables: true);
 
-	internal static ElementNode? GetResourceNodeIncludingLazy(ElementNode en, SourceGenContext context, string key)
-		=> GetResourceNodeCore(en, context, key, requireInVariables: false);
+	internal static ElementNode? GetResourceNodeIncludingLazy(ElementNode en, SourceGenContext context, string key, bool includeImplicitStyles = false)
+		=> GetResourceNodeCore(en, context, key, requireInVariables: false, includeImplicitStyles);
 
-	static ElementNode? GetResourceNodeCore(ElementNode en, SourceGenContext context, string key, bool requireInVariables)
+	static ElementNode? GetResourceNodeCore(ElementNode en, SourceGenContext context, string key, bool requireInVariables, bool includeImplicitStyles = false)
 	{
+		bool MatchesKey(ElementNode resource)
+		{
+			if (requireInVariables && !IsInAnyContextVariables(resource, context))
+				return false;
+			if (resource.Properties.TryGetValue(XmlName.xKey, out var keyNode))
+				return keyNode is ValueNode { Value: string explicitKey } && explicitKey == key;
+			return includeImplicitStyles && resource.IsStyle(context)
+				&& !resource.Properties.ContainsKey(new XmlName("", "Class"))
+				&& SetPropertyHelpers.GetStyleTargetType(resource, context, reportDiagnostics: false) is { IsGenericType: false } target
+				&& target.GetMetadataFullName() == key;
+		}
+
 		var n = en;
 		while (n != null)
 		{
 			if (!n.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Resources"), out var resourcesNode))
 			{
-				var np = n.Parent;
-				if (np is ElementNode pen)
-					n = pen;
-				else if (np is ListNode lnp && lnp.Parent is ElementNode elnp)
-					n = elnp;
-				else
-					n = null;
+				n = GetResourceScopeParent(n);
 				continue;
 			}
 			//single resource in <Resources>
-			if (resourcesNode is ElementNode irn
-				&& irn.Properties.TryGetValue(XmlName.xKey, out INode xKeyNode)
-				&& (!requireInVariables || IsInAnyContextVariables(irn, context))
-				&& xKeyNode is ValueNode xKeyValueNode
-				&& xKeyValueNode.Value as string == key)
+			if (resourcesNode is ElementNode irn && MatchesKey(irn))
 			{
-				return irn as ElementNode;
+				return irn;
 			}
 			//multiple resources in <Resources>
 			else if (resourcesNode is ListNode lr)
 			{
 				foreach (var rn in lr.CollectionItems)
 				{
-					if (rn is ElementNode irn2
-						&& irn2.Properties.TryGetValue(XmlName.xKey, out INode xKeyNode2)
-						&& (!requireInVariables || IsInAnyContextVariables(irn2, context))
-						&& xKeyNode2 is ValueNode xKeyValueNode2
-						&& xKeyValueNode2.Value as string == key)
+					if (rn is ElementNode irn2 && MatchesKey(irn2))
 					{
 						return irn2 as ElementNode;
 					}
@@ -1347,21 +1376,21 @@ internal class KnownMarkups
 				foreach (var rn in resourceDictionary.CollectionItems)
 				{
 					if (rn is ElementNode irn3
-						&& irn3.Properties.TryGetValue(XmlName.xKey, out INode xKeyNode3)
 						&& irn3.XmlType.Name != "OnPlatform"
-						&& (!requireInVariables || IsInAnyContextVariables(irn3, context))
-						&& xKeyNode3 is ValueNode xKeyValueNode3
-						&& xKeyValueNode3.Value as string == key)
+						&& MatchesKey(irn3))
 					{
 						return irn3 as ElementNode;
 					}
 				}
 			}
 
-			n = n.Parent as ElementNode;
+			n = GetResourceScopeParent(n);
 		}
 		return null;
 	}
+
+	static ElementNode? GetResourceScopeParent(ElementNode node) =>
+		node.Parent is ListNode list ? list.Parent as ElementNode : node.Parent as ElementNode;
 
 	/// <summary>
 	/// Checks if a node is in the Variables dictionary of any context in the parent chain.

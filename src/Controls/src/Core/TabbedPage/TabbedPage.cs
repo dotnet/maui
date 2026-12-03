@@ -25,22 +25,22 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty BarTextColorProperty = BarElement.BarTextColorProperty;
 
 		/// <summary>Bindable property for <see cref="UnselectedTabColor"/>.</summary>
-		public static readonly BindableProperty UnselectedTabColorProperty = BindableProperty.Create(nameof(UnselectedTabColor), typeof(Color), typeof(TabbedPage), default(Color));
+		public static readonly BindableProperty UnselectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(UnselectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for <see cref="SelectedTabColor"/>.</summary>
-		public static readonly BindableProperty SelectedTabColorProperty = BindableProperty.Create(nameof(SelectedTabColor), typeof(Color), typeof(TabbedPage), default(Color));
+		public static readonly BindableProperty SelectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SelectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for attached property <c>BadgeText</c>.</summary>
 		public static readonly BindableProperty BadgeTextProperty =
-			BindableProperty.CreateAttached("BadgeText", typeof(string), typeof(TabbedPage), null);
+			BindableProperty<string>.CreateCompatible("BadgeText", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeColor</c>.</summary>
 		public static readonly BindableProperty BadgeColorProperty =
-			BindableProperty.CreateAttached("BadgeColor", typeof(Color), typeof(TabbedPage), null);
+			BindableProperty<Color>.CreateCompatible("BadgeColor", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeTextColor</c>.</summary>
 		public static readonly BindableProperty BadgeTextColorProperty =
-			BindableProperty.CreateAttached("BadgeTextColor", typeof(Color), typeof(TabbedPage), null);
+			BindableProperty<Color>.CreateCompatible("BadgeTextColor", typeof(TabbedPage), null);
 
 		readonly Lazy<PlatformConfigurationRegistry<TabbedPage>> _platformConfigurationRegistry;
 
@@ -60,35 +60,35 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the background color of the tab bar. This is a bindable property.</summary>
 		public Color BarBackgroundColor
 		{
-			get => (Color)GetValue(BarElement.BarBackgroundColorProperty);
-			set => SetValue(BarElement.BarBackgroundColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BarElement.BarBackgroundColorProperty);
+			set => SetValue((BindableProperty<Color>)BarElement.BarBackgroundColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the brush used for the tab bar background. This is a bindable property.</summary>
 		public Brush BarBackground
 		{
-			get => (Brush)GetValue(BarElement.BarBackgroundProperty);
-			set => SetValue(BarElement.BarBackgroundProperty, value);
+			get => GetValue((BindableProperty<Brush>)BarElement.BarBackgroundProperty);
+			set => SetValue((BindableProperty<Brush>)BarElement.BarBackgroundProperty, value);
 		}
 
 		/// <summary>Gets or sets the color of the tab bar text. This is a bindable property.</summary>
 		public Color BarTextColor
 		{
-			get => (Color)GetValue(BarElement.BarTextColorProperty);
-			set => SetValue(BarElement.BarTextColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BarElement.BarTextColorProperty);
+			set => SetValue((BindableProperty<Color>)BarElement.BarTextColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the color of unselected tabs. This is a bindable property.</summary>
 		public Color UnselectedTabColor
 		{
-			get => (Color)GetValue(UnselectedTabColorProperty);
-			set => SetValue(UnselectedTabColorProperty, value);
+			get => GetValue((BindableProperty<Color>)UnselectedTabColorProperty);
+			set => SetValue((BindableProperty<Color>)UnselectedTabColorProperty, value);
 		}
 		/// <summary>Gets or sets the color of the selected tab. This is a bindable property.</summary>
 		public Color SelectedTabColor
 		{
-			get => (Color)GetValue(SelectedTabColorProperty);
-			set => SetValue(SelectedTabColorProperty, value);
+			get => GetValue((BindableProperty<Color>)SelectedTabColorProperty);
+			set => SetValue((BindableProperty<Color>)SelectedTabColorProperty, value);
 		}
 
 		/// <summary>Gets the badge text displayed for a page in a <see cref="TabbedPage"/>.</summary>
@@ -98,13 +98,13 @@ namespace Microsoft.Maui.Controls
 		/// displays as a dot indicator.
 		/// </remarks>
 		public static string GetBadgeText(BindableObject page) =>
-			(string)page.GetValue(BadgeTextProperty);
+			page.GetValue((BindableProperty<string>)BadgeTextProperty);
 
 		/// <summary>Sets the badge text displayed for a page in a <see cref="TabbedPage"/>.</summary>
 		/// <param name="page">The page whose tab badge is updated.</param>
 		/// <param name="value">The badge text, an empty string for a dot, or <see langword="null"/> to hide the badge.</param>
 		public static void SetBadgeText(BindableObject page, string value) =>
-			page.SetValue(BadgeTextProperty, value);
+			page.SetValue((BindableProperty<string>)BadgeTextProperty, value);
 
 		/// <summary>Gets the background color of the badge displayed for a page in a <see cref="TabbedPage"/>.</summary>
 		/// <remarks>
@@ -113,11 +113,11 @@ namespace Microsoft.Maui.Controls
 		/// badge color instead.
 		/// </remarks>
 		public static Color GetBadgeColor(BindableObject page) =>
-			(Color)page.GetValue(BadgeColorProperty);
+			page.GetValue((BindableProperty<Color>)BadgeColorProperty);
 
 		/// <summary>Sets the background color of the badge displayed for a page in a <see cref="TabbedPage"/>.</summary>
 		public static void SetBadgeColor(BindableObject page, Color value) =>
-			page.SetValue(BadgeColorProperty, value);
+			page.SetValue((BindableProperty<Color>)BadgeColorProperty, value);
 
 		/// <summary>Gets the text color of the badge displayed for a page in a <see cref="TabbedPage"/>.</summary>
 		/// <remarks>
@@ -126,11 +126,11 @@ namespace Microsoft.Maui.Controls
 		/// the system badge text color instead.
 		/// </remarks>
 		public static Color GetBadgeTextColor(BindableObject page) =>
-			(Color)page.GetValue(BadgeTextColorProperty);
+			page.GetValue((BindableProperty<Color>)BadgeTextColorProperty);
 
 		/// <summary>Sets the text color of the badge displayed for a page in a <see cref="TabbedPage"/>.</summary>
 		public static void SetBadgeTextColor(BindableObject page, Color value) =>
-			page.SetValue(BadgeTextColorProperty, value);
+			page.SetValue((BindableProperty<Color>)BadgeTextColorProperty, value);
 
 		protected override Page CreateDefault(object item)
 		{

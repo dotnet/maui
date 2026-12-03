@@ -89,6 +89,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			var animated = context.Values.GetValue();
+			var animatedVersion = context.AnimationVersion;
 			var shown = context.Values.GetClearedValue();
 			try
 			{
@@ -105,7 +106,7 @@ namespace Microsoft.Maui.Controls
 				// Exception-safe: a throwing coercion or PropertyChanging callback must not leave an animated value that no
 				// owner can release (it would hide every later write). A run that claimed the property meanwhile keeps its
 				// ownership; the released value is still removed.
-				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && ReferenceEquals(context.Values.GetValue(), animated))
+				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && context.AnimationVersion == animatedVersion)
 					context.Values.Remove(SetterSpecificity.Animation);
 			}
 		}

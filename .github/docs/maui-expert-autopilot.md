@@ -14,10 +14,11 @@ no findings and the relevant tests pass. Maintainers still decide whether the PR
 The command comment is hidden as resolved once it's processed, like the other `/review` commands. `/review autopilot`
 is excluded from the full `/review` trigger and from missed-command recovery.
 
-If the loop already finished or stopped (`s/autopilot-waiting-for-maintainer-review` or
-`s/autopilot-needs-maintainer-decision`) and the PR hasn't changed since that result (no new commits, comments or
-reviews, and no merge conflict), `/review autopilot` doesn't run again; it replies with a link to the last result. To
-run it anyway, remove that label and comment `/review autopilot` again.
+A new `/review autopilot` command rechecks the PR even if the head is unchanged or the previous loop finished
+or stopped. There is no need to remove a result label. It checks mergeability, the expert review on the current
+head, unresolved review threads, and test status to choose the next step. It can reuse a current-head review or
+test result, but replies from a previous loop do not count as answers to still-open threads. Automatic continuations
+of the same loop still count replies posted during that loop.
 
 ## The loop
 
@@ -71,9 +72,17 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
 
 - **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
   a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
-  The agent reports these blockers with `MAUI_AUTOPILOT_INCOMPLETE` and the existing one-retry limit still applies.
+  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. If the retry is also
+  incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
+- **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
+  prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
+  merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
+  existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
+  (or `net11` for .NET 11 servicing bases). A base-fix PR may change `src/` or, for a dependency version conflict,
+  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
+  branch to include the fix before commenting `/review autopilot` again.
 
 ### Labels show where the PR is
 
@@ -88,10 +97,11 @@ the loop moves:
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
+| `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
 
-Stopping the loop, for any reason, removes all `s/autopilot-*` labels, and a new `/review autopilot` replaces
-`s/autopilot-waiting-for-maintainer-review`. Missing labels are created automatically.
+Stopping the loop clears the running and in-progress labels. A new `/review autopilot` needs no manual cleanup
+of the previous result label. Missing labels are created automatically.
 
 ### Fix rounds use two models
 
@@ -110,7 +120,13 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
-An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
+The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
+for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
+Restore CodeFixes only if its project exists in the candidate checkout. Enable metadata updates for Hot Reload
+tests. Pass the private restore cache as `NuGetPackageRoot` to the test and reference diagnostic so MSBuild
+imports the .NET Standard references from the same directory NuGet restored to.
+An environment failure that also occurs at the merge base is incomplete validation, not a base-branch code
+defect. An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
 

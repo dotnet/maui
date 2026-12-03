@@ -139,6 +139,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingDynamicResourceToNullClearsValueButMissingResourceDoesNot()
+		{
+			var label = new Label
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "old", "old text" },
+					{ "empty", null }
+				}
+			};
+
+			label.SetDynamicResource(Label.TextProperty, "old");
+			Assert.Equal("old text", label.Text);
+
+			label.SetDynamicResource(Label.TextProperty, "missing");
+			Assert.Equal("old text", label.Text);
+
+			label.SetDynamicResource(Label.TextProperty, "empty");
+			Assert.Null(label.Text);
+		}
+
+		[Fact]
 		public void RemoveDynamicResourceStopsUpdating()
 		{
 			var label = new Label
@@ -151,6 +173,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.RemoveDynamicResource(Label.TextProperty);
 			label.Resources["foo"] = "BAR";
 			Assert.Equal("FOO", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NullResourceUpdateClearsClassBaseButNotOrdinarySubscriber(bool subscribeToClassFirst)
+		{
+			var ordinaryProperty = BindableProperty.CreateAttached("Ordinary", typeof(object), typeof(DynamicResourceTests), null);
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var defaultColor = label.TextColor;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", baseStyle },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" }
+				},
+				Content = label
+			};
+
+			if (subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+			label.SetDynamicResource(ordinaryProperty, "base");
+			if (!subscribeToClassFirst)
+				label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
+
+			parent.Resources["base"] = null;
+
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Same(baseStyle, label.GetValue(ordinaryProperty));
 		}
 
 		[Fact]

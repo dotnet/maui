@@ -441,3 +441,9 @@ static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Contr
 ~Microsoft.Maui.Controls.UrlWebViewSource.Headers.get -> System.Collections.Generic.IDictionary<string, string>
 ~Microsoft.Maui.Controls.UrlWebViewSource.Headers.set -> void
 ~static readonly Microsoft.Maui.Controls.UrlWebViewSource.HeadersProperty -> Microsoft.Maui.Controls.BindableProperty
+~Microsoft.Maui.Controls.Span.StyleClass.get -> System.Collections.Generic.IList<string>
+~Microsoft.Maui.Controls.Span.StyleClass.set -> void
+~Microsoft.Maui.Controls.Span.class.get -> System.Collections.Generic.IList<string>
+~Microsoft.Maui.Controls.Span.class.set -> void
+override Microsoft.Maui.Controls.Border.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
+~override Microsoft.Maui.Controls.StructuredItemsView.ComputeConstraintForView(Microsoft.Maui.Controls.View view) -> Microsoft.Maui.Controls.LayoutConstraint
