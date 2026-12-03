@@ -200,7 +200,11 @@ internal static class XDataTypeResolver
 			return scope;
 
 		if (node.Properties.TryGetValue(XmlName.xDataType, out var dataTypeNode))
-			return ResolveDataTypeNode(dataTypeNode, node, context);
+		{
+			var explicitScope = ResolveDataTypeNode(dataTypeNode, node, context);
+			ReportTemplateDataTypeMismatch(node, dataTypeNode, explicitScope, context);
+			return explicitScope;
+		}
 
 		var parent = GetParent(node);
 		if (parent is null)
@@ -239,6 +243,7 @@ internal static class XDataTypeResolver
 
 		var isDataTemplate = node.RepresentsType(XamlParser.MauiUri, "DataTemplate");
 		if (isDataTemplate
+			&& context.ProjectItem.InferDataTemplateDataType
 			&& DataTemplateDataTypeInference.TryInfer(node, parent, parentScope, context, out var inferredType))
 		{
 			return new(
@@ -253,6 +258,7 @@ internal static class XDataTypeResolver
 		}
 
 		if (isDataTemplate && parentScope.Kind == XDataTypeScopeKind.Resolved
+			&& context.ProjectItem.InferDataTemplateDataType
 			&& DataTemplateDataTypeInference.IsItemsControlTemplate(node, parent, context))
 		{
 			return parentScope with { Kind = XDataTypeScopeKind.None, Type = null, CrossedTemplateBoundary = true };
@@ -262,6 +268,28 @@ internal static class XDataTypeResolver
 		{
 			CrossedTemplateBoundary = parentScope.CrossedTemplateBoundary || isDataTemplate,
 		};
+	}
+
+	static void ReportTemplateDataTypeMismatch(ElementNode node, INode dataTypeNode, XDataTypeScope explicitScope, SourceGenContext context)
+	{
+		if (!context.ProjectItem.InferDataTemplateDataType
+			|| explicitScope.Kind != XDataTypeScopeKind.Resolved
+			|| !node.RepresentsType(XamlParser.MauiUri, "DataTemplate")
+			|| TryGetBindingContext(node, out _)
+			|| GetParent(node) is not ElementNode owner
+			|| !DataTemplateDataTypeInference.TryInfer(node, owner, GetOrComputeScope(owner, context), context, out var inferredType)
+			|| SymbolEqualityComparer.Default.Equals(explicitScope.Type, inferredType)
+			|| !node.TryGetPropertyName(owner, out var propertyName))
+		{
+			return;
+		}
+
+		context.ReportDiagnostic(Diagnostic.Create(
+			Descriptors.TemplateDataTypeMismatch,
+			LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, dataTypeNode as IXmlLineInfo ?? node, "x:DataType"),
+			explicitScope.Type!.ToFQDisplayString(),
+			inferredType!.ToFQDisplayString(),
+			$"{owner.XmlType.Name}.{propertyName.LocalName}"));
 	}
 
 	static bool TryGetBindingContext(ElementNode node, out INode? value)

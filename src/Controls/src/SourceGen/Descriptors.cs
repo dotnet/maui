@@ -249,6 +249,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor TemplateDataTypeMismatch = new DiagnosticDescriptor(
+			id: "MAUIG2047",
+			title: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatchTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatch), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Info,
+			isEnabledByDefault: true);
+
 		// Binding warnings (MAUIG2024 matching XC0024)
 		public static DiagnosticDescriptor BindingWithXDataTypeFromOuterScope = new DiagnosticDescriptor(
 			id: "MAUIG2024",
