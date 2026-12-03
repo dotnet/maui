@@ -4,12 +4,14 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Xml;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls;
 
 /// <summary>A TypeConverter that converts strings to <see cref="BindableProperty"/> instances.</summary>
+[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.BindablePropertyConverter")]
 public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConverter
 {
 	public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
@@ -33,21 +35,20 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, "Can't resolve properties with xml namespace prefix.");
 			return null;
 		}
-		int dotIndex = strValue.IndexOf('.', StringComparison.Ordinal);
-		if (dotIndex < 0 || strValue.AsSpan(dotIndex + 1).Contains('.'))
+		string[] parts = strValue.Split('.');
+		if (parts.Length != 2)
 		{
 			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {value}. Accepted syntax is Type.PropertyName.");
 			return null;
 		}
-		string typeName = strValue.Substring(0, dotIndex);
-		Type? type = GetControlType(typeName);
+		Type? type = GetControlType(parts[0]);
 		if (type == null)
 		{
-			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {typeName}.");
+			MauiLogger<BindablePropertyConverter>.Log(LogLevel.Warning, $"Can't resolve {parts[0]}.");
 			return null;
 		}
 
-		return ConvertFrom(type, strValue.Substring(dotIndex + 1), default);
+		return ConvertFrom(type, parts[1], null);
 	}
 
 	public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
@@ -61,7 +62,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 	}
 
 #nullable disable
-	BindableProperty ConvertFrom(Type type, string propertyName, XamlLineInfo lineinfo)
+	BindableProperty ConvertFrom(Type type, string propertyName, IXmlLineInfo lineinfo)
 	{
 		var name = propertyName + "Property";
 		FieldInfo bpinfo = GetPropertyField(type, name);
@@ -104,7 +105,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 	static FieldInfo GetPropertyField(Type type, string fieldName)
 		=> type.GetField(fieldName, BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
 
-	Type FindTypeForVisualState(IProvideParentValues parentValueProvider, XamlLineInfo lineInfo)
+	Type FindTypeForVisualState(IProvideParentValues parentValueProvider, IXmlLineInfo lineInfo)
 	{
 		var parents = parentValueProvider.ParentObjects.ToList();
 
@@ -190,7 +191,11 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 			return null;
 		}
 
-		var lineinfo = XamlLineInfo.FromServiceProvider(serviceProvider);
+		IXmlLineInfo lineinfo = null;
+		if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider xmlLineInfoProvider)
+		{
+			lineinfo = xmlLineInfoProvider.XmlLineInfo;
+		}
 
 		string[] parts = value.Split('.');
 		Type type = null;

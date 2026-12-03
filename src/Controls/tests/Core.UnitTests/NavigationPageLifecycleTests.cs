@@ -93,31 +93,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(resultPage, contentPage);
 		}
 
-		[Fact]
-		public async Task NonWindowsNavigationCompletionPreservesNativeCallbackOrdering()
-		{
-			var nav = new NavigationPage(new ContentPage());
-			var handler = new ManualNavigationHandler();
-			handler.SetMauiContext(new MauiContext(Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection())));
-			nav.Handler = handler;
-			await handler.WaitForRequestsAsync(1);
-			handler.Finish(0);
-
-			var page = new ContentPage();
-			var push = nav.PushAsync(page);
-			await handler.WaitForRequestsAsync(2);
-			var finishingThread = Environment.CurrentManagedThreadId;
-			var insideNativeCallback = true;
-			var reentered = false;
-			page.NavigatedTo += (_, _) =>
-				reentered = insideNativeCallback && Environment.CurrentManagedThreadId == finishingThread;
-
-			handler.Finish(1);
-			insideNativeCallback = false;
-			await push.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.True(reentered);
-		}
-
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

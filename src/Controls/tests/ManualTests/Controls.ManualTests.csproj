@@ -1,7 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <!-- Uncomment the below line to use the .NET MAUI NuGet packages instead of the complete .NET MAUI source for building this project -->
     <!-- <UseMaui>true</UseMaui> -->
     <!-- Uncomment the below line to use the specified .NET MAUI version instead of the version provided by the installed workload -->
@@ -47,7 +46,7 @@
     <!-- XC0618 (obsolete warning) and XC0619 (obsolete error) are suppressed here because this project
          intentionally uses deprecated APIs. XC0619 uses raw LogError (not the warning-promotion path),
          so WarningsNotAsErrors is defensive only. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);XC0618;XC0619;MAUIX2025</WarningsNotAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);XC0618;XC0619</WarningsNotAsErrors>
   </PropertyGroup>
   
 	<ItemGroup>
