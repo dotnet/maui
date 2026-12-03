@@ -30,6 +30,9 @@ public class WebViewViewModel : INotifyPropertyChanged
 	private TaskCompletionSource<bool> _jsGate;
 	private TaskCompletionSource<bool> _pendingJsGate;
 	private int _jsCompletionCount;
+	private bool _isNavigationHeld;
+	private (object Sender, WebNavigatedEventArgs Args)? _heldNavigation;
+	private string _heldNavigationStatus = string.Empty;
 	// The title differs from HtmlSourceContent so tests can tell a fresh HTML selection from the initial page.
 	public const string DefaultHtml = HtmlTemplatePrefix + "Default WebView Page" + HtmlTemplateSuffix;
 	public const string HtmlSourceContent = HtmlTemplatePrefix + "HTML WebView Source" + HtmlTemplateSuffix;
@@ -111,7 +114,30 @@ public class WebViewViewModel : INotifyPropertyChanged
 		HoldJavaScriptCommand = new Command(() => _jsGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
 		ReleaseJavaScriptCommand = new Command(() => CompleteJsGate(null));
 		FailJavaScriptCommand = new Command(() => CompleteJsGate(new InvalidOperationException("Simulated JavaScript failure")));
+		HoldNavigationCommand = new Command(() => _isNavigationHeld = true);
+		ReleaseNavigationCommand = new Command(ReleaseNavigation);
 	}
+	// Lets UI tests observe the loading state by delaying when a finished navigation is applied.
+	private void ReleaseNavigation()
+	{
+		_isNavigationHeld = false;
+		var held = _heldNavigation;
+		_heldNavigation = null;
+		HeldNavigationStatus = string.Empty;
+		if (held is { } navigation)
+			OnNavigated(navigation.Sender, navigation.Args);
+	}
+	public string HeldNavigationStatus
+	{
+		get => _heldNavigationStatus;
+		private set
+		{
+			_heldNavigationStatus = value;
+			OnPropertyChanged();
+		}
+	}
+	public ICommand HoldNavigationCommand { get; }
+	public ICommand ReleaseNavigationCommand { get; }
 	// Lets UI tests finish a JavaScript evaluation, or fail it, after the source has changed.
 	private void CompleteJsGate(Exception error)
 	{
@@ -331,8 +357,6 @@ public class WebViewViewModel : INotifyPropertyChanged
 				_pendingJsGate = gate;
 			try
 			{
-				if (gate != null)
-					await gate.Task;
 				var title = await WebViewReference.EvaluateJavaScriptAsync("document.title");
 				var cookies = Source is UrlWebViewSource
 					? await WebViewReference.EvaluateJavaScriptAsync("document.cookie")
@@ -347,6 +371,9 @@ public class WebViewViewModel : INotifyPropertyChanged
 				{
 					result = $"JS Result: {title}";
 				}
+				// Hold after reading the old page, so an unguarded result would differ from the new page's title.
+				if (gate != null)
+					await gate.Task;
 				if (sourceVersion != _sourceVersion)
 					return;
 
@@ -482,6 +509,12 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void OnNavigated(object sender, WebNavigatedEventArgs e)
 	{
+		if (_isNavigationHeld)
+		{
+			_heldNavigation = (sender, e);
+			HeldNavigationStatus = $"Held: {e.Result}";
+			return;
+		}
 		IsPageLoaded = e.Result == WebNavigationResult.Success;
 		NavigatedStatus = $"Navigated: {e.Result}";
 		if (WebViewReference != null)

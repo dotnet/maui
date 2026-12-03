@@ -245,6 +245,32 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptEvaluationAfterSourceChange("FailJsButton");
 	}
 
+	[Test, Order(27)]
+	public void WebView_SourceChangeWhileLoading_VerifyEvaluateJavaScriptDisabledUntilNavigated()
+	{
+		App.WaitForElement(Options);
+		App.Tap(Options);
+		App.WaitForElement("LoadPage1Button");
+		App.Tap("LoadPage1Button");
+		TapApplyAndWaitForMainPage();
+		VerifyJavaScriptTitle("Navigation Test - Page 1");
+
+		// Opening Options resets the source to the default page; its Navigated result is held, keeping the page loading.
+		App.WaitForElement("HoldNavigationButton");
+		App.Tap("HoldNavigationButton");
+		App.Tap(Options);
+		TapApplyAndWaitForMainPage(waitForNavigation: false);
+		WaitForText("HeldNavigationLabel", "Held: Success");
+		Assert.That(App.WaitForElement(EvaluateJSButton).IsEnabled(), Is.False,
+			"Evaluate JavaScript must stay disabled while the new source is loading.");
+		var navigatedStatus = App.FindElements(NavigatedStatusLabel).FirstOrDefault()?.GetText() ?? string.Empty;
+		Assert.That(navigatedStatus, Does.Not.Contain("Success"));
+
+		App.Tap("ReleaseNavigationButton");
+		WaitForText(NavigatedStatusLabel, "Navigated: Success");
+		VerifyJavaScriptTitle("Default WebView Page");
+	}
+
 	void VerifyJavaScriptEvaluationAfterSourceChange(string finishButton)
 	{
 		App.WaitForElement(Options);
