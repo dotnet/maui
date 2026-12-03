@@ -1423,10 +1423,18 @@ Use this for the fix round's own validation and for build or restore failures th
    `git worktree add --detach /tmp/gh-aw/autopilot/base <merge_base>` with the same restore/build or a narrower
    equivalent that exercises the same failing project and dependency inputs. For a platform command that cannot
    run here, a trusted CI log for the exact `merge_base` showing the same causal diagnostic is also evidence.
-   If the equivalent command succeeds on the base, continue PR attribution. Unchanged files, matching exit
+   When the base build cannot run here (for example `NETSDK1147` for a missing workload), all of these together
+   are also evidence: the diagnostic's file and lines are byte-identical at `merge_base` and the PR head
+   (`git diff <merge_base> HEAD -- <file>` is empty); the PR changes nothing the failing project builds from
+   (its project directory, the files it compiles or links, project references, `Directory.Build.*`, `eng/`,
+   `global.json`, `NuGet.config`); and a trusted dotnet/maui CI log from a different PR or from `base_fix_branch`
+   shows the same diagnostic code at the same file and line. Link that log.
+   If the equivalent command succeeds on the base, continue PR attribution. Unchanged files alone, matching exit
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
    `MAUI_AUTOPILOT_INCOMPLETE:` rather than calling it a base defect or silently treating it as a passing test.
+   Before reporting it, still search open PRs into `base_fix_branch` for the same diagnostic code and file, and
+   name any match in the comment so a maintainer can see what the PR is waiting for.
 2. Once the source or dependency configuration at the merge base is proven to cause the error, look for a fix.
    `base_fix_branch` in the context file is where a fix goes (`main`, or `net11` for .NET 11 servicing bases).
    When it is set, check its tip with the same validation in
