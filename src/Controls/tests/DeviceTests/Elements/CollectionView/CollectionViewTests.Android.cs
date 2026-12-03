@@ -203,6 +203,105 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		[InlineData(0, true)]
+		[InlineData(1, true)]
+		[InlineData(2, true)]
+		public async Task EmptyViewFillsHeightAfterSwitchingToHorizontalLayout(int headerFooterKind, bool gridLayout)
+		{
+			SetupBuilder();
+
+			static Grid Header() => new Grid { WidthRequest = 45, HeightRequest = 35 };
+			static Grid Footer() => new Grid { WidthRequest = 65, HeightRequest = 50 };
+			IItemsLayout ItemsLayout(ItemsLayoutOrientation orientation) => gridLayout
+				? new GridItemsLayout(2, orientation)
+				: new LinearItemsLayout(orientation);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 220,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical),
+				EmptyView = new Grid { BackgroundColor = Colors.LightGray }
+			};
+
+			if (headerFooterKind == 1)
+			{
+				collectionView.HeaderTemplate = new DataTemplate(Header);
+				collectionView.FooterTemplate = new DataTemplate(Footer);
+			}
+			else if (headerFooterKind == 2)
+			{
+				collectionView.Header = "Header";
+				collectionView.Footer = "Footer";
+			}
+			else
+			{
+				collectionView.Header = Header();
+				collectionView.Footer = Footer();
+			}
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new ContentPage { Content = collectionView }, async _ =>
+			{
+				var recyclerView = Assert.IsType<CollectionViewHandler>(collectionView.Handler).PlatformView;
+
+				async Task AssertEmptyViewHeight(bool horizontal)
+				{
+					await WaitForIssue40308Frames(recyclerView);
+					Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+					var empty = Assert.IsType<EmptyViewContentView>(
+						recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView);
+					Assert.True(recyclerView.Height > 0);
+					Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
+
+					if (horizontal)
+					{
+						Assert.Equal(0, empty.Top);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Bottom), 0, 2);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Height), 0, 2);
+						var content = Assert.IsType<Grid>(collectionView.EmptyView);
+						Assert.InRange(System.Math.Abs(collectionView.Height - content.Height), 0, 1);
+					}
+					else
+					{
+						Assert.InRange(empty.Height, 1, recyclerView.Height - 1);
+						if (headerFooterKind != 2)
+						{
+							int expectedHeight = recyclerView.Height - (int)recyclerView.Context.ToPixels(85);
+							Assert.InRange(System.Math.Abs(expectedHeight - empty.Height), 0, 2);
+						}
+					}
+				}
+
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.HeightRequest = 180;
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical);
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsSource = new[] { "Item" };
+				await WaitForIssue40308Frames(recyclerView);
+				Assert.IsNotType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+				collectionView.ItemsSource = null;
+				await AssertEmptyViewHeight(true);
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView accessibility item count excludes Header and Footer")]
 		public async Task AccessibilityItemCountExcludesHeaderAndFooter()
 		{
