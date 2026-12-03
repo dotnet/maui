@@ -498,7 +498,9 @@ namespace Microsoft.Maui.Platform
 
 			animator.Update += (o, animatorUpdateEventArgs) =>
 			{
-				var v = (double)(animatorUpdateEventArgs.Animation!.AnimatedValue!);
+				// For OfFloat(0, 1) the interpolated fraction is the animated value; reading it as a primitive
+				// avoids wrapping a new Java.Lang.Float peer on every frame.
+				double v = animatorUpdateEventArgs.Animation!.AnimatedFraction;
 				int distX = GetDistance(currentX, x, v);
 				int distY = GetDistance(currentY, y, v);
 
