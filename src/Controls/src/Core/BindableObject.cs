@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Controls
 
 			if (context == null)
 				return property.DefaultValue;
-			return context.IsTyped ? ((TypedBindablePropertyContext)context).GetBoxedValue() : context.ObjectValues.GetValue();
+			return context.GetValueAsObject();
 		}
 
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
@@ -1289,13 +1289,6 @@ namespace Microsoft.Maui.Controls
 			// Entries below the two highest, highest first. Fewer than 1% of contexts ever have them, so they are boxed.
 			OverflowValues _overflow;
 
-			// The highest value as an object, so object reads (GetValue(BindableProperty), bindings, the handler, VS tooling)
-			// don't box it on every call. Always current for reference types, where it is the value itself. For value types
-			// (except bool) it is made by the first object read; once the property is read that way, an object write of a primitive or
-			// enum keeps the box it came in (as an object-storing property would), and any other write clears it, so writes
-			// to properties nobody reads through the object API never store a box.
-			private protected object TopBox;
-
 			private protected TypedBindablePropertyContext(bool boxesValues, bool keepsBoxes, bool cachesBoxes) : base(isTyped: true, boxesValues, keepsBoxes, cachesBoxes) { }
 
 			public SetterSpecificity GetSpecificity() => Count >= 1 ? TopSpecificity : default;
@@ -1339,15 +1332,8 @@ namespace Microsoft.Maui.Controls
 			public abstract void Remove(SetterSpecificity specificity);
 
 			// The highest value is default(T) while Count is 0, so slot 0 covers that case too.
-			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			public object GetBoxedValue()
-			{
-				var box = TopBox;
-				return box is not null || !BoxesValues ? box : BoxTop();
-			}
-
 			[MethodImpl(MethodImplOptions.NoInlining)]
-			object BoxTop()
+			internal object BoxTop()
 			{
 				var box = GetBoxedSlot(0);
 				if (CachesBoxes)
@@ -1445,7 +1431,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[Flags]
-		internal enum BindableContextAttributes
+		internal enum BindableContextAttributes : byte
 		{
 			IsBeingSet = 1 << 1,
 			//GO AWAY
@@ -1477,9 +1463,7 @@ namespace Microsoft.Maui.Controls
 			private protected BindablePropertyContext(bool isTyped, bool boxesValues = false, bool keepsBoxes = false, bool cachesBoxes = false)
 			{
 				IsTyped = isTyped;
-				BoxesValues = boxesValues;
-				KeepsBoxes = keepsBoxes;
-				CachesBoxes = cachesBoxes;
+				_boxing = (boxesValues ? Boxing.BoxesValues : 0) | (keepsBoxes ? Boxing.KeepsBoxes : 0) | (cachesBoxes ? Boxing.CachesBoxes : 0);
 			}
 
 			// Fixed by the concrete type: ObjectValues casts this to ObjectBindablePropertyContext when false.
@@ -1487,16 +1471,59 @@ namespace Microsoft.Maui.Controls
 			// virtual call.
 			public readonly bool IsTyped;
 
-			// A typed context whose values are value types, so object reads need a box.
-			private protected readonly bool BoxesValues;
+			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and AnimationVersion: that
+			// keeps untyped contexts from growing for TopBox, which they don't use.
+			[Flags]
+			enum Boxing : byte
+			{
+				// A typed context whose values are value types, so object reads need a box.
+				BoxesValues = 1,
 
-			// Values are primitives or enums: nothing can change a box of one, so a caller's box can be kept as the stored
-			// value. A box of another struct can be changed through an interface it implements.
-			private protected readonly bool KeepsBoxes;
+				// Values are primitives or enums: nothing can change a box of one, so a caller's box can be kept as the stored
+				// value. A box of another struct can be changed through an interface it implements.
+				KeepsBoxes = 2,
 
-			// Object reads keep the box they make. Not for bool, whose boxes are shared: keeping one costs a write barrier and
-			// saves nothing.
-			private protected readonly bool CachesBoxes;
+				// Object reads keep the box they make. Not for bool, whose boxes are shared: keeping one costs a write barrier
+				// and saves nothing.
+				CachesBoxes = 4,
+			}
+
+			readonly Boxing _boxing;
+
+			private protected bool BoxesValues => (_boxing & Boxing.BoxesValues) != 0;
+			private protected bool KeepsBoxes => (_boxing & Boxing.KeepsBoxes) != 0;
+			private protected bool CachesBoxes => (_boxing & Boxing.CachesBoxes) != 0;
+
+			// The highest value of a typed context as an object, so object reads (GetValue(BindableProperty), bindings, the
+			// handler, VS tooling) don't box it on every call. Always current for reference types, where it is the value
+			// itself. For value types (except bool) it is made by the first object read; once the property is read that way,
+			// an object write of a primitive or enum keeps the box it came in (as an object-storing property would), and any
+			// other write clears it, so writes to properties nobody reads through the object API never store a box.
+			// Here rather than in TypedBindablePropertyContext so an object read needs no cast to it, which calls a helper as
+			// the class isn't sealed. Unused by untyped contexts.
+			private protected object TopBox;
+
+			/// <summary>The highest value of a typed context as an object. Only for typed contexts.</summary>
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public object GetBoxedValue()
+			{
+				var box = TopBox;
+				return box is not null || !BoxesValues ? box : ((TypedBindablePropertyContext)this).BoxTop();
+			}
+
+			/// <summary>The highest value as an object, for any context.</summary>
+			// TopBox first: a typed context read through objects has one, so it returns without any other check. The type
+			// check then reaches the untyped store without a separate cast.
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public object GetValueAsObject()
+			{
+				var box = TopBox;
+				if (box is not null)
+					return box;
+				if (this is ObjectBindablePropertyContext untyped)
+					return untyped.Store.GetValue();
+				return BoxesValues ? ((TypedBindablePropertyContext)this).BoxTop() : null;
+			}
 
 			internal readonly struct ValuesView
 			{
@@ -1508,7 +1535,7 @@ namespace Microsoft.Maui.Controls
 				public int Count => _context.IsTyped ? Typed.Count : _context.ObjectValues.Count;
 				public SetterSpecificity GetSpecificity() => _context.IsTyped ? Typed.GetSpecificity() : _context.ObjectValues.GetSpecificity();
 				public SetterSpecificity GetClearedSpecificity() => _context.IsTyped ? Typed.GetClearedSpecificity() : _context.ObjectValues.GetClearedSpecificity();
-				public object GetValue() => _context.IsTyped ? Typed.GetBoxedValue() : _context.ObjectValues.GetValue();
+				public object GetValue() => _context.IsTyped ? _context.GetBoxedValue() : _context.ObjectValues.GetValue();
 				public object GetValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedValue(specificity) : _context.ObjectValues.GetValue(specificity);
 				public object GetClearedValue() => _context.IsTyped ? Typed.GetBoxedClearedValue() : _context.ObjectValues.GetClearedValue();
 				public object GetClearedValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedClearedValue(specificity) : _context.ObjectValues.GetClearedValue(specificity);
