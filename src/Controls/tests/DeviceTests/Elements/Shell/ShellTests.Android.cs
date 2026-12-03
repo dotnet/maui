@@ -860,7 +860,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				var shellContext = (IShellContext)shell.Handler;
-				await Task.Delay(100);
+				await OpenFlyout(shellContext);
 				var headerPlatformView = header.ToPlatform();
 				var appBar = headerPlatformView.GetParentOfType<AppBarLayout>();
 				Assert.Equal(appBar.MeasuredHeight - appBar.PaddingTop, headerPlatformView.MeasuredHeight);
@@ -1103,6 +1103,9 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				var shellContext = (IShellContext)shell.Handler;
+				// The Shell handler builds the flyout header when the flyout is first opened
+				await OpenFlyout(shellContext);
+
 				var initialHeaderPlatformView = initialHeader.ToPlatform();
 				Assert.NotNull(initialHeaderPlatformView);
 				Assert.NotNull(initialHeader.Handler);
@@ -1114,8 +1117,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(newHeader.Handler);
 
 				Assert.Null(initialHeader.Handler);
-
-				await OpenFlyout(shellContext);
 
 				var appBar = newHeaderPlatformView.GetParentOfType<AppBarLayout>();
 				Assert.NotNull(appBar);

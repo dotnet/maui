@@ -50,22 +50,60 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		protected AView FooterView => _footerView?.PlatformView;
 		protected AView View => _rootView;
 
+		// While true, the header, footer, background and flyout items are not built.
+		// They're built by EnsureContentLoaded when the drawer starts moving or is shown.
+		bool _isContentDeferred;
+
 		public ShellFlyoutTemplatedContentRenderer(IShellContext shellContext)
+			: this(shellContext, deferContentUntilShown: false)
+		{
+		}
+
+		internal ShellFlyoutTemplatedContentRenderer(IShellContext shellContext, bool deferContentUntilShown)
 		{
 			_shellContext = shellContext;
+			_isContentDeferred = deferContentUntilShown;
 			_shellContext.CurrentDrawerLayout.DrawerStateChanged += OnFlyoutStateChanging;
 			LoadView(shellContext);
 		}
 
+		internal bool IsContentDeferred => _isContentDeferred;
+
 		void OnFlyoutStateChanging(object sender, AndroidX.DrawerLayout.Widget.DrawerLayout.DrawerStateChangedEventArgs e)
 		{
-			if (e.NewState != DrawerLayout.StateIdle)
+			if (e.NewState != DrawerLayout.StateIdle && _shellContext is not null)
 			{
-				if (_flyoutContentView == null)
+				// The drawer reports Dragging or Settling before it reports the first slide offset,
+				// so the content is ready before any of the drawer becomes visible.
+				if (_isContentDeferred)
+					EnsureContentLoaded();
+				else if (_flyoutContentView == null)
 					UpdateFlyoutContent();
 
 				_shellContext.CurrentDrawerLayout.DrawerStateChanged -= OnFlyoutStateChanging;
 			}
+		}
+
+		/// <summary>
+		/// Builds the deferred header, footer, background and flyout items.
+		/// </summary>
+		internal void EnsureContentLoaded()
+		{
+			if (!_isContentDeferred || _disposed || !_rootView.IsAlive())
+				return;
+
+			_isContentDeferred = false;
+
+			UpdateFlyoutHeader();
+			UpdateFlyoutBackground();
+			UpdateFlyoutContent();
+
+			// The closed drawer has usually been measured already, so this creates the footer
+			// now. Otherwise the footer is created on the first layout.
+			OnFlyoutViewLayoutChanging();
+
+			if (View is ShellFlyoutLayout sfl)
+				sfl.LayoutChanging += OnFlyoutViewLayoutChanging;
 		}
 
 		// Temporary workaround:
@@ -173,6 +211,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			UpdateFlyoutFooter();
 
+			if (_isContentDeferred)
+				return;
+
 			if (FlyoutView.FlyoutBehavior == FlyoutBehavior.Locked)
 				OnFlyoutViewLayoutChanging();
 
@@ -267,7 +308,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public virtual void UpdateFlyoutContent()
 		{
-			if (!_rootView.IsAlive())
+			if (_isContentDeferred || !_rootView.IsAlive())
 				return;
 
 			var index = 0;
@@ -337,6 +378,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public virtual void UpdateFlyoutHeader()
 		{
+			if (_isContentDeferred)
+				return;
+
 			if (_headerView != null)
 			{
 				_headerView.LayoutChange -= OnHeaderViewLayoutChange;
@@ -386,6 +430,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public virtual void UpdateFlyoutFooter()
 		{
+			if (_isContentDeferred)
+				return;
+
 			if (_footerView != null)
 			{
 				_footerView.LayoutChange -= OnFooterViewLayoutChange;
@@ -594,6 +641,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public virtual void UpdateFlyoutBackground()
 		{
+			if (_isContentDeferred)
+				return;
+
 			var brush = _shellContext.Shell.FlyoutBackground;
 			if (Brush.IsNullOrEmpty(brush))
 			{

@@ -186,6 +186,12 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
+            // Opening the drawer without animation doesn't raise a Dragging or Settling state
+            if (isPresented)
+            {
+                LoadDeferredFlyoutContent();
+            }
+
             // Sync the Shell's FlyoutIsPresented property with actual drawer state
             if (_currentBehavior == FlyoutBehavior.Flyout)
             {
@@ -295,6 +301,8 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 if (shell.FlyoutIsPresented)
                 {
+                    // Before the first layout, opening the drawer doesn't raise DrawerStateChanged
+                    handler.LoadDeferredFlyoutContent();
                     handler.MauiDrawerLayout.OpenFlyout();
                 }
                 else
@@ -318,6 +326,12 @@ namespace Microsoft.Maui.Controls.Handlers
             if (behavior != FlyoutBehavior.Disabled)
             {
                 EnsureFlyoutContentCreated();
+            }
+
+            // A locked flyout is always visible, so it can't wait for the drawer to open
+            if (behavior == FlyoutBehavior.Locked)
+            {
+                LoadDeferredFlyoutContent();
             }
 
             // Use MauiDrawerLayout's SetBehavior method
@@ -378,6 +392,16 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 MauiDrawerLayout.FlyoutWidth = flyoutWidth;
                 MauiDrawerLayout.SetFlyoutView(_flyoutContentView);
+            }
+        }
+
+        // The default flyout renderer defers its header, footer and items until the drawer
+        // starts moving. Paths that show the flyout without moving the drawer load them here.
+        void LoadDeferredFlyoutContent()
+        {
+            if (_flyoutContentRenderer is ShellFlyoutTemplatedContentRenderer templatedRenderer)
+            {
+                templatedRenderer.EnsureContentLoaded();
             }
         }
 
@@ -623,7 +647,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         protected virtual IShellFlyoutContentRenderer CreateShellFlyoutContentRenderer()
         {
-            return new ShellFlyoutTemplatedContentRenderer(this);
+            return new ShellFlyoutTemplatedContentRenderer(this, deferContentUntilShown: true);
         }
 
         protected virtual IShellObservableFragment CreateFragmentForPage(Page page)
