@@ -254,7 +254,7 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 	}
 
 	[Fact]
-	public void BindingOptionsAndExplicitSourceTypeArePreserved()
+	public void BindingOptionsArePreserved()
 	{
 		var page = CreatePage(Page("""
 <ContentPage.Resources>
@@ -264,7 +264,7 @@ public static class Paths { public static string Command => "DeleteCommand"; }
   <CollectionView.ItemTemplate>
     <DataTemplate x:DataType="local:Model">
       <VerticalStackLayout>
-        <Entry Text="{Binding Name, Source={ParentContext}, x:DataType=local:Model, Mode=TwoWay, UpdateSourceEventName=Completed}" />
+        <Entry Text="{Binding Name, Source={ParentContext}, Mode=TwoWay, UpdateSourceEventName=Completed}" />
         <Label Text="{Binding Name, Source={ParentContext}, Converter={StaticResource prefix}, ConverterParameter=outer}" />
         <Label Text="{Binding Name, Source={ParentContext}, TargetNullValue='no name', FallbackValue=missing}" />
       </VerticalStackLayout>
@@ -300,6 +300,32 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		page.BindingContext = null;
 		Assert.Equal("missing", reference.Text);
 		Assert.Equal(reference.Text, nullableLabel.Text);
+	}
+
+	[Fact]
+	public void BindingLocalDataTypeOverridesTheDeclarationOwnersType()
+	{
+		var xaml = Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Item">
+      <Label Text="{Binding Name, Source={ParentContext}, x:DataType=local:Model}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+""", "x:Object");
+		var (_, generated) = Generate(xaml);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.CollectionView,", generated, StringComparison.Ordinal);
+		Assert.Contains("is not global::Test.Model", generated, StringComparison.Ordinal);
+
+		var page = CreatePage(xaml);
+		var assembly = page.GetType().Assembly;
+		var outer = Activator.CreateInstance(assembly.GetType("Test.Model")!)!;
+		outer.GetType().GetProperty("Name")!.SetValue(outer, "outer");
+		page.BindingContext = outer;
+		var row = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		row.BindingContext = Activator.CreateInstance(assembly.GetType("Test.Item")!);
+		Assert.Equal("outer", row.Text);
 	}
 
 	[Fact]
