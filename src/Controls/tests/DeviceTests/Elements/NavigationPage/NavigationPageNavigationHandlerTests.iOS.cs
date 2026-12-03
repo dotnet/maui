@@ -80,7 +80,9 @@ namespace Microsoft.Maui.DeviceTests
 				await redirect.WaitAsync(timeout);
 
 				Assert.Equal(new[] { "Loaded", "NavigatedTo" }, events);
-				Assert.Equal(new Page[] { second, first }, pushedPages);
+				// The outer push completes (and raises Pushed) before the push started from NavigatedTo,
+				// matching the order produced before Loaded/NavigatedTo timing was changed.
+				Assert.Equal(new Page[] { first, second }, pushedPages);
 				Assert.Same(second, navigation.CurrentPage);
 			});
 		}
