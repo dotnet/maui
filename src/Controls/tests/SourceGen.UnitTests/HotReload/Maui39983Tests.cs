@@ -622,7 +622,7 @@ public class Maui39983Tests
 	[InlineData(false, "String")]
 	[InlineData(false, "Int32")]
 	[InlineData(true, "")]
-	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool shared, string literalType)
+	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool shared, string literalType, bool positional = false)
 	{
 		var sharing = shared ? "" : """x:Shared="False" """;
 		var sibling = literalType.Length == 0 ? "" : $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""";
@@ -636,8 +636,8 @@ public class Maui39983Tests
 				                    x:Class="Test39983.Styles">
 				    <x:String x:Key="Retained">before</x:String>
 				    {{(includeStyle ? $$"""
-				        <Style {{sharing}}>
-				            <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
+				        <Style {{sharing}} {{(positional ? """TargetType="{local:Type maui:Label}" """ : "")}}>
+				            {{(positional ? "" : """<Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>""")}}
 				            <Setter Property="Label.TextColor" Value="Red" />
 				        </Style>
 				        """ : "")}}

@@ -1971,7 +1971,7 @@ static class UpdateComponentCodeWriter
 			node = (ElementNode)dictionary.CollectionItems[0];
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
 			var legacyTarget = key is null && targetType is null && node.IsStyle(context)
-				? GetLegacyPropertyElementKeyType(resource, node, context)
+				? GetDeferredLegacyKeyType(resource, node, context, isAddition: true)
 				: null;
 			var isLazy = node.IsLazyResource(dictionary, context, preserveLegacyKey: legacyTarget is not null);
 			if (!isLazy)
