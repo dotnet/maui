@@ -9,7 +9,14 @@
 
   <!-- Opt-in to the updated C# memory-safety rules (https://devblogs.microsoft.com/dotnet/improving-csharp-memory-safety/).
        Projects enable this one by one by setting MauiUpdatedMemorySafetyRules=true once they build cleanly.
-       Set in targets so it also applies to projects that pin their own LangVersion. -->
+       Set in targets so it also applies to projects that pin their own LangVersion.
+       Windows TFMs are excluded until the CsWinRT AOT source generator bundled with Microsoft.Windows.SDK.NET.Ref
+       emits code compatible with the updated rules (CS9360/CS9362/CS9363); code compiled for Windows must build
+       under both rule sets so this can be removed once a compatible projection ships. -->
+  <PropertyGroup Condition="'$(MauiUpdatedMemorySafetyRules)' == 'true' and '$(TargetFramework)' != '' and '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">
+    <MauiUpdatedMemorySafetyRules>false</MauiUpdatedMemorySafetyRules>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(MauiUpdatedMemorySafetyRules)' == 'true'">
     <LangVersion>preview</LangVersion>
     <Features Condition="!$([System.String]::Copy('$(Features)').Contains('updated-memory-safety-rules'))">$(Features);updated-memory-safety-rules</Features>

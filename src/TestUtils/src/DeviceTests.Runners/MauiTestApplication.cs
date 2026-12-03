@@ -130,7 +130,12 @@ class MauiTestApplication : Application
 		try
 		{
 			using var process = Process.GetCurrentProcess();
-			var gdiObjects = GetGuiResources(process.Handle, 0);
+			uint gdiObjects;
+			unsafe
+			{
+				// SAFETY: queries a counter for the current process handle, which the using declaration keeps open.
+				gdiObjects = GetGuiResources(process.Handle, 0);
+			}
 			var error = Marshal.GetLastPInvokeError();
 			if (gdiObjects == 0 && error != 0)
 				throw new Win32Exception(error);
@@ -164,10 +169,14 @@ class MauiTestApplication : Application
 				{
 					const MiniDumpType flags = MiniDumpType.WithFullMemory | MiniDumpType.WithHandleData |
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
-					// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
-					// exception, user-stream and callback pointers are all null.
-					var written = unsafe (MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
-						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
+					bool written;
+					unsafe
+					{
+						// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
+						// exception, user-stream and callback pointers are all null.
+						written = MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+							IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+					}
 					if (!written)
 					{
 						var error = Marshal.GetLastPInvokeError();
@@ -203,7 +212,7 @@ class MauiTestApplication : Application
 
 	[DllImport("user32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static safe extern uint GetGuiResources(IntPtr process, uint flags);
+	static unsafe extern uint GetGuiResources(IntPtr process, uint flags);
 #endif
 
 #if MACCATALYST
