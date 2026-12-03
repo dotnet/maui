@@ -463,6 +463,11 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator);
 		}
 
+		// Set by generated code (Internals.TargetValueConversion): converts a dynamic resource value to ReturnType as
+		// TryConvert would, without looking the conversion up. It depends only on ReturnType, so the first one set serves
+		// every dynamic resource applied to this property.
+		internal Func<object, object> ResourceConversion;
+
 		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
 		private protected readonly bool IsStrict;
 

@@ -151,7 +151,11 @@ namespace Microsoft.Maui.Controls
 		{
 			var value = GetValue();
 			if (value is DynamicResource dynamicResource)
+			{
+				if (dynamicResource.TargetConversion is { } convert)
+					_targetProperty.ResourceConversion ??= convert;
 				target.SetDynamicResource(_targetProperty, dynamicResource.Key, specificity);
+			}
 			else
 			{
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))

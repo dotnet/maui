@@ -82,7 +82,11 @@ namespace Microsoft.Maui.Controls
 			if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
 			else if (Value is DynamicResource dynamicResource)
+			{
+				if (dynamicResource.TargetConversion is { } convert)
+					Property.ResourceConversion ??= convert;
 				targetObject.SetDynamicResource(Property, dynamicResource.Key, specificity);
+			}
 			else if (Value is IList<VisualStateGroup> visualStateGroupCollection)
 				targetObject.SetValue(Property, visualStateGroupCollection.Clone(), specificity);
 			else if (Value is Style style && (Property == StyleableElement.StyleProperty || Property == Span.StyleProperty))

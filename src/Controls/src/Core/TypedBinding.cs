@@ -425,11 +425,17 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			// Skip TryConvert when types match and no converter
-			if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+			if (!_skipConvert)
 			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
-				return;
+				if (TargetConversion is { } convert)
+					value = convert(value);
+
+				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+				{
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
+					return;
+				}
 			}
 
 			// User code in the getter, the converter or a diagnostic handler applied the binding again.
@@ -752,6 +758,7 @@ namespace Microsoft.Maui.Controls.Internals
 				StringFormat = StringFormat,
 				Source = Source,
 				UpdateSourceEventName = UpdateSourceEventName,
+				TargetConversion = TargetConversion,
 			};
 		}
 

@@ -444,3 +444,8 @@ static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Contr
 ~Microsoft.Maui.Controls.Span.class.set -> void
 override Microsoft.Maui.Controls.Border.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
 ~override Microsoft.Maui.Controls.StructuredItemsView.ComputeConstraintForView(Microsoft.Maui.Controls.View view) -> Microsoft.Maui.Controls.LayoutConstraint
+Microsoft.Maui.Controls.Internals.TargetValueConversion
+static Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(Microsoft.Maui.Controls.Internals.DynamicResource! resource, System.Func<object?, object?>! convert) -> void
+static Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(Microsoft.Maui.Controls.Internals.TypedBindingBase! binding, System.Func<object?, object?>! convert) -> void
+static Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(Microsoft.Maui.Controls.MultiBinding! binding, System.Func<object?, object?>! convert) -> void
+static Microsoft.Maui.Controls.Internals.TargetValueConversion.SetDynamicResource(Microsoft.Maui.Controls.BindableObject! bindable, Microsoft.Maui.Controls.BindableProperty! property, string! key, System.Func<object?, object?>! convert) -> void

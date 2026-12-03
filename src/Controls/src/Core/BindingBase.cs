@@ -15,6 +15,10 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	public abstract partial class BindingBase
 	{
+		// Set by generated code (Internals.TargetValueConversion): converts a value to the type of the target property
+		// as BindableProperty.TryConvert would, without looking the conversion up at runtime.
+		internal Func<object, object> TargetConversion;
+
 		static readonly ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext> SynchronizedCollections = new ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext>();
 
 		BindingMode _mode = BindingMode.Default;

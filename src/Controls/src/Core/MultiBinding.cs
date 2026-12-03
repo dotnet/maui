@@ -94,6 +94,7 @@ namespace Microsoft.Maui.Controls
 				Mode = Mode,
 				TargetNullValue = TargetNullValue,
 				StringFormat = StringFormat,
+				TargetConversion = TargetConversion,
 			};
 
 			if (VisualDiagnostics.IsEnabled && VisualDiagnostics.GetSourceInfo(this) is SourceInfo info)
@@ -129,6 +130,8 @@ namespace Microsoft.Maui.Controls
 				if (value != DoNothing)
 				{
 					_applying = true;
+					if (TargetConversion is { } convert)
+						value = convert(value);
 					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 					{
 						if (RuntimeFeature.EnableMauiDiagnostics)
@@ -233,6 +236,8 @@ namespace Microsoft.Maui.Controls
 			if (value != DoNothing)
 			{
 				_applying = true;
+				if (TargetConversion is { } convert)
+					value = convert(value);
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
 					if (RuntimeFeature.EnableMauiDiagnostics)
