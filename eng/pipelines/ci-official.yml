@@ -178,17 +178,20 @@ extends:
     # the only step between the start and the end of CodeQL. On nights when no scan is due, CodeQL does nothing and the
     # job is only a build.
     # This is a separate stage, so that it cannot hold up the publishing. It runs after Pack because it needs the
-    # runtime manifest packages that Pack macOS publishes, so a failed Pack stage skips it. The CodeQLNoBuild stage
-    # below does not have that dependency.
+    # runtime manifest packages that Pack macOS publishes.
+    # It runs whatever the result of Pack is, so that a failure in a step it doesn't need (the workload signing in
+    # Pack Windows, for example) doesn't stop it. When Pack macOS fails, the job fails at the download below, before
+    # CodeQL starts, so no 72 hour window is used.
     # Both compiled-language stages are kept on purpose. This one has the more complete databases, because it builds
-    # the code, but it only runs when Pack succeeded. The CodeQLNoBuild stage runs whatever Pack does. The two use
-    # different BuildIdentifiers, so CodeQL could report the same finding twice. That has not been seen so far. If it
-    # happens, decide which of the two stages to keep. If this one goes, also remove the BuildPackageProjects
-    # condition in eng/Build.props.
+    # the code, but it can't scan when Pack macOS fails (for example when main doesn't compile for iOS). The
+    # CodeQLNoBuild stage below doesn't depend on Pack. The two use different BuildIdentifiers, so CodeQL could report
+    # the same finding twice. That has not been seen so far. If it happens, decide which of the two stages to keep.
+    # If this one goes, also remove the BuildPackageProjects condition in eng/Build.props.
     - ${{ if and(in(variables['Build.Reason'], 'Schedule', 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
       - stage: CodeQL
         displayName: CodeQL
         dependsOn: Pack
+        condition: succeededOrFailed()
         jobs:
           - template: /eng/common/templates-official/job/job.yml@self
             parameters:

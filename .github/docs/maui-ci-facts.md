@@ -458,7 +458,7 @@ or change signing and validation of the actual release artifacts.
 ### CodeQL for the compiled languages
 
 The official pipeline scans C# and Java in the `CodeQL` stage (job `CodeQL
-Windows`). The stage runs after `Pack`, only when `Pack` succeeded, in the
+Windows`). The stage runs after `Pack`, whatever the result of `Pack` is, in the
 scheduled and manual builds of `main`. Its job builds the shipping projects
 (`/p:BuildPackageProjects=true`) between explicit `CodeQL3000Init@0` and
 `CodeQL3000Finalize@0` tasks. `ci-official.yml` turns off the compiled scan
@@ -486,8 +486,8 @@ window.
   The scan also reads the test, sample and template projects.
 
 Both stages are kept on purpose. The `CodeQL` stage has the more complete
-databases, but it only runs when `Pack` succeeded. The `CodeQLNoBuild` stage
-runs whatever `Pack` does. They use different `BuildIdentifier`s, so CodeQL
+databases, but it can't scan when `Pack macOS` fails. The `CodeQLNoBuild` stage
+doesn't depend on `Pack`. They use different `BuildIdentifier`s, so CodeQL
 could report the same finding twice (not seen so far). If that happens, decide
 which of the two stages to keep. If the `CodeQL` stage goes, also remove the
 `BuildPackageProjects` condition in `eng/Build.props`.
