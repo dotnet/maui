@@ -3,7 +3,6 @@
   <Import Project="..\..\src\WindowsForms\build\Microsoft.AspNetCore.Components.WebView.WindowsForms.props" />
 
   <PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
     <TargetFrameworks>$(_MauiDotNetTfm)-windows</TargetFrameworks>
     <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
     <OutputType>WinExe</OutputType>

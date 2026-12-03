@@ -1,10 +1,10 @@
-﻿#nullable disable
+#nullable disable
 using System;
-using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -18,12 +18,8 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	/// <remarks>The <see cref="BindableObject" /> class provides a data storage mechanism that enables the application developer to synchronize data between objects in response to changes, for example, between the View and View Model in the MVVM design pattern. All of the visual elements in the <c>Microsoft.Maui.Controls</c> namespace inherit from <see cref="BindableObject" /> class, so they can all be used to bind the data behind their user interface.</remarks>
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)]
-	public abstract partial class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
+	public abstract class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
 	{
-		// Keep common property-store snapshots off the pool; larger stores use a cleared rental below.
-		const int SmallStackedPropertyContexts = 8;
-		const int MaxStackedPropertyContexts = 32;
-
 		IDispatcher _dispatcher;
 
 		/// <summary>
@@ -327,17 +323,9 @@ namespace Microsoft.Maui.Controls
 			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
 			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
 			var currentSpecificity = context.Values.GetSpecificity();
-			// Only a binding that will actually become effective can end a hold or a claim; one stored beneath a
-			// higher-priority binding must not veto the animation.
-			var bindingWillApply = context.Bindings.Count == 0 || specificity >= context.Bindings.GetSpecificity();
-			if (currentSpecificity == SetterSpecificity.Animation)
-				currentSpecificity = bindingWillApply ? PrepareBindingUnderAnimation(context, binding) : context.Values.GetClearedSpecificity();
-			else if (context.AnimationOwner is not null && bindingWillApply)
-				RelinquishClaimForBinding(context, binding);
-
 			if (currentSpecificity > SetterSpecificity.FromBinding && specificity >= SetterSpecificity.FromBinding)
 			{
-				var currentValue = context.Values.GetValue(currentSpecificity);
+				var currentValue = context.Values.GetValue();
 
 				context.Values.Remove(currentSpecificity);
 				// Also remove any ManualValueSetter entries that might interfere with binding value comparison.
@@ -401,13 +389,13 @@ namespace Microsoft.Maui.Controls
 			if (binding != null)
 			{
 				binding.Context = value;
-				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
+				bindable._inheritedContext = null;
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
 			}
 			else
 			{
-				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
+				bindable._inheritedContext = new WeakReference(value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
@@ -660,29 +648,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Sets <paramref name="value"/> like <see cref="SetValue(BindablePropertyKey, object)"/>, without boxing it when
-		/// that call would change nothing.
-		/// </summary>
-		/// <remarks>
-		/// The call changes nothing when the property already holds a manually set value with the same bits, and
-		/// nothing defers or intercepts the write: it raises no notifications and only stores an equal box.
-		/// </remarks>
-		internal void SetValueIfChanged(BindablePropertyKey propertyKey, double value)
-		{
-			var context = GetContext(propertyKey.BindableProperty);
-			if (context is not null
-				&& (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsDefaultValueCreated)) == 0
-				&& context.Values.GetSpecificityAndValue() is { Key: var specificity, Value: double current }
-				&& specificity == SetterSpecificity.ManualValueSetter
-				&& BitConverter.DoubleToInt64Bits(current) == BitConverter.DoubleToInt64Bits(value))
-			{
-				return;
-			}
-
-			SetValue(propertyKey, value);
-		}
-
-		/// <summary>
 		/// Method for internal use to set the value of the specified property.
 		/// </summary>
 		/// <param name="property">The bindable property to assign a value to.</param>
@@ -761,37 +726,6 @@ namespace Microsoft.Maui.Controls
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
-			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
-			bool holdLostToHandler = false;
-
-			// User input during a run's begin delay (owned, nothing shown yet) ends the run's claim as well.
-			if (specificity == SetterSpecificity.FromHandler && context.AnimationOwner is not null && originalSpecificity != SetterSpecificity.Animation)
-			{
-				// An echo of the displayed value is dropped, as during a hold: neither stored nor ending the claim.
-				if (IsSameValue(property, value, original))
-					return;
-
-				holdLostToHandler = true;
-			}
-
-			if (originalSpecificity == SetterSpecificity.Animation && specificity != SetterSpecificity.Animation)
-			{
-				if (specificity != SetterSpecificity.FromHandler)
-				{
-					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity);
-					return;
-				}
-
-				// A handler echoing the displayed value back neither ends the hold nor is stored.
-				if (IsSameValue(property, value, original))
-					return;
-
-				// User input beats animation: the hold ends and the handler's value stands. The animated value stays in
-				// place through PropertyChanging (subscribers read what was on screen) and is removed just before the
-				// handler's value is stored, below.
-				holdLostToHandler = true;
-			}
-
 			//if the last value was set from handler, override it
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler)
@@ -822,29 +756,7 @@ namespace Microsoft.Maui.Controls
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
 			bool sameValue = IsSameValue(context.Property, value, original);
-			if (holdLostToHandler)
-			{
-				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
-				// a PropertyChanging handler does can commit, release or reclaim through the ended hold; the animated value
-				// itself stays visible to those handlers. However PropertyChanging ends, the value goes and the former owner
-				// is told, so a throwing handler can't leave either behind.
-				var formerOwner = context.AnimationOwner;
-				context.AnimationOwner = null;
-				try
-				{
-					if (!silent && (!sameValue || raiseOnEqual))
-					{
-						property.PropertyChanging?.Invoke(this, original, value);
-						NotifyPropertyChanging(property);
-					}
-				}
-				finally
-				{
-					context.Values.Remove(SetterSpecificity.Animation);
-					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
-				}
-			}
-			else if (!silent && (!sameValue || raiseOnEqual))
+			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				property.PropertyChanging?.Invoke(this, original, value);
 
@@ -865,8 +777,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				// Animated values are presentation only: they never reach a binding source.
-				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
+				if (binding != null && !currentlyApplying)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -879,7 +790,6 @@ namespace Microsoft.Maui.Controls
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
 			}
-
 		}
 
 		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
@@ -893,57 +803,11 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			// With no bound context, ApplyBinding would be a no-op for every context and could not run
-			// user code, so skipping the snapshot is equivalent.
-			bool hasBinding = false;
-			foreach (var context in _properties.Values)
-			{
-				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
-				{
-					hasBinding = true;
-					break;
-				}
-			}
+			var prop = _properties.Values.ToArray();
 
-			if (!hasBinding)
-				return;
-
-			var propertyCount = _properties.Count;
-			if (propertyCount <= SmallStackedPropertyContexts)
+			for (int i = 0, propLength = prop.Length; i < propLength; i++)
 			{
-				SmallPropertyContextBuffer propertyContextBuffer = default;
-				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
-				return;
-			}
-
-			if (propertyCount <= MaxStackedPropertyContexts)
-			{
-				PropertyContextBuffer propertyContextBuffer = default;
-				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
-				return;
-			}
-
-			var propertyContexts = ArrayPool<BindablePropertyContext>.Shared.Rent(propertyCount);
-			try
-			{
-				ApplyBindings(propertyContexts, propertyCount, fromBindingContextChanged);
-			}
-			finally
-			{
-				ArrayPool<BindablePropertyContext>.Shared.Return(propertyContexts, clearArray: true);
-			}
-		}
-
-		void ApplyBindings(Span<BindablePropertyContext> propertyContexts, int propertyCount, bool fromBindingContextChanged)
-		{
-			// Snapshot every context: applying a binding can add contexts or bind an existing one.
-			var index = 0;
-			foreach (var propertyContext in _properties.Values)
-				propertyContexts[index++] = propertyContext;
-
-			for (int i = 0; i < propertyCount; i++)
-			{
-				BindablePropertyContext context = propertyContexts[i];
+				BindablePropertyContext context = prop[i];
 				if (ReferenceEquals(context.Property, BindingContextProperty))
 				{
 					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
@@ -989,7 +853,7 @@ namespace Microsoft.Maui.Controls
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
+			bindable._inheritedContext = null;
 			bindable.ApplyBindings(fromBindingContextChanged: true);
 			bindable.OnBindingContextChanged();
 		}
@@ -1043,16 +907,6 @@ namespace Microsoft.Maui.Controls
 				currentbinding = null;
 				if (count > 1)
 					currentbinding = context.Bindings.GetClearedValue();
-
-				// A TwoWay / OneWayToSource fallback promoted under an animation would read and write back the
-				// animated value; the hold or claim ends first, as it does when such a binding is set.
-				if (currentbinding is not null && context.AnimationOwner is not null)
-				{
-					if (context.Values.GetSpecificity() == SetterSpecificity.Animation)
-						PrepareBindingUnderAnimation(context, currentbinding);
-					else
-						RelinquishClaimForBinding(context, currentbinding);
-				}
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
@@ -1129,21 +983,6 @@ namespace Microsoft.Maui.Controls
 			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
 			public SetterSpecificityList<object> Values;
-
-			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
-			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
-		}
-
-		[InlineArray(SmallStackedPropertyContexts)]
-		struct SmallPropertyContextBuffer
-		{
-			BindablePropertyContext _element;
-		}
-
-		[InlineArray(MaxStackedPropertyContexts)]
-		struct PropertyContextBuffer
-		{
-			BindablePropertyContext _element;
 		}
 
 

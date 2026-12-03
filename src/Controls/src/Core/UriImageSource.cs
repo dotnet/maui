@@ -1,6 +1,8 @@
 #nullable disable
 using System;
+using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -8,16 +10,12 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
+	// TODO: CACHING https://github.com/dotnet/runtime/issues/52332
 	/// <summary>An <see cref="ImageSource"/> that loads an image from a URI, with caching support.</summary>
-	/// <remarks>
-	/// Images are downloaded with a shared <see cref="System.Net.Http.HttpClient"/> and cached in memory and on disk for <see cref="CacheValidity"/>.
-	/// Expired images are revalidated with the server and are still shown when the server cannot be reached.
-	/// Configure downloading and caching with <c>MauiAppBuilder.ConfigureImageLoading</c>, and clear the cache with <see cref="IImageCache"/>.
-	/// </remarks>
-	public sealed partial class UriImageSource : ImageSource, IStreamImageSource, ILoaderUriImageSource
+	public sealed partial class UriImageSource : ImageSource, IStreamImageSource
 	{
-		internal const int DefaultMaxResponseContentBufferSize = UriImageLoader.DefaultMaxDownloadSize;
-		internal const string MaxResponseContentBufferSizeAppContextKey = UriImageLoader.MaxDownloadSizeAppContextKey;
+		internal const int DefaultMaxResponseContentBufferSize = 50 * 1024 * 1024;
+		internal const string MaxResponseContentBufferSizeAppContextKey = "Microsoft.Maui.Controls.UriImageSource.MaxResponseContentBufferSize";
 
 		/// <summary>Bindable property for <see cref="Uri"/>.</summary>
 		public static readonly BindableProperty UriProperty = BindableProperty.Create(
@@ -63,28 +61,24 @@ namespace Microsoft.Maui.Controls
 			if (IsEmpty)
 				return null;
 
-			var load = await OnLoadingStarted();
-			using var registration = userToken.Register(load.Cancel);
+			await OnLoadingStarted();
+			userToken.Register(CancellationTokenSource.Cancel);
 			Stream stream;
-			bool cancelled = false;
 
 			try
 			{
-				stream = await GetStreamAsync(Uri, load.Token);
+				stream = await GetStreamAsync(Uri, CancellationTokenSource.Token);
+				await OnLoadingCompleted(false);
 			}
 			catch (OperationCanceledException)
 			{
-				cancelled = true;
+				await OnLoadingCompleted(true);
 				throw;
 			}
 			catch (Exception ex)
 			{
 				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {Uri}");
 				throw;
-			}
-			finally
-			{
-				await OnLoadingCompleted(load, cancelled);
 			}
 
 			return stream;
@@ -100,110 +94,86 @@ namespace Microsoft.Maui.Controls
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
+			Stream stream = null;
+
+			if (CachingEnabled)
+			{
+				// TODO: CACHING https://github.com/dotnet/runtime/issues/52332
+
+				// var key = GetKey();
+				// var cached = TryGetFromCache(key, out stream)
+				if (stream is null)
+					stream = await DownloadStreamAsync(uri, cancellationToken).ConfigureAwait(false);
+				// if (!cached)
+				//    Cache(key, stream)
+			}
+			else
+			{
+				stream = await DownloadStreamAsync(uri, cancellationToken).ConfigureAwait(false);
+			}
+
+			return stream;
+		}
+
+		async Task<Stream> DownloadStreamAsync(Uri uri, CancellationToken cancellationToken)
+		{
 			try
 			{
-				var data = await UriImageLoader.GetCurrent()
-					.LoadAsync(uri, CachingEnabled, CacheValidity, cancellationToken)
-					.ConfigureAwait(false);
+				using var client = new HttpClient();
+				client.MaxResponseContentBufferSize = GetMaxResponseContentBufferSize();
 
-				return new MemoryStream(data, writable: false);
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
+				// Do not remove this await otherwise the client will dispose before
+				// the stream even starts
+				return await StreamWrapper.GetStreamAsync(uri, cancellationToken, client).ConfigureAwait(false);
 			}
 			catch (Exception ex)
 			{
+
 				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {Uri}");
 				return null;
 			}
 		}
 
-		// The loads of this image source that are in progress, which Cancel cancels.
-		readonly object _loadsLock = new();
-		PendingLoads _pendingLoads;
-
-		sealed class PendingLoads
+		internal static int GetMaxResponseContentBufferSize()
 		{
-			public readonly CancellationTokenSource Cancellation = new();
-			public int Count;
+			var configuredValue = AppContext.GetData(MaxResponseContentBufferSizeAppContextKey);
+			if (configuredValue is null)
+				return DefaultMaxResponseContentBufferSize;
+
+			int maxResponseContentBufferSize;
+			if (configuredValue is int intValue)
+			{
+				maxResponseContentBufferSize = intValue;
+			}
+			else if (configuredValue is long longValue &&
+				longValue >= int.MinValue &&
+				longValue <= int.MaxValue)
+			{
+				maxResponseContentBufferSize = (int)longValue;
+			}
+			else if (configuredValue is string stringValue &&
+				int.TryParse(stringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedValue))
+			{
+				maxResponseContentBufferSize = parsedValue;
+			}
+			else
+			{
+				throw new InvalidOperationException(
+					$"The AppContext value '{MaxResponseContentBufferSizeAppContextKey}' must be an integer number of bytes.");
+			}
+
+			if (maxResponseContentBufferSize <= 0)
+			{
+				throw new InvalidOperationException(
+					$"The AppContext value '{MaxResponseContentBufferSizeAppContextKey}' must be between 1 and {int.MaxValue} bytes.");
+			}
+
+			return maxResponseContentBufferSize;
 		}
-
-		async Task<T> ILoaderUriImageSource.RunLoadAsync<T>(Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken)
-		{
-			PendingLoads pending;
-			lock (_loadsLock)
-			{
-				pending = _pendingLoads ??= new PendingLoads();
-				pending.Count++;
-			}
-
-			T result = default;
-			System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
-			var cancelled = false;
-			try
-			{
-				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
-				// Resumes on the caller's context, like awaiting the load directly.
-				result = await load(linked.Token);
-			}
-			catch (Exception ex)
-			{
-				failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
-			}
-			finally
-			{
-				lock (_loadsLock)
-				{
-					// Decided together with leaving the pending loads, so that Cancel() returns true only for loads it stopped
-					// (including one that finished, but whose result was not used yet).
-					cancelled = pending.Cancellation.IsCancellationRequested;
-
-					if (--pending.Count == 0)
-					{
-						if (_pendingLoads == pending)
-							_pendingLoads = null;
-						pending.Cancellation.Dispose();
-					}
-				}
-			}
-
-			// A load that Cancel() stopped is cancelled, even if it finished or failed meanwhile.
-			if (cancelled)
-				throw new OperationCanceledException();
-			failure?.Throw();
-			cancellationToken.ThrowIfCancellationRequested();
-			return result;
-		}
-
-		/// <summary>Cancels the loads of this image source that are in progress, if any.</summary>
-		/// <returns>A task that returns <see langword="true"/> if a load was cancelled.</returns>
-		/// <remarks>Other image sources that load the same URI are not affected.</remarks>
-		public override Task<bool> Cancel()
-		{
-			PendingLoads pending;
-			lock (_loadsLock)
-			{
-				pending = _pendingLoads;
-				_pendingLoads = null;
-
-				// Cancelled while holding the lock, so that the last of these loads cannot dispose it meanwhile.
-				pending?.Cancellation.Cancel();
-			}
-
-			if (pending is null)
-				return base.Cancel();
-
-			base.Cancel();
-			return Task.FromResult(true);
-		}
-
-		internal static int GetMaxResponseContentBufferSize() =>
-			UriImageLoader.GetDefaultMaxDownloadSize();
 
 		void OnUriChanged()
 		{
-			CancelLoading();
+			CancellationTokenSource?.Cancel();
 
 			OnSourceChanged();
 		}

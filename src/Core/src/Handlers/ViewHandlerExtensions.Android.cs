@@ -30,7 +30,8 @@ namespace Microsoft.Maui
 			}
 
 			var destination = context.ToCrossPlatformRectInReferenceFrame(l, t, r, b);
-			return arrangeFunc is null ? virtualView.Arrange(destination) : arrangeFunc(destination);
+			arrangeFunc ??= virtualView.Arrange;
+			return arrangeFunc(destination);
 		}
 
 		// TODO: Possibly reconcile this code with LayoutViewGroup.OnMeasure
@@ -129,7 +130,7 @@ namespace Microsoft.Maui
 
 			platformView.Layout(left, top, right, bottom);
 
-			Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
+			viewHandler.Invoke(nameof(IView.Frame), frame);
 		}
 
 		/// <summary>

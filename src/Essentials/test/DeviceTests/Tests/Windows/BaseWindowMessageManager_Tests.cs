@@ -14,14 +14,13 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		protected static unsafe extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+		protected static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
 		protected async Task PostTestMessageAsync(UI.Xaml.Window window)
 		{
 			var handle = window.GetWindowHandle();
 
-			// SAFETY: posts an application-defined message with no pointer payloads to a live window handle.
-			_ = unsafe(PostMessage(handle, TEST_MESSAGE, IntPtr.Zero, IntPtr.Zero));
+			PostMessage(handle, TEST_MESSAGE, IntPtr.Zero, IntPtr.Zero);
 
 			await Task.Delay(100);
 		}
