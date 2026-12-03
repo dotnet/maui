@@ -416,16 +416,6 @@ void InstallIpa(string testApp, string testAppPackageName, string testDevice, st
 
 			deviceToRun = simXH.UDID;
 			DEVICE_NAME = simXH.Name;
-			// Appium needs the selected runtime's OS version, not a selector such as "latest".
-			using (var state = System.Text.Json.JsonDocument.Parse(RunAppleCommand("simctl", "list", "--json")))
-			{
-				var runtimeId = state.RootElement.GetProperty("devices").EnumerateObject()
-					.First(runtime => runtime.Value.EnumerateArray()
-						.Any(simulator => simulator.GetProperty("udid").GetString() == deviceToRun)).Name;
-				iosVersionToRun = state.RootElement.GetProperty("runtimes").EnumerateArray()
-					.First(runtime => runtime.GetProperty("identifier").GetString() == runtimeId)
-					.GetProperty("version").GetString();
-			}
 			Information("The emulator to run tests: {0} {1}", simXH.Name, simXH.UDID);
 		}
 

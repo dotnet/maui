@@ -119,7 +119,7 @@ static class InitializeComponentCodeWriter
 
 				using (newblock())
 				{
-					if (xamlItem.ProjectItem.EnableDiagnostics && xamlItem.ProjectItem.EnableHotReload && !xamlItem.ProjectItem.EnableIncrementalHotReload)
+					if (xamlItem.ProjectItem.EnableDiagnostics && !xamlItem.ProjectItem.EnableIncrementalHotReload)
 					{
 						codeWriter.WriteLine(
 $$"""
@@ -462,9 +462,8 @@ $$"""
 		}
 
 		var templateNodeIds = NodeIdHelper.GetTemplateNodeIds(newRoot, effectiveNewIds!);
-		var potentiallyLazyResourceIds = UpdateComponentCodeWriter.GetPotentiallyLazyResourceIds(newRoot, effectiveNewIds!, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 		var previousResources = oldRoot.Properties.FirstOrDefault(property => property.Key.LocalName == "Resources").Value;
-		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources, potentiallyLazyResourceIds);
+		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources);
 	}
 
 	/// <summary>
@@ -516,7 +515,6 @@ $$"""
 	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
-		XDataTypeResolver.Precompute(rootnode, visitorContext);
 		rootnode.Accept(new ExpandMarkupsVisitor(visitorContext), null);
 		rootnode.Accept(new PruneIgnoredNodesVisitor(useDesignProperties), null);
 		if (useDesignProperties)
@@ -525,10 +523,6 @@ $$"""
 		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
 			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
 		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
-		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
-		if (visitorContext.ProjectItem.TrimmableStyles)
-			rootnode.Accept(new ValidateStyleTargetTypesVisitor(visitorContext), null);
-		rootnode.Accept(new MarkDeferredStyleContentVisitor(visitorContext), null);
 		rootnode.Accept(new CreateValuesVisitor(visitorContext), null);
 		rootnode.Accept(new SetNamescopesAndRegisterNamesVisitor(visitorContext), null); //set namescopes for {x:Reference} and FindByName
 		rootnode.Accept(new SetFieldsForXNamesVisitor(visitorContext), null);
