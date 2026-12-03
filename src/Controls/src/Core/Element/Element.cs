@@ -330,6 +330,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		WeakReference<Element> _realParent;
+		bool _parentIsNonExclusive;
 		Element TryGetRealParent(bool logWarningIfParentHasBeenCollected = true)
 		{
 			var realParent = _realParent;
@@ -387,12 +388,21 @@ namespace Microsoft.Maui.Controls
 			set => SetParent(value);
 		}
 
-		void SetParent(Element value)
+		// A collection can claim an element already attached to the same parent for inheritance.
+		Element IElementDefinition.Parent
+		{
+			get => Parent;
+			set => SetParent(value, promoteToExclusive: true);
+		}
+
+		internal void SetParent(Element value, bool isNonExclusive = false, bool promoteToExclusive = false)
 		{
 			Element realParent = TryGetRealParent(false);
 
 			if (realParent == value)
 			{
+				if (value != null && promoteToExclusive)
+					_parentIsNonExclusive = false;
 				return;
 			}
 
@@ -407,13 +417,14 @@ namespace Microsoft.Maui.Controls
 			{
 				element.RemoveResourcesChangedListener(OnParentResourcesChanged);
 
-				if (value != null && (element is Layout || element is IControlTemplated))
+				if (value != null && !_parentIsNonExclusive && (element is Layout || element is IControlTemplated))
 				{
 					MauiLogger<Element>.Log(LogLevel.Warning, $"{this} is already a child of {element}. Remove {this} from {element} before adding to {value}.");
 				}
 			}
 
 			RealParent = value;
+			_parentIsNonExclusive = value != null && isNonExclusive;
 			if (RealParent != null)
 			{
 				OnParentResourcesChangedKeys(RealParent.GetMergedResourceKeys());
@@ -654,7 +665,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="child">The element that's been added as a child.</param>
 		protected virtual void OnChildAdded(Element child)
 		{
-			child.SetParent(this);
+			child.SetParent(this, promoteToExclusive: true);
 
 			ChildAdded?.Invoke(this, new ElementEventArgs(child));
 
@@ -697,13 +708,22 @@ namespace Microsoft.Maui.Controls
 		HashSet<string> _pendingHandlerUpdatesFromBPSet = new HashSet<string>();
 		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
 		{
-			if (willFirePropertyChanged)
-			{
-				_pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
-			}
+			bool addedPendingUpdate = willFirePropertyChanged && _pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
+			bool notificationCompleted = false;
 
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
-			_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
+			try
+			{
+				base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+				notificationCompleted = true;
+			}
+			finally
+			{
+				// Preserve legacy removal on success, but don't clear a live outer marker if a nested notification throws.
+				if (notificationCompleted || addedPendingUpdate)
+				{
+					_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
+				}
+			}
 			UpdateHandlerValue(property.PropertyName, changed);
 
 		}
@@ -860,6 +880,12 @@ namespace Microsoft.Maui.Controls
 				return;
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
+			OnResourcesChangedCore(values);
+			GetMergedStyle()?.OnResourceKeysChanged(values.Select(v => v.Key));
+		}
+
+		void OnResourcesChangedCore(IEnumerable<KeyValuePair<string, object>> values)
+		{
 			foreach (KeyValuePair<string, object> value in values)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;
@@ -931,6 +957,21 @@ namespace Microsoft.Maui.Controls
 				return;
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
+			OnResourcesChangedKeysCore(keys, resolver);
+			GetMergedStyle()?.OnResourceKeysChanged(keys);
+		}
+
+		MergedStyle GetMergedStyle() => this switch
+		{
+			StyleableElement styleable => styleable._mergedStyle,
+			Span span => span._mergedStyle,
+			ImageSource imageSource => imageSource._mergedStyle,
+			Shadow shadow => shadow._mergedStyle,
+			_ => null,
+		};
+
+		void OnResourcesChangedKeysCore(IEnumerable<string> keys, Func<string, object> resolver)
+		{
 			foreach (string key in keys)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;

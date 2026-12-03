@@ -614,6 +614,13 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 				return false;
 			}
 
+			// An inherited x:DataType describes the BindingContext, which a binding with an explicit
+			// Source ({StaticResource}, {x:Static}, a literal, ...) never reads.
+			if (!xDataTypeIsOnBindingNode && HasSource(node) && !HasRelativeOrReferenceSource(node))
+			{
+				return false;
+			}
+
 			TypeReference tSourceRef = null;
 			// True when tSourceRef is inferred from a RelativeSource AncestorType rather than an
 			// explicit x:DataType declared on the binding node itself. AncestorType only identifies
@@ -774,6 +781,10 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 						or "ReferenceExtension"
 						or "Reference";
 			}
+
+			static bool HasSource(ElementNode bindingNode)
+				=> bindingNode.Properties.ContainsKey(new XmlName("", "Source"))
+					|| bindingNode.Properties.ContainsKey(new XmlName(null, "Source"));
 
 			static bool IsRelativeSourceWithoutAncestorType(ElementNode bindingNode, ILContext context, ModuleDefinition module)
 			{
@@ -1773,23 +1784,25 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 			}
 			else if (elementNode != null)
 			{
+				var then = Create(Nop);
 				var @else = Create(Nop);
 				var endif = Create(Nop);
-
 
 				var varValue = context.Variables[elementNode];
 				if (varValue.VariableType.FullName == "System.Object")
 				{
-					//if(value != null && value.GetType().IsAssignableFrom(typeof(BindingBase)))
+					//if(value == null || value.GetType().IsAssignableFrom(typeof(BindingBase)))
+					// null can come from a markup extension (e.g. a missing {StaticResource} reported to the
+					// Hot Reload ExceptionHandler2). Pass it as-is: unboxing it to a value type would throw a NRE.
 					yield return Create(Ldloc, varValue);
-					yield return Create(Brfalse, @else);
+					yield return Create(Brfalse, then);
 					yield return Create(Ldtoken, module.ImportReference(context.Cache, ("Microsoft.Maui.Controls", "Microsoft.Maui.Controls", "BindingBase")));
 					yield return Create(Call, module.ImportMethodReference(context.Cache, ("mscorlib", "System", "Type"), methodName: "GetTypeFromHandle", parameterTypes: new[] { ("mscorlib", "System", "RuntimeTypeHandle") }, isStatic: true));
 					yield return Create(Ldloc, varValue);
 					yield return Create(Callvirt, module.ImportMethodReference(context.Cache, ("mscorlib", "System", "Object"), methodName: "GetType", paramCount: 0));
 					yield return Create(Callvirt, module.ImportMethodReference(context.Cache, ("mscorlib", "System", "Type"), methodName: "IsAssignableFrom", parameterTypes: new[] { ("mscorlib", "System", "Type") }));
 					yield return Create(Brfalse, @else);
-					//then
+					yield return then;
 					yield return Create(Ldloc, varValue);
 					yield return Create(Br, endif);
 					//else

@@ -29,6 +29,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ParentingControllerStopsForwardingAfterPageHandlerDisconnects()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var page = new ContentPage();
+				// Keep the controller off-window so UIKit cannot follow a self-reference.
+				using var parentingController = NavigationHandlerParentingViewController.CreateForPage(page, MauiContext);
+				var pageController = Assert.IsAssignableFrom<UIViewController>((page.Handler as IPlatformViewHandler)?.ViewController);
+
+				Assert.Same(pageController, parentingController.ChildViewControllerForStatusBarHidden());
+				Assert.Same(pageController, parentingController.ChildViewControllerForHomeIndicatorAutoHidden);
+
+				page.DisconnectHandlers();
+
+				Assert.Null(parentingController.ChildViewControllerForStatusBarHidden());
+				Assert.Null(parentingController.ChildViewControllerForHomeIndicatorAutoHidden);
+			});
+		}
+
+		[Fact]
 		public async Task NavigatedToRedirectKeepsNonAnimatedPushOrder()
 		{
 			SetupBuilder();
