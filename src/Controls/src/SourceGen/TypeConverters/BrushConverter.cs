@@ -51,7 +51,7 @@ class BrushConverter : ISGTryTypeConverter
 
 		if (ColorUtils.TryParse(value, out float red, out float green, out float blue, out float alpha))
 		{
-			color = $"new {colorType.ToFQDisplayString()}({FormatInvariant(red)}f, {FormatInvariant(green)}f, {FormatInvariant(blue)}f, {FormatInvariant(alpha)}f) /* {value.Replace("*/", "* /")} */";
+			color = $"new {colorType.ToFQDisplayString()}({FormatComponent(red)}, {FormatComponent(green)}, {FormatComponent(blue)}, {FormatComponent(alpha)}) /* {value.Replace("*/", "* /")} */";
 			return true;
 		}
 
@@ -67,6 +67,9 @@ class BrushConverter : ISGTryTypeConverter
 		color = $"{colorsField.ContainingType.ToFQDisplayString()}.{colorsField.Name}";
 		return true;
 	}
+
+	static string FormatComponent(float value)
+		=> float.IsNaN(value) || float.IsInfinity(value) ? FormatInvariant(value) : $"{FormatInvariant(value)}f";
 
 	static bool IsPrintableAscii(string value)
 	{

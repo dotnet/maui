@@ -91,6 +91,21 @@ public partial class CompiledShapeBrushVisibility : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void NonFiniteBrushAlphaMatchesRuntimeConversion(XamlInflator inflator)
+		{
+			var page = new CompiledShapeBrushVisibility(inflator);
+			var expected = Assert.IsType<SolidColorBrush>(Convert(new BrushTypeConverter(), "rgba(255,0,0,NaN)")).Color;
+			var actual = Assert.IsType<SolidColorBrush>(page.border5.Background).Color;
+
+			Assert.Equal(expected.Red, actual.Red);
+			Assert.Equal(expected.Green, actual.Green);
+			Assert.Equal(expected.Blue, actual.Blue);
+			Assert.True(float.IsNaN(expected.Alpha));
+			Assert.True(float.IsNaN(actual.Alpha));
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void StyleSetterValuesAreSharedLikeRuntimeConversion(XamlInflator inflator)
 		{
 			var page = new CompiledShapeBrushVisibility(inflator);

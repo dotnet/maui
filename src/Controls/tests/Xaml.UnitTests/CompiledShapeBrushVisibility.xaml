@@ -15,7 +15,7 @@
         <Border x:Name="border2" StrokeShape="RoundRectangle 1 2 3" Background="#80FF0000" />
         <Border x:Name="border3" StrokeShape="RoundRectangle 10,20,30,40" Background="rgba(0, 128, 255, 0.5)" />
         <Border x:Name="border4" StrokeShape="12.5" Background="red" />
-        <Border x:Name="border5" StrokeShape="Ellipse" />
+        <Border x:Name="border5" StrokeShape="Ellipse" Background="rgba(255,0,0,NaN)" />
         <Border x:Name="border6" StrokeShape="Line" />
         <Border x:Name="border7" StrokeShape="Polygon 0,0 10,0 10,10" Background="linear-gradient(90deg, Red, Blue)" />
         <Border x:Name="border8" StrokeShape="RoundRectangle" />
