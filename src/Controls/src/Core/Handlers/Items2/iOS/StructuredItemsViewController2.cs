@@ -210,7 +210,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (IsHorizontal)
 			{
 				(CollectionView.CollectionViewLayout as LayoutFactory2.CustomUICollectionViewCompositionalLayout)?.SetEmptyView(emptyViewFrame);
-				return emptyViewFrame;
+				if (emptyViewFrame.Width > 0 && emptyViewFrame.Height > 0
+					&& ItemsView is not GroupableItemsView { IsGrouped: true })
+				{
+					return emptyViewFrame;
+				}
 			}
 
 			var footerView = CollectionView.ViewWithTag(FooterTag);
