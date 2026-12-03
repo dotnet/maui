@@ -277,8 +277,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <remarks>
 		/// Only for properties whose creator has no side effects beyond the object it returns, whose propertyChanging and
-		/// propertyChanged callbacks accept <see cref="DefaultValue"/> as the old value of the first write, and whose created
-		/// default never equals a value written over it.
+		/// propertyChanged callbacks accept <see cref="DefaultValue"/> as the old value of the first write, and for which a
+		/// change raised by writing a value equal to the (not yet created) default is harmless.
 		/// </remarks>
 		internal bool DefersDefaultValueCreation { get; private set; }
 

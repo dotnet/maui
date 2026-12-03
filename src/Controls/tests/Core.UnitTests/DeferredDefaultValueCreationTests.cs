@@ -220,6 +220,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(label, restored.VisualElement);
 		}
 
+		[Fact]
+		public void FontSizeDefaultIsCreatedOnlyWhenNeeded()
+		{
+			var label = new Label();
+			var computed = new Label().FontSize;
+
+			label.FontSize = computed + 10;
+
+			Assert.Equal(computed + 10, label.FontSize);
+			Assert.True(HasDeferredDefault(label, Label.FontSizeProperty));
+
+			label.ClearValue(Label.FontSizeProperty);
+
+			Assert.False(HasDeferredDefault(label, Label.FontSizeProperty));
+			Assert.Equal(computed, label.FontSize);
+		}
+
+		[Fact]
+		public void ItemsLayoutDefaultIsCreatedOnlyWhenNeeded()
+		{
+			var collectionView = new CollectionView();
+			var layout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+			collectionView.ItemsLayout = layout;
+
+			Assert.Same(layout, collectionView.ItemsLayout);
+			Assert.True(HasDeferredDefault(collectionView, StructuredItemsView.ItemsLayoutProperty));
+
+			collectionView.ClearValue(StructuredItemsView.ItemsLayoutProperty);
+
+			Assert.False(HasDeferredDefault(collectionView, StructuredItemsView.ItemsLayoutProperty));
+			Assert.IsType<LinearItemsLayout>(collectionView.ItemsLayout);
+		}
+
 		static bool HasDeferredDefault(BindableObject bindable, BindableProperty property)
 		{
 			// The enumerator reads values above the default without creating it.
