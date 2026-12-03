@@ -780,6 +780,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReadOnlyEntryReceivesTouchesButCannotBeEdited(bool inputTransparent)
+		{
+			var entry = new EntryStub
+			{
+				IsReadOnly = true,
+				InputTransparent = inputTransparent
+			};
+
+			await AttachAndRun(entry, handler =>
+			{
+				Assert.Equal(!inputTransparent, handler.PlatformView.UserInteractionEnabled);
+				Assert.False(handler.PlatformView.BecomeFirstResponder());
+
+				if (inputTransparent)
+					return;
+
+				entry.IsReadOnly = false;
+				handler.UpdateValue(nameof(IEntry.IsReadOnly));
+				Assert.True(handler.PlatformView.BecomeFirstResponder());
+
+				entry.IsReadOnly = true;
+				handler.UpdateValue(nameof(IEntry.IsReadOnly));
+				Assert.False(handler.PlatformView.IsFirstResponder);
+				Assert.True(handler.PlatformView.UserInteractionEnabled);
+				Assert.False(handler.PlatformView.BecomeFirstResponder());
+			});
+		}
+
 		async Task ScrollHelper(Func<Task> func, params StubBase[] views)
 		{
 			EnsureHandlerCreated(builder =>
@@ -913,7 +944,7 @@ namespace Microsoft.Maui.DeviceTests
 			GetNativeEntry(entryHandler).SpellCheckingType == UITextSpellCheckingType.Yes;
 
 		bool GetNativeIsReadOnly(EntryHandler entryHandler) =>
-			!GetNativeEntry(entryHandler).UserInteractionEnabled;
+			entryHandler.PlatformView.IsReadOnly;
 
 		bool GetNativeIsNumericKeyboard(EntryHandler entryHandler) =>
 			GetNativeEntry(entryHandler).KeyboardType == UIKeyboardType.DecimalPad;

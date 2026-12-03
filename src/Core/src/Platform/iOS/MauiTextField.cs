@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Platform
 		{
 		}
 
+		internal bool IsReadOnly { get; set; }
+
 		public override void WillMoveToWindow(UIWindow? window)
 		{
 			base.WillMoveToWindow(window);
