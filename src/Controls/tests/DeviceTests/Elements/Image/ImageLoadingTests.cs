@@ -376,8 +376,14 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(await source.Cancel());
 				await WaitFor(() => image.LoadingState == ImageLoadingState.Idle);
+#if WINDOWS
+				// WinUI can return an empty bitmap once the Image has nothing to render.
+				var platformImage = Assert.IsType<ImageHandler>(image.Handler).PlatformView;
+				Assert.Null(platformImage.Source);
+#else
 				await Task.Delay(200);
 				await image.ToPlatform().AssertDoesNotContainColor(Colors.Blue, image.Handler.MauiContext);
+#endif
 				release.SetResult(true);
 			}, image);
 		}
