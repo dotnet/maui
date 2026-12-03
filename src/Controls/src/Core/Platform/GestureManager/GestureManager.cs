@@ -136,6 +136,10 @@ namespace Microsoft.Maui.Controls.Platform
 			// A CollectionView's PreventGestureBubbling follows its SelectionMode, which can change later.
 			if (handler is Microsoft.Maui.Handlers.ViewHandler { PreventGestureBubbling: true } || handler.VirtualView is SelectableItemsView)
 				return true;
+
+			// Taps on child elements (GetChildElements) are dispatched through this view's manager
+			if (handler.VirtualView is View view && view.GetChildElements(Point.Zero) is { Count: > 0 })
+				return true;
 #endif
 
 			return false;

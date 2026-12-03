@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Specialized;
 using Microsoft.Maui.Controls.Platform;
 using NSubstitute;
 using Xunit;
@@ -388,13 +389,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(customManager, view.GestureManagerForTesting?.GesturePlatformManager);
 		}
 
+		[Fact]
+		public void GestureManagerExistsWhenFirstGestureChangeIsNotified()
+		{
+			var view = new View { Handler = new HandlerStub() };
+			bool? hadManager = null;
+			((INotifyCollectionChanged)view.GestureController.CompositeGestureRecognizers).CollectionChanged +=
+				(s, e) => hadManager ??= view.GestureManagerForTesting is not null;
+
+			view.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			Assert.True(hadManager);
+		}
+
+		[Fact]
+		public void FactoryAddingGestureCreatesSingleManager()
+		{
+			var view = new View();
+			int created = 0;
+			var handler = new GestureProviderHandlerStub(() =>
+			{
+				created++;
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
+				return Substitute.For<IGesturePlatformManager>();
+			});
+
+			view.Handler = handler;
+
+			Assert.Equal(1, created);
+			Assert.True(view.GestureManagerForTesting?.IsConnected);
+		}
+
+		[Fact]
+		public void HandlerProvidedManagerExistsWhenHandlerChangedIsRaised()
+		{
+			var customManager = Substitute.For<IGesturePlatformManager>();
+			var view = new View();
+			IGesturePlatformManager managerInHandlerChanged = null;
+			view.HandlerChanged += (s, e) => managerInHandlerChanged = view.GestureManagerForTesting?.GesturePlatformManager;
+
+			view.Handler = new GestureProviderHandlerStub(customManager);
+
+			Assert.Same(customManager, managerInHandlerChanged);
+		}
+
 		class GestureProviderHandlerStub : HandlerStub, IGesturePlatformManagerProvider
 		{
-			readonly IGesturePlatformManager _manager;
+			readonly Func<IGesturePlatformManager> _createManager;
 
-			public GestureProviderHandlerStub(IGesturePlatformManager manager) => _manager = manager;
+			public GestureProviderHandlerStub(IGesturePlatformManager manager) => _createManager = () => manager;
 
-			public IGesturePlatformManager CreateGesturePlatformManager() => _manager;
+			public GestureProviderHandlerStub(Func<IGesturePlatformManager> createManager) => _createManager = createManager;
+
+			public IGesturePlatformManager CreateGesturePlatformManager() => _createManager();
 		}
 	}
 }

@@ -215,14 +215,33 @@ namespace Microsoft.Maui.Controls
 
 			protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
 			{
-				base.OnCollectionChanged(e);
-
+				// Created before the notification so the new platform manager handles this change too
+				// (e.g. Android refreshes the accessibility delegate on gesture collection changes)
 				if (Count > 0)
 					_owner.EnsureGestureManager();
+
+				base.OnCollectionChanged(e);
 			}
 		}
 
-		void EnsureGestureManager() => _gestureManager ??= new GestureManager(this);
+		bool _creatingGestureManager;
+
+		void EnsureGestureManager()
+		{
+			// A custom gesture platform manager factory can add recognizers while the manager is created
+			if (_gestureManager is not null || _creatingGestureManager)
+				return;
+
+			_creatingGestureManager = true;
+			try
+			{
+				_gestureManager = new GestureManager(this);
+			}
+			finally
+			{
+				_creatingGestureManager = false;
+			}
+		}
 
 		internal GestureManager GestureManagerForTesting => _gestureManager;
 
@@ -317,11 +336,12 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void OnHandlerChangedCore()
 		{
-			base.OnHandlerChangedCore();
-
-			// Once created, the gesture manager follows handler changes itself
+			// Set up before HandlerChanged is raised, like a manager that already exists.
+			// Once created, the gesture manager follows handler changes itself.
 			if (_gestureManager is null && Handler is IViewHandler handler && GestureManager.IsRequiredWithoutGestures(handler))
 				EnsureGestureManager();
+
+			base.OnHandlerChangedCore();
 
 			HandlerChangedPartial();
 		}
