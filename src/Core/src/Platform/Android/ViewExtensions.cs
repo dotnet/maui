@@ -135,15 +135,19 @@ namespace Microsoft.Maui.Platform
 				if (platformView == null || platformView.IsDisposed())
 					return;
 
-				platformView?.RequestFocus();
+				// Views can be in windows without MAUI layouts, which start following the focus when attached
+				PlatformFocusTracker.Observe(platformView);
 
-				if (platformView?.RequestFocus() == true)
+				platformView.RequestFocus();
+
+				if (platformView.RequestFocus())
 					focusRequested?.Invoke();
 			}
 		}
 
 		public static void Unfocus(this AView platformView, IView view)
 		{
+			PlatformFocusTracker.Observe(platformView);
 			platformView.ClearFocus();
 		}
 

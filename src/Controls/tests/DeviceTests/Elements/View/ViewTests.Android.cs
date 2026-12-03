@@ -88,5 +88,125 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+		[Fact(DisplayName = "IsFocused, Focused and Unfocused Follow The Platform Focus")]
+		public async Task IsFocusedFollowsPlatformFocus()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = new ContentView { HeightRequest = 50 };
+				var second = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { first, second };
+				var events = new List<string>();
+				first.Focused += (_, _) => events.Add("first focused");
+				first.Unfocused += (_, _) => events.Add("first unfocused");
+				second.Focused += (_, _) => events.Add("second focused");
+				second.Unfocused += (_, _) => events.Add("second unfocused");
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+				{
+					var firstPlatformView = MakeFocusable(first);
+					var secondPlatformView = MakeFocusable(second);
+
+					Assert.True(first.Focus());
+					await AssertHelpers.AssertEventually(() => first.IsFocused, message: "Focus() didn't focus the view");
+					Assert.True(firstPlatformView.IsFocused);
+
+					// Moving the focus natively updates both views
+					Assert.True(secondPlatformView.RequestFocus());
+					await AssertHelpers.AssertEventually(() => second.IsFocused && !first.IsFocused);
+
+					second.Unfocus();
+					await AssertHelpers.AssertEventually(() => !second.IsFocused, message: "Unfocus() didn't unfocus the view");
+
+					// Clearing the focus may move it to the first focusable view: that view is reported focused
+					Assert.Equal(firstPlatformView.IsFocused, first.IsFocused);
+					Assert.Equal(new[] { "first focused", "first unfocused", "second focused", "second unfocused" }, events.Take(4));
+				});
+			});
+		}
+
+		[Fact(DisplayName = "IsFocused Is Reset When The Focused View Is Removed")]
+		public async Task IsFocusedIsResetWhenFocusedViewIsRemoved()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var view = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { view };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+				{
+					MakeFocusable(view);
+					Assert.True(view.Focus());
+					await AssertHelpers.AssertEventually(() => view.IsFocused);
+
+					// Android reports the parent as the view that lost the focus
+					layout.Remove(view);
+					await AssertHelpers.AssertEventually(() => !view.IsFocused, message: "The removed view is still focused");
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Platform Focus Listeners Still Work With IsFocused")]
+		public async Task PlatformFocusListenersStillWork()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = new ContentView { HeightRequest = 50 };
+				var second = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { first, second };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+				{
+					var firstPlatformView = MakeFocusable(first);
+					var secondPlatformView = MakeFocusable(second);
+
+					var listener = new RecordingFocusListener();
+					firstPlatformView.OnFocusChangeListener = listener;
+					var secondChanges = new List<bool>();
+					secondPlatformView.FocusChange += (_, e) => secondChanges.Add(e.HasFocus);
+
+					Assert.True(first.Focus());
+					await AssertHelpers.AssertEventually(() => first.IsFocused);
+					Assert.True(secondPlatformView.RequestFocus());
+					await AssertHelpers.AssertEventually(() => second.IsFocused && !first.IsFocused);
+
+					Assert.Equal(new[] { true, false }, listener.Changes);
+					Assert.Equal(new[] { true }, secondChanges);
+					Assert.Same(listener, firstPlatformView.OnFocusChangeListener);
+				});
+			});
+		}
+
+		void EnsureFocusHandlersCreated() =>
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<ContentView, ContentViewHandler>();
+					handlers.AddHandler<Layout, LayoutHandler>();
+				});
+			});
+
+		static global::Android.Views.View MakeFocusable(IView view)
+		{
+			var platformView = view.ToPlatform();
+			platformView.Focusable = true;
+			platformView.FocusableInTouchMode = true;
+			return platformView;
+		}
+
+		sealed class RecordingFocusListener : Java.Lang.Object, global::Android.Views.View.IOnFocusChangeListener
+		{
+			public List<bool> Changes { get; } = new();
+
+			public void OnFocusChange(global::Android.Views.View? v, bool hasFocus) => Changes.Add(hasFocus);
+		}
 	}
 }
