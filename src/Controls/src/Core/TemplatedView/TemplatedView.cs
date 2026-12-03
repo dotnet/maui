@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		bool IControlTemplated.RemoveAt(int index)
 		{
-			return RemoveLogicalChild(LogicalChildrenInternalBackingStore[index], index);
+			return RemoveLogicalChild(LogicalChildrenInternal[index], index);
 		}
 
 		Element IControlTemplated.TemplateRoot { get; set; }

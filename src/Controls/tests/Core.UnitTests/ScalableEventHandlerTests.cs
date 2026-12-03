@@ -31,6 +31,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(i, calls[i]);
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(ScalableEventHandler.ListThreshold)]
+		[InlineData(ManyHandlers)]
+		public void GetInvocationListReturnsHandlersInOrder(int count)
+		{
+			var handlers = new ScalableEventHandler<EventHandler>();
+			var expected = new EventHandler[count];
+			for (var i = 0; i < count; i++)
+				handlers.Add(expected[i] = (s, e) => { });
+
+			Assert.Equal(expected, handlers.GetInvocationList());
+		}
+
 		[Fact]
 		public void RemoveRemovesLastMatchingSubscription()
 		{

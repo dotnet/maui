@@ -33,6 +33,21 @@ namespace Microsoft.Maui.Controls.Internals
 
 		public bool HasHandlers => Handlers is not null;
 
+		/// <summary>Returns the currently subscribed handlers in invocation order.</summary>
+		internal Delegate[] GetInvocationList()
+		{
+			switch (Handlers)
+			{
+				case T handler:
+					return handler.GetInvocationList();
+				case List<T> list:
+					lock (list)
+						return list.ToArray();
+				default:
+					return Array.Empty<Delegate>();
+			}
+		}
+
 		public void Add(T? value)
 		{
 			if (value is null)

@@ -79,6 +79,8 @@ namespace Microsoft.Maui.Controls
 		// to a shared ancestor.
 		ScalableEventHandler<PropertyChangedEventHandler> _propertyChanged;
 
+		internal Delegate[] GetPropertyChangedInvocationList() => _propertyChanged.GetInvocationList();
+
 		/// <summary>
 		/// Occurs when a property value is changing.
 		/// </summary>
