@@ -319,6 +319,11 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
+			if (binding.MethodType == InterceptedMethodType.SetBinding && binding.TargetConversion is { ConvertedGetter: string convertedGetter } targetConversion)
+			{
+				AppendConvertedBinding(binding, targetConversion, convertedGetter, propertyFlags);
+			}
+
 			// Initialize setter
 			AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
@@ -369,6 +374,20 @@ public static class BindingCodeWriter
 			// Set binding
 			if (binding.MethodType == InterceptedMethodType.SetBinding)
 			{
+				if (binding.TargetConversion is { Conversion: string conversion } bindingConversion)
+				{
+					// The binding keeps the type of its source: the values that need a conversion are converted by a
+					// conversion generated here rather than looked up at runtime.
+					var condition = $"bindableProperty.ReturnType == typeof({bindingConversion.TargetType})";
+					if (bindingConversion.ConversionOnlyWithConverter)
+						condition += " && converter is not null";
+					AppendLines($$"""
+						if ({{condition}})
+							global::Microsoft.Maui.Controls.Internals.TargetValueConversion.SetConversion(binding, {{conversion}});
+						""");
+					AppendBlankLine();
+				}
+
 				AppendLine("bindableObject.SetBinding(bindableProperty, binding);");
 			}
 			else if (binding.MethodType == InterceptedMethodType.Create)
@@ -390,6 +409,42 @@ public static class BindingCodeWriter
 
 			Unindent();
 			AppendLine('}');
+		}
+
+		// A binding that only writes to its target, with nothing that reads the source value (a converter, a string
+		// format or a target null value), gets a getter that returns the type of the target property, so the value
+		// reaches it without a runtime conversion. Its mode and its target are only known at runtime.
+		private void AppendConvertedBinding(BindingInvocationDescription binding, TargetConversionDescription targetConversion, string convertedGetter, BindingPropertyFlags propertyFlags)
+		{
+			AppendLines($$"""
+				if (bindableProperty.ReturnType == typeof({{targetConversion.TargetType}})
+					&& converter is null && stringFormat is null && targetNullValue is null
+					&& (mode == global::Microsoft.Maui.Controls.BindingMode.OneWay
+						|| mode == global::Microsoft.Maui.Controls.BindingMode.OneTime
+						|| (mode == global::Microsoft.Maui.Controls.BindingMode.Default
+							&& (bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneWay
+								|| bindableProperty.DefaultBindingMode == global::Microsoft.Maui.Controls.BindingMode.OneTime))))
+				{
+				""");
+			Indent();
+			AppendLines($$"""
+				var convertedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetConversion.ConvertedPropertyType}}>(
+					getter: source => ({{convertedGetter}}, true),
+					setter: null,
+				""");
+			Indent();
+			AppendSubscriber(_indentedTextWriter, binding);
+			Append(")");
+			Unindent();
+			AppendBindingPropertySetters(propertyFlags);
+			AppendLine(";");
+			AppendLines("""
+				bindableObject.SetBinding(bindableProperty, convertedBinding);
+				return;
+				""");
+			Unindent();
+			AppendLine('}');
+			AppendBlankLine();
 		}
 
 		private void AppendFunctionArguments(BindingInvocationDescription binding)

@@ -15,7 +15,19 @@ public sealed record BindingInvocationDescription(
 	bool IsPublic = true,
 	bool RequiresAllUnsafeGetters = false,
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
-	bool AcceptsUnsafeContextObligations = false);
+	bool AcceptsUnsafeContextObligations = false,
+	TargetConversionDescription? TargetConversion = null);
+
+/// <summary>
+/// How a <c>SetBinding</c> call converts values to the type of its target property, when the property is a static field
+/// whose type is known at compile time.
+/// </summary>
+/// <param name="TargetType">The type of the target property.</param>
+/// <param name="ConvertedPropertyType">The type argument of a binding whose getter returns <paramref name="TargetType"/>.</param>
+/// <param name="ConvertedGetter">The getter body that converts <c>getter(source)</c>, or <see langword="null"/>.</param>
+/// <param name="Conversion">A lambda that converts the values of a binding that keeps the source type, or <see langword="null"/>.</param>
+/// <param name="ConversionOnlyWithConverter">The source type is the target type: only a value converter's results can need <paramref name="Conversion"/>.</param>
+public sealed record TargetConversionDescription(string TargetType, string ConvertedPropertyType, string? ConvertedGetter, string? Conversion, bool ConversionOnlyWithConverter);
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.

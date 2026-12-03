@@ -268,7 +268,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true,
-			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
+			TargetConversion: interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
+				? GetTargetConversion(invocation.ArgumentList.Arguments[0].Expression, lambdaReturnTypeResult.Value, context.SemanticModel, t)
+				: null);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -276,6 +279,63 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		return Result<BindingInvocationDescription>.Success(binding);
+	}
+
+	// The target property is known at compile time when the call passes a static field. Its type is T for a
+	// BindableProperty<T>, or else the type of the property or the static Get method that the field backs. The generated
+	// code checks the property's ReturnType before it relies on that type.
+	private static TargetConversionDescription? GetTargetConversion(ExpressionSyntax propertyExpression, ITypeSymbol valueType, SemanticModel semanticModel, CancellationToken t)
+	{
+		if (semanticModel.GetSymbolInfo(propertyExpression, t).Symbol is not IFieldSymbol { IsStatic: true } field)
+			return null;
+
+		var targetType = GetBindablePropertyType(field);
+		if (targetType is null || targetType.TypeKind is TypeKind.Error or TypeKind.TypeParameter)
+			return null;
+
+		var compilation = semanticModel.Compilation;
+		var convertedGetter = TargetTypeConversion.TryConvert("getter(source)", valueType, targetType, compilation, forBinding: true);
+		var conversion = TargetTypeConversion.TryCreateConversionLambda(targetType, compilation, valueType);
+		if (convertedGetter is null && conversion is null)
+			return null;
+
+		var targetTypeName = targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		return new TargetConversionDescription(
+			TargetType: targetTypeName,
+			ConvertedPropertyType: targetType.IsValueType ? targetTypeName : $"{targetTypeName}?",
+			ConvertedGetter: convertedGetter,
+			Conversion: conversion,
+			ConversionOnlyWithConverter: SymbolEqualityComparer.Default.Equals(valueType, targetType));
+	}
+
+	private static ITypeSymbol? GetBindablePropertyType(IFieldSymbol field)
+	{
+		var isBindableProperty = false;
+		for (var type = field.Type as INamedTypeSymbol; type is not null; type = type.BaseType)
+		{
+			var name = type.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			if (name == "global::Microsoft.Maui.Controls.BindableProperty<T>")
+				return type.TypeArguments[0];
+			if (name == "global::Microsoft.Maui.Controls.BindableProperty")
+				isBindableProperty = true;
+		}
+
+		const string suffix = "Property";
+		if (!isBindableProperty || !field.Name.EndsWith(suffix, StringComparison.Ordinal) || field.Name.Length == suffix.Length)
+			return null;
+
+		var propertyName = field.Name.Substring(0, field.Name.Length - suffix.Length);
+		for (var type = field.ContainingType; type is not null; type = type.BaseType)
+		{
+			foreach (var member in type.GetMembers(propertyName))
+				if (member is IPropertySymbol { IsStatic: false, IsIndexer: false } property)
+					return property.Type;
+			foreach (var member in type.GetMembers($"Get{propertyName}"))
+				if (member is IMethodSymbol { IsStatic: true, Parameters.Length: 1, ReturnsVoid: false } getter)
+					return getter.ReturnType;
+		}
+
+		return null;
 	}
 
 	private static bool IsNullableContextEnabled(GeneratorSyntaxContext context)
