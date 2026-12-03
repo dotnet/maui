@@ -273,6 +273,78 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData("Accent", false)]
+	[InlineData("TemplateLabel", false)]
+	[InlineData("TemplateLabel", true)]
+	public void RetargetWithTemplateReference_RespectsNameScope(string localName, bool includeIgnoredName)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+					                    xmlns:ignored="clr-namespace:Ignored"
+					                    mc:Ignorable="ignored"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Name="Accent" TargetType="{{target}}">
+					        <Setter Property="TextColor" Value="Red" />
+					    </Style>
+					    <ControlTemplate x:Key="Template">
+					        <VerticalStackLayout>
+					            <Label BindingContext="{x:Reference Accent}" />
+					            <Label x:Name="{{localName}}" />
+					            {{(includeIgnoredName ? "<ignored:Label x:Name=\"Accent\" />" : "")}}
+					        </VerticalStackLayout>
+					    </ControlTemplate>
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithTemplateReference_RespectsNameScope),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var template = Assert.IsType<ControlTemplate>(dictionary["Template"]);
+			var content = Assert.IsType<VerticalStackLayout>(template.CreateContent());
+			var oldKey = typeof(Label).FullName!;
+			var newKey = typeof(Button).FullName!;
+			var originalStyle = Assert.IsType<Style>(dictionary[oldKey]);
+			var isLocal = localName == "Accent";
+			var expectedReference = isLocal ? (object)content.Children[1] : originalStyle;
+			Assert.Same(expectedReference, ((Label)content.Children[0]).BindingContext);
+			var label = new Label();
+			var button = new Button();
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { label, button } } };
+			page.Resources.MergedDictionaries.Add(dictionary);
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.NotEqual(Colors.Red, button.TextColor);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(template, dictionary["Template"]);
+			Assert.Same(expectedReference, ((Label)content.Children[0]).BindingContext);
+			if (!isLocal)
+			{
+				Assert.Same(originalStyle, dictionary[oldKey]);
+				Assert.False(dictionary.ContainsKey(newKey));
+				Assert.Equal(Colors.Red, label.TextColor);
+				Assert.NotEqual(Colors.Red, button.TextColor);
+				return;
+			}
+
+			Assert.False(dictionary.ContainsKey(oldKey));
+			Assert.Equal(typeof(Button), Assert.IsType<Style>(dictionary[newKey]).TargetType);
+			Assert.NotEqual(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Red, button.TextColor);
+			var newContent = Assert.IsType<VerticalStackLayout>(template.CreateContent());
+			Assert.Same(newContent.Children[1], ((Label)newContent.Children[0]).BindingContext);
+		});
+	}
+
 	const string RuntimeTargetExtension = """
 		namespace Test39983;
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>

@@ -279,14 +279,83 @@ static class UpdateComponentCodeWriter
 					}
 				}
 
-				bool ReferencesStyle(ElementNode element)
+				if (dictionary is null)
+					return false;
+
+				// Look for names only in the effective tree, not in ignored or inactive markup.
+				var snapshot = new SGRootNode(dictionary.XmlType, dictionary.NamespaceResolver);
+				var replacedStylesInSnapshot = new HashSet<INode>();
+				INode CloneResource(INode resource)
+				{
+					var clone = resource.Clone();
+					if (resource is ElementNode element && namedStyles.Contains(element))
+						replacedStylesInSnapshot.Add(clone);
+					return clone;
+				}
+
+				foreach (var pair in dictionary.Properties)
+					snapshot.Properties.Add(pair.Key, CloneResource(pair.Value));
+				snapshot.CollectionItems.AddRange(dictionary.CollectionItems.Select(CloneResource));
+				snapshot.IgnorablePrefixes = dictionary.IgnorablePrefixes;
+				snapshot.Accept(new XamlNodeVisitor((node, parent) =>
+				{
+					node.Parent = parent;
+					if (node.IgnorablePrefixes is { } prefixes)
+						node.IgnorablePrefixes = [.. prefixes];
+				}), null);
+				snapshot.Accept(new PruneIgnoredNodesVisitor(false), null);
+				if (!string.IsNullOrEmpty(projectItem?.TargetFramework))
+					snapshot.Accept(new SimplifyOnPlatformVisitor(projectItem!.TargetFramework!), null);
+				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
+
+				var templateNames = new HashSet<(INode Scope, string Name)>();
+				snapshot.Accept(new XamlNodeVisitor((node, _) =>
+				{
+					if (node is ElementNode named
+						&& named.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name }
+						&& names.Contains(name)
+						&& GetEnclosingResourceNameScope(named) is ElementNode scope
+						&& SetNamescopesAndRegisterNamesVisitor.IsDataTemplate(scope, scope.Parent)
+						&& !HasUnresolvedPlatformOrIdiomAncestor(named, scope))
+						templateNames.Add((scope, name));
+				}), null);
+
+				static bool HasUnresolvedPlatformOrIdiomAncestor(INode named, INode scope)
+				{
+					// When no branch could be simplified, its name is not proof of shadowing.
+					for (INode? node = named; node is not null; node = node.Parent)
+					{
+						if (node is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri,
+							Name: "OnPlatform" or "OnPlatformExtension" or "OnIdiom" or "OnIdiomExtension" } })
+							return true;
+						if (node == scope)
+							break;
+					}
+					return false;
+				}
+
+				bool IsShadowed(INode? node, string name)
+				{
+					// x:Reference falls back through enclosing scopes if the inner scope has no name.
+					while (GetEnclosingResourceNameScope(node) is ElementNode scope && scope != snapshot)
+					{
+						if (templateNames.Contains((scope, name)))
+							return true;
+						node = scope.Parent;
+					}
+					return false;
+				}
+
+				bool ReferencesStyle(ElementNode element, INode origin)
 					=> element.XmlType.Name is "Reference" or "ReferenceExtension"
 						&& TryGetReferenceName(element, out var name) && names.Contains(name)
 						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
-						&& SymbolEqualityComparer.Default.Equals(type, referenceType);
+						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
+						&& !IsShadowed(origin, name);
 
-				return dictionary is not null && dictionary.CollectionItems.Concat(dictionary.Properties.Values).Any(node =>
-					(node is not ElementNode element || !namedStyles.Contains(element))
+				return snapshot.CollectionItems.Concat(snapshot.Properties.Values).Any(node =>
+					!replacedStylesInSnapshot.Contains(node)
 					&& ContainsResourceReference(node, ReferencesStyle, ExpandReferenceMarkup));
 			}
 		}
@@ -1302,27 +1371,30 @@ static class UpdateComponentCodeWriter
 		=> ContainsResourceReference(node, element => IsStaticResourceExtension(element.XmlType.Name), expandMarkup);
 
 	static bool ContainsResourceReference(INode node, Func<ElementNode, bool> matches, Func<MarkupNode, INode?> expandMarkup)
+		=> ContainsResourceReference(node, (element, _) => matches(element), expandMarkup);
+
+	static bool ContainsResourceReference(INode node, Func<ElementNode, INode, bool> matches, Func<MarkupNode, INode?> expandMarkup, INode? markupOrigin = null)
 	{
 		if (node is MarkupNode markup)
 		{
 			var expanded = expandMarkup(markup);
-			return expanded is not null && ContainsResourceReference(expanded, matches, expandMarkup);
+			return expanded is not null && ContainsResourceReference(expanded, matches, expandMarkup, markupOrigin ?? markup);
 		}
 
 		if (node is ElementNode element)
 		{
-			if (matches(element))
+			if (matches(element, markupOrigin ?? element))
 				return true;
 
 			foreach (var property in element.Properties.Values)
 			{
-				if (ContainsResourceReference(property, matches, expandMarkup))
+				if (ContainsResourceReference(property, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 
 			foreach (var child in element.CollectionItems)
 			{
-				if (ContainsResourceReference(child, matches, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 
@@ -1333,7 +1405,7 @@ static class UpdateComponentCodeWriter
 		{
 			foreach (var child in list.CollectionItems)
 			{
-				if (ContainsResourceReference(child, matches, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 		}
