@@ -168,27 +168,28 @@ namespace Microsoft.Maui.Controls.Platform
 				return null;
 			}
 
-			var containerLocation = container.GetLocationOnScreen();
-			if (!containerLocation.HasValue)
+			var xamlRoot = container.XamlRoot;
+			if (xamlRoot?.Content is not UIElement rootContent)
 			{
 				return null;
 			}
 
-			var windowX = containerLocation.Value.X + originPoint.X;
-			var windowY = containerLocation.Value.Y + originPoint.Y;
+			UIElement relativePlatformView = rootContent;
 
-			if (relativeTo == null)
+			if (relativeTo is not null)
 			{
-				return new MauiPoint(windowX, windowY);
+				if (relativeTo.Handler?.PlatformView is not UIElement element ||
+					!ReferenceEquals(element.XamlRoot, xamlRoot))
+				{
+					return null;
+				}
+
+				relativePlatformView = element;
 			}
 
-			var relativeViewLocation = relativeTo.GetLocationOnScreen();
-			if (!relativeViewLocation.HasValue)
-			{
-				return null;
-			}
-
-			return new MauiPoint(windowX - relativeViewLocation.Value.X, windowY - relativeViewLocation.Value.Y);
+			var point = container.TransformToVisual(relativePlatformView)
+				.TransformPoint(new WinPoint(originPoint.X, originPoint.Y));
+			return new MauiPoint(point.X, point.Y);
 		}
 
 		void CancelTimer(LongPressGestureRecognizer recognizer)

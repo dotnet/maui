@@ -39,7 +39,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return;
 
-			Func<IElement, Point?> getPosition = (relativeTo) => e.CalculatePosition(view, relativeTo);
+			var context = view.Handler?.MauiContext?.Context;
+			var localPosition = new Point(e.GetX(), e.GetY());
+			var rawPosition = new Point(e.RawX, e.RawY);
+			Func<IElement, Point?> getPosition = (relativeTo) =>
+				MotionEventExtensions.CalculatePositionFromSnapshot(context, view, relativeTo, localPosition, rawPosition);
 
 			foreach (var recognizer in LongPressGestureRecognizers())
 			{
