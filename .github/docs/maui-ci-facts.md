@@ -485,6 +485,13 @@ window.
   the types from NuGet packages and from the platform bindings are unresolved.
   The scan also reads the test, sample and template projects.
 
+Both stages are kept on purpose. The `CodeQL` stage has the more complete
+databases, but it only runs when `Pack` succeeded. The `CodeQLNoBuild` stage
+runs whatever `Pack` does. They use different `BuildIdentifier`s, so CodeQL
+could report the same finding twice (not seen so far). If that happens, decide
+which of the two stages to keep. If the `CodeQL` stage goes, also remove the
+`BuildPackageProjects` condition in `eng/Build.props`.
+
 The following applies to all compiled scans:
 
 - CodeQL scans each repository, branch, language and `BuildIdentifier` at most
