@@ -203,6 +203,61 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task RemovingHeaderOrFooterRestoresEmptyViewHeight(bool isHeader, bool useTemplate)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					EmptyView = new Grid()
+				};
+				var property = useTemplate
+					? (isHeader ? StructuredItemsView.HeaderTemplateProperty : StructuredItemsView.FooterTemplateProperty)
+					: (isHeader ? StructuredItemsView.HeaderProperty : StructuredItemsView.FooterProperty);
+				object content = useTemplate
+					? new DataTemplate(() => new Grid { HeightRequest = 60 })
+					: new Grid { HeightRequest = 60 };
+				collectionView.SetValue(property, content);
+
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				int viewportSize = (int)recyclerView.Context.ToPixels(400);
+
+				void MeasureAndLayout()
+				{
+					int spec = AView.MeasureSpec.MakeMeasureSpec(viewportSize, global::Android.Views.MeasureSpecMode.Exactly);
+					recyclerView.Measure(spec, spec);
+					recyclerView.Layout(0, 0, viewportSize, viewportSize);
+				}
+
+				int GetEmptyViewHeight(int position)
+				{
+					var holder = recyclerView.FindViewHolderForAdapterPosition(position);
+					Assert.NotNull(holder);
+					return holder.ItemView.Height;
+				}
+
+				MeasureAndLayout();
+				int reservedHeight = (int)recyclerView.Context.ToPixels(60);
+				Assert.InRange(GetEmptyViewHeight(isHeader ? 1 : 0), viewportSize - reservedHeight - 1, viewportSize - reservedHeight + 1);
+
+				collectionView.SetValue(property, null);
+				MeasureAndLayout();
+				Assert.Equal(viewportSize, GetEmptyViewHeight(0));
+
+				collectionView.EmptyView = new Grid();
+				MeasureAndLayout();
+				Assert.Equal(viewportSize, GetEmptyViewHeight(0));
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView accessibility item count excludes Header and Footer")]
 		public async Task AccessibilityItemCountExcludesHeaderAndFooter()
 		{
