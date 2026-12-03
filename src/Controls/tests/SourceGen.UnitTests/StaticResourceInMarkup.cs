@@ -238,8 +238,8 @@ namespace TestApp
 		// A bindable property target is passed directly, with the parents on the stack.
 		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"AppColor\", [label, __root], global::Microsoft.Maui.Controls.Label.TextColorProperty, __root, 7, 3)", generated, StringComparison.Ordinal);
 		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
-		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
-		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [null, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -251,6 +251,65 @@ namespace TestApp
 		Assert.NotNull(generated);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.Internals.XamlServiceProvider(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("StaticResourceResolver", generated, StringComparison.Ordinal);
+		// Incremental Hot Reload output keeps the AppThemeBindingExtension.
+		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
+		Assert.Contains("appThemeBindingExtension.Light = ", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void AppThemeBindingBuiltDirectly_DoesNotCreateTheExtension()
+	{
+		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("AppThemeBindingExtension()", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
+		// The extension isn't a resources provider, so a null first parent finds the same resource.
+		Assert.Contains("var object1 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("var object2 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"DarkColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Light = object1, Dark = object2 }", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void AppThemeBindingWithElementValues_DoesNotCreateTheExtension()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="TestApp.TestPage">
+	<Label>
+		<Label.Background>
+			<AppThemeBinding Dark="{x:Null}">
+				<SolidColorBrush Color="Red" />
+			</AppThemeBinding>
+		</Label.Background>
+	</Label>
+</ContentPage>
+""";
+
+		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = nullExtension, Default = solidColorBrush }", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void AppThemeBindingOnNetStandard_KeepsTheExtension()
+	{
+		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode, targetFramework: "netstandard2.0");
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		// AppThemeBinding is internal there, so the extension's ProvideValue builds it.
+		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
+		Assert.Contains("appThemeBindingExtension.Light = ", generated, StringComparison.Ordinal);
+		Assert.Contains("[appThemeBindingExtension, label, __root]", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

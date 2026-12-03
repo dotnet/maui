@@ -1011,6 +1011,46 @@ internal class KnownMarkups
 	}
 
 	/// <summary>
+	/// Whether <paramref name="node"/> is an <c>{AppThemeBinding}</c> that
+	/// <see cref="ProvideValueForAppThemeBindingExtension"/> builds directly, so the
+	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
+	/// The checks mirror the cases in which that method succeeds.
+	/// </summary>
+	/// <remarks>
+	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
+	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
+	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
+	/// <c>null</c> target object (with the <c>AppThemeBindingExtension</c> target property) instead of
+	/// an extension instance that nothing else can reach.
+	/// </remarks>
+	internal static bool CanElideAppThemeBindingExtension(ElementNode node, ITypeSymbol type, SourceGenContext context)
+	{
+		if (!type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension"), SymbolEqualityComparer.Default)
+			// Incremental Hot Reload output stays unchanged.
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.ProjectItem.TargetFramework?.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase) == true
+			|| node.CollectionItems.Count > 1)
+			return false;
+
+		var hasValue = false;
+		foreach (var property in node.Properties)
+		{
+			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
+				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
+				|| property.Value is not (ValueNode or ElementNode))
+				return false;
+			hasValue = true;
+		}
+		if (node.CollectionItems.Count == 1)
+		{
+			if (node.CollectionItems[0] is not (ValueNode or ElementNode))
+				return false;
+			hasValue = true;
+		}
+		return hasValue;
+	}
+
+	/// <summary>
 	/// Provides value for AppThemeBindingExtension by generating an AppThemeBinding instance
 	/// with Light, Dark, and Default properties set based on the markup extension's properties.
 	/// </summary>
