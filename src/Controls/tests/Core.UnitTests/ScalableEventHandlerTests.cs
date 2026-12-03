@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
@@ -9,6 +11,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ScalableEventHandlerTests
 	{
 		const int ManyHandlers = ScalableEventHandler.ListThreshold * 4;
+		static readonly TimeSpan BarrierTimeout = TimeSpan.FromSeconds(30);
 
 		[Fact]
 		public void InvokesHandlersInSubscriptionOrderPastThreshold()
@@ -103,6 +106,81 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				handlers.Remove(handler);
 
 			Assert.False(handlers.HasHandlers);
+		}
+
+		[Fact]
+		public void ConcurrentAddAndRemoveDoNotLoseHandlers()
+		{
+			const int threads = 8;
+			const int handlersPerThread = 200;
+			const int iterations = 20;
+
+			for (var iteration = 0; iteration < iterations; iteration++)
+			{
+				var label = new Label();
+				int propertyChangedCalls = 0, bindingContextCalls = 0, parentSetCalls = 0;
+				var handlers = new (PropertyChangedEventHandler propertyChanged, EventHandler bindingContextChanged, EventHandler parentSet)[threads, handlersPerThread];
+				for (var t = 0; t < threads; t++)
+					for (var i = 0; i < handlersPerThread; i++)
+						handlers[t, i] = (
+							(s, e) => { if (e.PropertyName == nameof(Label.Text)) Interlocked.Increment(ref propertyChangedCalls); },
+							(s, e) => Interlocked.Increment(ref bindingContextCalls),
+							(s, e) => Interlocked.Increment(ref parentSetCalls));
+
+				using var added = new Barrier(threads + 1);
+				using var removing = new Barrier(threads + 1);
+				var tasks = new Task[threads];
+				for (var t = 0; t < threads; t++)
+				{
+					var thread = t;
+					tasks[t] = Task.Factory.StartNew(() =>
+					{
+						// Interleave adds with removals of earlier handlers so both race with the other threads.
+						for (var i = 0; i < handlersPerThread; i++)
+						{
+							label.PropertyChanged += handlers[thread, i].propertyChanged;
+							label.BindingContextChanged += handlers[thread, i].bindingContextChanged;
+							label.ParentSet += handlers[thread, i].parentSet;
+							if (i % 2 == 1)
+							{
+								label.PropertyChanged -= handlers[thread, i - 1].propertyChanged;
+								label.BindingContextChanged -= handlers[thread, i - 1].bindingContextChanged;
+								label.ParentSet -= handlers[thread, i - 1].parentSet;
+							}
+						}
+						// Time out rather than hang the test run if another participant failed.
+						if (!added.SignalAndWait(BarrierTimeout) || !removing.SignalAndWait(BarrierTimeout))
+							throw new TimeoutException();
+						for (var i = 1; i < handlersPerThread; i += 2)
+						{
+							label.PropertyChanged -= handlers[thread, i].propertyChanged;
+							label.BindingContextChanged -= handlers[thread, i].bindingContextChanged;
+							label.ParentSet -= handlers[thread, i].parentSet;
+						}
+					}, TaskCreationOptions.LongRunning);
+				}
+
+				if (!added.SignalAndWait(BarrierTimeout))
+					Task.WaitAll(tasks);
+				Assert.All(tasks, task => Assert.False(task.IsFaulted));
+				label.Text = "changed";
+				label.BindingContext = new object();
+				label.Parent = new ContentView();
+				// Each event fires once, and half of each thread's handlers remain subscribed.
+				const int remaining = threads * handlersPerThread / 2;
+				Assert.Equal(remaining, propertyChangedCalls);
+				Assert.Equal(remaining, bindingContextCalls);
+				Assert.Equal(remaining, parentSetCalls);
+				Assert.True(removing.SignalAndWait(BarrierTimeout));
+				Task.WaitAll(tasks);
+
+				label.Text = "changed again";
+				label.BindingContext = new object();
+				label.Parent = new ContentView();
+				Assert.Equal(remaining, propertyChangedCalls);
+				Assert.Equal(remaining, bindingContextCalls);
+				Assert.Equal(remaining, parentSetCalls);
+			}
 		}
 
 		[Fact]

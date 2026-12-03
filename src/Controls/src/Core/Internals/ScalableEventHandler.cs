@@ -3,6 +3,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Internals
 {
@@ -17,43 +18,62 @@ namespace Microsoft.Maui.Controls.Internals
 	/// and unsubscribing n handlers is no longer quadratic in allocations. Handlers are invoked in subscription
 	/// order on a snapshot taken when the event is raised. Removal removes the last matching subscription, like
 	/// <see cref="Delegate.Remove(Delegate, Delegate)"/>.
-	/// Like the rest of <see cref="BindableObject"/>, this isn't thread-safe.
+	/// Adding and removing handlers is thread-safe, as with a field-like event.
 	/// </remarks>
 	internal struct ScalableEventHandler<T> where T : Delegate
 	{
 		// null, a T, or a List<T> of single-target handlers.
+		// Like a field-like event, adding and removing handlers is thread-safe: the delegate state and the
+		// transitions between states are updated with compare-and-swap, and a list is only mutated while
+		// holding its lock after checking that it is still the current state. A list stops being the current
+		// state only under its own lock, when its last handler is removed.
 		object? _handlers;
 
-		internal readonly object? Handlers => _handlers;
+		internal object? Handlers => Volatile.Read(ref _handlers);
 
-		public readonly bool HasHandlers => _handlers is not null;
+		public bool HasHandlers => Handlers is not null;
 
 		public void Add(T? value)
 		{
 			if (value is null)
 				return;
 
-			switch (_handlers)
+			while (true)
 			{
-				case null:
-					_handlers = value;
-					break;
-				case T handler:
-					if (InvocationCount(handler) + InvocationCount(value) <= ScalableEventHandler.ListThreshold)
-					{
-						_handlers = Delegate.Combine(handler, value);
-					}
-					else
-					{
-						var list = new List<T>(ScalableEventHandler.ListThreshold * 2);
-						AddRange(list, handler);
-						AddRange(list, value);
-						_handlers = list;
-					}
-					break;
-				case List<T> list:
-					AddRange(list, value);
-					break;
+				var current = Volatile.Read(ref _handlers);
+				switch (current)
+				{
+					case null:
+						if (Interlocked.CompareExchange(ref _handlers, value, null) is null)
+							return;
+						break;
+					case T handler:
+						object updated;
+						if (InvocationCount(handler) + InvocationCount(value) <= ScalableEventHandler.ListThreshold)
+						{
+							updated = Delegate.Combine(handler, value);
+						}
+						else
+						{
+							var newList = new List<T>(ScalableEventHandler.ListThreshold * 2);
+							AddRange(newList, handler);
+							AddRange(newList, value);
+							updated = newList;
+						}
+						if (ReferenceEquals(Interlocked.CompareExchange(ref _handlers, updated, handler), handler))
+							return;
+						break;
+					case List<T> list:
+						lock (list)
+						{
+							if (ReferenceEquals(Volatile.Read(ref _handlers), list))
+							{
+								AddRange(list, value);
+								return;
+							}
+						}
+						break;
+				}
 			}
 		}
 
@@ -62,38 +82,55 @@ namespace Microsoft.Maui.Controls.Internals
 			if (value is null)
 				return;
 
-			switch (_handlers)
+			while (true)
 			{
-				case T handler:
-					_handlers = Delegate.Remove(handler, value);
-					break;
-				case List<T> list:
-					if (value.HasSingleTarget)
-					{
-						for (var i = list.Count - 1; i >= 0; i--)
+				var current = Volatile.Read(ref _handlers);
+				switch (current)
+				{
+					case null:
+						return;
+					case T handler:
+						var updated = Delegate.Remove(handler, value);
+						if (ReferenceEquals(updated, handler) || ReferenceEquals(Interlocked.CompareExchange(ref _handlers, updated, handler), handler))
+							return;
+						break;
+					case List<T> list:
+						lock (list)
 						{
-							var item = list[i];
-							if (ReferenceEquals(item, value) || item.Equals(value))
-							{
-								list.RemoveAt(i);
+							if (!ReferenceEquals(Volatile.Read(ref _handlers), list))
 								break;
-							}
-						}
-					}
-					else
-					{
-						// Removing a multicast delegate removes its whole invocation list as a contiguous run;
-						// defer to Delegate.Remove for that rare case.
-						var remaining = (T?)Delegate.Remove(Delegate.Combine(list.ToArray()), value);
-						list.Clear();
-						if (remaining is not null)
-							AddRange(list, remaining);
-					}
 
-					if (list.Count == 0)
-						_handlers = null;
-					break;
+							RemoveFromList(list, value);
+							if (list.Count == 0)
+								Volatile.Write(ref _handlers, null);
+							return;
+						}
+				}
 			}
+		}
+
+		static void RemoveFromList(List<T> list, T value)
+		{
+			if (value.HasSingleTarget)
+			{
+				for (var i = list.Count - 1; i >= 0; i--)
+				{
+					var item = list[i];
+					if (ReferenceEquals(item, value) || item.Equals(value))
+					{
+						list.RemoveAt(i);
+						return;
+					}
+				}
+				return;
+			}
+
+			// Removing a multicast delegate removes its whole invocation list as a contiguous run;
+			// defer to Delegate.Remove for that rare case.
+			var remaining = (T?)Delegate.Remove(Delegate.Combine(list.ToArray()), value);
+			list.Clear();
+			if (remaining is not null)
+				AddRange(list, remaining);
 		}
 
 		static int InvocationCount(T handler)
@@ -124,7 +161,7 @@ namespace Microsoft.Maui.Controls.Internals
 	{
 		internal const int ListThreshold = 8;
 
-		public static void Invoke(this in ScalableEventHandler<EventHandler> handlers, object? sender, EventArgs e)
+		public static void Invoke(this ref ScalableEventHandler<EventHandler> handlers, object? sender, EventArgs e)
 		{
 			switch (handlers.Handlers)
 			{
@@ -146,7 +183,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		public static void Invoke(this in ScalableEventHandler<PropertyChangedEventHandler> handlers, object? sender, PropertyChangedEventArgs e)
+		public static void Invoke(this ref ScalableEventHandler<PropertyChangedEventHandler> handlers, object? sender, PropertyChangedEventArgs e)
 		{
 			switch (handlers.Handlers)
 			{
@@ -169,12 +206,16 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		// Handlers often unsubscribe or resubscribe while the event is raised; invoke a snapshot.
+		// Taken under the list's lock, so it can't observe a concurrent Add or Remove half done.
 		static T[] RentSnapshot<T>(List<T> list, out int count)
 		{
-			count = list.Count;
-			var snapshot = ArrayPool<T>.Shared.Rent(count);
-			list.CopyTo(snapshot);
-			return snapshot;
+			lock (list)
+			{
+				count = list.Count;
+				var snapshot = ArrayPool<T>.Shared.Rent(count);
+				list.CopyTo(snapshot);
+				return snapshot;
+			}
 		}
 
 		static void ReturnSnapshot<T>(T[] snapshot, int count)
