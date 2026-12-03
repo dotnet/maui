@@ -3,20 +3,23 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     x:Class="Maui.Controls.Sample.SandboxShell"
     xmlns:local="clr-namespace:Maui.Controls.Sample"
-    x:Name="shell">
-    <TabBar Shell.TabBarForegroundColor="Green"
-        Shell.TabBarUnselectedColor="Red">
-        <Tab Title="MainPage1" Icon="groceries.png">
-            <ShellContent Icon="groceries.png"
-            Title="Home"
-            ContentTemplate="{DataTemplate local:MainPage}"
-            Route="MainPage" />
+    x:Name="shell"
+    Title="AOT Store"
+    FlyoutBehavior="Flyout">
+    <FlyoutItem Title="Store" Icon="groceries.png" Route="store" AutomationId="StoreFlyoutItem">
+        <Tab Title="Products" Icon="groceries.png" Route="products" AutomationId="ProductsTab">
+            <ShellContent Title="Products"
+                          ContentTemplate="{DataTemplate local:MainPage}"
+                          Route="list" />
         </Tab>
-        <Tab Title="MainPage2" Icon="dotnet_bot.png">
-            <ShellContent Icon="dotnet_bot.png"
-            Title="Home"
-            ContentTemplate="{DataTemplate local:MainPage}"
-            Route="MainPage2" />
+        <Tab Title="Cart" Icon="shopping_cart.png" Route="cart" AutomationId="CartTab">
+            <ShellContent Title="Cart"
+                          ContentTemplate="{DataTemplate local:CartPage}"
+                          Route="items" />
         </Tab>
-    </TabBar>
+    </FlyoutItem>
+    <FlyoutItem Title="About" Icon="dotnet_bot.png" Route="about" AutomationId="AboutFlyoutItem">
+        <ShellContent Title="About"
+                      ContentTemplate="{DataTemplate local:AboutPage}" />
+    </FlyoutItem>
 </Shell>

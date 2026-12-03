@@ -1,3 +1,62 @@
-﻿<ContentPage x:Class="Maui.Controls.Sample.MainPage"
-             xmlns:local="clr-namespace:Maui.Controls.Sample">
+﻿<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Maui.Controls.Sample"
+             x:Class="Maui.Controls.Sample.MainPage"
+             x:DataType="local:MainPage"
+             Title="Products">
+    <Grid RowDefinitions="Auto,Auto,*" Padding="16" RowSpacing="12">
+        <SearchBar x:Name="ProductSearchBar"
+                   AutomationId="ProductSearchBar"
+                   Placeholder="Filter products"
+                   TextChanged="OnSearchTextChanged" />
+
+        <HorizontalStackLayout Grid.Row="1" Spacing="12">
+            <Button AutomationId="AddProductButton"
+                    Text="Add product"
+                    Clicked="OnAddProductClicked" />
+            <Button AutomationId="RemoveProductButton"
+                    Text="Remove last"
+                    Clicked="OnRemoveProductClicked" />
+            <Label x:Name="StatusLabel"
+                   AutomationId="StatusLabel"
+                   VerticalOptions="Center" />
+        </HorizontalStackLayout>
+
+        <CollectionView x:Name="ProductsCollectionView"
+                        Grid.Row="2"
+                        AutomationId="ProductsCollectionView"
+                        ItemsSource="{Binding VisibleProducts}"
+                        SelectionMode="Single"
+                        SelectionChanged="OnSelectionChanged">
+            <CollectionView.Header>
+                <Label Text="Select a product to open its details"
+                       FontAttributes="Bold"
+                       Margin="0,0,0,8" />
+            </CollectionView.Header>
+            <CollectionView.EmptyView>
+                <Label AutomationId="EmptyViewLabel"
+                       Text="No products match the filter."
+                       HorizontalTextAlignment="Center"
+                       Margin="0,24" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="local:Product">
+                    <Grid ColumnDefinitions="48,*,Auto" ColumnSpacing="12" Padding="8">
+                        <Image Source="{Binding Icon}"
+                               WidthRequest="40"
+                               HeightRequest="40" />
+                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                            <Label Text="{Binding Name}"
+                                   AutomationId="{Binding Name}"
+                                   FontAttributes="Bold" />
+                            <Label Text="{Binding Category}" FontSize="12" />
+                        </VerticalStackLayout>
+                        <Label Grid.Column="2"
+                               Text="{Binding Price, StringFormat='{0:C}'}"
+                               VerticalOptions="Center" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
 </ContentPage>

@@ -18,6 +18,12 @@
     <UseMaterial3>false</UseMaterial3>
   </PropertyGroup>
 
+  <!-- Use -p:_UseNativeAot=true so PublishAot does not propagate to build tools or unsupported library TFMs. -->
+  <PropertyGroup Condition=" '$(_UseNativeAot)' == 'true' and $(TargetFramework.Contains('-windows')) ">
+    <PublishAot>true</PublishAot>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
   <PropertyGroup>
     <ApplicationTitle>Sandbox</ApplicationTitle>
     <!-- Workaround for https://github.com/dotnet/sdk/issues/47727
