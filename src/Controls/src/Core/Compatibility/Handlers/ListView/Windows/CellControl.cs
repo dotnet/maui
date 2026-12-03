@@ -188,6 +188,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				SetupContextMenu();
 			}
+			else if (e.PropertyName == nameof(Cell.RenderHeight))
+			{
+				UpdateHeight(Cell);
+			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
 				UpdateFlowDirection(Cell);
@@ -199,6 +203,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
+		}
+
+#pragma warning disable CS0618 // Type or member is obsolete
+		// Replaces the former Cell.RenderHeight binding (with HeightConverter) on item cells.
+		void UpdateHeight(Cell cell)
+#pragma warning restore CS0618 // Type or member is obsolete
+		{
+			if (IsGroupHeader)
+				return;
+
+			double height = cell?.RenderHeight ?? -1;
+			Height = height > 0 ? height : double.NaN;
 		}
 
 		void UpdateOnColor()
@@ -468,6 +484,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				oldCell.PropertyChanged -= _propertyChangedHandler;
 				oldCell.SendDisappearing();
 			}
+
+			UpdateHeight(newCell);
 
 			if (newCell != null)
 			{

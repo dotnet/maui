@@ -1,23 +1,25 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" 
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    x:Class="Microsoft.Maui.Controls.Platform.Compatibility.TableViewStyles"
     xmlns:winui="using:Microsoft.UI.Xaml.Controls"
     xmlns:contract4Present="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractPresent(Windows.Foundation.UniversalApiContract,4)"
     xmlns:primitives="using:Microsoft.UI.Xaml.Controls.Primitives"
     xmlns:contract7Present="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:contract7NotPresent="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractNotPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:primitiveContract7Present="using:Microsoft.UI.Xaml.Controls.Primitives?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"
+    xmlns:controls="using:Microsoft.Maui.Controls"
     xmlns:xf="using:Microsoft.Maui.Controls.Platform"
 	xmlns:platform="using:Microsoft.Maui.Controls.Platform.Compatibility">
 
 
 
-    <DataTemplate x:Key="TableRoot">
-        <TextBlock Margin="0,20,0,0" Text="{Binding Title}" Style="{ThemeResource TitleTextBlockStyle}" Visibility="{Binding Title,Converter={StaticResource CollapseWhenEmpty}}" />
+    <DataTemplate x:Key="TableRoot" x:DataType="controls:TableRoot">
+        <TextBlock Margin="0,20,0,0" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource TitleTextBlockStyle}" Visibility="{x:Bind Title, Converter={StaticResource CollapseWhenEmpty}, Mode=OneWay}" />
     </DataTemplate>
 
-    <DataTemplate x:Key="TableSection">
-        <TextBlock Margin="0,20,0,0" Text="{Binding Title}" Style="{ThemeResource SubtitleTextBlockStyle}" Visibility="{Binding Title,Converter={StaticResource CollapseWhenEmpty}}" Foreground="{Binding TextColor,Converter={StaticResource ColorConverter},ConverterParameter=DefaultTextForegroundThemeBrush}" />
+    <DataTemplate x:Key="TableSection" x:DataType="controls:TableSection">
+        <TextBlock Margin="0,20,0,0" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" Visibility="{x:Bind Title, Converter={StaticResource CollapseWhenEmpty}, Mode=OneWay}" Foreground="{x:Bind TextColor, Converter={StaticResource ColorConverter}, ConverterParameter=DefaultTextForegroundThemeBrush, Mode=OneWay}" />
     </DataTemplate>
 
 </ResourceDictionary>
