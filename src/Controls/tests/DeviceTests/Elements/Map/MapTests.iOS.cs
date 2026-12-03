@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using MapKit;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Maps;
 using Microsoft.Maui.Devices.Sensors;
@@ -12,6 +13,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Maps;
 using Microsoft.Maui.Maps.Handlers;
 using Microsoft.Maui.Maps.Platform;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -193,6 +195,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Incremental Pins Mapper Loads Custom Pin Image")]
+		public async Task IncrementalPinsMapperLoadsCustomPinImage()
+		{
+			var mapper = new PropertyMapper<IMap, IMapHandler>(MapHandler.Mapper)
+			{
+				[nameof(IMap.Pins)] = MapPinsIncrementally,
+			};
+
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Map>(_ => new MapHandler(mapper));
+					handlers.AddHandler<Pin, MapPinHandler>();
+				});
+			});
+
+			var location = new Location(47.6062, -122.3321);
+			var pin = new Pin
+			{
+				Label = "Incremental Pin",
+				Location = location,
+				ImageSource = ImageSource.FromFile("red.png"),
+			};
+			var map = new Map
+			{
+				Pins = { pin }
+			};
+
+			await AttachAndRun<MapHandler>(map, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				platformView.Frame = new CoreGraphics.CGRect(0, 0, 320, 480);
+				map.MoveToRegion(new MapSpan(location, 0.01, 0.01));
+
+				var annotation = Assert.IsAssignableFrom<IMKAnnotation>(pin.MarkerId);
+				await AssertEventually(
+					() => platformView.ViewForAnnotation(annotation)?.Image is not null,
+					timeout: 5000,
+					message: "Timed out waiting for the incrementally added pin's custom image.");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -278,6 +323,18 @@ namespace Microsoft.Maui.DeviceTests
 			var method = typeof(MauiMKMapView).GetMethod("ApplyCustomImageAsync", BindingFlags.Instance | BindingFlags.NonPublic);
 			Assert.NotNull(method);
 			return (Task)method.Invoke(mapView, new object[] { view, pin });
+		}
+
+		static void MapPinsIncrementally(IMapHandler handler, IMap map)
+		{
+			foreach (IMapPin pin in map.Pins)
+			{
+				if (pin.ToHandler(handler.MauiContext!).PlatformView is IMKAnnotation annotation)
+				{
+					pin.MarkerId = annotation;
+					handler.PlatformView.AddAnnotation(annotation);
+				}
+			}
 		}
 
 		sealed class ControlledPinImageService : ImageSourceService, IImageSourceService<IFontImageSource>

@@ -36,11 +36,15 @@ namespace Microsoft.Maui.Controls.Maps
 			propertyChanged: (b, o, n) => ((Pin)b).OnImageSourceChanged((ImageSource?)n));
 
 		private object? _markerId;
+		object? _lastImageSourceBindingContext;
 
 		protected override void OnBindingContextChanged()
 		{
-			if (ImageSource is not null && ReferenceEquals(ImageSource.Parent, this))
+			if (ImageSource is not null &&
+				ReferenceEquals(ImageSource.Parent, this) &&
+				ReferenceEquals(ImageSource.BindingContext, _lastImageSourceBindingContext))
 			{
+				_lastImageSourceBindingContext = BindingContext;
 				SetInheritedBindingContext(ImageSource, BindingContext);
 			}
 
@@ -123,13 +127,19 @@ namespace Microsoft.Maui.Controls.Maps
 
 			if (ReferenceEquals(oldSource.Parent, this))
 			{
+				var inheritedContext = oldSource.BindingContext;
+				bool contextWasReplaced = !ReferenceEquals(inheritedContext, _lastImageSourceBindingContext);
 				oldSource.Parent = null;
-				SetInheritedBindingContext(oldSource, null);
+				SetInheritedBindingContext(oldSource, contextWasReplaced ? inheritedContext : null);
 			}
+
+			_lastImageSourceBindingContext = null;
 		}
 
 		void OnImageSourceChanged(ImageSource? newSource)
 		{
+			_lastImageSourceBindingContext = null;
+
 			if (newSource is null)
 			{
 				return;
@@ -145,6 +155,7 @@ namespace Microsoft.Maui.Controls.Maps
 
 			if (ReferenceEquals(newSource.Parent, this))
 			{
+				_lastImageSourceBindingContext = BindingContext;
 				SetInheritedBindingContext(newSource, BindingContext);
 			}
 		}
