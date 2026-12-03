@@ -17,7 +17,10 @@ namespace Microsoft.Maui.Resizetizer
 	{
 		const int NumLengthCodes = 24;
 		const int NumDistanceCodes = 40;
+		const int NumShortDistanceCodes = 120;
 		const int MaxCopyLength = 4096;
+		// The largest representable distance value is 2^20, including the short-code offset.
+		const int MaxCopyDistance = (1 << 20) - NumShortDistanceCodes;
 		const int MaxCacheBits = 10;
 		const int PredictorBits = 3;
 		const int MaxChainLength = 64;
@@ -370,7 +373,7 @@ namespace Microsoft.Maui.Resizetizer
 		}
 
 		static int DistanceCode(MatchCandidates candidates, int distance) =>
-			candidates.DistanceCodes.TryGetValue(distance, out var code) ? code : distance + 120;
+			candidates.DistanceCodes.TryGetValue(distance, out var code) ? code : distance + NumShortDistanceCodes;
 
 		static MatchCandidates FindMatches(uint[] p, int w)
 		{
@@ -418,7 +421,7 @@ namespace Microsoft.Maui.Resizetizer
 					var max = Math.Min(MaxCopyLength, n - i);
 					int bestLength = 0, bestDistance = 0;
 					var j = head[Hash(p, i, HashBits)];
-					for (var chain = 0; j >= 0 && chain < MaxChainLength; chain++)
+					for (var chain = 0; j >= 0 && i - j <= MaxCopyDistance && chain < MaxChainLength; chain++)
 					{
 						if (bestLength == 0 || p[j + bestLength] == p[i + bestLength])
 						{
