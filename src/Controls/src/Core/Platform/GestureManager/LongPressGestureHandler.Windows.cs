@@ -149,27 +149,44 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		static MauiPoint? CalculatePosition(IElement? relativeTo, MauiPoint originPoint, IPlatformViewHandler handler)
+		static MauiPoint? CalculatePosition(IElement? relativeTo, MauiPoint originPoint, IPlatformViewHandler? handler)
 		{
-			var virtualView = handler?.VirtualView as View;
+			if (handler == null)
+			{
+				return null;
+			}
+
+			var virtualView = handler.VirtualView as View;
 			if (virtualView == null)
+			{
 				return null;
+			}
 
-			// If relativeTo is null or same as the view, return position relative to the view
-			if (relativeTo == null || relativeTo == virtualView)
-				return originPoint;
-
-			// Calculate position relative to another element
-			var targetViewScreenLocation = virtualView.GetLocationOnScreen();
-			if (!targetViewScreenLocation.HasValue)
+			var container = (handler.ContainerView ?? handler.PlatformView) as FrameworkElement;
+			if (container == null)
+			{
 				return null;
+			}
 
-			var windowX = targetViewScreenLocation.Value.X + originPoint.X;
-			var windowY = targetViewScreenLocation.Value.Y + originPoint.Y;
+			var containerLocation = container.GetLocationOnScreen();
+			if (!containerLocation.HasValue)
+			{
+				return null;
+			}
 
-			var relativeViewLocation = ((View)relativeTo).GetLocationOnScreen();
-			if (!relativeViewLocation.HasValue)
+			var windowX = containerLocation.Value.X + originPoint.X;
+			var windowY = containerLocation.Value.Y + originPoint.Y;
+
+			if (relativeTo == null)
+			{
 				return new MauiPoint(windowX, windowY);
+			}
+
+			var relativeViewLocation = relativeTo.GetLocationOnScreen();
+			if (!relativeViewLocation.HasValue)
+			{
+				return null;
+			}
 
 			return new MauiPoint(windowX - relativeViewLocation.Value.X, windowY - relativeViewLocation.Value.Y);
 		}
