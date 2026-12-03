@@ -187,6 +187,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RefreshIndicatorAnimatesAfterBeingReattachedToAWindow()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.IsRefreshing = true;
+					await Task.Delay(500);
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.True(CountAnimations(refreshView.RefreshControl) > 0);
+				});
+
+				// UIKit stops the spinner animation while the view is out of a window
+				await refreshView.AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(
+						() => CountAnimations(refreshView.RefreshControl) > 0,
+						timeout: 2000,
+						message: "The refresh indicator was not animating after the view returned to a window");
+
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.True(refreshView.IsRefreshing);
+				});
+			});
+		}
+
+		static int CountAnimations(UIView view)
+		{
+			var count = view.Layer.AnimationKeys?.Length ?? 0;
+
+			foreach (var subview in view.Subviews)
+				count += CountAnimations(subview);
+
+			return count;
+		}
+
+		[Fact]
 		public async Task PendingRefreshCancelledBeforeBeingInAWindowDoesNotStart()
 		{
 			await InvokeOnMainThreadAsync(async () =>
