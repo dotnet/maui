@@ -126,7 +126,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			return sum;
 		}
 
-		// Reads only: the value-type reads box on every call once the storage is typed.
+		// Repeated object reads of populated, unchanged value-type properties.
 		[Benchmark]
 		public double ObjectApi_Get()
 		{

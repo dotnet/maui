@@ -652,6 +652,85 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RepeatedLegacySliderValueReadsDoNotAllocate()
+		{
+			var slider = new Slider { Value = 0.25 };
+			BindableProperty property = Slider.ValueProperty;
+			object value = slider.GetValue(property);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				value = slider.GetValue(property);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal(0.25, Assert.IsType<double>(value));
+		}
+
+		[Fact]
+		public void RepeatedLegacyMaxLinesSetsAndReadsDoNotAllocate()
+		{
+			var label = new Label { MaxLines = 2 };
+			BindableProperty property = Label.MaxLinesProperty;
+			object two = 2;
+			label.SetValue(property, two);
+			object value = label.GetValue(property);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+			{
+				label.SetValue(property, two);
+				value = label.GetValue(property);
+			}
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal(2, Assert.IsType<int>(value));
+		}
+
+		[Fact]
+		public void LegacyWriteReplacesTheCachedRepresentationOfAnEqualValue()
+		{
+			var target = new Target { Value = 0d };
+			BindableProperty property = Target.ValueProperty;
+			Assert.Equal(0L, BitConverter.DoubleToInt64Bits((double)target.GetValue(property)));
+
+			target.SetValue(property, BitConverter.Int64BitsToDouble(long.MinValue));
+
+			Assert.Equal(long.MinValue, BitConverter.DoubleToInt64Bits((double)target.GetValue(property)));
+			Assert.Equal(long.MinValue, BitConverter.DoubleToInt64Bits(target.Value));
+		}
+
+		[Fact]
+		public void LegacyWriteDoesNotRetainACallerOwnedMutableBox()
+		{
+			var target = new Target();
+			var typedProperty = BindableProperty<MutableValue>.Create("Mutable", typeof(Target));
+			BindableProperty property = typedProperty;
+			object input = new MutableValue { Value = 1 };
+			target.SetValue(property, input);
+			_ = target.GetValue(property);
+			target.SetValue(property, input);
+
+			((IMutableValue)input).SetValue(2);
+
+			Assert.Equal(2, ((MutableValue)input).Value);
+			Assert.Equal(1, ((MutableValue)target.GetValue(property)).Value);
+			Assert.Equal(1, target.GetValue(typedProperty).Value);
+		}
+
+		interface IMutableValue
+		{
+			void SetValue(int value);
+		}
+
+		struct MutableValue : IMutableValue
+		{
+			public int Value;
+
+			public void SetValue(int value) => Value = value;
+		}
+
+		[Fact]
 		public void ObjectReadsFollowEveryTypedWrite()
 		{
 			var target = new Target();
