@@ -860,6 +860,55 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
+	[InlineData("after")]
+	[InlineData(null)]
+	public void RetainedImplicitStyles_DoNotBlockKeyedResourceEdits(string? caption)
+	{
+		const string source = """
+			namespace Test39983;
+			public partial class Page : global::Microsoft.Maui.Controls.ContentPage
+			{
+				public Page() => InitializeComponent();
+			}
+			""";
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string? text) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				             xmlns:local="clr-namespace:Test39983"
+				             xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
+				             x:Class="Test39983.Page">
+				    <ContentPage.Resources>
+				        <Style x:Shared="False">
+				            <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
+				        </Style>
+				        <Style TargetType="Button" />
+				        {{(text is null ? "" : $"""<x:String x:Key="Caption">{text}</x:String>""")}}
+				    </ContentPage.Resources>
+				    <Label Text="{DynamicResource Caption}" />
+				</ContentPage>
+				""", LazyRD: true, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetainedImplicitStyles_DoNotBlockKeyedResourceEdits),
+			"Test39983.Page", source, RuntimeTargetExtension);
+		var generations = harness.GenerateDocuments(Snapshot("before"), Snapshot(caption));
+		harness.RunLive(generations, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var button = page.Resources[typeof(Button).FullName!];
+			var label = Assert.IsType<Label>(page.Content);
+			Assert.Equal("before", label.Text);
+			Assert.Same(page, live.ApplyUpdate<ContentPage>(1));
+			if (caption is null)
+				Assert.False(page.Resources.ContainsKey("Caption"));
+			else
+				Assert.Equal(caption, label.Text);
+			Assert.Same(button, page.Resources[typeof(Button).FullName!]);
+		});
+	}
+
+	[MetadataUpdateTheory]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void AddImplicitStyleWithRuntimeTargetDependency_DeclinesCombinedEdit(bool hasLegacyTypeHint)

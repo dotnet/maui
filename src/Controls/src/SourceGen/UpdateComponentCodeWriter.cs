@@ -1595,7 +1595,7 @@ static class UpdateComponentCodeWriter
 				rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys: true);
 		}
 
-		var implicitStyles = resourceElements.Where(element => element.XmlType.Name == "Style"
+		var implicitStyles = addedResources.Where(element => element.XmlType.Name == "Style"
 			&& !element.Properties.ContainsKey(XmlName.xKey)
 			&& !element.Properties.ContainsKey(new XmlName("", "Class"))).ToList();
 
