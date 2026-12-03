@@ -1596,18 +1596,31 @@ namespace Microsoft.Maui.Controls
 
 			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
 
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in (IList<VisualStateGroup>)groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SendStateTrigger(stateTrigger, attach);
+				return;
+			}
+
 			if (groups.Count == 0)
 				return;
 
 			foreach (var group in groups.Groups)
 				foreach (var state in group.StateList)
 					foreach (var stateTrigger in state.StateTriggerList)
-					{
-						if (attach)
-							stateTrigger.SendAttached();
-						else
-							stateTrigger.SendDetached();
-					}
+						SendStateTrigger(stateTrigger, attach);
+
+			static void SendStateTrigger(StateTriggerBase stateTrigger, bool attach)
+			{
+				if (attach)
+					stateTrigger.SendAttached();
+				else
+					stateTrigger.SendDetached();
+			}
 		}
 
 		internal void MockBounds(Rect bounds)
@@ -1777,6 +1790,16 @@ namespace Microsoft.Maui.Controls
 		void PropagateBindingContextToStateTriggers()
 		{
 			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
+
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in (IList<VisualStateGroup>)groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SetInheritedBindingContext(stateTrigger, BindingContext);
+				return;
+			}
 
 			if (groups.Count == 0)
 				return;
