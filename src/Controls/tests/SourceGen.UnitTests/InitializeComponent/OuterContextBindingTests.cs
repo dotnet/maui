@@ -514,6 +514,26 @@ public partial class TestPage { public object ParentContext => this; }
 	}
 
 	[Fact]
+	public void BindingElementSourcePreservesGloballyImportedStaticPropertyWithoutPreview()
+	{
+		var page = CreatePage(Page("""
+<Label>
+  <Label.Text>
+    <Binding Path="Name" Source="{ParentContext}" />
+  </Label.Text>
+</Label>
+"""), preview: false, additionalCode: """
+global using static Test.BindingSources;
+namespace Test;
+public static class BindingSources
+{
+	public static object ParentContext { get; } = new Model { Name = "imported source" };
+}
+""");
+		Assert.Equal("imported source", Assert.IsType<Label>(page.Content).Text);
+	}
+
+	[Fact]
 	public void BindingElementSourcePreservesPrefixedCustomMarkup()
 	{
 		var page = CreatePage(Page("""
@@ -630,11 +650,13 @@ public partial class TestPage { public object ParentContext => this; }
 		return (result, string.Join(Environment.NewLine, result.GeneratedTrees.Select(t => t.ToString())));
 	}
 
-	static ContentPage CreatePage(string xaml)
+	static ContentPage CreatePage(string xaml, bool preview = true, string? additionalCode = null)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"OuterContextRuntime_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(Code, cancellationToken: TestContext.Current.CancellationToken));
-		var file = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml, EnablePreviewFeatures: true);
+		if (additionalCode is not null)
+			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(additionalCode, cancellationToken: TestContext.Current.CancellationToken));
+		var file = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml, EnablePreviewFeatures: preview);
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, file);
 		Assert.Empty(result.Diagnostics);
 		using var stream = new MemoryStream();

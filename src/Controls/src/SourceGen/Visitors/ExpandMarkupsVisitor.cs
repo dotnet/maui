@@ -102,7 +102,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
 			name => CanResolveAsProperty(name, thisType, dataType));
 
-		var isParentContextSource = propertyName.LocalName == "Source"
+		// In element form this can also be a C# identifier, including a globally imported static member.
+		var isParentContextSource = Context.ProjectItem.EnablePreviewFeatures
+			&& propertyName.LocalName == "Source"
 			&& CSharpExpressionHelpers.IsBareIdentifier(markupString)
 			&& CSharpExpressionHelpers.ParseBareIdentifier(markupString) is (null, "ParentContext")
 			&& markupnode.NamespaceResolver.LookupNamespace("") is XamlParser.MauiUri or XamlParser.MauiGlobalUri
