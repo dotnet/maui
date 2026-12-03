@@ -379,9 +379,12 @@ namespace Microsoft.Maui.Controls
 
 		void AlignImageAndTitle(UIButton platformButton, Button button, Rect size, ref UIEdgeInsets imageInsets, ref UIEdgeInsets titleInsets)
 		{
+			// Only used by the legacy (non-UIButtonConfiguration) edge-inset layout path above.
+#pragma warning disable CA1422
 			var contentRect = platformButton.ContentRectForBounds(new CGRect(0, 0, size.Width, size.Height));
 			var imageRect = platformButton.ImageRectForContentRect(contentRect);
 			var titleRect = platformButton.TitleRectForContentRect(contentRect);
+#pragma warning restore CA1422
 			var left = Math.Min((double)imageRect.Left, (double)titleRect.Left);
 			var top = Math.Min((double)imageRect.Top, (double)titleRect.Top);
 			var width = Math.Max((double)imageRect.Right, (double)titleRect.Right) - left;
