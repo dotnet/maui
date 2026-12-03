@@ -401,8 +401,6 @@ namespace Microsoft.Maui.Controls
 		INotifyCollectionChanged _subscribedItemsSourceCollection;
 		readonly WeakNotifyCollectionChangedProxy _itemsSourceCollectionChangedProxy = new();
 
-		~Picker() => _itemsSourceCollectionChangedProxy.Unsubscribe();
-
 		void OnIsOpenPropertyChanged(bool oldValue, bool newValue)
 		{
 			if (Handler?.VirtualView is Picker)
@@ -463,6 +461,7 @@ namespace Microsoft.Maui.Controls
 
 			UnsubscribeFromItemsSourceCollection();
 			_subscribedItemsSourceCollection = collection;
+			TrackWeakEventProxy(_itemsSourceCollectionChangedProxy);
 			_itemsSourceCollectionChangedProxy.Subscribe(_subscribedItemsSourceCollection, _itemsSourceCollectionChangedEventHandler);
 		}
 

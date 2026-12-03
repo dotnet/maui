@@ -444,3 +444,13 @@ static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Contr
 ~Microsoft.Maui.Controls.Span.class.set -> void
 override Microsoft.Maui.Controls.Border.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
 ~override Microsoft.Maui.Controls.StructuredItemsView.ComputeConstraintForView(Microsoft.Maui.Controls.View view) -> Microsoft.Maui.Controls.LayoutConstraint
+*REMOVED*Microsoft.Maui.Controls.Border.~Border() -> void
+*REMOVED*Microsoft.Maui.Controls.BoxView.~BoxView() -> void
+*REMOVED*Microsoft.Maui.Controls.GradientBrush.~GradientBrush() -> void
+*REMOVED*Microsoft.Maui.Controls.IndicatorView.~IndicatorView() -> void
+*REMOVED*Microsoft.Maui.Controls.Label.~Label() -> void
+*REMOVED*Microsoft.Maui.Controls.Picker.~Picker() -> void
+*REMOVED*Microsoft.Maui.Controls.Shapes.Shape.~Shape() -> void
+*REMOVED*Microsoft.Maui.Controls.ShellContent.~ShellContent() -> void
+*REMOVED*Microsoft.Maui.Controls.SwipeView.~SwipeView() -> void
+*REMOVED*Microsoft.Maui.Controls.VisualElement.~VisualElement() -> void

@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls
 	{
 		// Keyed by reference identity so distinct GradientStop instances that compare equal by value
 		// still get independent subscriptions.
-		Dictionary<GradientStop, RefCountedNotifyPropertyChangedProxy> _stopSubscriptions;
+		WeakEventProxyDictionary<GradientStop> _stopSubscriptions;
 
 		// Cached delegates: WeakNotifyXProxy only holds a WeakReference to the handler, so an
 		// inline method-group delegate would have no other root and could be collected on its own.
@@ -26,21 +26,6 @@ namespace Microsoft.Maui.Controls
 		{
 			_collectionChangedHandler = OnGradientStopCollectionChanged;
 			GradientStops = new GradientStopCollection();
-		}
-
-		~GradientBrush()
-		{
-			_collectionProxy.Unsubscribe();
-
-			if (_stopSubscriptions is null)
-			{
-				return;
-			}
-
-			foreach (var proxy in _stopSubscriptions.Values)
-			{
-				proxy.Unsubscribe();
-			}
 		}
 
 		public event EventHandler InvalidateGradientBrushRequested;
@@ -89,6 +74,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			TrackWeakEventProxy(_collectionProxy);
 			_collectionProxy.Subscribe(collection, _collectionChangedHandler);
 
 			foreach (var stop in collection)
@@ -168,7 +154,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var subscriptions = _stopSubscriptions ??= new(ReferenceEqualityComparer.Instance);
+			if (_stopSubscriptions is null)
+			{
+				_stopSubscriptions = new(ReferenceEqualityComparer.Instance);
+				TrackWeakEventProxy(_stopSubscriptions);
+			}
+
+			var subscriptions = _stopSubscriptions.Subscriptions;
 
 			if (subscriptions.TryGetValue(stop, out var existing))
 			{
@@ -188,7 +180,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var subscriptions = _stopSubscriptions;
+			var subscriptions = _stopSubscriptions?.Subscriptions;
 			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var proxy))
 			{
 				return;
@@ -207,7 +199,7 @@ namespace Microsoft.Maui.Controls
 
 		void UnsubscribeFromAllGradientStops()
 		{
-			var subscriptions = _stopSubscriptions;
+			var subscriptions = _stopSubscriptions?.Subscriptions;
 			if (subscriptions is null)
 			{
 				return;

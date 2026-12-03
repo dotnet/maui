@@ -116,6 +116,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_clipChanged ??= (sender, e) => OnPropertyChanged(nameof(Clip));
 				_clipProxy ??= new();
+				TrackWeakEventProxy(_clipProxy);
 				_clipProxy.Subscribe(clip, _clipChanged);
 			}
 		}
@@ -335,16 +336,6 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyPropertyChangedProxy _shadowProxy = null;
 		PropertyChangedEventHandler _shadowChanged;
 
-		/// <summary>
-		/// Frees all resources associated with the handle.
-		/// </summary>
-		~VisualElement()
-		{
-			_clipProxy?.Unsubscribe();
-			_backgroundProxy?.Unsubscribe();
-			_shadowProxy?.Unsubscribe();
-		}
-
 		void NotifyBackgroundChanges()
 		{
 			var background = Background;
@@ -356,6 +347,7 @@ namespace Microsoft.Maui.Controls
 				SetInheritedBindingContext(background, BindingContext);
 				_backgroundChanged ??= (sender, e) => OnPropertyChanged(nameof(Background));
 				_backgroundProxy ??= new();
+				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -444,7 +436,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Triggers"/>.</summary>
 		public static readonly BindableProperty TriggersProperty = TriggersPropertyKey.BindableProperty;
 
-
 		/// <summary>Bindable property for <see cref="WidthRequest"/>.</summary>
 		public static readonly BindableProperty WidthRequestProperty = BindableProperty<double>.CreateCompatible(nameof(WidthRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
 
@@ -453,6 +444,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="MinimumWidthRequest"/>.</summary>
 		public static readonly BindableProperty MinimumWidthRequestProperty = BindableProperty<double>.CreateCompatible(nameof(MinimumWidthRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
+
 
 		/// <summary>Bindable property for <see cref="MinimumHeightRequest"/>.</summary>
 		public static readonly BindableProperty MinimumHeightRequestProperty = BindableProperty<double>.CreateCompatible(nameof(MinimumHeightRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
@@ -1521,7 +1513,6 @@ namespace Microsoft.Maui.Controls
 		{
 			InvalidateMeasureCache();
 
-
 			switch (trigger)
 			{
 				case InvalidationTrigger.MarginChanged:
@@ -1530,6 +1521,7 @@ namespace Microsoft.Maui.Controls
 				case InvalidationTrigger.HorizontalOptionsChanged:
 				case InvalidationTrigger.VerticalOptionsChanged:
 					if (this is View thisView && Parent is VisualElement visualParent)
+
 					{
 						thisView.ComputedConstraint = visualParent.ComputeConstraintForView(thisView);
 					}
@@ -2446,6 +2438,7 @@ namespace Microsoft.Maui.Controls
 				shadow.Parent = this;
 				_shadowChanged ??= (sender, e) => OnPropertyChanged(nameof(Shadow));
 				_shadowProxy ??= new();
+				TrackWeakEventProxy(_shadowProxy);
 				_shadowProxy.Subscribe(shadow, _shadowChanged);
 			}
 		}
@@ -2682,13 +2675,13 @@ namespace Microsoft.Maui.Controls
 		internal IView? ParentView => ((this as IView)?.Parent as IView);
 #nullable disable
 
-
 		public class FocusRequestArgs : EventArgs
 		{
 			public bool Focus { get; set; }
 
 			public bool Result { get; set; }
 		}
+
 
 		public class VisibilityConverter : TypeConverter
 		{

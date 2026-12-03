@@ -73,6 +73,13 @@ namespace Microsoft.Maui.Controls
 
 		WeakReference<Element> _parentOverride;
 
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+
+		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
+		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
+		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+
 		string _styleId;
 
 		IReadOnlyList<Element> _logicalChildrenReadonly;

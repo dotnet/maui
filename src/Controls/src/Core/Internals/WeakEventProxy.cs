@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
@@ -8,13 +9,95 @@ using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttr
 
 namespace Microsoft.Maui.Controls
 {
+	/// <summary>A weak event subscription that can be detached from its source.</summary>
+	interface IWeakEventProxy
+	{
+		void Unsubscribe();
+	}
+
+	/// <summary>
+	/// Unsubscribes weak event proxies from their sources once their owner has been collected.
+	/// </summary>
+	/// <remarks>
+	/// A proxy is rooted by the event of the source it subscribes to, so it outlives its owner until the source next
+	/// raises the event. A long-lived source that rarely raises it, such as a shared brush, would otherwise collect a
+	/// dead proxy for every owner it has ever had. Cleaning up from the owner's finalizer made every owner
+	/// finalizable, even though most never create a proxy, and a finalizable owner keeps its whole subtree alive for
+	/// an extra collection. This object is finalizable instead: the owner creates it on its first subscription, and it
+	/// must reference only the proxies, never the owner, so the owner can be collected immediately.
+	/// </remarks>
+	sealed class WeakEventProxyFinalizer
+	{
+		IWeakEventProxy? _first;
+		List<IWeakEventProxy>? _more;
+
+		/// <summary>Tracks <paramref name="proxy"/> in <paramref name="finalizer"/>, creating it on first use.</summary>
+		public static void Track(ref WeakEventProxyFinalizer? finalizer, IWeakEventProxy proxy)
+			=> (finalizer ??= new WeakEventProxyFinalizer()).Add(proxy);
+
+		/// <summary>Tracks <paramref name="proxy"/>; tracking the same proxy again has no effect.</summary>
+		public void Add(IWeakEventProxy proxy)
+		{
+			if (_first is null)
+			{
+				_first = proxy;
+			}
+			else if (!ReferenceEquals(_first, proxy))
+			{
+				var more = _more ??= new List<IWeakEventProxy>(2);
+				for (int i = 0; i < more.Count; i++)
+				{
+					if (ReferenceEquals(more[i], proxy))
+					{
+						return;
+					}
+				}
+
+				more.Add(proxy);
+			}
+		}
+
+		~WeakEventProxyFinalizer()
+		{
+			_first?.Unsubscribe();
+
+			if (_more is { } more)
+			{
+				for (int i = 0; i < more.Count; i++)
+				{
+					more[i].Unsubscribe();
+				}
+			}
+		}
+	}
+
+	/// <summary>Unsubscribes every proxy in a dictionary of reference-counted subscriptions.</summary>
+	sealed class WeakEventProxyDictionary<TKey> : IWeakEventProxy
+		where TKey : notnull
+	{
+		public WeakEventProxyDictionary(IEqualityComparer<TKey>? comparer = null)
+		{
+			Subscriptions = new Dictionary<TKey, RefCountedNotifyPropertyChangedProxy>(comparer);
+		}
+
+		public Dictionary<TKey, RefCountedNotifyPropertyChangedProxy> Subscriptions { get; }
+
+		public void Unsubscribe()
+		{
+			foreach (var proxy in Subscriptions.Values)
+			{
+				proxy.Unsubscribe();
+			}
+		}
+	}
+
 	/// <summary>
 	/// An abstract base class for subscribing to an event via WeakReference.
 	/// See WeakNotifyCollectionChangedProxy below for sublcass usage.
 	/// </summary>
 	/// <typeparam name="TSource">The object type that has the event</typeparam>
 	/// <typeparam name="TEventHandler">The event handler type of the event</typeparam>
-	abstract class WeakEventProxy<TSource, TEventHandler>
+	abstract class WeakEventProxy<TSource, TEventHandler> : IWeakEventProxy
 		where TSource : class
 		where TEventHandler : Delegate
 	{
@@ -62,7 +145,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing INotifyCollectionChanged via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyCollectionChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyCollectionChangedProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyCollectionChangedProxy : WeakEventProxy<INotifyCollectionChanged, NotifyCollectionChangedEventHandler>
 	{
@@ -109,7 +192,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing BindableObject.PropertyChanging via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyPropertyChangingProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyPropertyChangingProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyPropertyChangingProxy : WeakEventProxy<BindableObject, PropertyChangingEventHandler>
 	{
@@ -156,7 +239,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing INotifyPropertyChanged via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyPropertyChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyPropertyChangedProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyPropertyChangedProxy : WeakEventProxy<INotifyPropertyChanged, PropertyChangedEventHandler>
 	{
@@ -220,7 +303,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing Geometry and PathGeometry invalidation via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakGeometryChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakGeometryChangedProxy objects from leaking.
 	/// </summary>
 	class WeakGeometryChangedProxy : WeakEventProxy<Geometry, EventHandler>
 	{
