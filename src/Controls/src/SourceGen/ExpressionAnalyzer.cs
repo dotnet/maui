@@ -688,7 +688,7 @@ internal static class ExpressionAnalyzer
 		{
 			switch (node)
 			{
-				case MemberAccessExpressionSyntax member when Append(member.Expression, relative):
+				case MemberAccessExpressionSyntax member when !member.Name.Identifier.IsMissing && Append(member.Expression, relative):
 					// These members can belong to the lifted nullable result, not the last member in the chain.
 					if (member.Name.Identifier.ValueText is "Value" or "HasValue"
 						&& member.Expression is ParenthesizedExpressionSyntax
@@ -697,7 +697,8 @@ internal static class ExpressionAnalyzer
 						return false;
 					chain.Add(member.Name.Identifier.Text);
 					return true;
-				case IdentifierNameSyntax identifier when !relative:
+				// Roslyn can synthesize a missing receiver when recovering from a leading dot.
+				case IdentifierNameSyntax identifier when !relative && !identifier.Identifier.IsMissing:
 					chain.Add(identifier.Identifier.Text);
 					return true;
 				case AliasQualifiedNameSyntax alias when !relative:
@@ -713,7 +714,7 @@ internal static class ExpressionAnalyzer
 					if (preserveConditionalAccess)
 						chain[first] = "?" + chain[first];
 					return true;
-				case MemberBindingExpressionSyntax member when relative:
+				case MemberBindingExpressionSyntax member when relative && !member.Name.Identifier.IsMissing:
 					chain.Add(member.Name.Identifier.Text);
 					return true;
 				case ElementBindingExpressionSyntax element when relative && IsSupportedIndex(element.ArgumentList):

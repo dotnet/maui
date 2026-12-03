@@ -83,6 +83,11 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   (or `net11` for .NET 11 servicing bases). A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
+  When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
+  can still prove a base break from source identity: the failing file and lines are identical at the merge base
+  and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
+  of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
+  stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
 
 ### Labels show where the PR is
 

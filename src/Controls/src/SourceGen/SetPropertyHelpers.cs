@@ -1062,7 +1062,8 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// RelativeSource bindings (including TemplateBinding) are resolved from the target's position in the
 	/// element tree, so <c>Binding.Apply</c> throws when the target is a <c>BindableObject</c> that is not an
-	/// <c>Element</c>, such as a <c>Behavior</c>, a <c>TriggerBase</c> or a <c>RowDefinition</c>.
+	/// <c>Element</c> or a <c>Behavior</c>. Behaviors resolve from their associated element (or themselves
+	/// for <c>Self</c>).
 	/// </summary>
 	static void ReportRelativeSourceBindingOnNonElement(ITypeSymbol targetType, string localName, ElementNode bindingNode, SourceGenContext context)
 	{
@@ -1071,9 +1072,11 @@ static class SetPropertyHelpers
 
 		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
 		var element = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Element");
+		var behavior = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Behavior");
 		if (bindableObject is null || element is null
 			|| !targetType.InheritsFrom(bindableObject, context)
-			|| targetType.InheritsFrom(element, context))
+			|| targetType.InheritsFrom(element, context)
+			|| (behavior is not null && targetType.InheritsFrom(behavior, context)))
 			return;
 
 		var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindingNode, localName);
