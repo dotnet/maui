@@ -691,6 +691,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LocalValuesIncludeUnstoredFrameAndNavigation()
+		{
+			// What Visual Studio's Live Property Explorer reads.
+			var label = new Label { Text = "x" };
+			var page = new ContentPage { Content = label };
+			label.Frame = new Rect(1, 2, 3, 4);
+
+			var values = new Dictionary<BindableProperty, object>();
+			var enumerator = label.GetLocalValueEnumerator();
+			while (enumerator.MoveNext())
+				values.Add(enumerator.Current.Property, enumerator.Current.Value);
+
+			Assert.Equal(1d, values[VisualElement.XProperty]);
+			Assert.Equal(2d, values[VisualElement.YProperty]);
+			Assert.Equal(3d, values[VisualElement.WidthProperty]);
+			Assert.Equal(4d, values[VisualElement.HeightProperty]);
+			Assert.Same(label.Navigation, values[NavigableElement.NavigationProperty]);
+			Assert.Equal("x", values[Label.TextProperty]);
+			Assert.Null(label.GetContext(VisualElement.WidthProperty));
+			GC.KeepAlive(page);
+		}
+
+		[Fact]
+		public void LocalValuesOmitFrameBeforeTheFirstLayout()
+		{
+			var enumerator = new VisualElement().GetLocalValueEnumerator();
+			while (enumerator.MoveNext())
+				Assert.NotSame(VisualElement.WidthProperty, enumerator.Current.Property);
+		}
+
+		[Fact]
 		public void FrameChangeBoxesOnlyTheChangedBoundsComponents()
 		{
 			var element = new VisualElement();

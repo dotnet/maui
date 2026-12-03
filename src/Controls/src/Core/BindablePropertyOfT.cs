@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Controls
 		{
 			InstanceDefault = instanceDefault;
 			_instanceDefaultIsSet = isSet;
-			HasInstanceDefault = true;
+			RegisterInstanceDefault();
 			return this;
 		}
 

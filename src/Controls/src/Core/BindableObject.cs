@@ -198,22 +198,51 @@ namespace Microsoft.Maui.Controls
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
 		internal LocalValueEnumerator GetLocalValueEnumerator() => new LocalValueEnumerator(this);
 
+		// Stored values first, then the properties the object holds itself (BindableProperty<T>.InstanceDefault, such as
+		// X, Y, Width, Height and Navigation) that count as set but aren't stored, so tooling lists them as before.
 		internal sealed class LocalValueEnumerator : IEnumerator<LocalValueEntry>
 		{
+			readonly BindableObject _bindableObject;
 			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
-			internal LocalValueEnumerator(BindableObject bindableObject) => _propertiesEnumerator = bindableObject._properties.Values.GetEnumerator();
+			bool _propertiesDone;
+			int _instanceDefaultIndex;
+
+			internal LocalValueEnumerator(BindableObject bindableObject)
+			{
+				_bindableObject = bindableObject;
+				_propertiesEnumerator = bindableObject._properties.Values.GetEnumerator();
+			}
 
 			object IEnumerator.Current => Current;
 			public LocalValueEntry Current { get; private set; }
 
 			public bool MoveNext()
 			{
-				if (_propertiesEnumerator.MoveNext())
+				if (!_propertiesDone)
 				{
-					var context = _propertiesEnumerator.Current;
-					Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
-					return true;
+					if (_propertiesEnumerator.MoveNext())
+					{
+						var context = _propertiesEnumerator.Current;
+						Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
+						return true;
+					}
+					_propertiesDone = true;
 				}
+
+				var instanceDefaults = BindableProperty.InstanceDefaultProperties;
+				while (_instanceDefaultIndex < instanceDefaults.Length)
+				{
+					var property = instanceDefaults[_instanceDefaultIndex++];
+					if (property.DeclaringType.IsInstanceOfType(_bindableObject)
+						&& _bindableObject.GetContext(property) is null
+						&& property.IsInstanceDefaultSet(_bindableObject))
+					{
+						Current = new LocalValueEntry(property, property.GetDefaultValue(_bindableObject), default);
+						return true;
+					}
+				}
+
+				Current = null;
 				return false;
 			}
 
@@ -222,6 +251,8 @@ namespace Microsoft.Maui.Controls
 			void IEnumerator.Reset()
 			{
 				((IEnumerator)_propertiesEnumerator).Reset();
+				_propertiesDone = false;
+				_instanceDefaultIndex = 0;
 				Current = null;
 			}
 		}
