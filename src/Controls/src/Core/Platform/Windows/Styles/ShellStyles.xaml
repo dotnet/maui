@@ -12,12 +12,12 @@
     xmlns:maui="using:Microsoft.Maui.Controls.Platform">
     <x:Double x:Key="NavigationViewItemOnLeftMinHeight">0</x:Double>
     <DataTemplate x:Key="ShellFlyoutBaseShellItemTemplate">
-        <maui:ShellNavigationViewItem x:Name="navItem" DataContextChanged="OnNavigationItemDataContextChanged">
+        <maui:ShellNavigationViewItem x:Name="navItem">
             <maui:ShellFlyoutItemView IsTabStop="false"></maui:ShellFlyoutItemView>
         </maui:ShellNavigationViewItem>
     </DataTemplate>
     <DataTemplate x:Key="ShellFlyoutMenuItemTemplate">
-        <maui:ShellNavigationViewItem x:Name="navItem" DataContextChanged="OnNavigationItemDataContextChanged">
+        <maui:ShellNavigationViewItem x:Name="navItem">
             <maui:ShellFlyoutItemView IsTabStop="false"></maui:ShellFlyoutItemView>
         </maui:ShellNavigationViewItem>
     </DataTemplate>

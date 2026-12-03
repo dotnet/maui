@@ -1,4 +1,5 @@
 #nullable disable
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -168,6 +169,9 @@ namespace Microsoft.Maui.Controls
 	/// A logical grouping of cells in a <see cref="TableView"/>.
 	/// </summary>
 #pragma warning disable CS0618 // Type or member is obsolete
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title), nameof(TextColor) }, new Type[] { })]
+#endif
 	// partial lets the CsWinRT AOT generator emit the IBindableIterable vtable required by CollectionViewSource on Windows.
 	public sealed partial class TableSection : TableSectionBase<Cell>
 #pragma warning restore CS0618 // Type or member is obsolete

@@ -18,6 +18,7 @@ using WThickness = Microsoft.UI.Xaml.Thickness;
 
 namespace Microsoft.Maui.Platform
 {
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(WindowTitle), nameof(WindowTitleMargin), nameof(WindowTitleIconVisibility), nameof(WindowTitleForeground), nameof(WindowTitleBarContentControlVisibility), nameof(WindowTitleBarContentControlMinHeight) }, new Type[] { })]
 	public partial class WindowRootView : ContentControl
 	{
 		public static readonly DependencyProperty AppTitleBarTemplateProperty
@@ -192,6 +193,8 @@ namespace Microsoft.Maui.Platform
 			if (AppTitleBarContentControl == null)
 				return;
 
+			UpdateDefaultAppTitleBar();
+
 			if (AppTitleBar == null)
 				AppTitleBarContentControl.Loaded += OnAppTitleBarContentControlLoaded;
 			else
@@ -316,7 +319,63 @@ namespace Microsoft.Maui.Platform
 				ApplyTitlebarColorPrevalence();
 			}
 
+			UpdateDefaultAppTitleBar();
 			UpdateAppTitleBarMargins();
+		}
+
+		void UpdateDefaultAppTitleBar()
+		{
+			if (AppTitleBarContentControl is { Tag: "MauiAppTitleBarContainerTemplateDefault" } control)
+			{
+				control.MinHeight = WindowTitleBarContentControlMinHeight;
+				control.Visibility = WindowTitleBarContentControlVisibility;
+			}
+
+			if (_appTitleBar is not Grid { Name: "DefaultAppTitleBar" } titleBar)
+				return;
+
+			titleBar.Margin = WindowTitleMargin;
+			if (AppFontIcon is not null)
+				AppFontIcon.Visibility = WindowTitleIconVisibility;
+			if (AppTitle is not null)
+			{
+				AppTitle.Text = WindowTitle ?? string.Empty;
+				AppTitle.Foreground = WindowTitleForeground;
+			}
+		}
+
+		static void OnDefaultAppTitleBarPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+		{
+			((WindowRootView)d).UpdateDefaultAppTitleBar();
+		}
+
+		void ResetAppTitleBarControls()
+		{
+			if (AppFontIcon is not null)
+			{
+				AppFontIcon.ImageOpened -= OnImageOpened;
+				AppFontIcon.ImageFailed -= OnImageFailed;
+			}
+
+			AppFontIcon = null;
+			AppTitle = null;
+			_appTitleBar = null;
+			_hasTitleBarImage = false;
+		}
+
+		void OnDefaultAppTitleBarLayoutUpdated(object? sender, object e)
+		{
+			if (AppTitleBarContentControl is not { } control)
+				return;
+
+			var presenter = control.GetFirstDescendant<ContentPresenter>();
+			var titleBar = presenter?.GetFirstDescendant<FrameworkElement>();
+			if (titleBar is null)
+				return;
+
+			control.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+			_appTitleBar = titleBar;
+			LoadAppTitleBarControls();
 		}
 
 		private void ViewSettingsColorValuesChanged(ViewManagement.UISettings sender, object args)
@@ -471,9 +530,14 @@ namespace Microsoft.Maui.Platform
 
 			if (_titleBar is null || mauiContext is null)
 			{
+				WindowTitleBarContent = null;
 				UpdateBackgroundColorForButtons();
-				if (AppTitleBarContentControl is not null)
+				if (AppTitleBarContentControl is not null &&
+					(AppTitleBarContentControl.ContentTemplateSelector is null || AppTitleBarContentControl.Content is not null))
 				{
+					ResetAppTitleBarControls();
+					AppTitleBarContentControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+					AppTitleBarContentControl.LayoutUpdated += OnDefaultAppTitleBarLayoutUpdated;
 					AppTitleBarContentControl.Content = null;
 					UpdateAppTitleBarTemplate();
 				}
@@ -505,6 +569,8 @@ namespace Microsoft.Maui.Platform
 				// Override the template selector and content
 				if (AppTitleBarContentControl is not null)
 				{
+					AppTitleBarContentControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+					ResetAppTitleBarControls();
 					AppTitleBarContentControl.ContentTemplateSelector = null;
 					AppTitleBarContentControl.Content = WindowTitleBarContent;
 				}
@@ -616,17 +682,17 @@ namespace Microsoft.Maui.Platform
 			((WindowRootView)d)._appTitleBar = null;
 		}
 
-		internal static readonly DependencyProperty TitleProperty =
+		internal static readonly DependencyProperty WindowTitleProperty =
 			DependencyProperty.Register(
 				nameof(WindowTitle),
 				typeof(String),
 				typeof(WindowRootView),
-				new PropertyMetadata(null));
+				new PropertyMetadata(null, OnDefaultAppTitleBarPropertyChanged));
 
 		internal String? WindowTitle
 		{
-			get => (String?)GetValue(TitleProperty);
-			set => SetValue(TitleProperty, value);
+			get => (String?)GetValue(WindowTitleProperty);
+			set => SetValue(WindowTitleProperty, value);
 		}
 
 		internal static readonly DependencyProperty WindowTitleBarContentProperty =
@@ -636,9 +702,9 @@ namespace Microsoft.Maui.Platform
 				typeof(WindowRootView),
 				new PropertyMetadata(null));
 
-		internal FrameworkElement WindowTitleBarContent
+		internal FrameworkElement? WindowTitleBarContent
 		{
-			get => (FrameworkElement)GetValue(WindowTitleBarContentProperty);
+			get => (FrameworkElement?)GetValue(WindowTitleBarContentProperty);
 			set => SetValue(WindowTitleBarContentProperty, value);
 		}
 
@@ -647,7 +713,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleForeground),
 				typeof(UI.Xaml.Media.Brush),
 				typeof(WindowRootView),
-				new PropertyMetadata(null));
+				new PropertyMetadata(null, OnDefaultAppTitleBarPropertyChanged));
 
 		internal UI.Xaml.Media.Brush? WindowTitleForeground
 		{
@@ -673,7 +739,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleMargin),
 				typeof(WThickness),
 				typeof(WindowRootView),
-				new PropertyMetadata(new WThickness(0)));
+				new PropertyMetadata(new WThickness(0), OnDefaultAppTitleBarPropertyChanged));
 
 		internal WThickness WindowTitleMargin
 		{
@@ -686,7 +752,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleIconVisibility),
 				typeof(UI.Xaml.Visibility),
 				typeof(WindowRootView),
-				new PropertyMetadata(UI.Xaml.Visibility.Collapsed));
+				new PropertyMetadata(UI.Xaml.Visibility.Collapsed, OnDefaultAppTitleBarPropertyChanged));
 
 		internal UI.Xaml.Visibility WindowTitleIconVisibility
 		{
@@ -699,7 +765,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleBarContentControlVisibility),
 				typeof(UI.Xaml.Visibility),
 				typeof(WindowRootView),
-				new PropertyMetadata(UI.Xaml.Visibility.Visible));
+				new PropertyMetadata(UI.Xaml.Visibility.Visible, OnDefaultAppTitleBarPropertyChanged));
 
 		internal UI.Xaml.Visibility WindowTitleBarContentControlVisibility
 		{
@@ -712,7 +778,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleBarContentControlMinHeight),
 				typeof(double),
 				typeof(WindowRootView),
-				new PropertyMetadata(0d));
+				new PropertyMetadata(0d, OnDefaultAppTitleBarPropertyChanged));
 
 		internal double WindowTitleBarContentControlMinHeight
 		{

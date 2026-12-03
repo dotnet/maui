@@ -1,15 +1,13 @@
 <ResourceDictionary
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    x:Class="Microsoft.Maui.Controls.Platform.TabbedPageStyle">
+    xmlns:maui="using:Microsoft.Maui.Controls.Platform">
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
-        <NavigationViewItem 
-            x:Name="navViewItem"
-            DataContextChanged="OnNavigationItemDataContextChanged">
-            <NavigationViewItem.InfoBadge>
-                <InfoBadge />
-            </NavigationViewItem.InfoBadge>
-        </NavigationViewItem>
+        <maui:ShellNavigationViewItem x:Name="navViewItem">
+            <maui:ShellNavigationViewItem.InfoBadge>
+                <InfoBadge Visibility="Collapsed" />
+            </maui:ShellNavigationViewItem.InfoBadge>
+        </maui:ShellNavigationViewItem>
     </DataTemplate>
 
 

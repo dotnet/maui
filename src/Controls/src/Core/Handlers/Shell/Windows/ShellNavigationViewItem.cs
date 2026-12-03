@@ -1,19 +1,192 @@
 ﻿#nullable disable
 using System;
 using System.Collections.Generic;
-using System.Text;
+using System.ComponentModel;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Platform
 {
 	[Microsoft.UI.Xaml.Data.Bindable]
 	public partial class ShellNavigationViewItem : NavigationViewItem
 	{
+		NavigationViewItemViewModel _viewModel;
+		ShellFlyoutItemView _flyoutItemView;
+		long _flyoutSelectionToken;
+		bool _trackingItem;
+		bool _updatingItem;
+
+		public ShellNavigationViewItem()
+		{
+			// URI-loaded resource dictionaries do not connect XAML event handlers.
+			Loaded += OnLoaded;
+			Unloaded += OnUnloaded;
+			DataContextChanged += OnDataContextChanged;
+			RegisterPropertyChangedCallback(IsSelectedProperty, OnIsSelectedChanged);
+		}
+
+		void OnLoaded(object sender, RoutedEventArgs e)
+		{
+			if (_trackingItem)
+				return;
+
+			_trackingItem = true;
+			_flyoutItemView = Content as ShellFlyoutItemView;
+			if (_flyoutItemView != null)
+			{
+				_flyoutSelectionToken = _flyoutItemView.RegisterPropertyChangedCallback(
+					ShellFlyoutItemView.IsSelectedProperty, OnFlyoutIsSelectedChanged);
+				_flyoutItemView.IsSelected = IsSelected;
+			}
+
+			SetViewModel(DataContext as NavigationViewItemViewModel);
+		}
+
+		void OnUnloaded(object sender, RoutedEventArgs e)
+		{
+			_trackingItem = false;
+			if (_flyoutItemView != null)
+			{
+				_flyoutItemView.UnregisterPropertyChangedCallback(
+					ShellFlyoutItemView.IsSelectedProperty, _flyoutSelectionToken);
+				_flyoutItemView = null;
+			}
+
+			if (_viewModel != null)
+			{
+				_viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+				_viewModel = null;
+			}
+		}
+
+		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+		{
+			if (_trackingItem)
+				SetViewModel(args.NewValue as NavigationViewItemViewModel);
+		}
+
+		void SetViewModel(NavigationViewItemViewModel viewModel)
+		{
+			if (_viewModel == viewModel)
+				return;
+
+			if (_viewModel != null)
+				_viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+
+			_viewModel = viewModel;
+
+			if (_viewModel != null)
+				_viewModel.PropertyChanged += OnViewModelPropertyChanged;
+
+			UpdateNavigationItem();
+		}
+
+		void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs args)
+		{
+			UpdateNavigationItem(args.PropertyName);
+		}
+
+		void UpdateNavigationItem(string propertyName = null)
+		{
+			if (_updatingItem)
+				return;
+
+			try
+			{
+				_updatingItem = true;
+				bool updateAll = string.IsNullOrEmpty(propertyName);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.MenuItemsSource))
+					MenuItemsSource = _viewModel?.MenuItemsSource;
+
+				// Flyout content is supplied by ShellFlyoutItemView, not the tab view model.
+				if (_flyoutItemView != null)
+					return;
+
+				if (_viewModel == null)
+				{
+					ClearValue(ContentProperty);
+					ClearValue(IconProperty);
+					ClearValue(BackgroundProperty);
+					ClearValue(IsEnabledProperty);
+					ClearValue(IsSelectedProperty);
+					ClearValue(WAutomationProperties.AutomationIdProperty);
+					ClearValue(WAutomationProperties.AccessibilityViewProperty);
+				}
+				else
+				{
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AutomationId))
+						WAutomationProperties.SetAutomationId(this, _viewModel.AutomationId);
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView))
+						WAutomationProperties.SetAccessibilityView(this, _viewModel.AccessibilityView);
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
+						Content = _viewModel.Content;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
+						Icon = _viewModel.Icon;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
+						Background = _viewModel.Background;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
+						IsEnabled = _viewModel.IsEnabled;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsSelected))
+						IsSelected = _viewModel.IsSelected;
+				}
+
+				if (InfoBadge is InfoBadge badge)
+				{
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeValue))
+						badge.Value = _viewModel?.BadgeValue ?? -1;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility))
+						badge.Visibility = _viewModel?.BadgeVisibility ?? WVisibility.Collapsed;
+
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
+					{
+						if (_viewModel?.BadgeBackground is { } background)
+							badge.Background = background;
+						else
+							badge.ClearValue(BackgroundProperty);
+					}
+
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground))
+					{
+						if (_viewModel?.BadgeForeground is { } foreground)
+							badge.Foreground = foreground;
+						else
+							badge.ClearValue(ForegroundProperty);
+					}
+				}
+			}
+			finally
+			{
+				_updatingItem = false;
+			}
+		}
+
+		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (_updatingItem)
+				return;
+
+			if (Content is ShellFlyoutItemView flyoutItemView)
+				flyoutItemView.IsSelected = IsSelected;
+			else if (InfoBadge != null && DataContext is NavigationViewItemViewModel viewModel &&
+				viewModel.IsSelected != IsSelected)
+				viewModel.IsSelected = IsSelected;
+		}
+
+		void OnFlyoutIsSelectedChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (_flyoutItemView != null && IsSelected != _flyoutItemView.IsSelected)
+				IsSelected = _flyoutItemView.IsSelected;
+		}
+
 		protected override AutomationPeer OnCreateAutomationPeer()
 		{
-			return new ShellNavigationViewItemAutomationPeer(this);
+			return Content is ShellFlyoutItemView
+				? new ShellNavigationViewItemAutomationPeer(this)
+				: base.OnCreateAutomationPeer();
 		}
 	}
 

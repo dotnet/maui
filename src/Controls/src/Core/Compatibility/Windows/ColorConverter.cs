@@ -2,7 +2,6 @@
 using System;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI;
-using Windows.UI;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
