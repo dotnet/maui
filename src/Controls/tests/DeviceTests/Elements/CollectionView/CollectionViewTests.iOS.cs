@@ -23,6 +23,13 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		static UICollectionViewLayoutAttributes GetGlobalSupplementaryAttributes(UICollectionViewLayout layout, NSString kind)
+		{
+			// Layout-wide boundary elements do not use a section item index path.
+			var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, layout.CollectionViewContentSize));
+			return Array.Find(attributes, item => item.RepresentedElementKind == kind);
+		}
+
 		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
@@ -178,11 +185,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await WaitForUIUpdate(initialFrame, collectionView);
 				var platformView = handler.Controller.CollectionView;
-				var indexPath = NSIndexPath.FromItemSection(0, 0);
 
 				await AssertEventually(() =>
 				{
-					var header = platformView.CollectionViewLayout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
 					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
 				}, message: "The visible header should self-size before scrolling to the footer.");
 
@@ -194,8 +200,8 @@ namespace Microsoft.Maui.DeviceTests
 					platformView.LayoutIfNeeded();
 
 					var layout = platformView.CollectionViewLayout;
-					var header = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
-					var footer = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Footer, indexPath);
+					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
 					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
 
 					return header is not null && footer is not null && empty is not null
@@ -240,12 +246,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await WaitForUIUpdate(initialFrame, collectionView);
 				var platformView = handler.Controller.CollectionView;
-				var indexPath = NSIndexPath.FromItemSection(0, 0);
 				var layout = platformView.CollectionViewLayout;
 				var emptyOffset = CGPoint.Empty;
 				await AssertEventually(() =>
 				{
-					var header = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
+					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
 					if (header is null || platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is null)
 						return false;
 
@@ -261,11 +266,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(emptyOffset, layout.TargetContentOffset(emptyOffset, new CGPoint(1, 0)));
 
 				items.Add("Item");
+				var itemIndexPath = NSIndexPath.FromItemSection(0, 0);
 				await AssertEventually(() =>
 				{
 					if (platformView.NumberOfItemsInSection(0) != 1
 						|| platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null
-						|| layout.LayoutAttributesForItem(indexPath) is not { } item)
+						|| layout.LayoutAttributesForItem(itemIndexPath) is not { } item)
 						return false;
 
 					var proposed = new CGPoint(item.Frame.X + offsetInsideElement, 0);
