@@ -17,7 +17,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var original = PickerHandler.CommandMapper;
 			PickerHandler.CommandMapper = new CommandMapper<IPicker, IPickerHandler>(original);
-			PickerHandler? handler = null;
+			PickerHandler handler = null;
 			try
 			{
 				handler = CreateHandler(new PickerStub { Items = new[] { "One" } });
@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 			finally
 			{
 				PickerHandler.CommandMapper = original;
-				((IElementHandler?)handler)?.DisconnectHandler();
+				((IElementHandler)handler)?.DisconnectHandler();
 			}
 		});
 
