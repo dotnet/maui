@@ -353,6 +353,169 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DropPreservesDataWhenDestinationItemHasNoLocalObject(bool hasLocalSession)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string key = "dragged-object";
+				var payload = new object();
+				var source = new Label { Text = "Drag source" };
+				var target = new Label { Text = "Drop target" };
+				var sourceHandler = CreateHandler<LabelHandler>(source);
+				var targetHandler = CreateHandler<LabelHandler>(target);
+				using var sourceDelegate = new DragAndDropDelegate(sourceHandler);
+				using var targetDelegate = new DragAndDropDelegate(targetHandler);
+				using var dragInteraction = new UIDragInteraction(sourceDelegate);
+				using var dropInteraction = new UIDropInteraction(targetDelegate);
+				using var dragSession = new DragSession(CGPoint.Empty);
+
+				var completed = 0;
+				var dragRecognizer = new DragGestureRecognizer();
+				dragRecognizer.DragStarting += (_, args) =>
+				{
+					args.Data.Text = "drag text";
+					args.Data.Properties.Add(key, payload);
+				};
+				dragRecognizer.DropCompleted += (_, _) => completed++;
+				source.GestureRecognizers.Add(dragRecognizer);
+
+				DataPackage overData = null;
+				DataPackage leaveData = null;
+				DataPackageView dropData = null;
+				var dropRecognizer = new DropGestureRecognizer();
+				dropRecognizer.DragOver += (_, args) => overData = args.Data;
+				dropRecognizer.DragLeave += (_, args) => leaveData = args.Data;
+				dropRecognizer.Drop += (_, args) => dropData = args.Data;
+				target.GestureRecognizers.Add(dropRecognizer);
+
+				var items = sourceDelegate.HandleDragStarting(source, sourceHandler, dragSession,
+					new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, dragSession));
+				dragSession.Items = items;
+				using var copiedProvider = (NSItemProvider)items[0].ItemProvider.Copy();
+				using var destinationItem = new UIDragItem(copiedProvider);
+				using var dropSession = new DropSession(true, hasLocalSession ? () => dragSession : null, new[] { destinationItem });
+				try
+				{
+					Assert.Null(destinationItem.LocalObject);
+
+					using var externalText = new NSString("external");
+					using var externalProvider = new NSItemProvider(externalText);
+					using var externalItem = new UIDragItem(externalProvider) { LocalObject = externalText };
+					using var externalSession = new DropSession(true, items: new[] { externalItem });
+					using (targetDelegate.SessionDidUpdate(dropInteraction, externalSession))
+					{
+						Assert.Null(overData);
+					}
+					targetDelegate.PerformDrop(dropInteraction, externalSession);
+					Assert.NotNull(dropData);
+					Assert.Empty(dropData.Properties);
+					Assert.Equal(0, completed);
+					dropData = null;
+
+					using var proposal = targetDelegate.SessionDidUpdate(dropInteraction, dropSession);
+					targetDelegate.SessionDidExit(dropInteraction, dropSession);
+					targetDelegate.PerformDrop(dropInteraction, dropSession);
+
+					Assert.Equal(UIDropOperation.Copy, proposal.Operation);
+					Assert.NotNull(overData);
+					Assert.Same(payload, overData.Properties[key]);
+					Assert.Equal("drag text", overData.Text);
+					Assert.NotNull(leaveData);
+					Assert.Same(payload, leaveData.Properties[key]);
+					Assert.NotNull(dropData);
+					Assert.Same(payload, dropData.Properties[key]);
+					Assert.Equal(1, completed);
+
+					sourceDelegate.SessionDidEnd(dragInteraction, dragSession, UIDropOperation.Copy);
+					using var expiredSession = new DropSession(true, items: new[] { destinationItem });
+					overData = null;
+					dropData = null;
+					using (targetDelegate.SessionDidUpdate(dropInteraction, expiredSession))
+					{
+						Assert.Null(overData);
+					}
+					targetDelegate.PerformDrop(dropInteraction, expiredSession);
+					Assert.NotNull(dropData);
+					Assert.Empty(dropData.Properties);
+					Assert.Equal(1, completed);
+				}
+				finally
+				{
+					sourceDelegate.Disconnect();
+					targetDelegate.Disconnect();
+					((IElementHandler)sourceHandler).DisconnectHandler();
+					((IElementHandler)targetHandler).DisconnectHandler();
+					foreach (var item in items)
+						item.Dispose();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ProviderStateIsReleasedOnCancellationOrDisconnect(bool disconnect)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var label = new Label { Text = "Drag source and drop target" };
+				var handler = CreateHandler<LabelHandler>(label);
+				using var sourceDelegate = new DragAndDropDelegate(handler);
+				using var dropDelegate = new DragAndDropDelegate(handler);
+				using var dragInteraction = new UIDragInteraction(sourceDelegate);
+				using var interaction = new UIDropInteraction(dropDelegate);
+				using var dragSession = new DragSession(CGPoint.Empty);
+				var dragRecognizer = new DragGestureRecognizer();
+				dragRecognizer.DragStarting += (_, args) => args.Data.Properties.Add("dragged-object", new object());
+				label.GestureRecognizers.Add(dragRecognizer);
+				var items = sourceDelegate.HandleDragStarting(label, handler, dragSession,
+					new PlatformDragStartingEventArgs(handler.PlatformView, dragInteraction, dragSession));
+				dragSession.Items = items;
+				using var copiedProvider = (NSItemProvider)items[0].ItemProvider.Copy();
+				using var item = new UIDragItem(copiedProvider);
+				using var session = new DropSession(true, items: new[] { item });
+				DataPackage overData = null;
+				DataPackageView dropData = null;
+				var recognizer = new DropGestureRecognizer();
+				recognizer.DragOver += (_, args) => overData = args.Data;
+				recognizer.Drop += (_, args) => dropData = args.Data;
+				label.GestureRecognizers.Add(recognizer);
+				try
+				{
+					using (dropDelegate.SessionDidUpdate(interaction, session))
+					{
+						Assert.NotNull(overData);
+					}
+
+					if (disconnect)
+						sourceDelegate.Disconnect();
+					else
+						sourceDelegate.SessionDidEnd(dragInteraction, dragSession, UIDropOperation.Cancel);
+					overData = null;
+
+					using var proposal = dropDelegate.SessionDidUpdate(interaction, session);
+					dropDelegate.PerformDrop(interaction, session);
+
+					Assert.Null(overData);
+					Assert.NotNull(dropData);
+					Assert.Empty(dropData.Properties);
+				}
+				finally
+				{
+					sourceDelegate.Disconnect();
+					dropDelegate.Disconnect();
+					((IElementHandler)handler).DisconnectHandler();
+					foreach (var dragItem in items)
+						dragItem.Dispose();
+				}
+			});
+		}
+#endif
+
 		Task WithSession(bool allowsMove, Action<Label, Func<UIDropProposal>> test) =>
 			WithSession(allowsMove, null, (label, update, _) => test(label, update));
 
@@ -380,15 +543,17 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class DropSession : NSObject, IUIDropSession
 		{
 			readonly Func<IUIDragSession> _localDragSession;
+			readonly UIDragItem[] _items;
 
-			public DropSession(bool allowsMove, Func<IUIDragSession> localDragSession = null)
+			public DropSession(bool allowsMove, Func<IUIDragSession> localDragSession = null, UIDragItem[] items = null)
 			{
 				AllowsMoveOperation = allowsMove;
 				_localDragSession = localDragSession;
+				_items = items ?? Array.Empty<UIDragItem>();
 			}
 
 			public bool AllowsMoveOperation { get; }
-			public UIDragItem[] Items => Array.Empty<UIDragItem>();
+			public UIDragItem[] Items => _items;
 			public bool RestrictedToDraggingApplication => false;
 			public IUIDragSession LocalDragSession => _localDragSession?.Invoke();
 			public UIDropSessionProgressIndicatorStyle ProgressIndicatorStyle { get; set; }
@@ -410,7 +575,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			public bool AllowsMoveOperation => true;
-			public UIDragItem[] Items => Array.Empty<UIDragItem>();
+			public UIDragItem[] Items { get; set; } = Array.Empty<UIDragItem>();
 			public bool RestrictedToDraggingApplication => false;
 			public NSObject LocalContext { get; set; }
 			public CGPoint LocationInView(UIView view) => _location;

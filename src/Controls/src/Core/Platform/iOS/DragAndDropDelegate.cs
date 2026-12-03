@@ -1,6 +1,9 @@
 #nullable disable
 #if __MOBILE__
 using System;
+#if MACCATALYST
+using System.Collections.Concurrent;
+#endif
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using CoreGraphics;
@@ -17,6 +20,9 @@ namespace Microsoft.Maui.Controls.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The drag/drop delegate releases the handler reference in Disconnect when the platform interactions are disconnected.")]
 		IPlatformViewHandler _viewHandler;
 		PlatformDragStartingEventArgs _platformDragStartingEventArgs;
+#if MACCATALYST
+		static readonly ConcurrentDictionary<string, CustomLocalStateData> s_dragStates = new();
+#endif
 
 		public DragAndDropDelegate(IPlatformViewHandler viewHandler)
 		{
@@ -25,6 +31,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public void Disconnect()
 		{
+#if MACCATALYST
+			ReleaseLocalState();
+#endif
 			_viewHandler = null;
 		}
 
@@ -45,6 +54,9 @@ namespace Microsoft.Maui.Controls.Platform
 		[Export("dragInteraction:session:didEndWithOperation:")]
 		public void SessionDidEnd(UIDragInteraction interaction, IUIDragSession session, UIDropOperation operation)
 		{
+#if MACCATALYST
+			ReleaseLocalState(session);
+#endif
 			_platformDragStartingEventArgs = null;
 		}
 
@@ -74,14 +86,7 @@ namespace Microsoft.Maui.Controls.Platform
 		[Preserve(Conditional = true)]
 		public void SessionDidExit(UIDropInteraction interaction, IUIDropSession session)
 		{
-			DataPackage package = null;
-
-			if (session.LocalDragSession?.Items.Length > 0 &&
-				session.LocalDragSession.Items[0].LocalObject is CustomLocalStateData cdi)
-			{
-				package = cdi.DataPackage;
-			}
-
+			var package = GetLocalState(session)?.DataPackage;
 
 			HandleDragLeave((View)_viewHandler.VirtualView, package, session.LocalDragSession, new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session));
 		}
@@ -92,15 +97,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			UIDropOperation operation = UIDropOperation.Cancel;
 
-			DataPackage package = null;
-			if (session.LocalDragSession != null)
-			{
-				if (session.LocalDragSession.Items.Length > 0 &&
-					session.LocalDragSession.Items[0].LocalObject is CustomLocalStateData cdi)
-				{
-					package = cdi.DataPackage;
-				}
-			}
+			var package = GetLocalState(session)?.DataPackage;
 
 			var platformArgs = new PlatformDragEventArgs(_viewHandler.PlatformView, interaction, session);
 
@@ -123,11 +120,10 @@ namespace Microsoft.Maui.Controls.Platform
 		[Preserve(Conditional = true)]
 		public void PerformDrop(UIDropInteraction interaction, IUIDropSession session)
 		{
-			if (session.LocalDragSession?.Items.Length > 0 &&
-				session.LocalDragSession.Items[0].LocalObject is CustomLocalStateData cdi &&
+			if (GetLocalState(session) is CustomLocalStateData cdi &&
 				_viewHandler.VirtualView is View view)
 			{
-				HandleDrop(view, cdi.DataPackage, session, new PlatformDropEventArgs(cdi.View.Handler.PlatformView as UIView, interaction, session));
+				HandleDrop(view, cdi.DataPackage, session, new PlatformDropEventArgs(cdi.View.Handler?.PlatformView as UIView, interaction, session));
 				HandleDropCompleted(cdi.View, new PlatformDropCompletedEventArgs(cdi.View.Handler?.PlatformView as UIView, interaction, session));
 			}
 			else if (_viewHandler.VirtualView is View v)
@@ -137,6 +133,44 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		static CustomLocalStateData GetLocalState(IUIDropSession session)
+		{
+			var localSession = session.LocalDragSession;
+			if (localSession != null)
+			{
+				var localItems = localSession.Items;
+				return localItems.Length > 0 ? localItems[0].LocalObject as CustomLocalStateData : null;
+			}
+
+#if MACCATALYST
+			// Cross-window Catalyst drops can lose both the local session and LocalObject.
+			// Only an active, process-private item-provider token can recover their managed data.
+			var items = session.Items;
+			if (items.Length > 0)
+			{
+				foreach (var identifier in items[0].ItemProvider.RegisteredTypeIdentifiers)
+				{
+					if (s_dragStates.TryGetValue(identifier, out var state))
+						return state;
+				}
+			}
+#endif
+			return null;
+		}
+
+#if MACCATALYST
+		void ReleaseLocalState(IUIDragSession session = null)
+		{
+			foreach (var entry in s_dragStates)
+			{
+				if (ReferenceEquals(entry.Value.Handler, _viewHandler) &&
+					(session == null || entry.Value.SessionHandle == session.Handle))
+				{
+					s_dragStates.TryRemove(entry.Key, out _);
+				}
+			}
+		}
+#endif
 
 		void SendEventArgs<TRecognizer>(Action<TRecognizer> func, View view)
 			where TRecognizer : class
@@ -184,7 +218,7 @@ namespace Microsoft.Maui.Controls.Platform
 						foreach (var item in dragItems)
 						{
 							if (item.LocalObject is null)
-								SetLocalObject(item, handler, args.Data);
+								SetLocalObject(item, handler, args.Data, session);
 						}
 						returnValue = dragItems;
 						return;
@@ -226,7 +260,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 					var dragItem = new UIDragItem(args.PlatformArgs.ItemProvider ?? itemProvider);
 
-					SetLocalObject(dragItem, handler, args.Data);
+					SetLocalObject(dragItem, handler, args.Data, session);
 
 					if (args.PlatformArgs.PreviewProvider is not null)
 						dragItem.PreviewProvider = args.PlatformArgs.PreviewProvider;
@@ -239,14 +273,26 @@ namespace Microsoft.Maui.Controls.Platform
 			return returnValue ?? Array.Empty<UIDragItem>();
 		}
 
-		void SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data)
+		void SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
 		{
-			dragItem.LocalObject = new CustomLocalStateData()
+			var state = new CustomLocalStateData()
 			{
 				Handler = handler,
 				View = handler.VirtualView as View,
 				DataPackage = data
 			};
+			dragItem.LocalObject = state;
+#if MACCATALYST
+			state.SessionHandle = session.Handle;
+			var identifier = $"com.microsoft.maui.dragdrop.{Guid.NewGuid():N}";
+			dragItem.ItemProvider.RegisterDataRepresentation(identifier, NSItemProviderRepresentationVisibility.OwnProcess, completion =>
+			{
+				using var marker = new NSData();
+				completion(marker, null);
+				return null;
+			});
+			s_dragStates[identifier] = state;
+#endif
 		}
 
 		void HandleDropCompleted(View element, PlatformDropCompletedEventArgs platformArgs)
@@ -372,9 +418,12 @@ namespace Microsoft.Maui.Controls.Platform
 		class CustomLocalStateData : NSObject
 		{
 			public View View { get; set; }
-			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The local drag state is session-scoped and released by UIKit when the drag session ends.")]
+			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The local drag state is session-scoped; the Catalyst registry releases it on source-session completion or handler disconnect.")]
 			public IViewHandler Handler { get; set; }
 			public DataPackage DataPackage { get; set; }
+#if MACCATALYST
+			public ObjCRuntime.NativeHandle SessionHandle { get; set; }
+#endif
 		}
 	}
 }
