@@ -16,11 +16,11 @@ namespace Microsoft.Maui.Platform
 	{
 		// When alpha < 1 and HasOverlappingRendering is true, Android renders into an
 		// offscreen buffer bounded by the view's own dimensions, clipping overflowing
-		// children. Return false only when semi-transparent so Android applies alpha
-		// per-child instead, avoiding the implicit clip.
-		// When fully opaque (Alpha >= 1), preserve the base class behavior so any
-		// future or subclass override is respected rather than hardcoding true.
-		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
+		// children. For ordinary content views, avoid this implicit clip by allowing Android
+		// to apply alpha per draw. Borders already clip their content and need group opacity
+		// so overlapping fill and stroke don't blend separately.
+		public override bool HasOverlappingRendering =>
+			(CrossPlatformLayout is IBorderView || Alpha >= 1.0f) && base.HasOverlappingRendering;
 
 		IBorderStroke? _clip;
 		IShape? _clipShape;
