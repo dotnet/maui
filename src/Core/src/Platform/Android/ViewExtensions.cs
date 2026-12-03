@@ -11,7 +11,6 @@ using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Content;
 using AndroidX.Core.View;
-using AndroidX.RecyclerView.Widget;
 using Kotlin;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Graphics;
@@ -463,23 +462,6 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RequestLayoutIfNeeded(this AView platformView)
 		{
-			// RecyclerView also lays out items while scrolling, outside a view-tree layout pass.
-			for (var parent = platformView.Parent; parent is AView parentView; parent = parentView.Parent)
-			{
-				if (parentView is RecyclerView { IsComputingLayout: true })
-				{
-					platformView.Post(() =>
-					{
-						if (platformView.IsAlive())
-						{
-							platformView.RequestLayoutIfNeeded();
-							System.Diagnostics.Debug.WriteLine("RequestLayoutIfNeeded posted to platform view.");
-						}
-					});
-					return;
-				}
-			}
-
 			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 

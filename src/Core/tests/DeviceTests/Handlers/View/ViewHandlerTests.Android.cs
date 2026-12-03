@@ -1,10 +1,13 @@
-﻿using System.Threading.Tasks;
+﻿using System.Collections.Generic;
+using System.Threading.Tasks;
 using Android.Content;
 using Android.Views;
 using Android.Widget;
+using AndroidX.RecyclerView.Widget;
 using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
@@ -13,6 +16,60 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ViewHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredLayoutRequestsAreCoalescedPerView(bool duringViewLayout)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var outer = new LayoutTrackingRecyclerView(MauiContext.Context);
+				using var inner = new RecyclerView(MauiContext.Context);
+				using var container = new FrameLayout(MauiContext.Context);
+				using var first = new LayoutRequestTrackingView(MauiContext.Context);
+				using var second = new LayoutRequestTrackingView(MauiContext.Context);
+				outer.SetLayoutManager(new LinearLayoutManager(MauiContext.Context));
+				inner.SetLayoutManager(new LinearLayoutManager(MauiContext.Context));
+				outer.AddView(inner, new RecyclerView.LayoutParams(100, 100));
+				inner.AddView(container, new RecyclerView.LayoutParams(100, 100));
+				container.AddView(first);
+				container.AddView(second);
+
+				for (var pass = 0; pass < 2; pass++)
+				{
+					outer.ComputingLayout = !duringViewLayout;
+					first.DuringLayout = second.DuringLayout = duringViewLayout;
+					var firstRequests = first.LayoutRequests;
+					var secondRequests = second.LayoutRequests;
+
+					for (var mapping = 0; mapping < 7; mapping++)
+					{
+						first.RequestLayoutIfNeeded();
+						second.RequestLayoutIfNeeded();
+					}
+
+					Assert.Single(first.PendingRequests);
+					Assert.Single(second.PendingRequests);
+					Assert.Equal(firstRequests, first.LayoutRequests);
+					Assert.Equal(secondRequests, second.LayoutRequests);
+
+					// A retry which still encounters layout must leave exactly one replacement.
+					first.ReplayRequest();
+					Assert.Single(first.PendingRequests);
+					Assert.Equal(firstRequests, first.LayoutRequests);
+
+					outer.ComputingLayout = false;
+					first.DuringLayout = second.DuringLayout = false;
+					first.ReplayRequest();
+					second.ReplayRequest();
+					Assert.Empty(first.PendingRequests);
+					Assert.Empty(second.PendingRequests);
+					Assert.Equal(firstRequests + 1, first.LayoutRequests);
+					Assert.Equal(secondRequests + 1, second.LayoutRequests);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ChildIsVisibleIfWrapperIsVisible()
 		{
@@ -87,6 +144,48 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(wrapper.InvalidateCount > 0, "The shadowed wrapper was not invalidated after its opacity changed.");
 				});
 			});
+		}
+
+		class LayoutTrackingRecyclerView : RecyclerView
+		{
+			public LayoutTrackingRecyclerView(Context context) : base(context)
+			{
+			}
+
+			public bool ComputingLayout { get; set; }
+
+			public override bool IsComputingLayout => ComputingLayout;
+		}
+
+		class LayoutRequestTrackingView : AView
+		{
+			public LayoutRequestTrackingView(Context context) : base(context)
+			{
+			}
+
+			public bool DuringLayout { get; set; }
+			public override bool IsInLayout => DuringLayout;
+			public int LayoutRequests { get; private set; }
+			public List<Java.Lang.IRunnable> PendingRequests { get; } = new();
+
+			public override bool Post(Java.Lang.IRunnable action)
+			{
+				PendingRequests.Add(action);
+				return true;
+			}
+
+			public override void RequestLayout()
+			{
+				LayoutRequests++;
+				base.RequestLayout();
+			}
+
+			public void ReplayRequest()
+			{
+				using var request = PendingRequests[0];
+				PendingRequests.RemoveAt(0);
+				request.Run();
+			}
 		}
 
 		class InvalidationCountingWrapperView : WrapperView

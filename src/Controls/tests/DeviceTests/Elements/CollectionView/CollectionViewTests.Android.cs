@@ -544,21 +544,27 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertProgressWidth(0, 40);
 
 				for (var i = 0; i < items.Count; i++)
-					items[i].Percent = i % 2 == 0 ? 25 : 75;
+					items[i].Percent = 10 + i * 3;
 
-				await AssertProgressWidth(0, 20);
-				await AssertProgressWidth(1, 60);
+				await AssertProgressWidth(0, 8);
+				await AssertProgressWidth(1, 10.4);
 
-				await InvokeOnMainThreadAsync(() => recyclerView.ScrollToPosition(lastPosition));
-				await AssertEventually(
-					() => recyclerView.FindViewHolderForAdapterPosition(lastPosition) is TemplatedItemViewHolder,
-					timeout: 5000,
-					message: "The last CollectionView item did not appear after scrolling.");
-				await AssertProgressWidth(lastPosition, 60);
+				var layoutManager = Assert.IsType<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				var scrollStep = (int)recyclerView.Context.ToPixels(20);
+				for (var step = 0; step < itemCount * 2; step++)
+				{
+					await InvokeOnMainThreadAsync(() => recyclerView.ScrollBy(0, scrollStep));
+					var position = layoutManager.FindLastVisibleItemPosition();
+					Assert.InRange(position, 0, lastPosition);
+					await AssertProgressWidth(position, 80 * items[position].Percent / 100);
+					if (position == lastPosition)
+						break;
+				}
+				Assert.Equal(lastPosition, layoutManager.FindLastVisibleItemPosition());
 
 				await InvokeOnMainThreadAsync(() => recyclerView.ScrollToPosition(0));
-				await AssertProgressWidth(0, 20);
-				await AssertProgressWidth(1, 60);
+				await AssertProgressWidth(0, 8);
+				await AssertProgressWidth(1, 10.4);
 
 				async Task AssertProgressWidth(int position, double expectedWidth)
 				{
