@@ -31,6 +31,7 @@ public class Bugzilla43469 : _IssuesUITest
 		{
 			App.TapDisplayAlertButton(CancelBtn);
 		}
+		App.WaitForElement("AllAlertsCancelled");
 #endif
 		App.WaitForElement("kButton");
 	}
