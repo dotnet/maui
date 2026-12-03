@@ -179,6 +179,8 @@ namespace Microsoft.Maui.Handlers
 			_dialog?.Dismiss();
 		}
 
+		internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
+
 		void OnClick(object? sender, EventArgs e)
 		{
 			if (VirtualView is not { } picker)

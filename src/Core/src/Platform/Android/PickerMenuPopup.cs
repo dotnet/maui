@@ -87,6 +87,8 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		}
 	}
 
+	internal bool IsShowing => !_disposed && _popup.IsShowing;
+
 	internal bool ShouldMapIsOpen(bool isOpen)
 	{
 		// Opened can dismiss the popup before Controls maps IsOpen=true back
@@ -174,7 +176,9 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 		if (picker is not null)
 		{
 			picker.IsFocused = false;
-			if (_presentation == presentation)
+			// A mapped close already set IsOpen to false. Echoing it can queue another
+			// close behind the reopen requested by a Closed subscriber.
+			if (_presentation == presentation && picker.IsOpen)
 				picker.IsOpen = false;
 		}
 	}
