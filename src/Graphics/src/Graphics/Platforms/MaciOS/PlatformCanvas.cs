@@ -1072,10 +1072,34 @@ namespace Microsoft.Maui.Graphics.Platform
 			System.Diagnostics.Debug.WriteLine("[x:{1:0.000},y:{2:0.000}] [w:{3:0.000},h:{4:0.000}] {0}",value,rx,ry,rw,rh);
 #endif
 
+			var currentPath = _context.IsPathEmpty() ? null : _context.CopyPath();
+
 			_context.SaveState();
-			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, _fontColor, 0, 0);
-			_context.RestoreState();
-			path.Dispose();
+			try
+			{
+				if (textFlow == TextFlow.ClipBounds)
+				{
+					// Clip in the caller's coordinates before the Core Text flip and any
+					// alignment translation. The bounded frame alone does not guarantee that
+					// glyph overhangs stay inside the box.
+					_context.ClipToRect(new CGRect(x, y, width, height));
+				}
+
+				DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, _fontColor, 0, 0);
+			}
+			finally
+			{
+				_context.RestoreState();
+
+				if (currentPath is not null)
+				{
+					_context.BeginPath();
+					_context.AddPath(currentPath);
+					currentPath.Dispose();
+				}
+
+				path.Dispose();
+			}
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
@@ -1098,100 +1122,190 @@ namespace Microsoft.Maui.Graphics.Platform
 			float iy)
 		{
 			var rect = path.PathBoundingBox;
+			var boxHeight = rect.Height;
 
-			context.SaveState();
-			context.TranslateCTM(0, rect.Height);
-			context.ScaleCTM(1, -1f);
+			CTFrame frame = null;
+			CGPath layoutPath = null;
+			CTFramesetter frameSetter = null;
+			NSMutableAttributedString attributedString = null;
+			CTParagraphStyle paragraphStyle = null;
 
-			context.TextMatrix = CGAffineTransform.MakeIdentity();
-			context.TextMatrix.Translate(ix, iy);
-
-			var attributedString = new NSMutableAttributedString(value);
-
-			var attributes = new CTStringAttributes();
-
-			// Create a color and add it as an attribute to the string.
-			attributes.ForegroundColor = new CGColor(fontColor.Red, fontColor.Green, fontColor.Blue, fontColor.Alpha);
-
-			var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
-
-			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
-				attributes.Font = ctFont;
-
-			if (verticalAlignment == VerticalAlignment.Center)
+			try
 			{
-				iy += -(float)(ctFont.DescentMetric / 2);
-			}
-			else if (verticalAlignment == VerticalAlignment.Bottom)
-			{
-				iy += -(float)(ctFont.DescentMetric);
-			}
+				attributedString = new NSMutableAttributedString(value);
 
-			// Set the horizontal alignment
-			var paragraphSettings = new CTParagraphStyleSettings();
-			switch (horizontalAlignment)
-			{
-				case HorizontalAlignment.Left:
-					paragraphSettings.Alignment = CTTextAlignment.Left;
-					break;
-				case HorizontalAlignment.Center:
-					paragraphSettings.Alignment = CTTextAlignment.Center;
-					break;
-				case HorizontalAlignment.Right:
-					paragraphSettings.Alignment = CTTextAlignment.Right;
-					break;
-				case HorizontalAlignment.Justified:
-					paragraphSettings.Alignment = CTTextAlignment.Justified;
-					break;
-			}
+				var attributes = new CTStringAttributes();
 
-			var paragraphStyle = new CTParagraphStyle(paragraphSettings);
-			attributes.ParagraphStyle = paragraphStyle;
+				// Create a color and add it as an attribute to the string.
+				attributes.ForegroundColor = new CGColor(fontColor.Red, fontColor.Green, fontColor.Blue, fontColor.Alpha);
 
-			// Set the attributes for the complete length of the string
-			attributedString.SetAttributes(attributes, new NSRange(0, value.Length));
+				var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
 
-			// Create the framesetter with the attributed string.
-			var frameSetter = new CTFramesetter(attributedString);
+				if (ctFont != null && ctFont.Handle != IntPtr.Zero)
+					attributes.Font = ctFont;
 
-			// Create the frame and draw it into the graphics context
-			var frame = frameSetter.GetFrame(new NSRange(0, 0), path, null);
-
-			if (frame != null)
-			{
-				if (verticalAlignment != VerticalAlignment.Top)
+				if (verticalAlignment == VerticalAlignment.Center)
 				{
-					var textFrameSize = PlatformStringSizeService.GetTextSize(frame);
-					if (textFrameSize.Height > 0)
+					iy += -(float)(ctFont.DescentMetric / 2);
+				}
+				else if (verticalAlignment == VerticalAlignment.Bottom)
+				{
+					iy += -(float)(ctFont.DescentMetric);
+				}
+
+				// Set the horizontal alignment
+				var paragraphSettings = new CTParagraphStyleSettings();
+				switch (horizontalAlignment)
+				{
+					case HorizontalAlignment.Left:
+						paragraphSettings.Alignment = CTTextAlignment.Left;
+						break;
+					case HorizontalAlignment.Center:
+						paragraphSettings.Alignment = CTTextAlignment.Center;
+						break;
+					case HorizontalAlignment.Right:
+						paragraphSettings.Alignment = CTTextAlignment.Right;
+						break;
+					case HorizontalAlignment.Justified:
+						paragraphSettings.Alignment = CTTextAlignment.Justified;
+						break;
+				}
+
+				paragraphStyle = new CTParagraphStyle(paragraphSettings);
+				attributes.ParagraphStyle = paragraphStyle;
+
+				// Set the attributes for the complete length of the string
+				attributedString.SetAttributes(attributes, new NSRange(0, value.Length));
+
+				// Create the framesetter with the attributed string.
+				frameSetter = new CTFramesetter(attributedString);
+
+				// Create the frame and draw it into the graphics context
+				frame = frameSetter.GetFrame(new NSRange(0, 0), path, null);
+
+				layoutPath = path;
+				var layoutRect = rect;
+
+				// A bounded frame only contains the lines that fit. OverflowBounds should draw the
+				// complete text, and ClipBounds with Center/Bottom should align the full text before
+				// the caller's clip shows the center/end of it.
+				var needsFullLayout = textFlow == TextFlow.OverflowBounds
+					|| (textFlow == TextFlow.ClipBounds && verticalAlignment != VerticalAlignment.Top);
+
+				if (needsFullLayout && frame != null && (int)frame.GetVisibleStringRange().Length < value.Length)
+				{
+					var suggested = frameSetter.SuggestFrameSize(
+						new NSRange(0, 0),
+						null,
+						new CGSize(rect.Width, nfloat.MaxValue),
+						out _);
+
+					var expandedHeight = Math.Max(rect.Height, (float)Math.Ceiling((double)suggested.Height));
+					var bestCoverage = (int)frame.GetVisibleStringRange().Length;
+
+					for (var attempt = 0; attempt < 3 && bestCoverage < value.Length; attempt++)
 					{
-						if (verticalAlignment == VerticalAlignment.Bottom)
+						var candidatePath = new CGPath();
+						candidatePath.AddRect(new CGRect(rect.X, rect.Y, rect.Width, expandedHeight + 1));
+
+						var candidateFrame = frameSetter.GetFrame(new NSRange(0, 0), candidatePath, null);
+						var candidateCoverage = candidateFrame is null ? 0 : (int)candidateFrame.GetVisibleStringRange().Length;
+
+						if (candidateFrame is not null && candidateCoverage > bestCoverage)
 						{
-							var dy = rect.Height - textFrameSize.Height + iy;
-							context.TranslateCTM(-ix, -dy);
+							frame.Dispose();
+							if (!ReferenceEquals(layoutPath, path))
+								layoutPath.Dispose();
+
+							frame = candidateFrame;
+							layoutPath = candidatePath;
+							bestCoverage = candidateCoverage;
 						}
 						else
 						{
-							var dy = (rect.Height - textFrameSize.Height) / 2 + iy;
-							context.TranslateCTM(-ix, -dy);
+							candidateFrame?.Dispose();
+							candidatePath.Dispose();
+						}
+
+						expandedHeight = expandedHeight * 2 + 1;
+					}
+
+					layoutRect = layoutPath.PathBoundingBox;
+				}
+
+				context.TranslateCTM(0, layoutRect.Height);
+				context.ScaleCTM(1, -1f);
+
+				context.TextMatrix = CGAffineTransform.MakeIdentity();
+				context.TextMatrix.Translate(ix, iy);
+
+				if (frame != null)
+				{
+					if (verticalAlignment != VerticalAlignment.Top)
+					{
+						var textHeight = GetTextHeight(frame);
+						if (textHeight > 0)
+						{
+							if (verticalAlignment == VerticalAlignment.Bottom)
+							{
+								var dy = boxHeight - textHeight + iy;
+								context.TranslateCTM(-ix, -dy);
+							}
+							else
+							{
+								var dy = (boxHeight - textHeight) / 2 + iy;
+								context.TranslateCTM(-ix, -dy);
+							}
 						}
 					}
-				}
-				else
-				{
-					context.TranslateCTM(-ix, -iy);
+					else
+					{
+						context.TranslateCTM(-ix, -iy);
+					}
+
+					frame.Draw(context);
 				}
 
-				frame.Draw(context);
-				frame.Dispose();
+				//font.Dispose();
+			}
+			finally
+			{
+				frame?.Dispose();
+
+				if (layoutPath is not null && !ReferenceEquals(layoutPath, path))
+					layoutPath.Dispose();
+
+				frameSetter?.Dispose();
+				attributedString?.Dispose();
+				paragraphStyle?.Dispose();
+			}
+		}
+
+		// Core Text line origins are baselines in a bottom-up coordinate space. The previous
+		// shared helper used the ascent for the lower edge and the descent for the upper edge,
+		// which only produces the right block height when every line has the same metrics.
+		static float GetTextHeight(CTFrame frame)
+		{
+			var lines = frame.GetLines();
+			var origins = new CGPoint[lines.Length];
+			frame.GetLineOrigins(new NSRange(0, 0), origins);
+
+			var top = float.MinValue;
+			var bottom = float.MaxValue;
+
+			for (var i = 0; i < lines.Length; i++)
+			{
+				var line = lines[i];
+				line.GetTypographicBounds(out var ascent, out var descent, out _);
+
+				var origin = origins[i];
+				top = (float)Math.Max(top, origin.Y + ascent);
+				bottom = (float)Math.Min(bottom, origin.Y - descent);
+
+				line.Dispose();
 			}
 
-			frameSetter.Dispose();
-			attributedString.Dispose();
-			paragraphStyle.Dispose();
-			//font.Dispose();
-			path.Dispose();
-
-			context.RestoreState();
+			return lines.Length == 0 ? 0 : MathF.Max(0, top - bottom);
 		}
 
 		public static void DrawAttributedText(

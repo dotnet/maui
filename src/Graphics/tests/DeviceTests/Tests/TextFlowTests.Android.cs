@@ -1,0 +1,224 @@
+#if ANDROID
+using System;
+using System.Threading.Tasks;
+using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics.Platform;
+using Microsoft.Maui.TestUtils.DeviceTests.Runners;
+using Xunit;
+
+namespace Microsoft.Maui.Graphics.DeviceTests;
+
+public class TextFlowTests
+{
+	const int BitmapWidth = 240;
+	const int BitmapHeight = 240;
+	const int BoxX = 40;
+	const int BoxY = 100;
+	const int BoxWidth = 150;
+	const int BoxHeight = 50;
+	// The last line has descenders so the Bottom-aligned ink reaches the frame's descent.
+	const string Text = "AAAA\nBBBB\nCCCC\ngggg";
+
+	[Theory]
+	[InlineData(VerticalAlignment.Top)]
+	[InlineData(VerticalAlignment.Center)]
+	[InlineData(VerticalAlignment.Bottom)]
+	public Task ClipBoundsStaysInsideTheBox(VerticalAlignment alignment) =>
+		TestDispatcher.Current.DispatchAsync(() =>
+		{
+			using var clippedContext = Render(TextFlow.ClipBounds, alignment);
+			var clipped = clippedContext.Bitmap;
+
+			Assert.True(HasInk(clipped, BoxX, BoxY, BoxX + BoxWidth, BoxY + BoxHeight), "ClipBounds did not draw inside the box.");
+			Assert.False(HasInkOutsideBox(clipped), "ClipBounds drew text outside the box.");
+
+			var band = GetInkBounds(clipped);
+			Assert.True(band.Top >= 0, "ClipBounds drew no ink.");
+
+			switch (alignment)
+			{
+				case VerticalAlignment.Top:
+					Assert.True(band.Top <= BoxY + 8, $"Top-aligned text started at {band.Top}, expected near {BoxY}.");
+					break;
+				case VerticalAlignment.Bottom:
+					Assert.True(band.Bottom >= BoxY + BoxHeight - 8, $"Bottom-aligned text ended at {band.Bottom}, expected near {BoxY + BoxHeight}.");
+					break;
+				case VerticalAlignment.Center:
+					var center = (band.Top + band.Bottom) / 2;
+					Assert.True(Math.Abs(center - (BoxY + BoxHeight / 2)) <= 12, $"Centered text ended at {center}, expected near {BoxY + BoxHeight / 2}.");
+					break;
+			}
+
+			if (alignment != VerticalAlignment.Top)
+			{
+				// Center and Bottom must align the full text before clipping. A bounded prefix
+				// would align differently and the visible pixels inside the box would not match.
+				using var overflowContext = Render(TextFlow.OverflowBounds, alignment);
+				var overflow = overflowContext.Bitmap;
+				var mismatches = CountInkMismatchesInsideBox(clipped, overflow);
+				Assert.True(
+					mismatches <= BoxWidth * BoxHeight / 100,
+					$"{alignment} ClipBounds did not show the full layout: {mismatches} pixels differ from OverflowBounds.");
+			}
+		});
+
+	[Theory]
+	[InlineData(VerticalAlignment.Top)]
+	[InlineData(VerticalAlignment.Center)]
+	[InlineData(VerticalAlignment.Bottom)]
+	public Task OverflowBoundsDrawsEveryLine(VerticalAlignment alignment) =>
+		TestDispatcher.Current.DispatchAsync(() =>
+		{
+			using var context = Render(TextFlow.OverflowBounds, alignment);
+			var bitmap = context.Bitmap;
+
+			var above = HasInk(bitmap, 0, 0, BitmapWidth, BoxY - 1);
+			var below = HasInk(bitmap, 0, BoxY + BoxHeight + 1, BitmapWidth, BitmapHeight - 1);
+
+			switch (alignment)
+			{
+				case VerticalAlignment.Top:
+					Assert.False(above, "Top-aligned overflow drew above the box.");
+					Assert.True(below, "Top-aligned overflow did not draw below the box.");
+					break;
+				case VerticalAlignment.Bottom:
+					Assert.True(above, "Bottom-aligned overflow did not draw above the box.");
+					Assert.False(below, "Bottom-aligned overflow drew below the box.");
+					break;
+				case VerticalAlignment.Center:
+					Assert.True(above, "Centered overflow did not draw above the box.");
+					Assert.True(below, "Centered overflow did not draw below the box.");
+					break;
+			}
+
+			// A four-line string must produce four separate ink bands. Checking only for ink
+			// above and below the box would also pass when one of the middle lines is missing.
+			var bands = CountInkBands(bitmap);
+			Assert.True(bands == 4, $"OverflowBounds drew {bands} lines, expected 4.");
+		});
+
+	static PlatformBitmapExportContext Render(TextFlow textFlow, VerticalAlignment alignment)
+	{
+		var context = new PlatformBitmapExportContext(BitmapWidth, BitmapHeight, 1);
+		var canvas = context.Canvas;
+
+		canvas.FillColor = Colors.White;
+		canvas.FillRectangle(0, 0, BitmapWidth, BitmapHeight);
+		canvas.FontColor = Colors.Black;
+		canvas.FontSize = 18;
+
+		canvas.DrawString(
+			Text,
+			BoxX,
+			BoxY,
+			BoxWidth,
+			BoxHeight,
+			HorizontalAlignment.Left,
+			alignment,
+			textFlow);
+
+		return context;
+	}
+
+	static bool HasInk(global::Android.Graphics.Bitmap bitmap, int left, int top, int right, int bottom)
+	{
+		left = Math.Max(0, left);
+		top = Math.Max(0, top);
+		right = Math.Min(bitmap.Width - 1, right);
+		bottom = Math.Min(bitmap.Height - 1, bottom);
+
+		for (var y = top; y <= bottom; y++)
+		{
+			for (var x = left; x <= right; x++)
+			{
+				if (IsInk(bitmap, x, y))
+					return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool HasInkOutsideBox(global::Android.Graphics.Bitmap bitmap)
+	{
+		for (var y = 0; y < bitmap.Height; y++)
+		{
+			for (var x = 0; x < bitmap.Width; x++)
+			{
+				if (x >= BoxX && x < BoxX + BoxWidth && y >= BoxY && y < BoxY + BoxHeight)
+					continue;
+
+				if (IsInk(bitmap, x, y))
+					return true;
+			}
+		}
+
+		return false;
+	}
+
+	static (int Top, int Bottom) GetInkBounds(global::Android.Graphics.Bitmap bitmap)
+	{
+		var top = int.MaxValue;
+		var bottom = -1;
+
+		for (var y = BoxY; y < BoxY + BoxHeight; y++)
+		{
+			for (var x = BoxX; x < BoxX + BoxWidth; x++)
+			{
+				if (!IsInk(bitmap, x, y))
+					continue;
+
+				top = Math.Min(top, y);
+				bottom = Math.Max(bottom, y);
+			}
+		}
+
+		return bottom < 0 ? (-1, -1) : (top, bottom);
+	}
+
+	static int CountInkBands(global::Android.Graphics.Bitmap bitmap)
+	{
+		var bands = 0;
+		var lastInkRow = int.MinValue;
+
+		for (var y = 0; y < bitmap.Height; y++)
+		{
+			if (!HasInk(bitmap, 0, y, bitmap.Width - 1, y))
+				continue;
+
+			if (lastInkRow == int.MinValue || y - lastInkRow > 2)
+				bands++;
+
+			lastInkRow = y;
+		}
+
+		return bands;
+	}
+
+	static int CountInkMismatchesInsideBox(global::Android.Graphics.Bitmap clipped, global::Android.Graphics.Bitmap overflow)
+	{
+		var mismatches = 0;
+
+		for (var y = BoxY; y < BoxY + BoxHeight; y++)
+		{
+			for (var x = BoxX; x < BoxX + BoxWidth; x++)
+			{
+				if (IsInk(clipped, x, y) != IsInk(overflow, x, y))
+					mismatches++;
+			}
+		}
+
+		return mismatches;
+	}
+
+	static bool IsInk(global::Android.Graphics.Bitmap bitmap, int x, int y)
+	{
+		var pixel = bitmap.GetPixel(x, y);
+		var red = (pixel >> 16) & 0xFF;
+		var green = (pixel >> 8) & 0xFF;
+		var blue = pixel & 0xFF;
+
+		return red < 200 && green < 200 && blue < 200;
+	}
+}
+#endif
