@@ -32,39 +32,6 @@ namespace Microsoft.Maui.Controls
 			return null;
 		}
 
-		/// <summary>
-		/// Finds the templated parent of the element synchronously. Returns false if it can't be found until an
-		/// element of its ancestry gets a parent.
-		/// </summary>
-		public static bool TryFindTemplatedParent(Element element, out Element templatedParent)
-		{
-			templatedParent = null;
-			var skipCount = 0;
-			var current = element;
-			while (true)
-			{
-				var parent = current.RealParent;
-				if (parent is Application)
-					return true;
-				// A factory can pass the element to another template. Wait for the real ancestry.
-				if (parent is null)
-					return false;
-
-				if (parent is IControlTemplated { ControlTemplate: not null })
-				{
-					if (skipCount == 0)
-					{
-						templatedParent = parent;
-						return true;
-					}
-					skipCount--;
-				}
-				if (parent is ContentPresenter)
-					skipCount++;
-				current = parent;
-			}
-		}
-
 		public static Task<Element> GetRealParentAsync(Element element)
 		{
 			Element parent = element.RealParent;

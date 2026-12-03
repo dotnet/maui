@@ -11,20 +11,23 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Circle : MapElement
 	{
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
-		public static readonly BindableProperty CenterProperty = BindableProperty<Location?>.CreateCompatible(
+		public static readonly BindableProperty CenterProperty = BindableProperty.Create(
 			nameof(Center),
+			typeof(Location),
 			typeof(Circle),
 			default(Location));
 
 		/// <summary>Bindable property for <see cref="Radius"/>.</summary>
-		public static readonly BindableProperty RadiusProperty = BindableProperty<Distance>.CreateCompatible(
+		public static readonly BindableProperty RadiusProperty = BindableProperty.Create(
 			nameof(Radius),
+			typeof(Distance),
 			typeof(Circle),
 			default(Distance));
 
 		/// <summary>Bindable property for <see cref="FillColor"/>.</summary>
-		public static readonly BindableProperty FillColorProperty = BindableProperty<Color?>.CreateCompatible(
+		public static readonly BindableProperty FillColorProperty = BindableProperty.Create(
 			nameof(FillColor),
+			typeof(Color),
 			typeof(Circle),
 			null);
 
@@ -33,8 +36,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Location Center
 		{
-			get => GetValue((BindableProperty<Location>)CenterProperty);
-			set => SetValue((BindableProperty<Location?>)CenterProperty, value);
+			get => (Location)GetValue(CenterProperty);
+			set => SetValue(CenterProperty, value);
 		}
 
 		/// <summary>
@@ -42,8 +45,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Distance Radius
 		{
-			get => GetValue((BindableProperty<Distance>)RadiusProperty);
-			set => SetValue((BindableProperty<Distance>)RadiusProperty, value);
+			get => (Distance)GetValue(RadiusProperty);
+			set => SetValue(RadiusProperty, value);
 		}
 
 		/// <summary>
@@ -51,8 +54,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Color FillColor
 		{
-			get => GetValue((BindableProperty<Color>)FillColorProperty);
-			set => SetValue((BindableProperty<Color?>)FillColorProperty, value);
+			get => (Color)GetValue(FillColorProperty);
+			set => SetValue(FillColorProperty, value);
 		}
 
 		/// <summary>
