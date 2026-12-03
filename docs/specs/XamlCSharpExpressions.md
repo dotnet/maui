@@ -32,6 +32,37 @@ However, there's no way to directly invoke C# code (methods, properties, express
 </ContentPage>
 ```
 
+## Experimental lexical template scope (local PoC)
+
+With `EnablePreviewFeatures=true`, an inline `ItemsView.ItemTemplate` can use
+`{outer.DeleteCommand}` to bind to the declaration-site items view's live
+`BindingContext`, independently of the row's binding context:
+
+```xml
+<CollectionView ItemsSource="{Binding Items}" IsGrouped="False">
+  <CollectionView.ItemTemplate>
+    <DataTemplate>
+      <Button Command="{outer.DeleteCommand}" CommandParameter="{Binding .}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+```
+
+The generator captures the items view directly and compiles the path
+`BindingContext.DeleteCommand` with the known outer context type. There is no
+runtime ancestor or name lookup. Replacing the outer context or notifying a
+command change updates existing rows; recycling a row updates its item parameter.
+Nested templates use their nearest declaration-site items view.
+
+This prototype supports simple member paths on bindable targets only. Existing
+members or named elements called `outer` take precedence. An unknown outer type,
+`x:DataType="{x:Null}"`, non-inline templates, and use outside an item template
+produce diagnostics. Resource templates, runtime XAML inflation, compound
+expressions, and live Hot Reload edits are not implemented. Initial generation
+with Hot Reload enabled is covered, not incremental edits. Syntax and the
+resource-template capture contract remain design questions; this is not a
+production-ready feature.
+
 ## Expression Resolution
 
 When the source generator encounters a `{...}` value, it applies the following rules.
