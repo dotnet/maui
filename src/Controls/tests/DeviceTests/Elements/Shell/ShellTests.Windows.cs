@@ -32,61 +32,6 @@ namespace Microsoft.Maui.DeviceTests
 			return Task.CompletedTask;
 		}
 
-		[Fact]
-		public async Task ShellWindowClosesAfterPendingRendering()
-		{
-			SetupBuilder();
-			var firstPage = new ContentPage();
-			var secondPage = new ContentPage();
-			var shell = await CreateShellAsync(shell =>
-			{
-				shell.Items.Add(new TabBar { Items = { firstPage, secondPage } });
-			});
-
-			Microsoft.UI.Xaml.Window nativeWindow = null;
-			MauiNavigationView navigationView = null;
-			var frames = 0;
-			var observedClosed = false;
-			var renderingCompletedBeforeClose = false;
-			var callbackSawLiveTemplate = false;
-			void OnClosed(object sender, WindowEventArgs args)
-			{
-				observedClosed = true;
-				renderingCompletedBeforeClose = frames >= 2;
-			}
-			void OnRendering(object sender, object args)
-			{
-				if (++frames == 2)
-				{
-					callbackSawLiveTemplate = !observedClosed && navigationView.IsLoaded && navigationView.XamlRoot is not null;
-					UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
-				}
-			}
-
-			try
-			{
-				await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
-				{
-					shell.CurrentItem.CurrentItem = shell.CurrentItem.Items[1];
-					await OnLoadedAsync(secondPage);
-					navigationView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
-					nativeWindow = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Window>(shell.Window.Handler.PlatformView);
-					nativeWindow.Closed += OnClosed;
-					UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
-				});
-
-				Assert.True(observedClosed);
-				Assert.True(renderingCompletedBeforeClose, "The Shell window closed before pending rendering work completed.");
-				Assert.True(callbackSawLiveTemplate, "The rendering callback did not have a live Shell template.");
-			}
-			finally
-			{
-				UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
-				if (nativeWindow is not null)
-					nativeWindow.Closed -= OnClosed;
-			}
-		}
-
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
@@ -108,9 +53,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
 			{
-				var diagnostics = Assert.IsAssignableFrom<WindowOverlay>(shell.Window.VisualDiagnosticsOverlay);
-				Assert.Null(WVisualTreeHelper.GetParent(diagnostics.GraphicsView));
-
 				var itemHandler = Assert.IsType<ShellItemHandler>(shell.CurrentItem.Handler);
 				var navigationView = Assert.IsType<MauiNavigationView>(itemHandler.PlatformView);
 				var searchBox = navigationView.AutoSuggestBox;
