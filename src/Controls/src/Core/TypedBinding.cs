@@ -175,6 +175,18 @@ namespace Microsoft.Maui.Controls.Internals
 			if (Source is RelativeBindingSource relativeSource)
 			{
 				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
+				if (relativeSourceTarget is null && bindObj is Behavior behavior)
+				{
+					// A behavior is not in the element tree: Self is the behavior, and the other modes resolve from
+					// the element it is attached to, or to null until it is attached to exactly one element.
+					relativeSourceTarget = behavior.AssociatedElement;
+					if (relativeSource.Mode == RelativeBindingSourceMode.Self || relativeSourceTarget is null)
+					{
+						ApplyToResolvedSource(relativeSource.Mode == RelativeBindingSourceMode.Self ? behavior : null, bindObj, targetProperty, false, specificity);
+						return;
+					}
+				}
+
 				if (relativeSourceTarget is not Element)
 				{
 					var message = bindObj is not null

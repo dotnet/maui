@@ -1108,6 +1108,26 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// Re-resolves the RelativeSource bindings set on this object, e.g. when the element a behavior is attached to changes.
+		internal void ReapplyRelativeSourceBindings()
+		{
+			List<BindablePropertyContext> contexts = null;
+			foreach (var context in _properties.Values)
+			{
+				if (context.Bindings.Count != 0
+					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
+				{
+					(contexts ??= new()).Add(context);
+				}
+			}
+
+			if (contexts is null)
+				return;
+
+			foreach (var context in contexts)
+				ApplyBinding(context, fromBindingContextChanged: false);
+		}
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		void ApplyBinding(BindablePropertyContext context, bool fromBindingContextChanged)
 		{
