@@ -120,6 +120,8 @@ Runner setup creates private .NET runtime and CLI-home directories under `/tmp/g
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
 The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
 for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
+Restore CodeFixes only if its project exists in the candidate checkout. Enable metadata updates for Hot Reload
+tests and check resolved generator references if compilation still fails after restore.
 An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
