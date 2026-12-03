@@ -1318,7 +1318,7 @@ static class SetPropertyHelpers
 		return true;
 	}
 
-	static bool TryParseNamedElementMemberPath(string expression, out string elementName, out string memberPath)
+	internal static bool TryParseNamedElementMemberPath(string expression, out string elementName, out string memberPath)
 	{
 		elementName = string.Empty;
 		memberPath = string.Empty;
