@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="BindableObject.GetValue(BindableProperty)"/>) keeps working against the same storage.
 	/// </remarks>
 	[DebuggerDisplay("{PropertyName}")]
-	public sealed class BindableProperty<T> : BindableProperty
+	internal sealed class BindableProperty<T> : BindableProperty
 	{
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue, BindingMode defaultBindingMode,
 			ValidateValueDelegate<T> validateValue, BindingPropertyChangedDelegate<T> propertyChanged, BindingPropertyChangingDelegate<T> propertyChanging,
@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="coerceValue">A delegate used to coerce the range of a value.</param>
 		/// <param name="defaultValueCreator">A delegate that creates the default value for each object.</param>
 		/// <returns>A newly created <see cref="BindableProperty{T}"/>.</returns>
-		public static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
+		internal static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
 			ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null, BindingPropertyChangingDelegate<T> propertyChanging = null,
 			CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
 			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: true);
@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property for which to get the value.</param>
 		/// <returns>The value that is contained in the <see cref="BindableProperty{T}"/>.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public T GetValue<T>(BindableProperty<T> property)
+		internal T GetValue<T>(BindableProperty<T> property)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property on which to assign a value.</param>
 		/// <param name="value">The value to set.</param>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		public void SetValue<T>(BindableProperty<T> property, T value)
+		internal void SetValue<T>(BindableProperty<T> property, T value)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));

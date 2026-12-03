@@ -4,13 +4,14 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 
 public class TypedBindablePropertyStyleView : View
 {
-	public static readonly BindableProperty<double> ScoreProperty =
+	// The framework pattern: the public field keeps the BindableProperty type, the instance is typed.
+	public static readonly BindableProperty ScoreProperty =
 		BindableProperty<double>.Create(nameof(Score), typeof(TypedBindablePropertyStyleView), 0d);
 
 	public double Score
 	{
-		get => GetValue(ScoreProperty);
-		set => SetValue(ScoreProperty, value);
+		get => GetValue((BindableProperty<double>)ScoreProperty);
+		set => SetValue((BindableProperty<double>)ScoreProperty, value);
 	}
 }
 
