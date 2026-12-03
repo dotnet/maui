@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (AppThemeSetterValues.CanApply(targetObject, Property, Value, specificity, out var themedElement, out var themeValues))
+			if (AppThemeSetterValues.CanApply(targetObject, Property, GetThemeSnapshot(), specificity, out var themedElement, out var themeValues))
 				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
 			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
@@ -95,6 +95,27 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 				targetObject.SetValue(Property, Value, specificity: specificity);
+		}
+
+		AppThemeBinding _themeSnapshot;
+		AppThemeBinding _themeSnapshotSource;
+		int _themeSnapshotVersion;
+
+		// Targets share one copy of the theme values, like the per-target clones they replace: editing the
+		// setter's AppThemeBinding afterwards affects only targets the setter is applied to later.
+		object GetThemeSnapshot()
+		{
+			if (Value is not AppThemeBinding binding)
+				return Value;
+
+			if (!ReferenceEquals(_themeSnapshotSource, binding) || _themeSnapshotVersion != binding.Version)
+			{
+				_themeSnapshot = (AppThemeBinding)binding.Clone();
+				_themeSnapshotSource = binding;
+				_themeSnapshotVersion = binding.Version;
+			}
+
+			return _themeSnapshot;
 		}
 
 		internal void UnApply(BindableObject target, SetterSpecificity specificity)

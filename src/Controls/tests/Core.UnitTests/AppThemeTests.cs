@@ -345,6 +345,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Blue, label.TextColor);
 		}
 
+		[Theory]
+		[InlineData("Light")]
+		[InlineData("Dark")]
+		[InlineData("Default")]
+		public void StyleThemeSetterWithOneDynamicResourceValueKeepsBinding(string dynamicBranch)
+		{
+			var page = new ContentPage();
+			page.Resources["Themed"] = Colors.Blue;
+			var resource = new DynamicResource("Themed");
+			var values = new AppThemeBinding
+			{
+				Light = dynamicBranch == "Light" ? resource : Colors.Green,
+				Dark = dynamicBranch == "Dark" ? resource : Colors.Red,
+			};
+			if (dynamicBranch == "Default")
+				values.Default = resource;
+			var label = new Label { Style = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = values } } } };
+			page.Content = label;
+			app.LoadPage(page);
+
+			Assert.True(label.GetIsBound(Label.TextColorProperty));
+		}
+
+		[Fact]
+		public void EditingSharedStyleThemeValuesOnlyAffectsLaterTargets()
+		{
+			var values = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red };
+			var style = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = values } } };
+			var first = new Label { Style = style };
+			var layout = new VerticalStackLayout { first };
+			app.LoadPage(new ContentPage { Content = layout });
+
+			values.Dark = Colors.Blue;
+			var second = new Label { Style = style };
+			layout.Add(second);
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Equal(Colors.Red, first.TextColor);
+			Assert.Equal(Colors.Blue, second.TextColor);
+		}
+
 		[Fact]
 		public void UnapplyBindingsSuspendsConstantStyleThemeSetters()
 		{

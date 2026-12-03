@@ -214,6 +214,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_light = value;
 				_isLightSet = true;
+				Version++;
 			}
 		}
 
@@ -224,10 +225,24 @@ namespace Microsoft.Maui.Controls
 			{
 				_dark = value;
 				_isDarkSet = true;
+				Version++;
 			}
 		}
 
-		public object Default { get; set; }
+		public object Default
+		{
+			get => _default;
+			set
+			{
+				_default = value;
+				Version++;
+			}
+		}
+
+		object _default;
+
+		/// <summary>Incremented whenever a theme value changes, so shared snapshots can detect edits.</summary>
+		internal int Version { get; private set; }
 
 		// Ideally this will get reworked to not use `Application.Current` at all
 		// https://github.com/dotnet/maui/issues/8713
