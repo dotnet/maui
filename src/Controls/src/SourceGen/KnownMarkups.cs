@@ -418,7 +418,12 @@ internal class KnownMarkups
 			//
 			// 3. x:Reference: resolve the referenced element's type and compile against it.
 			//
-			// 4. No explicit source: use x:DataType if available to produce a compiled TypedBinding.
+			// 4. Any other explicit source ({StaticResource}, {x:Static}, a literal, ...): an inherited
+			//    x:DataType describes the BindingContext, which this binding never reads. Only an
+			//    x:DataType declared on the binding itself is used; otherwise fall through to the
+			//    string-based Binding path.
+			//
+			// 5. No explicit source: use x:DataType if available to produce a compiled TypedBinding.
 			// isAncestorTypeSource is true whenever AncestorType was present, regardless of whether
 			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
 			// firing on a path that was never compiled before — even when resolution fails.
@@ -433,7 +438,7 @@ internal class KnownMarkups
 			{
 				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context);
 				dataTypeSymbol = xRefSourceType;
-				if (dataTypeSymbol is null)
+				if (dataTypeSymbol is null && (!HasSource(markupNode) || markupNode.Properties.ContainsKey(XmlName.xDataType)))
 					TryGetXDataType(markupNode, context, out dataTypeSymbol);
 			}
 
@@ -746,6 +751,10 @@ internal class KnownMarkups
 				&& propertyName.NamespaceURI == ""
 				&& propertyName.LocalName == "BindingContext";
 		}
+
+		static bool HasSource(ElementNode bindingNode)
+			=> bindingNode.Properties.ContainsKey(new XmlName("", "Source"))
+				|| bindingNode.Properties.ContainsKey(new XmlName(null, "Source"));
 
 		// Checks if the binding has a Source property set to RelativeSource.
 		// When a binding uses RelativeSource, the source type is determined at runtime,

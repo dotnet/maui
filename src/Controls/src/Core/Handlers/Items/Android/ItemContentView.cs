@@ -233,7 +233,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// ComputeFrame caps the outer width before subtracting margins. Do the same here
 			// so Grid allocates its star columns at the width it will actually arrange.
 			if (double.IsFinite(itemWidth) &&
-				view is IGridLayout { HorizontalLayoutAlignment: LayoutAlignment.Fill } grid &&
+				view is IGridLayout { HorizontalLayoutAlignment: Primitives.LayoutAlignment.Fill } grid &&
 				!Dimension.IsExplicitSet(grid.Width))
 			{
 				double maximumWidth = grid.MaximumWidth;

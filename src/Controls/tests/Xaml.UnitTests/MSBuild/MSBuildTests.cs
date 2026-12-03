@@ -9,7 +9,6 @@ using System.Text;
 using System.Xml.Linq;
 using Mono.Cecil;
 using Xunit;
-using Xunit.Abstractions;
 using static Microsoft.Maui.Controls.MSBuild.UnitTests.MSBuildXmlExtensions;
 using IOPath = System.IO.Path;
 
@@ -64,7 +63,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 
 			// Deliberately shares the same x:Class across all Platforms/<Platform> variants, to
 			// mirror the common per-platform partial-page pattern from https://github.com/dotnet/maui/issues/36951.
-			}
+		}
 
 		class Css
 		{
@@ -107,21 +106,9 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			intermediateDirectory = IOPath.Combine(tempDirectory, "obj", "Debug", GetTfm());
 			Directory.CreateDirectory(tempDirectory);
 
-			// Find the Directory.Build files - they handle both local and Helix via MSBuild conditions
-			string props, targets;
-			if (AssemblyInfoTests.IsRunningOnHelix())
-			{
-				// On Helix, the test DLL directory contains the MSBuild folder with our files
-				var msbuildDir = IOPath.Combine(testDirectory, "MSBuild");
-				props = IOPath.Combine(msbuildDir, "_Directory.Build.props");
-				targets = IOPath.Combine(msbuildDir, "_Directory.Build.targets");
-			}
-			else
-			{
-				// Local development - find from repo root
-				props = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine("src", "Controls", "tests", "Xaml.UnitTests", "MSBuild", "_Directory.Build.props"));
-				targets = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine("src", "Controls", "tests", "Xaml.UnitTests", "MSBuild", "_Directory.Build.targets"));
-			}
+			var msbuildDir = AssemblyInfoTests.GetMSBuildTestsPath();
+			var props = IOPath.Combine(msbuildDir, "_Directory.Build.props");
+			var targets = IOPath.Combine(msbuildDir, "_Directory.Build.targets");
 
 			if (!File.Exists(props))
 			{
@@ -376,6 +363,159 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			AssertExists(IOPath.Combine(intermediateDirectory, "test.dll"), nonEmpty: true);
 			// Default inflator is SourceGen, so the XamlC target is skipped and no stamp is produced.
 			AssertDoesNotExist(IOPath.Combine(intermediateDirectory, "XamlC.stamp"));
+		}
+
+		[Fact]
+		public void HotReloadDiagnostics_PartialTrim_PreservesReflectionContractOnlyWhenEnabled()
+		{
+			SetUp();
+
+			const string appSource = """
+				using System;
+				using System.Collections.Generic;
+				using System.Linq;
+				using System.Reflection;
+				using Microsoft.Maui.Controls.Xaml;
+
+				static class Program
+				{
+					static readonly Dictionary<string, string[]> Properties = new()
+					{
+						["HotReloadRequestedEventArgs"] = ["UpdatedTypes", "HandledTypes", "Timestamp"],
+						["HotReloadAppliedEventArgs"] = ["UpdatedTypes", "InstanceCount", "FromVersion", "ToVersion", "Duration", "Timestamp"],
+						["HotReloadErrorEventArgs"] = ["UpdatedType", "Instance", "Exception", "Version", "Timestamp"],
+						["HotReloadSkippedEventArgs"] = ["UpdatedTypes", "HandledTypes", "Timestamp"],
+					};
+					static readonly HashSet<string> Observed = new();
+					static Type? _diagnosticsType;
+
+					static int Main(string[] args)
+					{
+						bool enabled = bool.Parse(args[0]);
+						string[] eventNames = ["UpdateRequested", "UpdateApplied", "UpdateFailed", "UpdateSkipped"];
+
+						if (!enabled)
+						{
+							XamlIncrementalHotReloadHandler.UpdateApplication(Array.Empty<Type>());
+							var controls = AppDomain.CurrentDomain.GetAssemblies()
+								.FirstOrDefault(assembly => assembly.GetName().Name == "Microsoft.Maui.Controls");
+							_diagnosticsType = controls?.GetType("Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadDiagnostics");
+							if (_diagnosticsType is not null &&
+								Array.Exists(eventNames, name => _diagnosticsType.GetEvent(name, BindingFlags.Public | BindingFlags.Static) is not null))
+							{
+								throw new InvalidOperationException("XIHR diagnostics events were preserved while the feature was disabled.");
+							}
+							return 0;
+						}
+
+						var controlsAssembly = Assembly.Load("Microsoft.Maui.Controls");
+						_diagnosticsType = controlsAssembly.GetType("Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadDiagnostics");
+						if (_diagnosticsType is null)
+							throw new InvalidOperationException("HotReloadDiagnostics was removed.");
+
+						foreach (string eventName in eventNames)
+						{
+							var eventInfo = _diagnosticsType.GetEvent(eventName, BindingFlags.Public | BindingFlags.Static)
+								?? throw new InvalidOperationException($"Event {eventName} was removed.");
+							var handlerType = eventInfo.EventHandlerType
+								?? throw new InvalidOperationException($"Event {eventName} has no handler type.");
+							var argsType = handlerType.GetGenericArguments()[0];
+							var observer = typeof(Program).GetMethod(nameof(Observe), BindingFlags.NonPublic | BindingFlags.Static)!
+								.MakeGenericMethod(argsType);
+							eventInfo.AddEventHandler(null, Delegate.CreateDelegate(handlerType, observer));
+						}
+
+						XamlIncrementalHotReloadHandler.UpdateApplication(Array.Empty<Type>());
+						Invoke("OnUpdateApplied", [Array.Empty<Type>(), 2, 1, 2, TimeSpan.FromMilliseconds(5), null]);
+						Invoke("OnUpdateFailed", [typeof(string), new object(), new InvalidOperationException("fixture"), 2]);
+
+						if (!Observed.SetEquals(Properties.Keys))
+							throw new InvalidOperationException($"Expected all four event args to be read; observed: {string.Join(", ", Observed)}.");
+
+						return 0;
+					}
+
+					static void Observe<TArgs>(object? sender, TArgs args) where TArgs : EventArgs
+					{
+						foreach (string propertyName in Properties[typeof(TArgs).Name])
+						{
+							var property = typeof(TArgs).GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance)
+								?? throw new InvalidOperationException($"Property {propertyName} was removed from {typeof(TArgs).Name}.");
+							_ = property.GetValue(args);
+						}
+
+						Observed.Add(typeof(TArgs).Name);
+					}
+
+					static void Invoke(string methodName, object?[] arguments)
+					{
+						var method = _diagnosticsType!.GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)
+							?? throw new InvalidOperationException($"Method {methodName} was removed.");
+						method.Invoke(null, arguments);
+					}
+				}
+				""";
+
+			foreach (bool enabled in new[] { true, false })
+			{
+				string variant = enabled ? "enabled" : "disabled";
+				string projectDirectory = IOPath.Combine(tempDirectory, variant);
+				Directory.CreateDirectory(projectDirectory);
+
+				string previousTempDirectory = tempDirectory;
+				XElement project;
+				try
+				{
+					tempDirectory = projectDirectory;
+					project = NewProject();
+					project.Add(AddFile("Program.cs", "Compile", appSource));
+				}
+				finally
+				{
+					tempDirectory = previousTempDirectory;
+				}
+
+				foreach (var hintPath in project.Descendants().Where(element => element.Name.LocalName == "HintPath"))
+					hintPath.Value = IOPath.Combine("..", "..", "..", IOPath.GetFileName(hintPath.Value));
+
+				var fixtureProperties = NewElement("PropertyGroup");
+				fixtureProperties.Add(NewElement("OutputType").WithValue("Exe"));
+				fixtureProperties.Add(NewElement("AssemblyName").WithValue("HotReloadDiagnosticsTrimmingFixture"));
+				project.Add(fixtureProperties);
+
+				string projectFile = IOPath.Combine(projectDirectory, "HotReloadDiagnosticsTrimmingFixture.csproj");
+				project.Save(projectFile);
+				string publishDirectory = IOPath.Combine(projectDirectory, "publish");
+				string enabledProperty = enabled ? "true" : "false";
+				Build(
+					projectFile,
+					target: "Publish",
+					verbosity: "minimal",
+					command: "publish",
+					additionalArgs: $"-c Debug -p:PublishTrimmed=true -p:TrimMode=partial -p:EnableMauiIncrementalHotReload={enabledProperty} -p:PublishDir=\"{publishDirectory}\"");
+
+				string publishedAssembly = IOPath.Combine(publishDirectory, "HotReloadDiagnosticsTrimmingFixture.dll");
+				AssertExists(publishedAssembly, nonEmpty: true);
+
+				var dotnetExtension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : "";
+				var dotnet = IOPath.GetFullPath(IOPath.Combine(testDirectory, "..", "..", "..", "..", "..", "..", "..", "bin", "dotnet", $"dotnet{dotnetExtension}"));
+				if (!File.Exists(dotnet))
+					dotnet = "dotnet";
+
+				var startInfo = new ProcessStartInfo
+				{
+					FileName = dotnet,
+					Arguments = $"\"{publishedAssembly}\" {enabledProperty}",
+					UseShellExecute = false,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+				};
+				using var process = Process.Start(startInfo);
+				Assert.NotNull(process);
+				string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+				process.WaitForExit();
+				Assert.True(process.ExitCode == 0, $"Trimmed {variant} fixture failed:{Environment.NewLine}{output}");
+			}
 		}
 
 		[Theory]
@@ -880,19 +1020,31 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		/// <summary>
-		/// Windows XAML is WinUI markup — not MAUI XAML — and is unconditionally stripped from
-		/// MauiXaml by _MauiRemovePlatformCompileItems even when Windows is the active platform.
-		/// This behaviour predates issue #36951 and is intentionally separate from the
-		/// Android/iOS/MacCatalyst filtering above.
+		/// Regression test for https://github.com/dotnet/maui/issues/33555.
+		///
+		/// XAML under Platforms/Windows used to always be treated as WinUI markup: it became a
+		/// WinUI Page (failing with WMC0001) and was stripped from MauiXaml, so a .NET MAUI
+		/// ResourceDictionary placed there could not build. Only XAML declaring the WinUI
+		/// presentation namespace (and App.xaml) is WinUI; other XAML must stay MauiXaml on Windows.
 		/// </summary>
-		[Fact]
-		public void SingleProject_RemovePlatformCompileItems_AlwaysRemovesWindowsMauiXaml()
+		[Theory]
+		[InlineData("windows", true)]
+		[InlineData("maccatalyst", false)]
+		[InlineData("android", false)]
+		public void SingleProject_WindowsFolderMauiXamlIsNotTreatedAsWinUI(string targetPlatformIdentifier, bool expectWindowsMauiXaml)
 		{
-			var log = BuildMauiXamlFilterProject("windows", new[] { "Windows" });
+			var log = BuildWindowsFolderXamlProject(targetPlatformIdentifier);
 			var itemsLine = GetNormalizedMauiXamlItemsLine(log);
+			var pagesLine = GetNormalizedLogLine(log, "PAGE_ITEMS:");
 
 			Assert.Contains("SharedPage.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
-			Assert.DoesNotContain("Platforms/Windows/", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("Platforms/Windows/App.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("Platforms/Windows/WinUIDictionary.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.Equal(expectWindowsMauiXaml, itemsLine.Contains("Platforms/Windows/MauiDictionary.xaml", StringComparison.OrdinalIgnoreCase));
+
+			// WinUI XAML compiler inputs: only actual WinUI markup, and only on Windows.
+			var expectedPages = targetPlatformIdentifier == "windows" ? " Platforms/Windows/WinUIDictionary.xaml" : "";
+			Assert.Equal($"PAGE_ITEMS:{expectedPages}", pagesLine.Trim());
 		}
 
 		/// <summary>
@@ -967,9 +1119,63 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			return Build(projectFile, target: "_MauiRemovePlatformCompileItems");
 		}
 
-		static string GetNormalizedMauiXamlItemsLine(string log) =>
-			(log.Split('\n').FirstOrDefault(l => l.Contains("MAUIXAML_ITEMS:", StringComparison.OrdinalIgnoreCase)) ?? "")
-			.Replace('\\', '/');
+		/// <summary>
+		/// Evaluates the default MAUI XAML globs with Platforms/Windows content and runs
+		/// _MauiRemovePlatformCompileItems. The project doesn't use an SDK so that
+		/// TargetPlatformIdentifier can be set at evaluation time (the Windows Page/ApplicationDefinition
+		/// globs are evaluation-time items) without triggering workload resolution.
+		/// </summary>
+		string BuildWindowsFolderXamlProject(string targetPlatformIdentifier)
+		{
+			SetUp();
+
+			WriteFile("SharedPage.xaml", "<x/>");
+			WriteFile("Platforms/Windows/App.xaml", "<maui:Application xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:maui=\"using:Microsoft.Maui\" />");
+			WriteFile("Platforms/Windows/WinUIDictionary.xaml", "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" />");
+			WriteFile("Platforms/Windows/MauiDictionary.xaml", "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2009/xaml\" x:Class=\"Foo.MauiDictionary\" />");
+
+			var project = NewElement("Project");
+
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("TargetPlatformIdentifier").WithValue(targetPlatformIdentifier));
+			propertyGroup.Add(NewElement("SingleProject").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultMauiItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultEmbeddedResourceItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultXamlItems").WithValue("true"));
+			project.Add(propertyGroup);
+
+			foreach (var file in new[] { "Microsoft.Maui.Controls.SingleProject.Before.targets", "Microsoft.Maui.Controls.Globs.props", "Microsoft.Maui.Controls.SingleProject.targets" })
+			{
+				project.Add(NewElement("Import").WithAttribute("Project", AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine(
+					"src", "Controls", "src", "Build.Tasks", "nuget", "buildTransitive", "netstandard2.0", file))));
+			}
+
+			var dumpTarget = NewElement("Target")
+				.WithAttribute("Name", "_TestDumpItems")
+				.WithAttribute("DependsOnTargets", "_MauiRemovePlatformCompileItems");
+			dumpTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "high")
+				.WithAttribute("Text", "MAUIXAML_ITEMS: @(MauiXaml->'%(Identity)', '|')"));
+			dumpTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "high")
+				.WithAttribute("Text", "PAGE_ITEMS: @(Page->'%(Identity)', '|')"));
+			project.Add(dumpTarget);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+
+			return Build(projectFile, target: "_TestDumpItems", command: "msbuild");
+		}
+
+		static string GetNormalizedMauiXamlItemsLine(string log) => GetNormalizedLogLine(log, "MAUIXAML_ITEMS:");
+
+		static string GetNormalizedLogLine(string log, string marker)
+		{
+			var line = log.Split('\n').FirstOrDefault(l => l.Contains(marker, StringComparison.OrdinalIgnoreCase)) ?? "";
+			var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+			return (index < 0 ? line : line.Substring(index)).Replace('\\', '/').TrimEnd('\r');
+		}
 
 		/// <summary>
 		/// Tests that the SingleProject Before targets use default Entitlements.plist when no custom CodesignEntitlements is set
