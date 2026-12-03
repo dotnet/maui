@@ -11,7 +11,7 @@ namespace Microsoft.Maui
 
 		static partial void InstallPlatformResolver(IFontRegistrar fontRegistrar, Lazy<IFontManager?> fontManager, AppLifetime? lifetime)
 		{
-			Func<GraphicsIFont, Android.Graphics.Typeface?>? resolver = null;
+			Func<GraphicsIFont, global::Android.Graphics.Typeface?>? resolver = null;
 			if (!AppContext.TryGetSwitch(UseNativeAndroidFontNamesSwitch, out var useNativeNames) || !useNativeNames)
 				resolver = font =>
 					fontRegistrar.GetFont(font.Name) is not null && fontManager.Value is IFontManager manager
