@@ -579,11 +579,64 @@ namespace Microsoft.Maui.DeviceTests
 				var footerHeight = hasHeaderAndFooter
 					? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag).Frame.Height
 					: 0;
-				Assert.Equal(nativeCollectionView.Frame.X + (nativeCollectionView.Frame.Width - 240) / 2,
+				Assert.Equal(nativeCollectionView.Bounds.X + (nativeCollectionView.Bounds.Width - 240) / 2,
 					nativeContent.Frame.X, 1);
 				Assert.Equal(nativeCollectionView.Frame.Y + headerHeight +
 					(nativeCollectionView.Frame.Height - headerHeight - footerHeight - 120) / 2,
 					nativeContent.Frame.Y, 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplateUsesCollectionCoordinatesInOffsetRtlView(bool alignStart)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid();
+			if (alignStart)
+			{
+				templateContent.WidthRequest = 120;
+				templateContent.HorizontalOptions = LayoutOptions.Start;
+			}
+
+			var collectionView = new CollectionView
+			{
+				FlowDirection = FlowDirection.RightToLeft,
+				WidthRequest = 300,
+				HeightRequest = 400,
+				ItemsSource = Array.Empty<string>(),
+				EmptyViewTemplate = new DataTemplate(() => templateContent)
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				await AssertEventually(() => templateContent.Handler?.PlatformView is UIView view &&
+					view.Bounds.Width > 0 && view.Bounds.Height > 0);
+
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+				Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, nativeCollectionView.EffectiveUserInterfaceLayoutDirection);
+
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					nativeCollectionView.Frame = new CGRect(40, originalFrame.Y, 300, 400);
+					controller.LayoutEmptyView();
+
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler?.PlatformView);
+					var expectedWidth = alignStart ? 120 : 300;
+					Assert.Equal(expectedWidth, nativeContent.Bounds.Width, 1);
+					Assert.Equal(nativeCollectionView.Bounds.Right - expectedWidth / 2.0, nativeContent.Center.X, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
+				}
 			});
 		}
 

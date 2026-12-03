@@ -809,6 +809,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var isWrapped = _emptyUIView is GeneralWrapperView;
 			var nativeFrame = frame;
 
+			// A direct template is arranged and clipped in the collection's horizontal
+			// coordinate space, where the handler mirrors around the bounds midpoint in RTL.
+			if (!isWrapped && _emptyViewFormsElement != null)
+				nativeFrame.X = CollectionView.Bounds.X;
+
 			// Frame is only defined without the RTL transform; AlignEmptyView restores it below.
 			_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
 
@@ -818,14 +823,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_emptyViewFormsElement.Measure(frame.Width, frame.Height);
 
 				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
-				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : frame.ToRectangle();
+				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : nativeFrame.ToRectangle();
 				_emptyViewFormsElement.Arrange(bounds);
 
 				if (!isWrapped)
 				{
-					nativeFrame = CGRect.Intersect(_emptyUIView.Frame, frame);
-					if (nativeFrame.IsEmpty)
-						nativeFrame = new CGRect(frame.Location, CGSize.Empty);
+					var clippedFrame = CGRect.Intersect(_emptyUIView.Frame, nativeFrame);
+					nativeFrame = clippedFrame.IsEmpty
+						? new CGRect(nativeFrame.Location, CGSize.Empty)
+						: clippedFrame;
 				}
 			}
 
