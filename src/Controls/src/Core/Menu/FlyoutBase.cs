@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for attached property <c>ContextFlyout</c>.</summary>
 		/// <remarks>Use <see cref="ShowContextFlyout"/> to request programmatic presentation on supported platforms.</remarks>
-		public static readonly BindableProperty ContextFlyoutProperty = BindableProperty.CreateAttached("ContextFlyout", typeof(FlyoutBase), typeof(FlyoutBase), null,
+		public static readonly BindableProperty ContextFlyoutProperty = BindableProperty<FlyoutBase>.CreateCompatible("ContextFlyout", typeof(FlyoutBase), null,
 			propertyChanged: (bo, oldV, newV) =>
 			{
 				bo.AddRemoveLogicalChildren(oldV, newV);
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public static void SetContextFlyout(BindableObject b, FlyoutBase value)
 		{
-			b.SetValue(ContextFlyoutProperty, value);
+			b.SetValue((BindableProperty<FlyoutBase>)ContextFlyoutProperty, value);
 		}
 
 		/// <summary>Gets the context menu that is shown for an element.</summary>
@@ -70,7 +70,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The context menu, or <see langword="null"/> when the element doesn't have one.</returns>
 		public static FlyoutBase GetContextFlyout(BindableObject b)
 		{
-			return (FlyoutBase)b.GetValue(ContextFlyoutProperty);
+			return b.GetValue((BindableProperty<FlyoutBase>)ContextFlyoutProperty);
 		}
 
 #nullable enable

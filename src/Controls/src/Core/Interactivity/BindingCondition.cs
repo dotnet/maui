@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 		public BindingCondition()
 		{
 			_boundProperty = BindableProperty.CreateAttached("Bound", typeof(object), typeof(BindingCondition), null, propertyChanged: OnBoundPropertyChanged);
-			_stateProperty = BindableProperty.CreateAttached("State", typeof(bool), typeof(BindingCondition), BooleanBoxes.FalseBox, propertyChanged: OnStatePropertyChanged);
+			_stateProperty = BindableProperty<bool>.CreateCompatible("State", typeof(BindingCondition), false, propertyChanged: OnStatePropertyChanged);
 		}
 
 		/// <summary>
@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override bool GetState(BindableObject bindable)
 		{
-			return (bool)bindable.GetValue(_stateProperty);
+			return bindable.GetValue((BindableProperty<bool>)_stateProperty);
 		}
 
 		internal override void SetUp(BindableObject bindable)
@@ -77,7 +77,7 @@ namespace Microsoft.Maui.Controls
 
 			// Applying the binding doesn't raise a property change when the bound value equals the
 			// default value of _boundProperty (null), so evaluate the initial state explicitly (#6847).
-			bindable.SetValue(_stateProperty, EqualsToValue(bindable, bindable.GetValue(_boundProperty)));
+			bindable.SetValue((BindableProperty<bool>)_stateProperty, EqualsToValue(bindable, bindable.GetValue(_boundProperty)));
 		}
 
 		internal override void TearDown(BindableObject bindable)
@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls
 			// while _stateProperty is being set (e.g. from an EnterAction), earlier state writes may
 			// already be queued, and skipping this one would let a stale queued value win.
 			// SetValue is a no-op (no ConditionChanged) when the value doesn't actually change.
-			bindable.SetValue(_stateProperty, EqualsToValue(bindable, newValue));
+			bindable.SetValue((BindableProperty<bool>)_stateProperty, EqualsToValue(bindable, newValue));
 		}
 
 		void OnValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -127,15 +127,15 @@ namespace Microsoft.Maui.Controls
 			// Not set up yet (the initial state is evaluated in SetUp), or already torn down.
 			if (!bindable.IsSet(_stateProperty))
 				return;
-			bindable.SetValue(_stateProperty, EqualsToValue(bindable, bindable.GetValue(_boundProperty)));
+			bindable.SetValue((BindableProperty<bool>)_stateProperty, EqualsToValue(bindable, bindable.GetValue(_boundProperty)));
 		}
 
-		void OnStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		void OnStatePropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			if ((bool)oldValue == (bool)newValue)
+			if (oldValue == newValue)
 				return;
 
-			ConditionChanged?.Invoke(bindable, (bool)oldValue, (bool)newValue);
+			ConditionChanged?.Invoke(bindable, oldValue, newValue);
 		}
 	}
 }

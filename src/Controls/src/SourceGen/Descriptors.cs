@@ -249,6 +249,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor TemplateDataTypeMismatch = new DiagnosticDescriptor(
+			id: "MAUIG2047",
+			title: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatchTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatch), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Info,
+			isEnabledByDefault: true);
+
 		// Binding warnings (MAUIG2024 matching XC0024)
 		public static DiagnosticDescriptor BindingWithXDataTypeFromOuterScope = new DiagnosticDescriptor(
 			id: "MAUIG2024",
@@ -426,6 +434,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			id: "MAUIX2026",
 			title: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor RelativeSourceBindingOnNonElement = new DiagnosticDescriptor(
+			id: "MAUIX2027",
+			title: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);

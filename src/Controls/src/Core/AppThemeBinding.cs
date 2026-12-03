@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 				((IElementDefinition)parent)?.AddResourcesChangedListener(OnParentResourcesChanged);
 			}
 
-			public static BindableProperty AppThemeProperty = BindableProperty.Create("AppTheme", typeof(AppTheme), typeof(AppThemeBinding), AppTheme.Unspecified,
+			public static BindableProperty AppThemeProperty = BindableProperty<AppTheme>.CreateCompatible("AppTheme", typeof(AppThemeBinding), AppTheme.Unspecified,
 				propertyChanged: (bindable, oldValue, newValue) => ((AppThemeProxy)bindable).OnAppThemeChanged());
 			readonly Element _parent;
 

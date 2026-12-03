@@ -471,8 +471,11 @@ internal class KnownMarkups
 							&& staticValue.Type.SpecialType != SpecialType.System_Object
 							&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
 							dataTypeSymbol = staticValue.Type;
-						else if (sourceNode is ElementNode resourceNode)
-							XDataTypeResolver.TryGetStaticResourceType(resourceNode, context, out dataTypeSymbol);
+						else if (sourceNode is ElementNode valueNode)
+						{
+							if (!XDataTypeResolver.TryGetStaticResourceType(valueNode, context, out dataTypeSymbol))
+								XDataTypeResolver.TryGetConstructedValueType(valueNode, context, out dataTypeSymbol);
+						}
 					}
 					else
 						XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
@@ -846,12 +849,40 @@ internal class KnownMarkups
 			return value is not null;
 		}
 
+		/// <summary>
+		/// Returns the element that RelativeSource Self resolves to at runtime, or null when it
+		/// can't be determined. MultiBinding children use the element owning the MultiBinding, and
+		/// DataTrigger/BindingCondition bindings are cloned onto the element owning the trigger.
+		/// </summary>
 		static ElementNode? GetBindingTargetElement(ElementNode bindingNode)
 		{
 			var target = GetParentElement(bindingNode);
-			while (target is not null && (target.XmlType.Name == "Binding" || target.XmlType.Name == "BindingExtension"))
+			while (target is not null && target.XmlType.Name is "Binding" or "BindingExtension" or "MultiBinding")
 				target = GetParentElement(target);
-			return target;
+
+			if (target?.XmlType.Name == "BindingCondition")
+			{
+				target = GetParentElement(target);
+				if (target?.XmlType.Name != "MultiTrigger")
+					return null;
+			}
+			else if (target?.XmlType.Name != "DataTrigger")
+				return target;
+
+			// Only triggers declared in an element's own Triggers collection have a known target.
+			// Style triggers can be applied to any element.
+			var owner = GetParentElement(target);
+			if (owner is null || owner.XmlType.Name == "Style")
+				return null;
+			foreach (var property in owner.Properties)
+			{
+				if (property.Key.LocalName != "Triggers")
+					continue;
+				if (property.Value == target
+					|| (property.Value is ListNode list && list.CollectionItems.Contains(target)))
+					return owner;
+			}
+			return null;
 		}
 
 		static ITypeSymbol? TryGetControlTemplateTargetType(ElementNode node, SourceGenContext context)

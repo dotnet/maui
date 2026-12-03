@@ -28,15 +28,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Rect"/>.</summary>
 		public static readonly BindableProperty RectProperty =
-			BindableProperty.Create(nameof(Rect), typeof(Rect), typeof(RectangleGeometry), new Rect());
+			BindableProperty<Rect>.CreateCompatible(nameof(Rect), typeof(RectangleGeometry), new Rect());
 
 		/// <summary>
 		/// Gets or sets the rectangle bounds for this geometry. This is a bindable property.
 		/// </summary>
 		public Rect Rect
 		{
-			set { SetValue(RectProperty, value); }
-			get { return (Rect)GetValue(RectProperty); }
+			set { SetValue((BindableProperty<Rect>)RectProperty, value); }
+			get { return GetValue((BindableProperty<Rect>)RectProperty); }
 		}
 
 		public override void AppendPath(Graphics.PathF path)

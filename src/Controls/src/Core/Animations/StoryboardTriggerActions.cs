@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Controls.Animations
 	internal static class StoryboardRuns
 	{
 		static readonly BindableProperty RunsProperty =
-			BindableProperty.CreateAttached("StoryboardRuns", typeof(List<StoryboardPlayer>), typeof(StoryboardRuns), null);
+			BindableProperty<List<StoryboardPlayer>?>.CreateCompatible("StoryboardRuns", typeof(StoryboardRuns), null);
 
 		public static void Add(VisualElement element, StoryboardPlayer player)
 		{
@@ -126,11 +126,11 @@ namespace Microsoft.Maui.Controls.Animations
 			if ((player.State == PlaybackState.Finished || player.State == PlaybackState.Stopped) && !player.HoldsAnything())
 				return;
 
-			var runs = (List<StoryboardPlayer>?)element.GetValue(RunsProperty);
+			var runs = element.GetValue((BindableProperty<List<StoryboardPlayer>?>)RunsProperty);
 			if (runs is null)
 			{
 				runs = new List<StoryboardPlayer>();
-				element.SetValue(RunsProperty, runs);
+				element.SetValue((BindableProperty<List<StoryboardPlayer>?>)RunsProperty, runs);
 			}
 
 			Prune(runs);

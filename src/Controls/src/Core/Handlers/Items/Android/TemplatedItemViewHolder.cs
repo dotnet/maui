@@ -88,6 +88,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				View.BindingContext = itemBindingContext;
 			}
 
+			if (templateChanging)
+			{
+				View.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
+			}
+
 			itemsView.AddLogicalChild(View);
 		}
 

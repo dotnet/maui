@@ -374,8 +374,10 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 
 			static bool DoesNotInheritDataType(ElementNode node, HydrationContext context)
 			{
-				if (node.TryGetPropertyName(node.Parent, out XmlName name)
-					&& node.Parent is ElementNode parent
+				// Collection items (e.g. Behaviors) are wrapped in a ListNode owned by the property.
+				INode propertyValue = node.Parent is ListNode listNode ? listNode : node;
+				if (propertyValue.TryGetPropertyName(propertyValue.Parent, out XmlName name)
+					&& propertyValue.Parent is ElementNode parent
 					&& XamlParser.GetElementType(parent.XmlType,
 												 ((IXmlLineInfo)node).Clone(),
 												 context.RootElement.GetType().Assembly, true, out var xpe) is Type parentType

@@ -27,21 +27,21 @@ namespace Microsoft.Maui.Controls
 		const int DefaultPadding = 4;
 
 		/// <summary>Bindable property for <see cref="IndicatorsShape"/>.</summary>
-		public static readonly BindableProperty IndicatorsShapeProperty = BindableProperty.Create(nameof(IndicatorsShape), typeof(IndicatorShape), typeof(IndicatorView), Controls.IndicatorShape.Circle);
+		public static readonly BindableProperty IndicatorsShapeProperty = BindableProperty<IndicatorShape>.CreateCompatible(nameof(IndicatorsShape), typeof(IndicatorView), Controls.IndicatorShape.Circle);
 
 		/// <summary>Bindable property for <see cref="Position"/>.</summary>
-		public static readonly BindableProperty PositionProperty = BindableProperty.Create(nameof(Position), typeof(int), typeof(IndicatorView), default(int), BindingMode.TwoWay);
+		public static readonly BindableProperty PositionProperty = BindableProperty<int>.CreateCompatible(nameof(Position), typeof(IndicatorView), default(int), BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Count"/>.</summary>
-		public static readonly BindableProperty CountProperty = BindableProperty.Create(nameof(Count), typeof(int), typeof(IndicatorView), default(int), propertyChanged: (bindable, oldValue, newValue)
-			=> (((IndicatorView)bindable).IndicatorLayout as IndicatorStackLayout)?.ResetIndicatorCount((int)oldValue));
+		public static readonly BindableProperty CountProperty = BindableProperty<int>.CreateCompatible(nameof(Count), typeof(IndicatorView), default(int), propertyChanged: (bindable, oldValue, newValue)
+			=> (((IndicatorView)bindable).IndicatorLayout as IndicatorStackLayout)?.ResetIndicatorCount(oldValue));
 
 		/// <summary>Bindable property for <see cref="MaximumVisible"/>.</summary>
-		public static readonly BindableProperty MaximumVisibleProperty = BindableProperty.Create(nameof(MaximumVisible), typeof(int), typeof(IndicatorView), int.MaxValue, propertyChanged: (bindable, oldValue, newValue)
+		public static readonly BindableProperty MaximumVisibleProperty = BindableProperty<int>.CreateCompatible(nameof(MaximumVisible), typeof(IndicatorView), int.MaxValue, propertyChanged: (bindable, oldValue, newValue)
 		=> (((IndicatorView)bindable).IndicatorLayout as IndicatorStackLayout)?.ResetIndicators());
 
 		/// <summary>Bindable property for <see cref="IndicatorTemplate"/>.</summary>
-		public static readonly BindableProperty IndicatorTemplateProperty = BindableProperty.Create(nameof(IndicatorTemplate), typeof(DataTemplate), typeof(IndicatorView), default(DataTemplate), propertyChanging: (bindable, oldValue, newValue)
+		public static readonly BindableProperty IndicatorTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(IndicatorTemplate), typeof(IndicatorView), default(DataTemplate), propertyChanging: (bindable, oldValue, newValue)
 			=> UpdateIndicatorLayout((IndicatorView)bindable, newValue), propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var indicatorView = (IndicatorView)bindable;
@@ -50,22 +50,22 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="HideSingle"/>.</summary>
-		public static readonly BindableProperty HideSingleProperty = BindableProperty.Create(nameof(HideSingle), typeof(bool), typeof(IndicatorView), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty HideSingleProperty = BindableProperty<bool>.CreateCompatible(nameof(HideSingle), typeof(IndicatorView), true);
 
 		/// <summary>Bindable property for <see cref="IndicatorColor"/>.</summary>
-		public static readonly BindableProperty IndicatorColorProperty = BindableProperty.Create(nameof(IndicatorColor), typeof(Color), typeof(IndicatorView), Colors.LightGrey);
+		public static readonly BindableProperty IndicatorColorProperty = BindableProperty<Color>.CreateCompatible(nameof(IndicatorColor), typeof(IndicatorView), Colors.LightGrey);
 
 		/// <summary>Bindable property for <see cref="SelectedIndicatorColor"/>.</summary>
-		public static readonly BindableProperty SelectedIndicatorColorProperty = BindableProperty.Create(nameof(SelectedIndicatorColor), typeof(Color), typeof(IndicatorView), Colors.Black);
+		public static readonly BindableProperty SelectedIndicatorColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SelectedIndicatorColor), typeof(IndicatorView), Colors.Black);
 
 		/// <summary>Bindable property for <see cref="IndicatorSize"/>.</summary>
-		public static readonly BindableProperty IndicatorSizeProperty = BindableProperty.Create(nameof(IndicatorSize), typeof(double), typeof(IndicatorView), 6.0);
+		public static readonly BindableProperty IndicatorSizeProperty = BindableProperty<double>.CreateCompatible(nameof(IndicatorSize), typeof(IndicatorView), 6.0);
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
-		public static readonly BindableProperty ItemsSourceProperty = BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(IndicatorView), null, propertyChanged: (bindable, oldValue, newValue)
-			=> ((IndicatorView)bindable).ResetItemsSource((IEnumerable)oldValue));
+		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(IndicatorView), null, propertyChanged: (bindable, oldValue, newValue)
+			=> ((IndicatorView)bindable).ResetItemsSource(oldValue));
 
-		static readonly BindableProperty IndicatorLayoutProperty = BindableProperty.Create(nameof(IndicatorLayout), typeof(IBindableLayout), typeof(IndicatorView), null, propertyChanged: TemplateUtilities.OnContentChanged);
+		static readonly BindableProperty IndicatorLayoutProperty = BindableProperty<IBindableLayout>.CreateCompatible(nameof(IndicatorLayout), typeof(IndicatorView), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
@@ -86,8 +86,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>An <see cref="IndicatorShape"/> value. The default is <see cref="IndicatorShape.Circle"/>.</value>
 		public IndicatorShape IndicatorsShape
 		{
-			get { return (IndicatorShape)GetValue(IndicatorsShapeProperty); }
-			set { SetValue(IndicatorsShapeProperty, value); }
+			get { return GetValue((BindableProperty<IndicatorShape>)IndicatorsShapeProperty); }
+			set { SetValue((BindableProperty<IndicatorShape>)IndicatorsShapeProperty, value); }
 		}
 
 		/// <summary>
@@ -100,8 +100,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IBindableLayout IndicatorLayout
 		{
-			get => (IBindableLayout)GetValue(IndicatorLayoutProperty);
-			set => SetValue(IndicatorLayoutProperty, value);
+			get => GetValue((BindableProperty<IBindableLayout>)IndicatorLayoutProperty);
+			set => SetValue((BindableProperty<IBindableLayout>)IndicatorLayoutProperty, value);
 		}
 
 		/// <summary>
@@ -114,8 +114,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int Position
 		{
-			get => (int)GetValue(PositionProperty);
-			set => SetValue(PositionProperty, value);
+			get => GetValue((BindableProperty<int>)PositionProperty);
+			set => SetValue((BindableProperty<int>)PositionProperty, value);
 		}
 
 		/// <summary>
@@ -128,8 +128,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int Count
 		{
-			get => (int)GetValue(CountProperty);
-			set => SetValue(CountProperty, value);
+			get => GetValue((BindableProperty<int>)CountProperty);
+			set => SetValue((BindableProperty<int>)CountProperty, value);
 		}
 
 		/// <summary>
@@ -142,8 +142,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int MaximumVisible
 		{
-			get => (int)GetValue(MaximumVisibleProperty);
-			set => SetValue(MaximumVisibleProperty, value);
+			get => GetValue((BindableProperty<int>)MaximumVisibleProperty);
+			set => SetValue((BindableProperty<int>)MaximumVisibleProperty, value);
 		}
 
 		/// <summary>
@@ -157,8 +157,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate IndicatorTemplate
 		{
-			get => (DataTemplate)GetValue(IndicatorTemplateProperty);
-			set => SetValue(IndicatorTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)IndicatorTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)IndicatorTemplateProperty, value);
 		}
 
 		/// <summary>
@@ -170,8 +170,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool HideSingle
 		{
-			get => (bool)GetValue(HideSingleProperty);
-			set => SetValue(HideSingleProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)HideSingleProperty);
+			set => SetValue((BindableProperty<bool>)HideSingleProperty, value);
 		}
 
 		/// <summary>
@@ -180,8 +180,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Color"/> for unselected indicators. The default is <see cref="Colors.LightGrey"/>.</value>
 		public Color IndicatorColor
 		{
-			get => (Color)GetValue(IndicatorColorProperty);
-			set => SetValue(IndicatorColorProperty, value);
+			get => GetValue((BindableProperty<Color>)IndicatorColorProperty);
+			set => SetValue((BindableProperty<Color>)IndicatorColorProperty, value);
 		}
 
 		/// <summary>
@@ -190,8 +190,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Color"/> for the selected indicator. The default is <see cref="Colors.Black"/>.</value>
 		public Color SelectedIndicatorColor
 		{
-			get => (Color)GetValue(SelectedIndicatorColorProperty);
-			set => SetValue(SelectedIndicatorColorProperty, value);
+			get => GetValue((BindableProperty<Color>)SelectedIndicatorColorProperty);
+			set => SetValue((BindableProperty<Color>)SelectedIndicatorColorProperty, value);
 		}
 
 		/// <summary>
@@ -203,8 +203,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double IndicatorSize
 		{
-			get => (double)GetValue(IndicatorSizeProperty);
-			set => SetValue(IndicatorSizeProperty, value);
+			get => GetValue((BindableProperty<double>)IndicatorSizeProperty);
+			set => SetValue((BindableProperty<double>)IndicatorSizeProperty, value);
 		}
 
 		/// <summary>
@@ -217,8 +217,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IEnumerable ItemsSource
 		{
-			get => (IEnumerable)GetValue(ItemsSourceProperty);
-			set => SetValue(ItemsSourceProperty, value);
+			get => GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
+			set => SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
 		}
 
 		/// <summary>

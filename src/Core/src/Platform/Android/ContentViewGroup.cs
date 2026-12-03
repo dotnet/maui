@@ -23,6 +23,10 @@ namespace Microsoft.Maui.Platform
 		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
 
 		IBorderStroke? _clip;
+		IShape? _clipShape;
+		int _clipShapeVersion;
+		double _clipStrokeThickness;
+		bool _hasHardwareLayerForClip;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -187,10 +191,48 @@ namespace Microsoft.Maui.Platform
 			get => _clip;
 			set
 			{
+				var shape = value?.Shape;
+				var strokeThickness = value?.StrokeThickness ?? 0;
+				var versionedShape = shape as IVersionedShape;
+
+				// Avoid rebuilding the clip when a recycled view is bound to an unchanged border
+				if (value == _clip && shape == _clipShape && strokeThickness == _clipStrokeThickness &&
+					(value is null || (versionedShape is not null && versionedShape.Version == _clipShapeVersion)))
+				{
+					return;
+				}
+
 				_clip = value;
-				// NOTE: calls PostInvalidate()
-				SetHasClip(_clip is not null);
+				_clipShape = shape;
+				_clipShapeVersion = versionedShape?.Version ?? 0;
+				_clipStrokeThickness = strokeThickness;
+
+				float density = _context.GetDisplayDensity();
+				var kind = shape.GetNativeShape(density, out var cornerRadius, out var shapeStrokeThickness);
+
+				// NOTE: calls Invalidate()
+				SetClipShape(value is not null, (int)kind, (float)(strokeThickness * density), cornerRadius, shapeStrokeThickness, versionedShape is not null);
+
+				UpdateClipLayer(shape is not null && kind == NativeShapeKind.None);
 			}
+		}
+
+		/// <summary>
+		/// Gets or sets whether a hardware layer is used while the clip path is built in .NET,
+		/// so the path isn't rebuilt each time the view is invalidated.
+		/// </summary>
+		internal bool UseHardwareLayerForManagedClip { get; set; }
+
+		void UpdateClipLayer(bool hasManagedClip)
+		{
+			var useHardwareLayer = UseHardwareLayerForManagedClip && hasManagedClip;
+			if (useHardwareLayer == _hasHardwareLayerForClip)
+			{
+				return;
+			}
+
+			_hasHardwareLayerForClip = useHardwareLayer;
+			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
 		}
 
 		protected override Path? GetClipPath(int width, int height)

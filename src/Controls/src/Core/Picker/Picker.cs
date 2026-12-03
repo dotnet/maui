@@ -54,15 +54,15 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
 		public static readonly BindableProperty TitleProperty =
-			BindableProperty.Create(nameof(Title), typeof(string), typeof(Picker), default(string));
+			BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Picker), default(string));
 
 		/// <summary>Bindable property for <see cref="TitleColor"/>.</summary>
 		public static readonly BindableProperty TitleColorProperty =
-			BindableProperty.Create(nameof(TitleColor), typeof(Color), typeof(Picker), default(Color));
+			BindableProperty<Color>.CreateCompatible(nameof(TitleColor), typeof(Picker), default(Color));
 
 		/// <summary>Bindable property for <see cref="PresentationMode"/>.</summary>
 		public static readonly BindableProperty PresentationModeProperty =
-			BindableProperty.Create(nameof(PresentationMode), typeof(PickerPresentationMode), typeof(Picker), PickerPresentationMode.Default,
+			BindableProperty<PickerPresentationMode>.CreateCompatible(nameof(PresentationMode), typeof(Picker), PickerPresentationMode.Default,
 				validateValue: (bindable, value) => value is PickerPresentationMode.Default or PickerPresentationMode.Menu);
 
 		/// <summary>Gets or sets how choices are presented. This is a bindable property.</summary>
@@ -75,18 +75,18 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public PickerPresentationMode PresentationMode
 		{
-			get => (PickerPresentationMode)GetValue(PresentationModeProperty);
-			set => SetValue(PresentationModeProperty, value);
+			get => GetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty);
+			set => SetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SelectedIndex"/>.</summary>
 		public static readonly BindableProperty SelectedIndexProperty =
-			BindableProperty.Create(nameof(SelectedIndex), typeof(int), typeof(Picker), -1, BindingMode.TwoWay,
+			BindableProperty<int>.CreateCompatible(nameof(SelectedIndex), typeof(Picker), -1, BindingMode.TwoWay,
 									propertyChanged: OnSelectedIndexChanged, coerceValue: CoerceSelectedIndex);
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty.Create(nameof(ItemsSource), typeof(IList), typeof(Picker), default(IList),
+			BindableProperty<IList>.CreateCompatible(nameof(ItemsSource), typeof(Picker), default(IList),
 									propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
@@ -114,7 +114,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
 		public static readonly BindableProperty IsOpenProperty =
-			BindableProperty.Create(nameof(IPicker.IsOpen), typeof(bool), typeof(Picker), default, BindingMode.TwoWay,
+			BindableProperty<bool>.CreateCompatible(nameof(IPicker.IsOpen), typeof(Picker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Picker>> _platformConfigurationRegistry;
@@ -130,16 +130,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets a value that indicates whether the font for the searchbar text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the picker text. This is a bindable property.</summary>
 		/// <value>The name of the font family.</value>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>Gets or sets the size of the font for the text in the picker. This is a bindable property.</summary>
@@ -147,16 +147,16 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether font auto-scaling is enabled. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if font auto-scaling is enabled; otherwise, <see langword="false"/>.</value>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		TextTransform ITextElement.TextTransform
@@ -201,16 +201,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the source list of items to template and display. This is a bindable property.</summary>
 		public IList ItemsSource
 		{
-			get { return (IList)GetValue(ItemsSourceProperty); }
-			set { SetValue(ItemsSourceProperty, value); }
+			get { return GetValue((BindableProperty<IList>)ItemsSourceProperty); }
+			set { SetValue((BindableProperty<IList>)ItemsSourceProperty, value); }
 		}
 
 		/// <summary>Gets or sets the index of the selected item of the picker. This is a bindable property.</summary>
 		/// <remarks>A value of -1 represents no item selected.</remarks>
 		public int SelectedIndex
 		{
-			get { return (int)GetValue(SelectedIndexProperty); }
-			set { SetValue(SelectedIndexProperty, value); }
+			get { return GetValue((BindableProperty<int>)SelectedIndexProperty); }
+			set { SetValue((BindableProperty<int>)SelectedIndexProperty, value); }
 		}
 
 		/// <summary>Gets or sets the selected item. This is a bindable property.</summary>
@@ -223,48 +223,48 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the text color. This is a bindable property.</summary>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextElement.TextColorProperty); }
-			set { SetValue(TextElement.TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the character spacing for the picker text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the spacing between characters.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
-			set { SetValue(TextElement.CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the title for the Picker. This is a bindable property.</summary>
 		/// <remarks>Depending on the platform, the Title is shown as a placeholder, headline, or not showed at all.</remarks>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>Gets or sets the color of the title text. This is a bindable property.</summary>
 		/// <value>The <see cref="Color"/> of the title text.</value>
 		public Color TitleColor
 		{
-			get { return (Color)GetValue(TitleColorProperty); }
-			set { SetValue(TitleColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TitleColorProperty); }
+			set { SetValue((BindableProperty<Color>)TitleColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the horizontal text alignment. This is a bindable property.</summary>
 		/// <value>A <see cref="TextAlignment"/> value representing the horizontal alignment.</value>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>Gets or sets the vertical text alignment. This is a bindable property.</summary>
 		/// <value>A <see cref="TextAlignment"/> value representing the vertical alignment.</value>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.VerticalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty, value); }
 		}
 
 		BindingBase _itemDisplayBinding;
@@ -290,13 +290,13 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the picker is open; otherwise, <see langword="false"/>.</value>
 		public bool IsOpen
 		{
-			get => (bool)GetValue(IsOpenProperty);
-			set => SetValue(IsOpenProperty, value);
+			get => GetValue((BindableProperty<bool>)IsOpenProperty);
+			set => SetValue((BindableProperty<bool>)IsOpenProperty, value);
 		}
 
-		static void OnIsOpenPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsOpenPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			((Picker)bindable).OnIsOpenPropertyChanged((bool)oldValue, (bool)newValue);
+			((Picker)bindable).OnIsOpenPropertyChanged(oldValue, newValue);
 		}
 
 		public event EventHandler SelectedIndexChanged;
@@ -304,7 +304,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<PickerClosedEventArgs> Closed;
 
 		static readonly BindableProperty s_displayProperty =
-			BindableProperty.Create("Display", typeof(string), typeof(Picker), default(string));
+			BindableProperty<string>.CreateCompatible("Display", typeof(Picker), default(string));
 
 		bool _hasPendingSelectedIndex;
 		int _pendingSelectedIndex;
@@ -318,13 +318,13 @@ namespace Microsoft.Maui.Controls
 
 			ItemDisplayBinding.Apply(item, this, s_displayProperty, false, SetterSpecificity.FromBinding);
 			ItemDisplayBinding.Unapply();
-			return (string)GetValue(s_displayProperty);
+			return GetValue((BindableProperty<string>)s_displayProperty);
 		}
 
-		static object CoerceSelectedIndex(BindableObject bindable, object value)
+		static int CoerceSelectedIndex(BindableObject bindable, int value)
 		{
 			var picker = (Picker)bindable;
-			var selectedIndex = (int)value;
+			var selectedIndex = value;
 
 			if (picker.Items == null)
 				return -1;
@@ -345,7 +345,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var clamped = selectedIndex.Clamp(-1, picker.Items.Count - 1);
-			return clamped == selectedIndex ? value : (object)clamped;
+			return clamped == selectedIndex ? value : clamped;
 		}
 
 		void OnItemDisplayBindingChanged(BindingBase oldValue, BindingBase newValue)
@@ -605,7 +605,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
+		static void OnSelectedIndexChanged(object bindable, int oldValue, int newValue)
 		{
 			var picker = (Picker)bindable;
 			picker.UpdateSelectedItem(picker.SelectedIndex);

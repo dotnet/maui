@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
 		public static readonly BindableProperty FillProperty =
-			BindableProperty.Create(nameof(Fill), typeof(Brush), typeof(BoxView), null,
+			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null)
@@ -60,8 +60,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The color that is used to fill the rectangle.</value>
 		public Color Color
 		{
-			get => (Color)GetValue(ColorElement.ColorProperty);
-			set => SetValue(ColorElement.ColorProperty, value);
+			get => GetValue((BindableProperty<Color>)ColorElement.ColorProperty);
+			set => SetValue((BindableProperty<Color>)ColorElement.ColorProperty, value);
 		}
 
 		/// <summary>
@@ -73,8 +73,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public Brush Fill
 		{
-			get => (Brush)GetValue(FillProperty);
-			set => SetValue(FillProperty, value);
+			get => GetValue((BindableProperty<Brush>)FillProperty);
+			set => SetValue((BindableProperty<Brush>)FillProperty, value);
 		}
 
 		/// <summary>
@@ -84,8 +84,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>When specifying corner radii, the order of values is top left, top right, bottom left, and bottom right.</remarks>
 		public CornerRadius CornerRadius
 		{
-			get => (CornerRadius)GetValue(CornerElement.CornerRadiusProperty);
-			set => SetValue(CornerElement.CornerRadiusProperty, value);
+			get => GetValue((BindableProperty<CornerRadius>)CornerElement.CornerRadiusProperty);
+			set => SetValue((BindableProperty<CornerRadius>)CornerElement.CornerRadiusProperty, value);
 		}
 
 		/// <inheritdoc/>

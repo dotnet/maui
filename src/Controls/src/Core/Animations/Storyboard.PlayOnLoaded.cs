@@ -12,13 +12,13 @@ namespace Microsoft.Maui.Controls.Animations
 		/// <remarks>The trim-safe replacement for <c>&lt;EventTrigger Event="Loaded"&gt;</c>, which resolves its event
 		/// by reflection.</remarks>
 		public static readonly BindableProperty PlayOnLoadedProperty =
-			BindableProperty.CreateAttached("PlayOnLoaded", typeof(Storyboard), typeof(Storyboard), null, propertyChanged: OnPlayOnLoadedChanged);
+			BindableProperty<Storyboard?>.CreateCompatible("PlayOnLoaded", typeof(Storyboard), null, propertyChanged: OnPlayOnLoadedChanged);
 
 		/// <summary>Gets the storyboard played when <paramref name="element"/> loads.</summary>
-		public static Storyboard? GetPlayOnLoaded(BindableObject element) => (Storyboard?)element.GetValue(PlayOnLoadedProperty);
+		public static Storyboard? GetPlayOnLoaded(BindableObject element) => element.GetValue((BindableProperty<Storyboard?>)PlayOnLoadedProperty);
 
 		/// <summary>Sets the storyboard played when <paramref name="element"/> loads.</summary>
-		public static void SetPlayOnLoaded(BindableObject element, Storyboard? value) => element.SetValue(PlayOnLoadedProperty, value);
+		public static void SetPlayOnLoaded(BindableObject element, Storyboard? value) => element.SetValue((BindableProperty<Storyboard?>)PlayOnLoadedProperty, value);
 
 		static void OnPlayOnLoadedChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
