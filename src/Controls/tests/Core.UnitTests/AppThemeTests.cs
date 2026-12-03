@@ -182,6 +182,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RemoveBindingStopsConstantStyleThemeSetter()
+		{
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+				}
+			};
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			label.RemoveBinding(Label.TextColorProperty);
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
 		public void ThemedSetterDoesNotWriteToOverriddenTwoWayBinding()
 		{
 			var model = new ThemeTextModel { Text = "original" };

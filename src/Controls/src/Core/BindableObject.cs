@@ -298,6 +298,8 @@ namespace Microsoft.Maui.Controls
 		public void RemoveBinding(BindableProperty property)
 		{
 			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			if (this is Element element && element.AppThemeSetterValues?.RemoveBinding(property) == true)
+				return;
 
 			var specificity = SetterSpecificity.FromBinding;
 			if (context != null && context.Bindings.Count > 0)

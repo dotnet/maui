@@ -69,6 +69,16 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		internal bool RemoveBinding(BindableProperty property)
+		{
+			var index = IndexOf(property);
+			if (index < 0)
+				return false;
+
+			RemoveEntry(index);
+			return true;
+		}
+
 		internal bool TryTakeBinding(BindableProperty property, out AppThemeBinding binding, out SetterSpecificity specificity)
 		{
 			var index = IndexOf(property);
