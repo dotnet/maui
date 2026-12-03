@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 #pragma warning disable CS0618 // Type or member is obsolete
-		static readonly BindableProperty RealCellProperty = BindableProperty<UITableViewCell>.CreateCompatible("RealCell", typeof(Cell), null);
+		static readonly BindableProperty RealCellProperty = BindableProperty.CreateAttached("RealCell", typeof(UITableViewCell), typeof(Cell), null);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		readonly UIColor _defaultCellBgColor = (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsTvOSVersionAtLeast(13)) ? UIColor.Clear : UIColor.White;
@@ -163,12 +163,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		internal static UITableViewCell GetRealCell(BindableObject cell)
 		{
-			return cell.GetValue((BindableProperty<UITableViewCell>)RealCellProperty);
+			return (UITableViewCell)cell.GetValue(RealCellProperty);
 		}
 
 		internal static void SetRealCell(BindableObject cell, UITableViewCell renderer)
 		{
-			cell.SetValue((BindableProperty<UITableViewCell>)RealCellProperty, renderer);
+			cell.SetValue(RealCellProperty, renderer);
 		}
 
 		public override void UpdateValue(string property)
