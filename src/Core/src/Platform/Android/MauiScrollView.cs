@@ -228,18 +228,33 @@ namespace Microsoft.Maui.Platform
 
 		public void SetContent(View content)
 		{
-			if (!ReferenceEquals(content, _insetPanel))
-				_insetPanel = null;
-
 			_content = content;
 			SetOrientation(_scrollOrientation);
 		}
 
 		/// <summary>
 		/// The panel that ScrollViewHandler inserts between this view and the cross-platform content
-		/// to apply the content's padding and margin, while it is this view's content.
+		/// to apply the content's padding and margin, while it is attached to this view (directly, or
+		/// through the horizontal scroll view).
 		/// </summary>
-		internal ContentViewGroup? InsetPanel => _insetPanel;
+		internal ContentViewGroup? InsetPanel
+		{
+			get
+			{
+				// The panel can be detached by the public content APIs (RemoveAllViews, SetContent),
+				// so check where it is now, as the tag lookup this replaces did.
+				if (_insetPanel?.Parent is not { } parent)
+					return null;
+
+				if (ReferenceEquals(parent, this))
+					return _insetPanel;
+
+				if (ReferenceEquals(parent, _hScrollView) && ReferenceEquals(_hScrollView?.Parent, this))
+					return _insetPanel;
+
+				return null;
+			}
+		}
 
 		internal void SetInsetPanel(ContentViewGroup insetPanel)
 		{

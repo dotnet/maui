@@ -316,6 +316,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ContentIsReattachedAfterPlatformContentWasCleared()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var scrollView = new ScrollViewStub { Content = content };
+				var handler = CreateHandler(scrollView);
+				var originalInsetPanel = Assert.IsType<ContentViewGroup>(handler.PlatformView.GetChildAt(0));
+
+				// Detaches the inset panel through the public platform API
+				handler.PlatformView.UpdateContent(null, MauiContext);
+				Assert.Equal(0, handler.PlatformView.ChildCount);
+
+				handler.UpdateValue(nameof(IScrollView.Content));
+
+				var insetPanel = Assert.IsType<ContentViewGroup>(handler.PlatformView.GetChildAt(0));
+				Assert.NotSame(originalInsetPanel, insetPanel);
+				Assert.Equal(insetPanel, contentHandler.PlatformView.Parent);
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalContentRemapsAfterPlatformSetContent()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var scrollView = new ScrollViewStub { Content = content, Orientation = ScrollOrientation.Horizontal };
+				var handler = CreateHandler(scrollView);
+				var hScrollView = Assert.IsType<MauiHorizontalScrollView>(handler.PlatformView.GetChildAt(0));
+				var insetPanel = Assert.IsType<ContentViewGroup>(hScrollView.GetChildAt(0));
+
+				handler.PlatformView.SetContent(new global::Android.Views.View(MauiContext.Context));
+
+				// Must update the panel still attached to the horizontal scroll view, not add a second child to it
+				handler.UpdateValue(nameof(IScrollView.Content));
+
+				Assert.Equal(1, hScrollView.ChildCount);
+				Assert.Equal(insetPanel, hScrollView.GetChildAt(0));
+				Assert.Equal(insetPanel, contentHandler.PlatformView.Parent);
+			});
+		}
+
 		[Theory]
 		[InlineData(ScrollBarVisibility.Always, true)]
 		[InlineData(ScrollBarVisibility.Default, true)]
