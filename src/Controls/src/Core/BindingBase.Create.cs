@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 		///   method results or modify returned value-type copies; use the overload with a <c>bindBack</c> parameter to write a
 		///   method-based value back. Arguments may be constants or accessible binding paths rooted at the lambda parameter,
 		///   for example <c>vm.Format(vm.Person.Name, vm.Settings.Culture)</c>. Each argument path is observed independently and
-		///   changes re-evaluate the method, including replacement of intermediate objects. Async lambdas, named arguments,
+		///   changes re-evaluate the method, including replacement of intermediate objects. Named arguments,
 		///   omitted optional arguments, params parameters, ref arguments, casts of argument paths, computed argument expressions, and async lambdas are not supported.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
@@ -29,10 +29,10 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <typeparam name="TSource">The source type.</typeparam>
 		/// <typeparam name="TProperty">The property type.</typeparam>
-		/// <param name="getter">An getter method used to retrieve the source property.</param>
+		/// <param name="getter">A getter method used to retrieve the source property.</param>
 		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="F:Microsoft.Maui.Controls.BindingMode.Default" />.</param>
 		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
-		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">A user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
