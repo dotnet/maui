@@ -121,8 +121,10 @@ initialization does not depend on the host's `/run/user/<uid>` directory existin
 The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
 for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
 Restore CodeFixes only if its project exists in the candidate checkout. Enable metadata updates for Hot Reload
-tests and check resolved generator references if compilation still fails after restore.
-An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
+tests. Pass the private restore cache as `NuGetPackageRoot` to the test and reference diagnostic so MSBuild
+imports the .NET Standard references from the same directory NuGet restored to.
+An environment failure that also occurs at the merge base is incomplete validation, not a base-branch code
+defect. An incomplete comparison or blocked validation never justifies resolving an expert finding as fixed.
 
 The items come from:
 

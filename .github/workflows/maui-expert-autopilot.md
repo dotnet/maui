@@ -1339,10 +1339,13 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `src/Core/src/HybridWebViewSourceGen/Core.HybridWebViewSourceGen.csproj`.
    Also restore `src/Controls/src/SourceGen.CodeFixes/Controls.SourceGen.CodeFixes.csproj` if it exists in the
    candidate checkout; older heads don't have that project. Stop on any restore failure for an existing project.
+   Pass `-p:NuGetPackageRoot="$DOTNET_CLI_HOME/.nuget/packages/"` (including the trailing slash) to the
+   test and reference diagnostic. Restore writes to this private cache, but hosted MSBuild can default to
+   `/home/runner/.nuget/packages/` and silently skip the import that adds the .NET Standard references.
    For Hot Reload tests, set `DOTNET_MODIFIABLE_ASSEMBLIES=debug` so the runtime does not skip them. Then run
-   `dotnet test --project src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj --no-restore -p:TargetFrameworks=net12.0 --filter-class '<Class>'`.
+   `dotnet test --project src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj --no-restore -p:TargetFrameworks=net12.0 -p:NuGetPackageRoot="$DOTNET_CLI_HOME/.nuget/packages/" --filter-class '<Class>'`.
    If a generator still fails with CS0234/CS0518, use
-   `dotnet msbuild <proj> -p:TargetFrameworks=net12.0 -t:ResolveReferences -getItem:ReferencePath`
+   `dotnet msbuild <proj> -p:TargetFrameworks=net12.0 -p:NuGetPackageRoot="$DOTNET_CLI_HOME/.nuget/packages/" -t:ResolveReferences -getItem:ReferencePath`
    to check whether the expected .NET Standard reference assemblies actually resolve with the test build's
    framework override. Report missing references as a validation blocker rather than treating a successful
    restore as proof the tests ran.
@@ -1353,7 +1356,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    - in code the PR changed, or caused by it: it becomes an item. Fix it like any other.
    - anywhere else: run the same restore and build at the base, in
      `git worktree add --detach /tmp/gh-aw/autopilot/base <merge_base>`. If it builds there, the PR causes it after
-     all: treat it as the PR's. If it fails there with the same error, **the base branch is broken**:
+     all: treat it as the PR's. If the same error occurs there, first distinguish runner setup from a source
+     defect. A missing SDK, workload, package, or framework reference is not proof of a base-branch code defect.
+     If the runner setup still blocks validation, call `noop` with `MAUI_AUTOPILOT_INCOMPLETE:` and the concrete
+     evidence. Do not open a base-fix PR or emit `MAUI_AUTOPILOT_BASE_BROKEN:` for an environment failure.
+     Continue below only when the failure is attributable to source at the base:
      1. Check whether it is already fixed. `base_fix_branch` in the context file is where a fix goes (`main`, or
         `net11` for .NET 11 servicing bases). Run the same build in
         `git worktree add --detach /tmp/gh-aw/autopilot/basefix origin/<base_fix_branch>`, and search the open PRs into
