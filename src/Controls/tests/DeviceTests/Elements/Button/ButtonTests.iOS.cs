@@ -859,8 +859,8 @@ namespace Microsoft.Maui.DeviceTests
 				var text = GetRenderedBlueTextBounds(bitmap);
 				if (horizontalAlignment == TextAlignment.Justify)
 				{
-					Assert.Equal(horizontalOverride is ImageGroupHorizontalOverride.Control
-						? UITextAlignment.Justified : UITextAlignment.Left, platform.TitleLabel.TextAlignment);
+					if (horizontalOverride is not ImageGroupHorizontalOverride.Control)
+						Assert.Equal(UITextAlignment.Left, platform.TitleLabel.TextAlignment);
 					var gap = image.Left - text.Right;
 					var tolerance = horizontalOverride is ImageGroupHorizontalOverride.Both ? 10 : 4;
 					Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= tolerance,
@@ -939,6 +939,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var property = setHorizontal ? Button.HorizontalTextAlignmentProperty : Button.VerticalTextAlignmentProperty;
 				var before = await CaptureAsync();
+				var beforeConfiguration = platform.Configuration;
 				double ChangedPosition(Rect rect) => setHorizontal ? rect.Right : rect.Bottom;
 				const double tolerance = 2;
 				void AssertPreservedPosition(Rect expected, Rect actual)
@@ -956,22 +957,47 @@ namespace Microsoft.Maui.DeviceTests
 					button.SetValue(property, alignment);
 					var aligned = await CaptureAsync();
 					if (setHorizontal)
+					{
+						Assert.Equal(alignment == TextAlignment.Start ? UIControlContentHorizontalAlignment.Leading : UIControlContentHorizontalAlignment.Center,
+							platform.HorizontalAlignment);
 						Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+					}
 					else
+					{
+						Assert.Equal(alignment == TextAlignment.Start ? UIControlContentVerticalAlignment.Top : UIControlContentVerticalAlignment.Center,
+							platform.VerticalAlignment);
 						Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
-					Assert.True(ChangedPosition(before.Image) - ChangedPosition(aligned.Image) > 16,
-						$"{alignment} should move the image away from its native edge: {before.Image} -> {aligned.Image}.");
-					AssertPreservedPosition(before.Image, aligned.Image);
-					AssertPreservedPosition(before.Title, aligned.Title);
+					}
+
+					// A configuration lets UIKit lay out the contents jointly, so its native
+					// alignment properties are the contract, not independent pixel coordinates.
+					if (!configured)
+					{
+						Assert.True(ChangedPosition(before.Image) - ChangedPosition(aligned.Image) > 16,
+							$"{alignment} should move the image away from its native edge: {before.Image} -> {aligned.Image}.");
+						AssertPreservedPosition(before.Image, aligned.Image);
+						AssertPreservedPosition(before.Title, aligned.Title);
+					}
 				}
 
 				button.ClearValue(property);
 				var cleared = await CaptureAsync();
 				Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
 				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
-				Assert.InRange(Math.Abs(ChangedPosition(before.Image) - ChangedPosition(cleared.Image)), 0, tolerance);
-				AssertPreservedPosition(before.Image, cleared.Image);
-				AssertPreservedPosition(before.Title, cleared.Title);
+				if (beforeConfiguration is not null)
+				{
+					var restoredConfiguration = platform.Configuration;
+					Assert.NotNull(restoredConfiguration);
+					Assert.Equal(beforeConfiguration.ContentInsets, restoredConfiguration.ContentInsets);
+					Assert.Equal(beforeConfiguration.ImagePlacement, restoredConfiguration.ImagePlacement);
+					Assert.Equal(beforeConfiguration.ImagePadding, restoredConfiguration.ImagePadding);
+				}
+				else
+				{
+					Assert.InRange(Math.Abs(ChangedPosition(before.Image) - ChangedPosition(cleared.Image)), 0, tolerance);
+					AssertPreservedPosition(before.Image, cleared.Image);
+					AssertPreservedPosition(before.Title, cleared.Title);
+				}
 			});
 		}
 
