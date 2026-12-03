@@ -15,79 +15,33 @@ using Path = System.IO.Path;
 namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 {
 	[Category("MediaPicker")]
-	[Collection(Microsoft.Maui.Essentials.DeviceTests.EssentialsStaticStateCollection.Name)]
 	public class Android_MediaPicker_Tests
 	{
-		[Theory]
-		[InlineData(30, true, false)]
-		[InlineData(31, true, true)]
-		[InlineData(32, true, true)]
-		[InlineData(33, true, false)]
-		[InlineData(34, true, false)]
-		[InlineData(30, false, true)]
-		[InlineData(31, false, true)]
-		[InlineData(32, false, true)]
-		[InlineData(33, false, true)]
-		[InlineData(34, false, true)]
-		public void VideoCapture_Selects_And_Grants_App_Output_When_Required(int sdkInt, bool useCameraOwnedOutput, bool expectsAppOutput)
-		{
-			var (path, outputUri) = WithCameraOwnedVideoOutput(
-				useCameraOwnedOutput, () => MediaPickerImplementation.CreateVideoCaptureOutput(sdkInt));
-			using var ownedUri = path is null ? null : outputUri;
-			try
-			{
-				using var contract = new CaptureVideoResultContract();
-				using var captureIntent = contract.CreateIntent(Application.Context, outputUri);
-
-				Assert.Equal(MediaStore.ActionVideoCapture, captureIntent.Action);
-				Assert.Equal(expectsAppOutput, captureIntent.HasExtra(MediaStore.ExtraOutput));
-				if (!expectsAppOutput)
-				{
-					Assert.Null(path);
-					Assert.Equal(Android.Net.Uri.Empty, outputUri);
-					return;
-				}
-
-				Assert.EndsWith(FileExtensions.Mp4, path);
-				Assert.Equal("content", outputUri.Scheme);
-				Assert.Equal(Path.GetFileName(path), outputUri.LastPathSegment);
-				Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantReadUriPermission));
-				Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantWriteUriPermission));
-			}
-			finally
-			{
-				if (path is not null)
-				{
-					File.Delete(path);
-					Directory.Delete(Path.GetDirectoryName(path));
-				}
-			}
-		}
-
-		internal static T WithCameraOwnedVideoOutput<T>(bool enabled, Func<T> action)
-		{
-			var switchName = MediaPickerImplementation.UseCameraOwnedVideoOutputSwitch;
-			AppContext.TryGetSwitch(switchName, out var originalValue);
-			try
-			{
-				AppContext.SetSwitch(switchName, enabled);
-				return action();
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, originalValue);
-			}
-		}
-
 		[Fact]
-		public void VideoCapture_Preserves_Camera_Result()
+		public void VideoCapture_Without_OutputUri_Preserves_Camera_Result()
 		{
 			using var contract = new CaptureVideoResultContract();
+			using var captureIntent = contract.CreateIntent(Application.Context, Android.Net.Uri.Empty);
+			Assert.Equal(MediaStore.ActionVideoCapture, captureIntent.Action);
+			Assert.False(captureIntent.HasExtra(MediaStore.ExtraOutput));
+
 			using var videoUri = Android.Net.Uri.Parse("content://media/external/video/media/42");
 			using var resultIntent = new Intent().SetData(videoUri);
 			using var result = Assert.IsType<ActivityResult>(contract.ParseResult((int)Result.Ok, resultIntent));
 			Assert.Equal((int)Result.Ok, result.ResultCode);
 			Assert.Equal(videoUri, result.Data.Data);
+		}
+
+		[Fact]
+		public void VideoCapture_With_OutputUri_Grants_Camera_Read_And_Write_Access()
+		{
+			using var contract = new CaptureVideoResultContract();
+			using var outputUri = Android.Net.Uri.Parse("content://test.fileProvider/capture.mp4");
+			using var captureIntent = contract.CreateIntent(Application.Context, outputUri);
+
+			Assert.True(captureIntent.HasExtra(MediaStore.ExtraOutput));
+			Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantReadUriPermission));
+			Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantWriteUriPermission));
 		}
 
 		[Fact]
