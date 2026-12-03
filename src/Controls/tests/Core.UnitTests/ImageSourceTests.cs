@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -167,6 +168,166 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await ((IStreamImageSource)imageSource).GetStreamAsync();
 			await imageSource.Cancel(); // This should complete!
 		}
+
+		[Fact]
+		public async Task OlderLoadCompletionDoesNotDropCurrentCancellation()
+		{
+			var started = new[]
+			{
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+			};
+			var release = new[]
+			{
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+			};
+			var loadCount = 0;
+			var tokens = new CancellationToken[3];
+
+			var imageSource = new StreamImageSource
+			{
+				Stream = async token =>
+				{
+					var index = Interlocked.Increment(ref loadCount) - 1;
+					tokens[index] = token;
+					started[index].TrySetResult();
+					await release[index].Task;
+
+					return new MemoryStream();
+				}
+			};
+
+			Task<Stream> firstLoad = null;
+			Task<Stream> secondLoad = null;
+			Task<Stream> thirdLoad = null;
+			try
+			{
+				firstLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[0].Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				secondLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[1].Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(tokens[0].IsCancellationRequested);
+
+				release[0].TrySetResult();
+				(await firstLoad).Dispose();
+
+				thirdLoad = ((IStreamImageSource)imageSource).GetStreamAsync();
+				await started[2].Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.True(tokens[1].IsCancellationRequested);
+				Assert.False(tokens[2].IsCancellationRequested);
+
+				release[1].TrySetResult();
+				release[2].TrySetResult();
+
+				(await secondLoad).Dispose();
+				(await thirdLoad).Dispose();
+			}
+			finally
+			{
+				foreach (var gate in release)
+					gate.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task CompletedLoadUnregistersCancellationCallback()
+		{
+			using var userCancellation = new CancellationTokenSource();
+			var load = await CompleteLoadAndGetLoad(userCancellation.Token);
+			using var replacementCancellation = new CancellationTokenSource();
+
+			var loadType = load.GetType();
+			SetLoadField(load, loadType, "_cancellation", replacementCancellation);
+			SetLoadField(load, loadType, "_cancellationRequested", false);
+			SetLoadField(load, loadType, "_completed", false);
+			SetLoadField(load, loadType, "_disposed", false);
+
+			userCancellation.Cancel();
+
+			Assert.False(replacementCancellation.IsCancellationRequested);
+		}
+
+		static void SetLoadField(object load, Type loadType, string name, object value)
+		{
+			try
+			{
+				loadType
+					.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+					.SetValue(load, value);
+			}
+			catch (FieldAccessException exception)
+			{
+				throw new InvalidOperationException(
+					$"Could not prepare the {name} registration probe.",
+					exception);
+			}
+		}
+
+		static async Task<object> CompleteLoadAndGetLoad(CancellationToken cancellationToken)
+		{
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var imageSource = new StreamImageSource
+			{
+				Stream = async token =>
+				{
+					await release.Task;
+					return new MemoryStream();
+				}
+			};
+
+			var load = ((IStreamImageSource)imageSource).GetStreamAsync(cancellationToken);
+			var imageSourceLoad = GetImageSourceLoad(imageSource);
+			Assert.NotNull(imageSourceLoad);
+			release.SetResult();
+			(await load).Dispose();
+
+			return imageSourceLoad;
+		}
+
+		[Fact]
+		public async Task FailedLoadReleasesCancellationSource()
+		{
+			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			CancellationTokenSource cancellation = null;
+			StreamImageSource imageSource = null;
+			imageSource = new StreamImageSource
+			{
+				Stream = async _ =>
+				{
+					cancellation = GetCancellationSource(imageSource);
+					started.TrySetResult();
+					await release.Task;
+					throw new InvalidOperationException("load failed");
+				}
+			};
+
+			var load = ((IStreamImageSource)imageSource).GetStreamAsync();
+			await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			release.TrySetResult();
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => load);
+			Assert.Throws<ObjectDisposedException>(() => cancellation.Token);
+		}
+
+		static CancellationTokenSource GetCancellationSource(ImageSource imageSource)
+		{
+			var load = GetImageSourceLoad(imageSource);
+			return (CancellationTokenSource)load
+				.GetType()
+				.GetField("_cancellation", BindingFlags.Instance | BindingFlags.NonPublic)
+				.GetValue(load);
+		}
+
+		static object GetImageSourceLoad(ImageSource imageSource) =>
+			typeof(ImageSource)
+				.GetField("_load", BindingFlags.Instance | BindingFlags.NonPublic)
+				.GetValue(imageSource);
 
 		[Fact]
 		public void SettingNewImageeSourceClearsParentOnOldImageSource()

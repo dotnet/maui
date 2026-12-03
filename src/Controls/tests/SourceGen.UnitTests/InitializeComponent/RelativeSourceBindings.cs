@@ -55,7 +55,7 @@ public class TestViewModel
 		var (result, generated) = RunGenerator(xaml, code);
 
 		// Verify no diagnostics
-		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), 
+		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error),
 			$"Generator produced errors: {string.Join(", ", result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Select(d => d.GetMessage()))}");
 
 		// Verify generated code exists
@@ -166,6 +166,7 @@ public partial class TestPage : ContentPage
 
 		// Verify RelativeBindingSource.Self is generated correctly
 		Assert.Contains("RelativeBindingSource.Self", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -179,7 +180,7 @@ public partial class TestPage : ContentPage
 	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 	x:Class="Test.TestPage">
 	<ContentPage.Resources>
-		<ControlTemplate x:Key="TestTemplate">
+		<ControlTemplate x:Key="TestTemplate" TargetType="ContentPage">
 			<Label Text="{Binding Source={RelativeSource TemplatedParent}, Path=StyleId}" />
 		</ControlTemplate>
 	</ContentPage.Resources>
@@ -218,6 +219,51 @@ public partial class TestPage : ContentPage
 
 		// Verify RelativeBindingSource.TemplatedParent is generated correctly
 		Assert.Contains("RelativeBindingSource.TemplatedParent", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.ContentPage, string>", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TemplateBindingUsesControlTemplateTargetType()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<ContentPage.Resources>
+		<ControlTemplate x:Key="TestTemplate" TargetType="ContentPage">
+			<Label Text="{TemplateBinding Title}" />
+		</ControlTemplate>
+	</ContentPage.Resources>
+</ContentPage>
+""";
+
+		var code =
+"""
+#nullable enable
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public TestPage()
+	{
+		InitializeComponent();
+	}
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error),
+			$"Generator produced errors: {string.Join(", ", result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Select(d => d.GetMessage()))}");
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.ContentPage, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

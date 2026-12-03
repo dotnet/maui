@@ -18,10 +18,8 @@ namespace Microsoft.Maui
 
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
-		const bool IsQueryPropertyAttributeSupportedByDefault = true;
 		const bool IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault = true;
 		const bool AreBindingInterceptorsSupportedByDefault = true;
-		const bool IsXamlCBindingWithSourceCompilationEnabledByDefault = false;
 		const bool SupportNamescopesByDefault = true;
 		const bool EnableDiagnosticsByDefault = false;
 		const bool IsMeterSupportedByDefault = true;
@@ -31,154 +29,110 @@ namespace Microsoft.Maui
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
+		const bool IsHotReloadEnabledByDefault = true;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
+		const bool AreMobileContextFlyoutsEnabledByDefault = true;
+		const bool IsImageDownsamplingEnabledByDefault = true;
+		const bool IsDependencyServiceAssemblyScanningEnabledByDefault = true;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
-#endif
 		public static bool IsIVisualAssemblyScanningEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsIVisualAssemblyScanningEnabledByDefault;
 
-#if NET9_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}")]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+		public static bool IsDependencyServiceAssemblyScanningEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsDependencyServiceAssemblyScanningEnabledByDefault;
+
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsShellSearchResultsRendererDisplayMemberNameSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
-#endif
 		public static bool IsShellSearchResultsRendererDisplayMemberNameSupported
 			=> AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsShellSearchResultsRendererDisplayMemberNameSupported)}", out bool isSupported)
 				? isSupported
 				: IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault;
 
-#if NET9_0_OR_GREATER
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsQueryPropertyAttributeSupported)}")]
-		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
-#endif
-		public static bool IsQueryPropertyAttributeSupported =>
-			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsQueryPropertyAttributeSupported)}", out bool isSupported)
-				? isSupported
-				: IsQueryPropertyAttributeSupportedByDefault;
-
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImplicitCastOperatorsUsageViaReflectionSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
-#endif
 		public static bool IsImplicitCastOperatorsUsageViaReflectionSupported =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImplicitCastOperatorsUsageViaReflectionSupported)}", out bool isSupported)
 				? isSupported
 				: IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault;
 
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreBindingInterceptorsSupported)}")]
-#endif
 		public static bool AreBindingInterceptorsSupported =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreBindingInterceptorsSupported)}", out bool areSupported)
 				? areSupported
 				: AreBindingInterceptorsSupportedByDefault;
 
-#if NET9_0_OR_GREATER
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsXamlCBindingWithSourceCompilationEnabled)}")]
-#endif
-		public static bool IsXamlCBindingWithSourceCompilationEnabled =>
-			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsXamlCBindingWithSourceCompilationEnabled)}", out bool areSupported)
-				? areSupported
-				: IsXamlCBindingWithSourceCompilationEnabledByDefault;
-
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}")]
-#endif
-		public static bool AreNamescopesSupported
-		{
-			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
+		public static bool AreNamescopesSupported =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
 				? isSupported
 				: SupportNamescopesByDefault;
-			//for testing purposes only
-			internal set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", value);
-
-		}
 
 		// https://github.com/dotnet/runtime/blob/8c7de742a77ed3919a3f3fe8c4475fce689f5e83/src/libraries/System.Private.CoreLib/src/System/Diagnostics/Tracing/EventSource.cs#L291-L295
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"System.Diagnostics.Metrics.Meter.IsSupported")]
-#endif
 		internal static bool IsMeterSupported { get; } = InitializeIsMeterSupported();
 
 		private static bool InitializeIsMeterSupported() =>
 			AppContext.TryGetSwitch("System.Diagnostics.Metrics.Meter.IsSupported", out bool isSupported) ? isSupported : IsMeterSupportedByDefault;
 
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableDiagnostics)}")]
-#endif
 		public static bool EnableDiagnostics => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableDiagnostics)}", out bool isEnabled)
 				? isEnabled
 				: EnableDiagnosticsByDefault;
 
 
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}")]
-#endif
-		public static bool EnableMauiDiagnostics
-		{
-			get
-			{
-				return AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
+		public static bool EnableMauiDiagnostics =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
 				? isEnabled
 				: EnableDiagnostics;
-			}
-			internal set
-			{
-				// This property is internal settable to allow tests to enable diagnostics.
-				// It should not be set in production code.
-				AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", value);
-			}
-		}
 
-#if NET9_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}")]
-#endif
 		public static bool EnableMauiAspire => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}", out bool isEnabled)
 				? isEnabled
 				: EnableAspireByDefault;
 
-#if NET10_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsMaterial3Enabled)}")]
-#endif
 		public static bool IsMaterial3Enabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsMaterial3Enabled)}", out bool isEnabled)
 				? isEnabled
 				: IsMaterial3EnabledByDefault;
 
-#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}")]
-#endif
 		public static bool IsWindowsCollectionView2HandlerEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
-#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
-#endif
 		public static bool IsiOSShellHandlerEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsiOSShellHandlerEnabledByDefault;
 
-#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsHotReloadEnabled)}")]
+		internal static bool IsHotReloadEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsHotReloadEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsHotReloadEnabledByDefault;
+
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 		[FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
-#endif
 		internal static bool IsIncrementalHotReloadEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsIncrementalHotReloadEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsIncrementalHotReloadEnabledByDefault;
 
-#if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}")]
-#endif
 		public static bool UseMauiAndroidSystemBarBackgrounds =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}", out bool isEnabled)
 				? isEnabled
@@ -186,12 +140,29 @@ namespace Microsoft.Maui
 
 #pragma warning restore IL4000
 
-#if NET9_0_OR_GREATER
+		/// <summary>
+		/// Context flyouts on iOS and Android, and context flyout items in the system's text menus of text inputs
+		/// (also on Mac Catalyst). When disabled, context flyouts work like before: only on Windows and Mac Catalyst.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}")]
+		internal static bool AreMobileContextFlyoutsEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}", out bool isEnabled)
+				? isEnabled
+				: AreMobileContextFlyoutsEnabledByDefault;
+
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}")]
-#endif
 		internal static bool IsCssEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsCssEnabledByDefault;
+
+		/// <summary>
+		/// Whether large images shown by an <see cref="IImage"/> are decoded at the size they are displayed at (iOS and Mac Catalyst).
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}")]
+		internal static bool IsImageDownsamplingEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsImageDownsamplingEnabledByDefault;
 	}
 }

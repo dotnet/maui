@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A BindableProperty is a backing store for properties allowing bindings on <see cref="Microsoft.Maui.Controls.BindableObject"/>.</summary>
 	[DebuggerDisplay("{PropertyName}")]
 	[System.ComponentModel.TypeConverter(typeof(BindablePropertyConverter))]
-	public sealed class BindableProperty
+	public class BindableProperty
 	{
 		internal const DynamicallyAccessedMemberTypes DeclaringTypeMembers = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods;
 		internal const DynamicallyAccessedMemberTypes ReturnTypeMembers = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
@@ -151,10 +151,8 @@ namespace Microsoft.Maui.Controls
 			{ typeof(Easing), new Maui.Converters.EasingTypeConverter() },
 			{ typeof(Maui.Graphics.Color), new ColorTypeConverter() },
 			{ typeof(ImageSource), new ImageSourceConverter() },
-#if NET6_0_OR_GREATER
 			{ typeof(DateTime), new DateTimeTypeConverter() },
 			{ typeof(TimeSpan), new TimeSpanTypeConverter() }
-#endif
 		};
 
 		internal static readonly Dictionary<Type, IValueConverter> KnownIValueConverters = new Dictionary<Type, IValueConverter>
@@ -189,6 +187,16 @@ namespace Microsoft.Maui.Controls
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
 								 ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 								 CoerceValueDelegate coerceValue = null, BindablePropertyBindingChanging bindingChanging = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
+			: this(propertyName, returnType, declaringType, DefaultValueOrInstance(returnType, defaultValue), defaultBindingMode, validateValue, propertyChanged, propertyChanging,
+				coerceValue, bindingChanging, isReadOnly, defaultValueCreator, isStrict: false)
+		{
+		}
+
+		// The default value must already be an instance of a value-type returnType: this constructor never creates one,
+		// so returnType needs no trimming annotation.
+		private protected BindableProperty(string propertyName, Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode,
+								 ValidateValueDelegate validateValue, BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging,
+								 CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging, bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator, bool isStrict)
 		{
 			if (propertyName == null)
 				throw new ArgumentNullException(nameof(propertyName));
@@ -204,7 +212,7 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Not a valid type of BindingMode. Property: {returnType} {declaringType.Name}.{propertyName}. Default binding mode: {defaultBindingMode}", nameof(defaultBindingMode));
 
 			if (defaultValue == null && Nullable.GetUnderlyingType(returnType) == null && returnType.IsValueType)
-				defaultValue = Activator.CreateInstance(returnType);
+				throw new ArgumentNullException(nameof(defaultValue));
 
 			if (defaultValue != null && !returnType.IsInstanceOfType(defaultValue))
 				throw new ArgumentException($"Default value did not match return type. Property: {returnType} {declaringType.Name}.{propertyName} Default value type: {defaultValue.GetType().Name}, ", nameof(defaultValue));
@@ -224,7 +232,13 @@ namespace Microsoft.Maui.Controls
 			BindingChanging = bindingChanging;
 			IsReadOnly = isReadOnly;
 			DefaultValueCreator = defaultValueCreator;
+			IsStrict = isStrict;
 		}
+
+		static object DefaultValueOrInstance([DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, object defaultValue)
+			=> defaultValue == null && returnType is not null && returnType.IsValueType && Nullable.GetUnderlyingType(returnType) == null
+				? Activator.CreateInstance(returnType)
+				: defaultValue;
 
 		/// <summary>Gets the type declaring the BindableProperty</summary>
 		/// <remarks>Unused</remarks>
@@ -244,14 +258,17 @@ namespace Microsoft.Maui.Controls
 		public string PropertyName { get; }
 
 		/// <summary>Gets the type of the BindableProperty.</summary>
-		[DynamicallyAccessedMembers(ReturnTypeMembers)]
 		public Type ReturnType { get; }
 
 		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
 
+		internal int ImplicitStyleRemovalOrder { get; set; }
+
+		internal bool AcceptsNullResourceUpdates { get; set; }
+
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 
-		internal CreateDefaultValueDelegate DefaultValueCreator { get; }
+		internal CreateDefaultValueDelegate DefaultValueCreator { get; private set; }
 
 		internal BindingPropertyChangedDelegate PropertyChanged { get; private set; }
 
@@ -331,6 +348,8 @@ namespace Microsoft.Maui.Controls
 		/// event which includes the property name.
 		/// </para>
 		/// </remarks>
+		// Always returns an untyped property. Returning BindableProperty<T> for common primitive return types was measured
+		// twice and rejected: see docs/design/TypedBindableProperties.md ("Rejected alternatives").
 		public static BindableProperty Create(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue = null, BindingMode defaultBindingMode = BindingMode.OneWay,
 											  ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 											  CoerceValueDelegate coerceValue = null, CreateDefaultValueDelegate defaultValueCreator = null)
@@ -432,6 +451,10 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator: defaultValueCreator);
 		}
 
+		// Same ReturnType and DefaultValue as template: its default is already an instance of a value-type ReturnType.
+		internal static BindableProperty CreateAttached(string propertyName, BindableProperty template, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType)
+			=> new BindableProperty(propertyName, template.ReturnType, declaringType, template.DefaultValue, BindingMode.OneWay, null, null, null, null, null, false, null, isStrict: false);
+
 		internal static BindableProperty CreateAttached(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode, ValidateValueDelegate validateValue,
 														BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging, CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging,
 														bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator = null)
@@ -439,6 +462,57 @@ namespace Microsoft.Maui.Controls
 			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, bindingChanging, isReadOnly,
 				defaultValueCreator);
 		}
+
+		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
+		private protected readonly bool IsStrict;
+
+		// BindableProperty<T>: the object pipeline invokes the untyped callbacks, which adapt to the typed ones. The delegates
+		// are created here and bound to the overrides, so no instantiation carries the delegate construction.
+		private protected void UseTypedCallbacks(bool validate, bool propertyChanged, bool propertyChanging, bool coerce, bool defaultValueCreator)
+		{
+			if (validate)
+				ValidateValue = ValidateTypedValue;
+			if (propertyChanged)
+				PropertyChanged = OnTypedPropertyChanged;
+			if (propertyChanging)
+				PropertyChanging = OnTypedPropertyChanging;
+			if (coerce)
+				CoerceValue = CoerceTypedValue;
+			if (defaultValueCreator)
+				DefaultValueCreator = CreateTypedDefaultValue;
+		}
+
+		private protected virtual bool ValidateTypedValue(BindableObject bindable, object value) => true;
+		private protected virtual void OnTypedPropertyChanged(BindableObject bindable, object oldValue, object newValue) { }
+		private protected virtual void OnTypedPropertyChanging(BindableObject bindable, object oldValue, object newValue) { }
+		private protected virtual object CoerceTypedValue(BindableObject bindable, object value) => value;
+		private protected virtual object CreateTypedDefaultValue(BindableObject bindable) => null;
+
+		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
+
+		/// <summary>
+		/// Creates the per-object storage for this property. <see cref="BindableProperty{T}"/> overrides this to store
+		/// values unboxed.
+		/// </summary>
+		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
+		{
+			var defaultValueCreator = DefaultValueCreator;
+			var context = new BindableObject.ObjectBindablePropertyContext { Property = this };
+			context.Store.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(bindable) : DefaultValue);
+
+			if (defaultValueCreator != null)
+				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+
+			return context;
+		}
+
+		/// <summary>Stores a value that was already converted, validated and coerced by the object pipeline.</summary>
+		internal virtual void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			=> bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+
+		// Only typed contexts get here: BindableProperty<T> clears its unboxed values.
+		internal virtual void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
+			=> throw new InvalidOperationException();
 
 		internal object GetDefaultValue(BindableObject bindable)
 		{
@@ -460,6 +534,10 @@ namespace Microsoft.Maui.Controls
 			// already the same type, no need to convert
 			if (returnType == valueType)
 				return true;
+
+			// A public BindableProperty<T> is strict: no implicit conversions, only instances of T.
+			if (IsStrict)
+				return IsInstanceOfReturnType(value);
 
 			// Dont support arbitrary IConvertible by limiting which types can use this
 			if (SimpleConvertTypes.TryGetValue(valueType, out Type[] convertibleTo) && Array.IndexOf(convertibleTo, returnType) != -1)

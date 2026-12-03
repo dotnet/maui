@@ -2,11 +2,9 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Devices;
 
-// NOTE: warning disabled for netstandard projects
-#pragma warning disable 0436
 using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute;
-#pragma warning restore 0436
 
 namespace Microsoft.Maui.Controls
 {
@@ -49,12 +47,13 @@ namespace Microsoft.Maui.Controls
 
 		public virtual void Subscribe(TSource source, TEventHandler handler)
 		{
-			_source = new WeakReference<TSource>(source);
-			_handler = new WeakReference<TEventHandler>(handler);
+			WeakReferenceExtensions.SetWeakTarget(ref _source, source);
+			WeakReferenceExtensions.SetWeakTarget(ref _handler, handler);
 		}
 
 		public virtual void Unsubscribe()
 		{
+			// This can run from an owner's finalizer after the weak-reference handles have been finalized.
 			_source = null;
 			_handler = null;
 		}
@@ -204,6 +203,21 @@ namespace Microsoft.Maui.Controls
 	}
 
 	/// <summary>
+	/// A <see cref="WeakNotifyPropertyChangedProxy"/> that also tracks how many times the same source was subscribed.
+	/// Keeping the count on the proxy lets callers use a reference-typed dictionary value instead of a
+	/// value tuple, which avoids a separate generic instantiation under Native AOT.
+	/// </summary>
+	sealed class RefCountedNotifyPropertyChangedProxy : WeakNotifyPropertyChangedProxy
+	{
+		public RefCountedNotifyPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+			: base(source, handler)
+		{
+		}
+
+		public int Count { get; set; } = 1;
+	}
+
+	/// <summary>
 	/// A "proxy" class for subscribing Geometry and PathGeometry invalidation via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
 	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakGeometryChangedProxy objects from leaking.
@@ -257,6 +271,46 @@ namespace Microsoft.Maui.Controls
 					pathGeometry.InvalidatePathGeometryRequested -= OnGeometryChanged;
 			}
 
+			base.Unsubscribe();
+		}
+	}
+
+	/// <summary>
+	/// A "proxy" class for subscribing IDeviceDisplay.MainDisplayInfoChanged via WeakReference.
+	/// Don't call Unsubscribe() from a finalizer: removing the last handler stops the platform display listeners.
+	/// A proxy whose handler was collected unsubscribes on the next display change.
+	/// </summary>
+	class WeakDisplayInfoChangedProxy : WeakEventProxy<IDeviceDisplay, EventHandler<DisplayInfoChangedEventArgs>>
+	{
+		void OnMainDisplayInfoChanged(object? sender, DisplayInfoChangedEventArgs e)
+		{
+			if (TryGetHandler(out var handler))
+			{
+				handler(sender, e);
+			}
+			else
+			{
+				Unsubscribe();
+			}
+		}
+
+		public override void Subscribe(IDeviceDisplay source, EventHandler<DisplayInfoChangedEventArgs> handler)
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+
+			source.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
+			base.Subscribe(source, handler);
+		}
+
+		public override void Unsubscribe()
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
 			base.Unsubscribe();
 		}
 	}

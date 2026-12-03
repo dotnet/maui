@@ -21,7 +21,7 @@ enum PropertyDiffKind
 /// <summary>
 /// Describes a change to a single property on an element node.
 /// </summary>
-readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null)
+readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null, INode? oldNode = null)
 {
 	/// <summary>The XAML attribute name of the changed property (e.g. <c>Text</c>, <c>TextColor</c>).</summary>
 	public XmlName PropertyName { get; } = propertyName;
@@ -48,6 +48,9 @@ readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string
 	/// Only populated when the old value was a simple <see cref="ValueNode"/>.
 	/// </summary>
 	public string? OldValue { get; } = oldValue;
+
+	/// <summary>The previous XAML node for a complex property replacement.</summary>
+	public INode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -1028,8 +1031,7 @@ static class XamlNodeDiff
 					else
 					{
 						// New is complex (MarkupNode/ElementNode/ListNode)
-						// Record with the new node so the code writer can handle it
-						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode));
+						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode, oldNode: oldPropNode));
 					}
 				}
 				// else: unchanged — no diff entry
@@ -1266,7 +1268,7 @@ static class XamlNodeDiff
 	/// Compares the effective string values of two property nodes.
 	/// Returns <see langword="true"/> if they are considered equal (no change).
 	/// </summary>
-	static bool NodeValueEquals(INode a, INode b)
+	internal static bool NodeValueEquals(INode a, INode b)
 	{
 		if (a is ValueNode va && b is ValueNode vb)
 			return StringEquals(va.Value?.ToString(), vb.Value?.ToString());

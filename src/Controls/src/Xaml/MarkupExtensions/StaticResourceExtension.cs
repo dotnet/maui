@@ -8,8 +8,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that resolves a resource from a <see cref="ResourceDictionary"/>.
 	/// </summary>
 	[ContentProperty(nameof(Key))]
-	[RequireService([typeof(IXmlLineInfoProvider), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.StaticResourceExtension")]
+	[RequireService([typeof(XamlLineInfo), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
 	public sealed class StaticResourceExtension : IMarkupExtension
 	{
 		/// <summary>
@@ -27,10 +26,23 @@ namespace Microsoft.Maui.Controls.Xaml
 				throw new ArgumentException(null, nameof(serviceProvider));
 
 			if (!TryGetResource(Key, valueProvider.ParentObjects, out var resource, out var resourceDictionary)
+				&& !ResourceDictionary.TryGetValueFromMergeTargets(Key, out resource, out resourceDictionary)
 				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary))
 			{
-				var xmlLineInfo = serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider xmlLineInfoProvider ? xmlLineInfoProvider.XmlLineInfo : null;
-				var ex = new XamlParseException($"StaticResource not found for key {Key}", xmlLineInfo);
+				// A base style living in a sibling merged dictionary isn't reachable while this
+				// ResourceDictionary is still being loaded (#24667): defer the lookup to apply time.
+				if (valueProvider.TargetObject is Style style
+					&& valueProvider.TargetProperty is PropertyInfo propertyInfo
+					&& propertyInfo.Name == nameof(Style.BasedOn)
+					&& serviceProvider.GetService(typeof(IRootObjectProvider)) is IRootObjectProvider rootProvider
+					&& rootProvider.RootObject is ResourceDictionary)
+				{
+					style.BaseResourceKey = Key;
+					return null;
+				}
+
+				var xamlLineInfo = XamlLineInfo.FromServiceProvider(serviceProvider);
+				var ex = new XamlParseException($"StaticResource not found for key {Key}", xamlLineInfo);
 				if (Controls.Internals.ResourceLoader.ExceptionHandler2 is var ehandler && ehandler != null)
 				{
 					var rootObjectProvider = (IRootObjectProvider)serviceProvider.GetService(typeof(IRootObjectProvider));

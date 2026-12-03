@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		//Used by the XamlC compiled converter
+		// Used by generated XAML code.
 		/// <summary>For internal use by the MAUI platform.</summary>
 		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
 		/// <param name="value">The source URI.</param>
@@ -84,6 +84,66 @@ namespace Microsoft.Maui.Controls
 			s_setAndLoadSource(this, value, resourcePath, assembly, lineInfo);
 		}
 
+		[ThreadStatic]
+		static List<ResourceDictionary> s_mergeTargets;
+
+		// Used by generated XAML code.
+		/// <summary>For internal use by the MAUI platform.</summary>
+		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
+		/// <param name="mergeTarget">The resource dictionary the new instance will be merged into.</param>
+		/// <returns>The new resource dictionary.</returns>
+		/// <remarks>Resources already available from <paramref name="mergeTarget"/> can be resolved by <c>{StaticResource}</c> while the new instance is initialized.</remarks>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static T CreateMergedDictionary<T>(ResourceDictionary mergeTarget)
+			where T : ResourceDictionary, new()
+			=> (T)CreateMergedDictionary(mergeTarget, static () =>
+			{
+				try
+				{
+					return new T();
+				}
+				catch (TargetInvocationException tie) when (tie.InnerException is not null)
+				{
+					ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+					throw;
+				}
+			});
+
+		internal static ResourceDictionary CreateMergedDictionary(ResourceDictionary mergeTarget, Func<ResourceDictionary> factory)
+		{
+			if (mergeTarget is null)
+				return factory();
+
+			var targets = s_mergeTargets ??= new List<ResourceDictionary>();
+			var depth = targets.Count;
+			targets.Add(mergeTarget);
+			try
+			{
+				return factory();
+			}
+			finally
+			{
+				targets.RemoveRange(depth, targets.Count - depth);
+			}
+		}
+
+		internal static bool TryGetValueFromMergeTargets(string key, out object value, out ResourceDictionary source)
+		{
+			var targets = s_mergeTargets;
+			if (targets is not null)
+			{
+				for (int i = targets.Count - 1; i >= 0; i--)
+				{
+					if (targets[i].TryGetValueAndSource(key, out value, out source))
+						return true;
+				}
+			}
+
+			value = null;
+			source = null;
+			return false;
+		}
+
 		internal static ResourceDictionary GetOrCreateInstance([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
 		{
 			return s_instances.GetValue(type, _ =>
@@ -102,11 +162,14 @@ namespace Microsoft.Maui.Controls
 
 		internal void SetSource(Uri source, ResourceDictionary sourceInstance)
 		{
+			var oldKeys = _mergedInstance?.MergedResourcesKeys.ToArray();
 			_source = source;
 			_mergedInstance = sourceInstance;
 			_mergedInstanceChangedProxy ??= new WeakValuesChangedProxy();
 			_mergedInstanceChanged ??= Item_ValuesChanged;
 			_mergedInstanceChangedProxy.Subscribe(sourceInstance, _mergedInstanceChanged);
+			if (oldKeys?.Length > 0)
+				OnKeysChanged(oldKeys.Concat(_mergedInstance.MergedResourcesKeys).Distinct(StringComparer.Ordinal).ToArray(), isRemoval: true);
 			OnKeysChanged(_mergedInstance.MergedResourcesKeys);
 		}
 
@@ -123,16 +186,23 @@ namespace Microsoft.Maui.Controls
 			public override void Subscribe(ResourceDictionary source, EventHandler<ResourcesChangedEventArgs> handler)
 			{
 				if (TryGetSource(out var previousSource))
+				{
 					previousSource.ValuesChanged -= OnValuesChanged;
+					previousSource.ValuesRemoved -= OnValuesChanged;
+				}
 
 				source.ValuesChanged += OnValuesChanged;
+				source.ValuesRemoved += OnValuesChanged;
 				base.Subscribe(source, handler);
 			}
 
 			public override void Unsubscribe()
 			{
 				if (TryGetSource(out var source))
+				{
 					source.ValuesChanged -= OnValuesChanged;
+					source.ValuesRemoved -= OnValuesChanged;
+				}
 
 				base.Unsubscribe();
 			}
@@ -177,10 +247,17 @@ namespace Microsoft.Maui.Controls
 			// Collection has been cleared
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
+				var removedKeys = _collectionTrack.SelectMany(dictionary => dictionary.MergedResourcesKeys)
+					.Distinct(StringComparer.Ordinal).ToArray();
 				foreach (var dictionary in _collectionTrack)
+				{
 					dictionary.ValuesChanged -= Item_ValuesChanged;
+					dictionary.ValuesRemoved -= Item_ValuesChanged;
+				}
 
 				_collectionTrack.Clear();
+				if (removedKeys.Length > 0)
+					OnKeysChanged(removedKeys, isRemoval: true);
 				return;
 			}
 
@@ -192,6 +269,7 @@ namespace Microsoft.Maui.Controls
 					var rd = (ResourceDictionary)item;
 					_collectionTrack.Add(rd);
 					rd.ValuesChanged += Item_ValuesChanged;
+					rd.ValuesRemoved += Item_ValuesChanged;
 					OnKeysChanged(rd.MergedResourcesKeys);
 				}
 			}
@@ -199,18 +277,24 @@ namespace Microsoft.Maui.Controls
 			// Old Items
 			if (e.OldItems != null)
 			{
+				var removedKeys = new HashSet<string>(StringComparer.Ordinal);
 				foreach (var item in e.OldItems)
 				{
 					var rd = (ResourceDictionary)item;
+					removedKeys.UnionWith(rd.MergedResourcesKeys);
 					rd.ValuesChanged -= Item_ValuesChanged;
+					rd.ValuesRemoved -= Item_ValuesChanged;
 					_collectionTrack.Remove(rd);
 				}
+
+				if (removedKeys.Count > 0)
+					OnKeysChanged(removedKeys.ToArray(), isRemoval: true);
 			}
 		}
 
 		void Item_ValuesChanged(object sender, ResourcesChangedEventArgs e)
 		{
-			OnKeysChanged(e.Keys);
+			OnKeysChanged(e.Keys, e.IsRemoval);
 		}
 
 		void ICollection<KeyValuePair<string, object>>.Add(KeyValuePair<string, object> item)
@@ -222,7 +306,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Removes all items from the dictionary.</summary>
 		public void Clear()
 		{
+			if (_innerDictionary.Count == 0)
+				return;
+
+			var removedKeys = _innerDictionary.Keys.ToArray();
 			_innerDictionary.Clear();
+			OnKeysChanged(removedKeys, isRemoval: true);
 		}
 
 		bool ICollection<KeyValuePair<string, object>>.Contains(KeyValuePair<string, object> item)
@@ -249,7 +338,11 @@ namespace Microsoft.Maui.Controls
 
 		bool ICollection<KeyValuePair<string, object>>.Remove(KeyValuePair<string, object> item)
 		{
-			return ((ICollection<KeyValuePair<string, object>>)_innerDictionary).Remove(item);
+			if (!((ICollection<KeyValuePair<string, object>>)_innerDictionary).Remove(item))
+				return false;
+
+			OnKeysChanged(new[] { item.Key }, isRemoval: true);
+			return true;
 		}
 
 		/// <summary>Adds a key-value pair to the dictionary.</summary>
@@ -322,7 +415,13 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> if the key existed and was removed; otherwise, <see langword="false"/>.</returns>
 		public bool Remove(string key)
 		{
-			return _innerDictionary.Remove(key) || (_mergedInstance?.Remove(key) ?? false);
+			if (_innerDictionary.Remove(key))
+			{
+				OnKeysChanged(new[] { key }, isRemoval: true);
+				return true;
+			}
+
+			return _mergedInstance?.Remove(key) ?? false;
 		}
 
 		/// <summary>Gets the collection of values stored in the dictionary.</summary>
@@ -404,6 +503,39 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// Adds the keys in the same order as MergedResourcesKeys without allocating iterators.
+		internal void AddMergedResourceKeysTo(HashSet<string> keys)
+		{
+			if (_mergedDictionaries != null)
+			{
+				for (int i = _mergedDictionaries.Count - 1; i >= 0; i--)
+					_mergedDictionaries[i].AddMergedResourceKeysTo(keys);
+			}
+
+			_mergedInstance?.AddMergedResourceKeysTo(keys);
+
+			AddKeysTo(keys);
+		}
+
+		// Adds the same keys as GetEnumerator without resolving values or allocating an iterator.
+		internal void AddKeysTo(HashSet<string> keys)
+		{
+			foreach (var key in _innerDictionary.Keys)
+				keys.Add(key);
+		}
+
+		internal int GetMergedResourceKeyCountEstimate()
+		{
+			int count = Count;
+			if (_mergedDictionaries != null)
+			{
+				for (int i = 0; i < _mergedDictionaries.Count; i++)
+					count += _mergedDictionaries[i].GetMergedResourceKeyCountEstimate();
+			}
+
+			return count;
+		}
+
 		/// <summary>Attempts to get the value associated with the specified key.</summary>
 		/// <param name="key">The key to search for.</param>
 		/// <param name="value">When this method returns, contains the value if found; otherwise, <see langword="null"/>.</param>
@@ -424,6 +556,21 @@ namespace Microsoft.Maui.Controls
 			if (_mergedDictionaries != null && TryGetMergedDictionaryValue(key, out value, out source))
 				return true;
 			return false;
+		}
+
+		/// <summary>
+		/// Gets a value stored directly in this dictionary (not in merged dictionaries) without
+		/// invoking lazy factories. Lazy entries are returned only when they are shared and
+		/// already materialized; otherwise <paramref name="value"/> is <see langword="null"/>.
+		/// </summary>
+		/// <returns><see langword="true"/> if the key is stored in this dictionary.</returns>
+		internal bool TryGetLocalMaterializedValue(string key, out object value)
+		{
+			if (!_innerDictionary.TryGetValue(key, out value))
+				return false;
+			if (value is LazyResource lazy)
+				value = lazy.TryGetCachedValue(out var cached) ? cached : null;
+			return true;
 		}
 
 		bool TryGetMergedDictionaryValue(string key, out object value, out ResourceDictionary source)
@@ -455,7 +602,7 @@ namespace Microsoft.Maui.Controls
 		public void Add(Style style)
 		{
 			if (string.IsNullOrEmpty(style.Class))
-				Add(style.TargetType.FullName, style);
+				Add(style.TargetTypeFullName, style);
 			else
 			{
 				IList<Style> classes;
@@ -488,11 +635,16 @@ namespace Microsoft.Maui.Controls
 			OnKeysChanged(new[] { key });
 		}
 
-		void OnKeysChanged(IEnumerable<string> keys)
+		void OnKeysChanged(IEnumerable<string> keys, bool isRemoval = false)
 		{
 			if (keys == null)
 				return;
-			RaiseValuesChanged(new ResourcesChangedEventArgs(keys, ResolveKey));
+			var args = new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval);
+			// Removal is only propagated internally for implicit styles.
+			if (isRemoval)
+				_weakEventManager.HandleEvent(this, args, nameof(ValuesRemoved));
+			else
+				RaiseValuesChanged(args);
 		}
 
 		object ResolveKey(string key) => TryGetValue(key, out var value) ? value : null;
@@ -507,6 +659,12 @@ namespace Microsoft.Maui.Controls
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
 
 		event EventHandler<ResourcesChangedEventArgs> ValuesChanged
+		{
+			add => _weakEventManager.AddEventHandler(value);
+			remove => _weakEventManager.RemoveEventHandler(value);
+		}
+
+		internal event EventHandler<ResourcesChangedEventArgs> ValuesRemoved
 		{
 			add => _weakEventManager.AddEventHandler(value);
 			remove => _weakEventManager.RemoveEventHandler(value);
@@ -581,6 +739,12 @@ namespace Microsoft.Maui.Controls
 			/// Gets whether this is a shared (cached) resource.
 			/// </summary>
 			public bool Shared => _shared;
+
+			internal bool TryGetCachedValue(out object value)
+			{
+				value = _hasValue ? _cachedValue : null;
+				return _hasValue;
+			}
 
 #if DEBUG
 			/// <summary>
@@ -659,7 +823,6 @@ namespace Microsoft.Maui.Controls
 #endif
 
 #nullable enable
-		[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.RDSourceTypeConverter")]
 		public class RDSourceTypeConverter : TypeConverter, IExtendedTypeConverter
 		{
 			public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

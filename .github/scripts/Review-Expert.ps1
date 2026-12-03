@@ -200,6 +200,11 @@ function Get-ExpertRequest {
     } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
         if ([string]$event.inputs.pr_number -cne [string]$PRNumber) { throw 'Dispatch target does not match the request.' }
         $login = $env:GITHUB_ACTOR
+        # maui-expert-autopilot rounds are dispatched by github-actions[bot] (only workflows in this
+        # repository can) on behalf of the maintainer who started the loop.
+        if ($login -ceq 'github-actions[bot]' -and $event.sender.type -ceq 'Bot') {
+            $login = [string]$event.inputs.requested_by
+        }
     } else {
         throw 'Unsupported expert-review event.'
     }
@@ -261,6 +266,9 @@ function Get-ExpertFindings {
         if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Input and Path Correctness\*\*') {
             throw 'Input and Path Correctness findings must retain their major severity cap.'
         }
+        if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Behavioral Change Disclosure\*\*') {
+            throw 'Behavioral Change Disclosure findings must retain their major severity cap.'
+        }
         $entry = [ordered]@{ path = $finding.path; line = [int]$finding.line; body = $finding.body }
         $key = ConvertTo-Json -InputObject $entry -Compress
         if (-not $seen.Add($key)) { throw 'The expert output contains duplicate findings.' }
@@ -293,13 +301,13 @@ function Test-ExpertJsonEqual {
 function Get-ExpertDimensions {
     param([object]$Value)
 
-    if ($Value -isnot [array] -or -not $Value.Count -or $Value.Count -gt 31) {
+    if ($Value -isnot [array] -or -not $Value.Count -or $Value.Count -gt 32) {
         throw 'The routed dimension list must be a nonempty bounded array.'
     }
     $ids = [Collections.Generic.HashSet[int]]::new()
     foreach ($id in $Value) {
-        if (($id -isnot [long] -and $id -isnot [int]) -or $id -lt 1 -or $id -gt 31 -or -not $ids.Add($id)) {
-            throw 'Routed dimensions must be distinct integers from 1 through 31.'
+        if (($id -isnot [long] -and $id -isnot [int]) -or $id -lt 1 -or $id -gt 32 -or -not $ids.Add($id)) {
+            throw 'Routed dimensions must be distinct integers from 1 through 32.'
         }
     }
     foreach ($id in @(5, 6, 16)) {
@@ -313,12 +321,12 @@ function Get-ExpertDimensionNames {
     $names = @{}
     foreach ($heading in [regex]::Matches($rulebook, '(?m)^### ([1-9][0-9]?)\. (.+?) `\[(?:critical|major|moderate|minor)\]`\r?$')) {
         $id = [int]$heading.Groups[1].Value
-        if ($id -gt 31 -or $names.ContainsKey($id)) {
+        if ($id -gt 32 -or $names.ContainsKey($id)) {
             throw 'The trusted expert rulebook contains an invalid or duplicate dimension heading.'
         }
         $names.Add($id, $heading.Groups[2].Value)
     }
-    if ($names.Count -ne 31) { throw 'The trusted expert rulebook must name all 31 dimensions.' }
+    if ($names.Count -ne 32) { throw 'The trusted expert rulebook must name all 32 dimensions.' }
     return $names
 }
 
@@ -331,12 +339,14 @@ function Get-ExpertExpectedDimensions {
     if ($start -lt 0 -or $end -le $start) { throw 'Canonical dimension routing is missing.' }
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
         [Text.Encoding]::UTF8.GetBytes($rulebook.Substring($start, $end - $start)))).ToLowerInvariant()
-    if ($hash -cne 'b1cf5130da65a379d80222d68eef1dd6db69abdcf08a9ecc672315eedcbbcb44') {
+    if ($hash -cne 'fe74b82c57f28093ec9c532efc38d7b127cc55754963a0e776d785362171c1f8') {
         throw 'Canonical routing changed; update the trusted dimension mapping before reviewing.'
     }
     $rules = @(
         @{ pattern = '^src/Core/src/Layouts/'; ids = @(1, 2, 5) }
         @{ pattern = '^src/Core/src/Handlers/'; ids = @(3, 7, 4) }
+        @{ pattern = '^src/Core/src/(PropertyMapper|CommandMapper)[^/]*\.cs$|^src/Core/src/MappingCustomizationSequence\.cs$'; ids = @(3) }
+        @{ pattern = '^src/(Core|Controls)/tests/(.+/)?[^/]*Mapper[^/]*Tests\.cs$'; ids = @(3) }
         @{ pattern = '^src/Core/src/Platform/Android/'; ids = @(11, 8, 22) }
         @{ pattern = '^src/Core/src/Platform/iOS/'; ids = @(15, 2, 11, 23) }
         @{ pattern = '^src/Core/src/Platform/Windows/'; ids = @(14, 8, 24) }
@@ -346,6 +356,7 @@ function Get-ExpertExpectedDimensions {
         @{ pattern = '^src/Controls/src/Core/Handlers/Items/(iOS/|[^/]+\.iOS\.cs$)'; ids = @(19) }
         @{ pattern = '^src/Controls/src/Core/Items/[^/]+\.cs$'; ids = @(21, 12, 6) }
         @{ pattern = '^src/Controls/src/Core/Handlers/(?!Items(?:2)?/)'; ids = @(3, 9, 10) }
+        @{ pattern = '^src/Controls/src/Core/(.+/)?[^/]+\.Mapper\.cs$'; ids = @(3) }
         @{ pattern = '^src/Controls/src/Core/(Handlers/)?Shell/'; ids = @(25, 5, 6) }
         @{ pattern = '^src/Controls/src/Core/(View|Page|Layout|VisualElement|Element)/'; ids = @(7, 4, 12) }
         @{ pattern = '^src/Controls/src/Core/[^/]*Gesture[^/]*/'; ids = @(28, 5) }
@@ -360,6 +371,8 @@ function Get-ExpertExpectedDimensions {
         @{ pattern = '^src/Essentials/src/(FilePicker|MediaPicker|FileSystem)/'; ids = @(31) }
         @{ pattern = '^src/Essentials/src/(AppActions|Launcher|WebAuthenticator)/|^src/Controls/src/Core/AppLinkEntry\.cs$'; ids = @(31, 5) }
         @{ pattern = '^src/Controls/src/Core/Shell/(ShellUriHandler|ShellNavigationManager)\.cs$'; ids = @(31, 5) }
+        @{ pattern = '^src/(Core|Controls|Essentials)/src/'; ids = @(32) }
+        @{ pattern = '^src/Controls/tests/[^/]+/snapshots/.+\.(png|jpe?g)$'; ids = @(32, 6) }
     )
     $ids = [Collections.Generic.HashSet[int]]::new()
     foreach ($id in @(5, 6, 16)) { [void]$ids.Add($id) }
@@ -695,15 +708,22 @@ function Invoke-ExpertPrepare {
             $lineMap[$file.filename] = $lines
         }
         $findingCount = $findings.Count + $unplaced.Count
+        # Findings that start with (or, when grouped, contain a line starting with) the Behavioral
+        # Change Disclosure label are counted as breaking changes and located in the receipt.
+        $breakingPattern = '(?m)^\*\*\[(?:critical|major|moderate|minor)\]\s+Behavioral Change Disclosure\*\*'
+        $breakingLocations = [Collections.Generic.List[object]]::new()
+        $breakingWithheld = @($unplaced | Where-Object { $_ -cmatch $breakingPattern }).Count
         $inline = [Collections.Generic.List[object]]::new()
         foreach ($finding in $findings) {
             $expectedBody = Get-ExpertPublicationBody $finding.body
+            $isBreaking = $finding.body -cmatch $breakingPattern
             $alreadyPosted = @($feedback.inline | Where-Object {
                 $_.path -ceq $finding.path -and $_.line -eq $finding.line -and
                 $_.commit_id -ceq $context.head_sha -and
                 $_.side -ceq 'RIGHT' -and $_.body -ceq $expectedBody
             })
             if ($alreadyPosted.Count) {
+                if ($isBreaking) { $breakingLocations.Add($finding) }
                 continue
             }
             if ($lineMap.ContainsKey($finding.path) -and $lineMap[$finding.path].Contains($finding.line)) {
@@ -711,10 +731,13 @@ function Invoke-ExpertPrepare {
                     path = $finding.path; line = $finding.line
                     body = $expectedBody; canonical_body = $finding.body
                 })
+                if ($isBreaking) { $breakingLocations.Add($finding) }
             } else {
                 $unplaced.Add("``$($finding.path):$($finding.line)`` - $($finding.body)")
+                if ($isBreaking) { $breakingWithheld++ }
             }
         }
+        $breakingCount = $breakingLocations.Count + $breakingWithheld
         $receipt.inline_comments = $inline.ToArray()
         $receipt.withheld_findings = $unplaced.ToArray()
         $receipt.coverage = "$completed/$($dimensions.Count)"
@@ -733,7 +756,31 @@ function Invoke-ExpertPrepare {
         }
         $noun = if ($findingCount -eq 1) { 'finding' } else { 'findings' }
         $body = "## Expert Review $([char]0x2014) $findingCount $noun"
+        if ($findingCount -eq 0) {
+            # A clean re-review (for example in a maui-expert-autopilot loop) says so in words.
+            $earlier = @($feedback.reviews | Where-Object {
+                $_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith('## Expert Review')
+            })
+            $body = if ($earlier.Count) { "## Expert Review $([char]0x2014) No more findings" } else { "## Expert Review $([char]0x2014) No findings" }
+        }
+        if ($breakingCount) {
+            $breakingNoun = if ($breakingCount -eq 1) { 'breaking change' } else { 'breaking changes' }
+            $body += " $([char]0x00B7) $([char]0x26A0)$([char]0xFE0F) $breakingCount $breakingNoun"
+        }
         $body += "`n`nReviewed commit [``$($context.head_sha.Substring(0, 7))``]($env:GITHUB_SERVER_URL/$Repository/commit/$($context.head_sha))."
+        if ($breakingCount) {
+            # Locations only: finding text stays in the inline comments and run artifacts.
+            $body += "`n`n> [!WARNING]`n> Existing apps would look or behave differently without opting in. See the ``Behavioral Change Disclosure`` findings at:"
+            foreach ($location in $breakingLocations) {
+                $target = @($location.path -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+                $label = if ($location.path -cmatch '^[A-Za-z0-9._/+-]+$') { "``$($location.path)``" } else { 'changed file' }
+                $body += "`n> - [$label line $($location.line)]($env:GITHUB_SERVER_URL/$Repository/blob/$($context.head_sha)/$($target)?plain=1#L$($location.line))"
+            }
+            if ($breakingWithheld) {
+                $more = if ($breakingLocations.Count) { 'more ' } else { '' }
+                $body += "`n> - $breakingWithheld $($more)could not be attached inline; retained in [run artifacts]($runUrl)."
+            }
+        }
         if ($gaps.Count) {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."
         }
@@ -746,6 +793,7 @@ function Invoke-ExpertPrepare {
         }
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
+        $receipt.breaking_change_count = $breakingCount
         $items.Add(@{ type = 'submit_pull_request_review'; event = 'COMMENT'; body = $receipt.review_body })
         $output.items = $items.ToArray()
     }

@@ -31,17 +31,17 @@ namespace Microsoft.Maui.Controls
 
 		#region PropertyKeys
 
-		internal static readonly BindablePropertyKey IsCheckedPropertyKey = BindableProperty.CreateReadOnly(nameof(IsChecked), typeof(bool), typeof(BaseShellItem), false);
+		internal static readonly BindablePropertyKey IsCheckedPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsChecked), typeof(BaseShellItem), false);
 
 		#endregion PropertyKeys
 
 		/// <summary>Bindable property for <see cref="FlyoutIcon"/>.</summary>
 		public static readonly BindableProperty FlyoutIconProperty =
-			BindableProperty.Create(nameof(FlyoutIcon), typeof(ImageSource), typeof(BaseShellItem), null, BindingMode.OneTime);
+			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutIcon), typeof(BaseShellItem), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="Icon"/>.</summary>
 		public static readonly BindableProperty IconProperty =
-			BindableProperty.Create(nameof(Icon), typeof(ImageSource), typeof(BaseShellItem), null, BindingMode.OneWay,
+			BindableProperty<ImageSource>.CreateCompatible(nameof(Icon), typeof(BaseShellItem), null, BindingMode.OneWay,
 				propertyChanged: OnIconChanged);
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>.</summary>
@@ -49,31 +49,31 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty =
-			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BaseShellItem), BooleanBoxes.TrueBox, BindingMode.OneWay);
+			BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(BaseShellItem), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
 		public static readonly BindableProperty TitleProperty =
-			BindableProperty.Create(nameof(Title), typeof(string), typeof(BaseShellItem), null, BindingMode.OneWay, propertyChanged: OnTitlePropertyChanged);
+			BindableProperty<string>.CreateCompatible(nameof(Title), typeof(BaseShellItem), null, BindingMode.OneWay, propertyChanged: OnTitlePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
 		public static readonly BindableProperty IsVisibleProperty =
-			BindableProperty.Create(nameof(IsVisible), typeof(bool), typeof(BaseShellItem), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(BaseShellItem), true);
 
 		/// <summary>Bindable property for <see cref="FlyoutItemIsVisible"/>.</summary>
 		public static readonly BindableProperty FlyoutItemIsVisibleProperty =
-			BindableProperty.Create(nameof(FlyoutItemIsVisible), typeof(bool), typeof(BaseShellItem), BooleanBoxes.TrueBox, propertyChanged: OnFlyoutItemIsVisibleChanged);
+			BindableProperty<bool>.CreateCompatible(nameof(FlyoutItemIsVisible), typeof(BaseShellItem), true, propertyChanged: OnFlyoutItemIsVisibleChanged);
 
 		/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
 		public static readonly BindableProperty BadgeTextProperty =
-			BindableProperty.Create(nameof(BadgeText), typeof(string), typeof(BaseShellItem), null, BindingMode.OneWay);
+			BindableProperty<string>.CreateCompatible(nameof(BadgeText), typeof(BaseShellItem), null, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="BadgeColor"/>.</summary>
 		public static readonly BindableProperty BadgeColorProperty =
-			BindableProperty.Create(nameof(BadgeColor), typeof(Color), typeof(BaseShellItem), null, BindingMode.OneWay);
+			BindableProperty<Color>.CreateCompatible(nameof(BadgeColor), typeof(BaseShellItem), null, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="BadgeTextColor"/>.</summary>
 		public static readonly BindableProperty BadgeTextColorProperty =
-			BindableProperty.Create(nameof(BadgeTextColor), typeof(Color), typeof(BaseShellItem), null, BindingMode.OneWay);
+			BindableProperty<Color>.CreateCompatible(nameof(BadgeTextColor), typeof(BaseShellItem), null, BindingMode.OneWay);
 
 		public BaseShellItem()
 		{
@@ -94,8 +94,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource FlyoutIcon
 		{
-			get { return (ImageSource)GetValue(FlyoutIconProperty); }
-			set { SetValue(FlyoutIconProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)FlyoutIconProperty); }
+			set { SetValue((BindableProperty<ImageSource>)FlyoutIconProperty, value); }
 		}
 
 		/// <summary>
@@ -103,22 +103,22 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource Icon
 		{
-			get { return (ImageSource)GetValue(IconProperty); }
-			set { SetValue(IconProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)IconProperty); }
+			set { SetValue((BindableProperty<ImageSource>)IconProperty, value); }
 		}
 
 		/// <summary>
 		/// Gets a value indicating whether this item is currently selected. This is a bindable property.
 		/// </summary>
-		public bool IsChecked => (bool)GetValue(IsCheckedProperty);
+		public bool IsChecked => GetValue((BindableProperty<bool>)IsCheckedProperty);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether this item is enabled. This is a bindable property.
 		/// </summary>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		/// <summary>
@@ -139,8 +139,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -148,8 +148,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsVisible
 		{
-			get => (bool)GetValue(IsVisibleProperty);
-			set => SetValue(IsVisibleProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
 		}
 
 		/// <summary>
@@ -157,8 +157,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool FlyoutItemIsVisible
 		{
-			get => (bool)GetValue(FlyoutItemIsVisibleProperty);
-			set => SetValue(FlyoutItemIsVisibleProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)FlyoutItemIsVisibleProperty);
+			set => SetValue((BindableProperty<bool>)FlyoutItemIsVisibleProperty, value);
 		}
 
 		/// <summary>
@@ -172,8 +172,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public string BadgeText
 		{
-			get => (string)GetValue(BadgeTextProperty);
-			set => SetValue(BadgeTextProperty, value);
+			get => GetValue((BindableProperty<string>)BadgeTextProperty);
+			set => SetValue((BindableProperty<string>)BadgeTextProperty, value);
 		}
 
 		/// <summary>
@@ -181,8 +181,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color BadgeColor
 		{
-			get => (Color)GetValue(BadgeColorProperty);
-			set => SetValue(BadgeColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BadgeColorProperty);
+			set => SetValue((BindableProperty<Color>)BadgeColorProperty, value);
 		}
 
 		/// <summary>
@@ -202,8 +202,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public Color BadgeTextColor
 		{
-			get => (Color)GetValue(BadgeTextColorProperty);
-			set => SetValue(BadgeTextColorProperty, value);
+			get => GetValue((BindableProperty<Color>)BadgeTextColorProperty);
+			set => SetValue((BindableProperty<Color>)BadgeTextColorProperty, value);
 		}
 
 
@@ -309,9 +309,9 @@ namespace Microsoft.Maui.Controls
 			shellItem.FlyoutIcon = (ImageSource)newValue;
 		}
 
-		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			Shell.SetFlyoutItemIsVisible(bindable, (bool)newValue);
+			Shell.SetFlyoutItemIsVisible(bindable, newValue);
 		}
 
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -371,18 +371,18 @@ namespace Microsoft.Maui.Controls
 		bool IFlowDirectionController.ApplyEffectiveFlowDirectionToChildContainer => true;
 		double IFlowDirectionController.Width => (Parent as VisualElement)?.Width ?? 0;
 
-		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty.CreateReadOnly(
-			nameof(Window), typeof(Window), typeof(BaseShellItem), null);
+		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty<Window>.CreateReadOnlyCompatible(
+			nameof(Window), typeof(BaseShellItem), null);
 
 		/// <summary>Bindable property for <see cref="Window"/>.</summary>
 		public static readonly BindableProperty WindowProperty = WindowPropertyKey.BindableProperty;
 
-		public Window Window => (Window)GetValue(WindowProperty);
+		public Window Window => GetValue((BindableProperty<Window>)WindowProperty);
 
 		Window IWindowController.Window
 		{
-			get => (Window)GetValue(WindowProperty);
-			set => SetValue(WindowPropertyKey, value);
+			get => GetValue((BindableProperty<Window>)WindowProperty);
+			set => SetValueTyped<Window>(WindowPropertyKey, value);
 		}
 
 		internal virtual void ApplyQueryAttributes(ShellRouteParameters query)
@@ -659,19 +659,18 @@ namespace Microsoft.Maui.Controls
 			public string Route => baseShellItem.Route;
 		}
 
-#if NETSTANDARD
-		sealed class OperatingSystem
-		{
-			public static bool IsAndroid() => false;
-			public static bool IsIOS() => false;
-			public static bool IsMacCatalyst() => false;
-			public static bool IsWindows() => false;
-		}
-#endif
 	}
 
 	public interface IQueryAttributable
 	{
 		void ApplyQueryAttributes(IDictionary<string, object> query);
+
+#nullable enable
+		/// <summary>Applies <see cref="QueryPropertyAttribute"/> properties. Implemented by the MAUI source generator.</summary>
+		/// <param name="query">The current query parameters.</param>
+		/// <param name="previousQuery">The previously applied query parameters.</param>
+		[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+		void ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) { }
+#nullable disable
 	}
 }

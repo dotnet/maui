@@ -2,15 +2,23 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.SourceGen;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Xunit;
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
@@ -37,6 +45,166 @@ public class XamlIncrementalHotReloadE2ETests
 
 	static XamlHotReloadTestHarness CreateHarness([CallerMemberName] string scenarioName = "") =>
 		new(scenarioName, PageClass, PageStub);
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PrecompiledLegacyXamlRespectsHostHotReloadSwitch(bool enabled)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+				<Label Text="Original" />
+			</ContentPage>
+			""";
+		const string updatedXaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+				<Label Text="Updated" />
+			</ContentPage>
+			""";
+		const string dictionaryXaml = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+				<x:String x:Key="Message">Original resource</x:String>
+			</ResourceDictionary>
+			""";
+		const string updatedDictionaryXaml = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+				<x:String x:Key="Message">Updated resource</x:String>
+			</ResourceDictionary>
+			""";
+		var compilation = CreateMauiCompilation("LegacyHotReloadLibrary")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(PageStub, cancellationToken: TestContext.Current.CancellationToken),
+				CSharpSyntaxTree.ParseText(
+					"""[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId("Test.Resources.xaml", "Resources.xaml", null)]""",
+					cancellationToken: TestContext.Current.CancellationToken));
+		var file = new AdditionalFile(ToAdditionalText("MainPage.xaml", xaml), "Xaml", "MainPage.xaml",
+			"MainPage.xaml", "TestE2EApp.MainPage.xaml", null, null,
+			EnableIncrementalHotReload: false, EnableDiagnostics: true, EnableHotReload: true);
+		var result = RunGenerator<XamlGenerator>(compilation, file);
+		var sources = result.Results.SelectMany(r => r.GeneratedSources).ToArray();
+		Assert.Contains(sources, s => s.SourceText.ToString().Contains("ResourceLoader.ResourceProvider2?.Invoke", StringComparison.Ordinal));
+		compilation = compilation.AddSyntaxTrees(sources.Select(s => CSharpSyntaxTree.ParseText(s.SourceText, path: s.HintName)));
+		Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+		using var image = new MemoryStream();
+		var resource = new ResourceDescription("Test.Resources.xaml",
+			() => new MemoryStream(Encoding.UTF8.GetBytes(dictionaryXaml)), isPublic: true);
+		var emitted = compilation.Emit(image, manifestResources: [resource], cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+		const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+		var previous = !AppContext.TryGetSwitch(switchName, out var value) || value;
+		var providerProperty = typeof(Controls.Internals.ResourceLoader).GetProperty(nameof(Controls.Internals.ResourceLoader.ResourceProvider2))!;
+		var providerField = typeof(Controls.Internals.ResourceLoader).GetField("_resourceProvider2", BindingFlags.Static | BindingFlags.NonPublic)!;
+		var previousProvider = providerField.GetValue(null);
+		var calls = 0;
+		Func<Controls.Internals.ResourceLoader.ResourceLoadingQuery, Controls.Internals.ResourceLoader.ResourceLoadingResponse> provider =
+			query =>
+			{
+				calls++;
+				return query.ResourcePath switch
+				{
+					"MainPage.xaml" => new Controls.Internals.ResourceLoader.ResourceLoadingResponse { ResourceContent = updatedXaml },
+					"Resources.xaml" => new Controls.Internals.ResourceLoader.ResourceLoadingResponse { ResourceContent = updatedDictionaryXaml },
+					_ => null!
+				};
+			};
+		var loadContext = new AssemblyLoadContext(nameof(PrecompiledLegacyXamlRespectsHostHotReloadSwitch), isCollectible: true);
+		try
+		{
+			providerProperty.SetValue(null, provider);
+			AppContext.SetSwitch(switchName, enabled);
+			image.Position = 0;
+			var pageType = loadContext.LoadFromStream(image).GetType(PageClass);
+			Assert.NotNull(pageType);
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+			var label = Assert.IsType<Label>(page.Content);
+			Assert.Equal(enabled ? "Updated" : "Original", label.Text);
+			Assert.Equal(enabled ? 2 : 0, calls);
+
+			var resources = new Controls.ResourceDictionary();
+			ResourceDictionaryHelpers.LoadFromSource(resources, new Uri("Resources.xaml", UriKind.Relative), "Resources.xaml", pageType.Assembly, null!);
+			Assert.Equal(enabled ? "Updated resource" : "Original resource", resources["Message"]);
+			Assert.Equal(enabled ? 3 : 0, calls);
+
+			var error = Assert.ThrowsAny<Exception>(() => ResourceDictionaryHelpers.LoadFromSource(
+				new Controls.ResourceDictionary(), new Uri("Missing.xaml", UriKind.Relative), "Missing.xaml", pageType.Assembly, null!));
+			Assert.Equal("Microsoft.Maui.Controls.Xaml.XamlParseException", error.GetType().FullName);
+			Assert.Contains("Resource 'Missing.xaml' not found.", error.Message, StringComparison.Ordinal);
+			Assert.Equal(enabled ? 4 : 0, calls);
+		}
+		finally
+		{
+			AppContext.SetSwitch(switchName, previous);
+			providerProperty.SetValue(null, previousProvider);
+			loadContext.Unload();
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PrecompiledXamlRegistrationsRespectRuntimeHotReloadSwitch(bool enabled)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+				<ContentPage.Resources>
+					<Color x:Key="Accent">Red</Color>
+				</ContentPage.Resources>
+				<CollectionView>
+					<CollectionView.ItemTemplate>
+						<DataTemplate>
+							<Label Text="Item" />
+						</DataTemplate>
+					</CollectionView.ItemTemplate>
+				</CollectionView>
+			</ContentPage>
+			""";
+		const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+		var previous = !AppContext.TryGetSwitch(switchName, out var value) || value;
+		using var harness = CreateHarness();
+		var updatedXaml = xaml[..xaml.IndexOf("<CollectionView>", StringComparison.Ordinal)] +
+			"<Label Text=\"Other\" /></ContentPage>";
+		var generation = harness.Generate(xaml, updatedXaml);
+		var source = Assert.IsType<string>(generation[0].InitializeComponentSource);
+		var node = Regex.Match(source, @"XamlComponentRegistry\.Register\(this, ""([^""]+)""");
+		var templateNodes = Regex.Matches(source, @"XamlComponentRegistry\.RegisterTemplateComponent\(this, ""([^""]+)""");
+		Assert.True(node.Success);
+		Assert.NotEmpty(templateNodes);
+		Assert.Contains("XamlComponentRegistry.RegisterResourceKeys", source, StringComparison.Ordinal);
+		Assert.Contains("XamlComponentRegistry.Unregister(this,", generation[1].UpdateComponentSource, StringComparison.Ordinal);
+		var compiledLibrary = harness.Compile(generation[0]);
+		var loadContext = new AssemblyLoadContext(nameof(PrecompiledXamlRegistrationsRespectRuntimeHotReloadSwitch), isCollectible: true);
+
+		try
+		{
+			AppContext.SetSwitch(switchName, enabled);
+			using var stream = new MemoryStream(compiledLibrary.PeImage.ToArray(), writable: false);
+			var pageType = loadContext.LoadFromStream(stream).GetType(PageClass);
+			Assert.NotNull(pageType);
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+			var collection = Assert.IsType<CollectionView>(page.Content);
+			var template = Assert.IsType<DataTemplate>(collection.ItemTemplate);
+			var label = Assert.IsType<Label>(template.CreateContent());
+			Assert.Equal("Item", label.Text);
+			Assert.True(page.Resources.ContainsKey("Accent"));
+
+			Assert.Equal(enabled, XamlComponentRegistry.TryGet(page, node.Groups[1].Value, out _));
+			Assert.Equal(enabled, templateNodes.Any(match => XamlComponentRegistry.GetTemplateComponents(page, match.Groups[1].Value).Contains(label)));
+			Assert.Equal(enabled, XamlComponentRegistry.GetResourceKeys(page).Contains("Accent"));
+		}
+		finally
+		{
+			AppContext.SetSwitch(switchName, previous);
+			loadContext.Unload();
+		}
+	}
 
 	[MetadataUpdateFact]
 	public void PropertyChange_AppliedViaHotReload()
@@ -357,22 +525,22 @@ public class XamlIncrementalHotReloadE2ETests
 		// CS0108 (member hides inherited member) must NOT appear at ANY severity — the pragma in the
 		// generated UC file must suppress it. (Checked independently of general errors so the test
 		// would fail if the pragma were missing, regardless of warnings-as-errors configuration.)
-		var cs0108 = compilation.GetDiagnostics().Where(d => d.Id == "CS0108").ToArray();
+		var cs0108 = compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Id == "CS0108").ToArray();
 		Assert.Empty(cs0108);
 	}
 
 	/// <summary>
-	/// Diagnostics classification (Kirill Ovchinnikov's requirement), the "empty UpdateComponent" design.
-	/// <c>UpdateComponent()</c> is always present (member stability / no EnC churn), but its BODY is empty
-	/// when a generation carries no XAML change and non-empty (a patch) when the XAML changed. The runtime
-	/// classifies a delta as a XAML change — SYNCHRONOUSLY, pre-dispatch, on
-	/// <c>HotReloadRequestedEventArgs.HandledTypes</c>, exactly where XamlTools reads it today — by
-	/// inspecting whether <c>UpdateComponent()</c>'s body is non-empty. An empty UC (a page whose XAML did
-	/// not change, e.g. a pure C#/code-behind edit) is correctly NOT reported as a XAML change. No live
-	/// instance or main-thread dispatcher is needed: classification is a property of the type's UC body.
+	/// Diagnostics classification (Kirill Ovchinnikov's requirement). <c>UpdateComponent()</c> is always
+	/// present (member stability / no EnC churn) and keeps the pending patch across later generations, so
+	/// the generator also nests a companion signal type in the root whose content only changes with the
+	/// patch. The runtime classifies a delta as a XAML change — SYNCHRONOUSLY, pre-dispatch, on
+	/// <c>HotReloadRequestedEventArgs.HandledTypes</c>, exactly where XamlTools reads it today — when the
+	/// delta lists that companion and <c>UpdateComponent()</c> is not empty. A delta that only lists the
+	/// root (a pure C#/code-behind edit) is NOT reported as a XAML change, even with a pending patch. No
+	/// live instance or main-thread dispatcher is needed.
 	/// </summary>
 	[MetadataUpdateFact]
-	public void UpdateRequested_ReportsXamlChange_WhenUpdateComponentBodyIsNonEmpty()
+	public void UpdateRequested_ReportsXamlChange_WhenSignalTypeIsUpdated()
 	{
 		const string switchName = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
 		AppContext.TryGetSwitch(switchName, out var previousSwitch);
@@ -406,19 +574,28 @@ public class XamlIncrementalHotReloadE2ETests
 			{
 				var page = live.GetInstance<ContentPage>();
 				var pageType = page.GetType();
+				var signalType = pageType.GetNestedType("__XamlHotReloadSignal", BindingFlags.NonPublic);
+				Assert.NotNull(signalType);
 				XamlComponentRegistry.Unregister(page);
 
 				// The loaded type's UpdateComponent() is EMPTY → the update is NOT a XAML change.
-				XamlIncrementalHotReloadHandler.UpdateApplication([pageType]);
+				XamlIncrementalHotReloadHandler.UpdateApplication([pageType, signalType!]);
 				Assert.NotNull(lastHandled);
 				Assert.DoesNotContain(pageType, lastHandled!);
 
-				// Apply the V1→V2 delta: UpdateComponent()'s body becomes non-empty. The same notification
-				// now classifies the type as a XAML change.
+				// Apply the V1→V2 delta: UpdateComponent()'s body becomes the patch and the signal changes.
 				live.ApplyUpdate<ContentPage>(1);
+				// Running the patch records the page's generation in the registry again.
+				XamlComponentRegistry.Unregister(page);
+				XamlIncrementalHotReloadHandler.UpdateApplication([pageType, signalType!]);
+				Assert.NotNull(lastHandled);
+				Assert.Equal([pageType], lastHandled!);
+
+				// A later delta that doesn't touch the signal (pure C# edit) is not a XAML change, even
+				// though UpdateComponent() still holds the patch.
 				XamlIncrementalHotReloadHandler.UpdateApplication([pageType]);
 				Assert.NotNull(lastHandled);
-				Assert.Contains(pageType, lastHandled!);
+				Assert.Empty(lastHandled!);
 			});
 		}
 		finally
@@ -426,6 +603,114 @@ public class XamlIncrementalHotReloadE2ETests
 			HotReloadDiagnostics.UpdateRequested -= capture;
 			AppContext.SetSwitch(switchName, previousSwitch);
 		}
+	}
+
+	/// <summary>
+	/// https://github.com/dotnet/maui/issues/36937: after a XAML edit, a C#-only edit re-emits the same
+	/// patch. Its delta must not re-apply the patch to live instances (patches aren't always idempotent).
+	/// </summary>
+	[MetadataUpdateFact]
+	public void CSharpOnlyEditAfterXamlEdit_DoesNotReapplyPatch()
+	{
+		const string switchName = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
+		AppContext.TryGetSwitch(switchName, out var previousSwitch);
+		AppContext.SetSwitch(switchName, true);
+		// MainThread.SetCustomImplementation is internal to Essentials: dispatch inline, like the other runtime-handler tests.
+		typeof(MainThread).GetMethod("SetCustomImplementation", BindingFlags.Static | BindingFlags.NonPublic, null, [typeof(Func<bool>), typeof(Action<Action>)], null)!
+			.Invoke(null, [() => true, (Action<Action>)(action => action())]);
+
+		string Page(string text) => $$"""
+			<?xml version="1.0" encoding="utf-8" ?>
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+			    <VerticalStackLayout>
+			        <Label Text="{{text}}" />
+			    </VerticalStackLayout>
+			</ContentPage>
+			""";
+		var pageStubEdited = PageStub.Replace("InitializeComponent();", "InitializeComponent();\n\t\tTitle = \"Edited\";", StringComparison.Ordinal);
+
+		using var harness = CreateHarness();
+		var generation = harness.GenerateWithPageSources(
+			new XamlHotReloadSourceVersion(Page("Hello"), PageStub),
+			new XamlHotReloadSourceVersion(Page("World"), PageStub),
+			new XamlHotReloadSourceVersion(Page("World"), pageStubEdited));
+		Assert.Equal(generation[1].UpdateComponentSource, generation[2].UpdateComponentSource);
+
+		try
+		{
+			harness.RunLive(generation, live =>
+			{
+				var page = live.GetInstance<ContentPage>();
+				var label = ((Layout)page.Content!).Children.OfType<Label>().Single();
+
+				live.ApplyUpdateThroughRuntimeHandler<ContentPage>(1);
+				Assert.Equal("World", label.Text);
+
+				label.Text = "Changed at runtime";
+				live.ApplyUpdateThroughRuntimeHandler<ContentPage>(2);
+				Assert.Equal("Changed at runtime", label.Text);
+			});
+		}
+		finally
+		{
+			typeof(MainThread).GetMethod("ClearCustomImplementation", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+			AppContext.SetSwitch(switchName, previousSwitch);
+		}
+	}
+
+	/// <summary>
+	/// https://github.com/dotnet/maui/issues/36937: a throwaway generator run with different XAML (here
+	/// Text="World" FontSize="30") advances the generator's cache to a generation the app never received.
+	/// The next real patch must still bring an instance at the applied generation to the new XAML, including
+	/// the Text edit the throwaway generation already contained, and running it again must change nothing.
+	/// </summary>
+	[MetadataUpdateFact]
+	public void ThrowawayRunWithDifferentXaml_PatchStartsFromTheAppliedGeneration()
+	{
+		string Page(string label) => $$"""
+			<?xml version="1.0" encoding="utf-8" ?>
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestE2EApp.MainPage">
+			    <VerticalStackLayout>
+			        <Label {{label}} />
+			    </VerticalStackLayout>
+			</ContentPage>
+			""";
+
+		using var harness = CreateHarness();
+		var generation = harness.GenerateWithThrowawayRuns(
+			[null, Page("Text=\"World\" FontSize=\"30\"")],
+			Page("Text=\"Hello\""),
+			Page("Text=\"World\""));
+
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var label = ((Layout)page.Content!).Children.OfType<Label>().Single();
+			Assert.Equal("Hello", label.Text);
+			var defaultFontSize = label.FontSize;
+
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Same(label, ((Layout)page.Content!).Children.OfType<Label>().Single());
+			Assert.Equal("World", label.Text);
+			Assert.Equal(defaultFontSize, label.FontSize);
+
+			var updateComponent = page.GetType().GetMethod("UpdateComponent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			label.Text = "Changed at runtime";
+			updateComponent.Invoke(page, null);
+			Assert.Equal("Changed at runtime", label.Text);
+
+			// A page created from the updated InitializeComponent() is already at the current generation.
+			var created = live.CreateInstance<ContentPage>();
+			var createdLabel = ((Layout)created.Content!).Children.OfType<Label>().Single();
+			Assert.Equal("World", createdLabel.Text);
+			createdLabel.Text = "Changed at runtime";
+			updateComponent.Invoke(created, null);
+			Assert.Equal("Changed at runtime", createdLabel.Text);
+		});
 	}
 
 	/// <summary>

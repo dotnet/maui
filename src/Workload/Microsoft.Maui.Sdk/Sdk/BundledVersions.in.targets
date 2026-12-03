@@ -6,6 +6,9 @@
     <MauiWorkloadTargetFrameworkVersion>@MAUI_DOTNET_VERSION@</MauiWorkloadTargetFrameworkVersion>
     <MauiVersion Condition=" '$(MauiVersion)' == '' ">$(MauiWorkloadVersion)</MauiVersion>
 
+    <!-- Default net12 MAUI projects to Runtime Async while allowing an explicit project or command-line opt-out. -->
+    <Features Condition="$([MSBuild]::VersionEquals($(TargetFrameworkVersion), $(MauiWorkloadTargetFrameworkVersion))) and !$([System.String]::Copy('$(Features)').Contains('runtime-async='))">runtime-async=on;$(Features)</Features>
+
     <!--
       If opted into NuGet Central Package Management, $(DisableMauiImplicitPackageReferences) defaults to true
       https://learn.microsoft.com/nuget/consume-packages/Central-Package-Management

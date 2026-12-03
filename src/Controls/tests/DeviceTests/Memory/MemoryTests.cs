@@ -47,6 +47,7 @@ public class MemoryTests : ControlsHandlerTestBase
 				handlers.AddHandler<Border, BorderHandler>();
 				handlers.AddHandler<BoxView, BoxViewHandler>();
 				handlers.AddHandler<Button, ButtonHandler>();
+				handlers.AddHandler<ContentButton, ContentButtonHandler>();
 #if IOS || MACCATALYST
 				handlers.AddHandler<CarouselView, CarouselViewHandler2>();
 				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
@@ -239,6 +240,7 @@ public class MemoryTests : ControlsHandlerTestBase
 	[InlineData(typeof(BoxView))]
 	[InlineData(typeof(Button))]
 	[InlineData(typeof(CarouselView))]
+	[InlineData(typeof(ContentButton))]
 	[InlineData(typeof(ContentView))]
 	[InlineData(typeof(CheckBox))]
 	// [InlineData(typeof(DatePicker))] - This test was moved to MemoryTests.cs inside Appium
@@ -730,6 +732,13 @@ public class MemoryTests : ControlsHandlerTestBase
 	[InlineData(typeof(PointerGestureRecognizer))]
 	[InlineData(typeof(SwipeGestureRecognizer))]
 	[InlineData(typeof(TapGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DragGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DropGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PanGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PinchGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PointerGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(SwipeGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(TapGestureRecognizer))]
 	public async Task GestureDoesNotLeak([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
 	{
 		SetupBuilder();
@@ -770,6 +779,23 @@ public class MemoryTests : ControlsHandlerTestBase
 		});
 
 		await AssertionExtensions.WaitForGC(viewReference, handlerReference);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionWaitKeepsRootedViewsAlive(bool useGenericReference)
+	{
+		SetupBuilder();
+		var view = new Label { Text = "Intentionally rooted" };
+		await CreateHandlerAsync<LabelHandler>(view);
+
+		var alive = useGenericReference
+			? await new WeakReference<object>(view).WaitForCollect()
+			: await new WeakReference(view).WaitForCollect();
+
+		Assert.True(alive);
+		GC.KeepAlive(view);
 	}
 
 	// https://github.com/dotnet/maui/issues/35472
@@ -822,9 +848,11 @@ public class MemoryTests : ControlsHandlerTestBase
 		});
 
 		// Post the orientation notification to exercise the observer-removal path that was broken.
-		Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
-			UIKit.UIDevice.OrientationDidChangeNotification,
-			UIKit.UIDevice.CurrentDevice);
+		// UIKit delivers it on the main thread, and its observers read UIKit state synchronously.
+		await InvokeOnMainThreadAsync(() =>
+			Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+				UIKit.UIDevice.OrientationDidChangeNotification,
+				UIKit.UIDevice.CurrentDevice));
 
 		await AssertionExtensions.WaitForGC(viewReference, handlerReference, controllerReference);
 

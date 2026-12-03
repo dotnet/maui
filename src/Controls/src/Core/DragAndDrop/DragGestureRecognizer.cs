@@ -13,16 +13,16 @@ namespace Microsoft.Maui.Controls
 	public class DragGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="CanDrag"/>.</summary>
-		public static readonly BindableProperty CanDragProperty = BindableProperty.Create(nameof(CanDrag), typeof(bool), typeof(DragGestureRecognizer), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty CanDragProperty = BindableProperty<bool>.CreateCompatible(nameof(CanDrag), typeof(DragGestureRecognizer), true);
 
 		/// <summary>Bindable property for <see cref="DropCompletedCommand"/>.</summary>
-		public static readonly BindableProperty DropCompletedCommandProperty = BindableProperty.Create(nameof(DropCompletedCommand), typeof(ICommand), typeof(DragGestureRecognizer), null);
+		public static readonly BindableProperty DropCompletedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(DropCompletedCommand), typeof(DragGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DropCompletedCommandParameter"/>.</summary>
 		public static readonly BindableProperty DropCompletedCommandParameterProperty = BindableProperty.Create(nameof(DropCompletedCommandParameter), typeof(object), typeof(DragGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragStartingCommand"/>.</summary>
-		public static readonly BindableProperty DragStartingCommandProperty = BindableProperty.Create(nameof(DragStartingCommand), typeof(ICommand), typeof(DragGestureRecognizer), null);
+		public static readonly BindableProperty DragStartingCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(DragStartingCommand), typeof(DragGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragStartingCommandParameter"/>.</summary>
 		public static readonly BindableProperty DragStartingCommandParameterProperty = BindableProperty.Create(nameof(DragStartingCommandParameter), typeof(object), typeof(DragGestureRecognizer), null);
@@ -53,8 +53,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Default value is <see langword="true"/>.</remarks>
 		public bool CanDrag
 		{
-			get { return (bool)GetValue(CanDragProperty); }
-			set { SetValue(CanDragProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)CanDragProperty); }
+			set { SetValue((BindableProperty<bool>)CanDragProperty, value); }
 		}
 
 		/// <summary>
@@ -62,8 +62,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand DropCompletedCommand
 		{
-			get { return (ICommand)GetValue(DropCompletedCommandProperty); }
-			set { SetValue(DropCompletedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)DropCompletedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)DropCompletedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand DragStartingCommand
 		{
-			get { return (ICommand)GetValue(DragStartingCommandProperty); }
-			set { SetValue(DragStartingCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)DragStartingCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)DragStartingCommandProperty, value); }
 		}
 
 		/// <summary>

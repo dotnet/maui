@@ -4,7 +4,7 @@
     <UseN1PackageVersions Condition="'$(UseN1PackageVersions)' == '' and ('$(IsTestProject)' == 'true' or '$(MauiTestProject)' == 'true')">false</UseN1PackageVersions>
     <UseN1PackageVersions Condition="'$(UseN1PackageVersions)' == ''">true</UseN1PackageVersions>
     <MicrosoftDotNetNPackageVersion>$(MicrosoftNETCoreAppRefPackageVersion)</MicrosoftDotNetNPackageVersion>
-    <MicrosoftDotNetN1PackageVersion>11.0.0-rc.1.26425.128</MicrosoftDotNetN1PackageVersion>
+    <MicrosoftDotNetN1PackageVersion>11.0.1</MicrosoftDotNetN1PackageVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(UseN1PackageVersions)' == 'true' and $(MicrosoftDotNetNPackageVersion.Contains('-'))">
@@ -42,6 +42,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Update="Microsoft.Testing.Extensions.CodeCoverage" Version="$(MicrosoftTestingExtensionsCodeCoverageVersion)" />
+    <PackageReference Update="Microsoft.Testing.Platform.MSBuild" Version="$(MicrosoftTestingPlatformVersion)" />
+    <PackageReference Update="Microsoft.Testing.Extensions.TrxReport" Version="$(MicrosoftTestingPlatformVersion)" />
     <PackageReference
         Update="HarfBuzzSharp"
         Version="$(_HarfBuzzSharpVersion)"
@@ -109,14 +112,6 @@
     <PackageReference
          Update="System.Buffers"
          Version="$(SystemBuffersPackageVersion)"
-    />
-    <PackageReference
-         Update="System.IO.UnmanagedMemoryStream"
-         Version="$(SystemIOUnmanagedMemoryStreamPackageVersion)"
-    />
-    <PackageReference
-         Update="System.ObjectModel"
-         Version="$(SystemObjectModelPackageVersion)"
     />
     <PackageReference
          Update="System.Runtime.CompilerServices.Unsafe"
@@ -407,6 +402,12 @@
         Update="Microsoft.Build.Utilities.Core"
         Version="$(MicrosoftBuildUtilitiesCorePackageVersion)"
         PrivateAssets="All"
+    />
+    <PackageReference
+        Update="Microsoft.Build.TaskAuthoring.Analyzer"
+        Version="$(MicrosoftBuildTaskAuthoringAnalyzerPackageVersion)"
+        PrivateAssets="All"
+        IncludeAssets="analyzers"
     />
 
     <PackageReference Update="Microsoft.DotNet.Build.Tasks.Workloads" Version="$(MicrosoftDotNetBuildTasksWorkloadsPackageVersion)" />

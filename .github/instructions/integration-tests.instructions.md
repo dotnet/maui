@@ -9,49 +9,52 @@ Integration tests validate end-to-end functionality by creating, building, and r
 
 ## Test Framework
 
-These integration tests use **NUnit** as the test framework.
+These integration tests use **xUnit** as the outer test framework. Installed
+sample applications are ordinary apps, not native test runners.
 
 ## CI Infrastructure
 
 All integration tests run on **Azure DevOps agents** via the stage template `eng/pipelines/arcade/stage-integration-tests.yml`.
 
 - **Windows tests**: Run on Windows 1ES pools
-- **macOS tests**: Run on Azure Pipelines hosted images
-  - General macOS tests: `macOS-15` (ARM64/Apple Silicon)
-  - `RunOnAndroid`: `macOS-15` (via MacOSPool)
-  - `RunOniOS_*`: Each iOS test runs in **two separate lanes**:
-    - **ARM64 lane** (`MacOSPoolArm64`): `macOS-15` with Apple Silicon
-    - **MacOSPool lane** (`MacOSPool`): For comparison testing
+- **macOS tests**: Use the configured `AcesShared` pool and
+  `AcesMacImageOverride` image.
+- **iOS tests**: Selected methods have individual ARM64-labeled jobs. The
+  optional MacOSPool comparison jobs are disabled by default; their `arch`
+  labels do not select an agent or simulator architecture.
 
 ### Test Retry
 
-Integration tests are configured with **automatic retry on failure** (`retryCountOnTaskFailure: 1`). If a test fails, Azure DevOps will automatically retry it once before reporting failure.
+The integration-test command uses the default `retryCountOnTaskFailure: 0`;
+do not assume a failed test was retried automatically.
 
-**Log Preservation**: Logs from each attempt are saved to separate folders (`attempt-1/`, `attempt-2/`, etc.) so that both the original run and retry logs are preserved for debugging. This uses the `SYSTEM_JOBATTEMPT` environment variable provided by Azure DevOps.
+**Log Preservation**: Separate job attempts use folders such as `attempt-1/`
+and `attempt-2/`, based on Azure DevOps' `SYSTEM_JOBATTEMPT` value.
 
 ### Individual iOS Test Lanes
 
-iOS tests are split into individual jobs for faster debugging and parallel execution. Each test runs on both ARM64 and MacOSPool for comparison:
+iOS tests are split into individual jobs for faster debugging and parallel
+execution. .NET 12 removed Mono for mobile, so current-framework jobs use CoreCLR
+or NativeAOT on ARM64; previous-framework (Mono) variants have their own jobs.
 
 | Test | Description | Timeout |
 |------|-------------|---------|
-| `RunOniOS_MauiDebug` | MAUI app, Debug config | 45 min |
-| `RunOniOS_MauiRelease` | MAUI app, Release config | 45 min |
-| `RunOniOS_MauiReleaseTrimFull` | MAUI app, Release, full trim | 45 min |
-| `RunOniOS_BlazorDebug` | Blazor app, Debug config | 45 min |
-| `RunOniOS_BlazorRelease` | Blazor app, Release config | 45 min |
+| `RunOniOS_MauiDebug_CoreCLR` | MAUI app, Debug config | 45 min |
+| `RunOniOS_MauiRelease_CoreCLR` | MAUI app, Release config | 45 min |
+| `RunOniOS_MauiReleaseTrimFull_CoreCLR` | MAUI app, Release, full trim | 45 min |
+| `RunOniOS_BlazorDebug_CoreCLR` | Blazor app, Debug config | 45 min |
+| `RunOniOS_BlazorRelease_CoreCLR` | Blazor app, Release config | 45 min |
 | `RunOniOS_MauiNativeAOT` | MAUI app, NativeAOT | 45 min |
+| `RunOniOS_Previous_*` | Previous framework, Mono | 45 min |
 
-**Note**: `RunOniOS_BlazorReleaseTrimFull` is temporarily disabled due to [ASP.NET Core issue #63951](https://github.com/dotnet/aspnetcore/issues/63951).
+**Note**: .NET 12 also removed the `iossimulator-x64` RID; x64 iOS coverage
+applies only to the previous framework.
 
 ### MacOSPool Lane Conditions
 
-The **MacOSPool lanes** (non-ARM64 comparison tests) only run under specific conditions:
-
-1. **Non-PR builds** on branches: `main`, `net*.0`, `release/*`, or `inflight/*`
-2. **PR builds** where the target branch is: `net*.0`, `release/*`, or `inflight/*`
-
-This ensures MacOSPool comparison tests don't run on regular PR builds targeting `main`, saving CI resources while still running them for release-related branches.
+The **MacOSPool comparison lanes** use `macOSPoolLaneCondition`, which defaults
+to `false`. A job's `arch` value only affects its display name; enabling a lane
+does not establish x64 coverage without a supported x64 agent, simulator and RID.
 
 ## Test Categories
 
@@ -76,21 +79,19 @@ Tests are organized by categories (defined in `Utilities/Categories.cs`) that ma
 ### Basic Pattern
 
 ```csharp
-[Test]
-[Category(Categories.Build)]
-[TestCase("maui", DotNetCurrent, "Debug")]
-[TestCase("maui", DotNetCurrent, "Release")]
+[Theory]
+[Trait("Category", Categories.Build)]
+[InlineData("maui", DotNetCurrent, "Debug")]
+[InlineData("maui", DotNetCurrent, "Release")]
 public void Build(string id, string framework, string config)
 {
     var projectDir = TestDirectory;
     var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
-    // Create from template
-    Assert.IsTrue(DotnetInternal.New(id, projectDir, framework),
+    Assert.True(DotnetInternal.New(id, projectDir, framework, output: _output),
         $"Unable to create template {id}.");
 
-    // Build
-    Assert.IsTrue(DotnetInternal.Build(projectFile, config, properties: BuildProps),
+    Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, output: _output),
         $"Project failed to build.");
 }
 ```
@@ -98,31 +99,22 @@ public void Build(string id, string framework, string config)
 ### Device Test Pattern (iOS)
 
 ```csharp
-[Test]
-[Category(Categories.RunOniOS)]
-[TestCase("maui", "Release", DotNetCurrent, RuntimeVariant.Mono, null)]
-public void RunOniOS(string id, string config, string framework, RuntimeVariant rv, string? trimMode)
-{
-    // Create and build
-    Assert.IsTrue(DotnetInternal.New(id, projectDir, framework));
-    Assert.IsTrue(DotnetInternal.Build(projectFile, config, 
-        framework: $"{framework}-ios",
-        properties: buildProps,
-        runtimeIdentifier: TestEnvironment.IOSSimulatorRuntimeIdentifier));
-
-    // Run with XHarness (omit UDID to let XHarness control simulator lifecycle)
-    Assert.IsTrue(XHarness.RunApple(appPath, resultDir, TestSimulator.XHarnessID, completionMarker));
-}
+[Fact]
+public void RunOniOS_MauiDebug_CoreCLR() =>
+    RunOniOS("maui", "Debug", DotNetCurrent, RuntimeVariant.CoreCLR, null);
 ```
+
+`AppleTemplateTests` applies the `RunOniOS` trait at class level. Its helper
+creates and builds the template, selects the requested runtime, then installs and
+launches it on the fixture's dedicated simulator with `simctl` (`AppLaunch.RunApple`)
+and verifies the completion marker.
 
 ### Platform Guards
 
 ```csharp
-if (!TestEnvironment.IsMacOS)
-    Assert.Ignore("Running Apple templates is only supported on macOS.");
+Assert.SkipUnless(TestEnvironment.IsMacOS, "Running Apple templates is only supported on macOS.");
 
-if (!TestEnvironment.IsWindows)
-    Assert.Ignore("Running Windows templates is only supported on Windows.");
+Assert.SkipUnless(TestEnvironment.IsWindows, "Running Windows templates is only supported on Windows.");
 ```
 
 ## Key Classes
@@ -132,7 +124,7 @@ if (!TestEnvironment.IsWindows)
 | `BaseBuildTest` | Base class with `TestDirectory`, `BuildProps`, lifecycle methods |
 | `BaseTemplateTests` | Extends BaseBuildTest with template-specific setup |
 | `DotnetInternal` | Wraps `dotnet` CLI using local SDK (`.dotnet/dotnet`) |
-| `XHarness` | Runs apps on devices/simulators |
+| `AppLaunch` | Launches ordinary sample apps with simctl/adb and checks completion evidence |
 | `Simulator` | iOS simulator management (boot, shutdown, UDID) |
 | `TestEnvironment` | Platform detection, paths, `IOSSimulatorRuntimeIdentifier` |
 | `FileUtilities` | File manipulation helpers |
@@ -153,8 +145,8 @@ if (!TestEnvironment.IsWindows)
 
 ```powershell
 # macOS examples
-pwsh .github/skills/run-integration-tests/scripts/Run-IntegrationTests.ps1 -Category "macOSTemplates" -SkipBuild -SkipInstall -SkipXcodeVersionCheck
-pwsh .github/skills/run-integration-tests/scripts/Run-IntegrationTests.ps1 -Category "RunOniOS" -SkipBuild -SkipInstall -SkipXcodeVersionCheck
+pwsh .github/skills/run-integration-tests/scripts/Run-IntegrationTests.ps1 -Category "macOSTemplates" -SkipBuild -SkipInstall
+pwsh .github/skills/run-integration-tests/scripts/Run-IntegrationTests.ps1 -Category "RunOniOS" -SkipBuild -SkipInstall
 pwsh .github/skills/run-integration-tests/scripts/Run-IntegrationTests.ps1 -Category "RunOnAndroid" -SkipBuild -SkipInstall
 
 # Windows examples
@@ -206,7 +198,7 @@ The skill sets these automatically, but for manual runs:
 |----------|----------|---------|
 | `MAUI_PACKAGE_VERSION` | Yes | Version of MAUI packages being tested |
 | `IOS_TEST_DEVICE` | No | iOS simulator target (e.g., `ios-simulator-64_18.5`) |
-| `IOS_TEST_DEVICE_UDID` | No | UUID of a dedicated simulator for both fixture and XHarness; fixture boots/shuts it down, so never select a shared device |
+| `IOS_TEST_DEVICE_UDID` | No | UUID of a dedicated simulator for both fixture and app launcher; fixture boots/shuts it down, so never select a shared device |
 | `SKIP_XCODE_VERSION_CHECK` | No | Set to `true` to bypass Xcode version validation |
 
 ### Manual Run Commands (Fallback Only)
@@ -216,15 +208,13 @@ The skill sets these automatically, but for manual runs:
 ```bash
 # Set environment first
 export MAUI_PACKAGE_VERSION=$(ls .dotnet/packs/Microsoft.Maui.Sdk | head -1)
-export SKIP_XCODE_VERSION_CHECK=true
-
 # Run specific category
-dotnet test src/TestUtils/src/Microsoft.Maui.IntegrationTests \
-  --filter "Category=Build"
+dotnet test --project src/TestUtils/src/Microsoft.Maui.IntegrationTests \
+  -- --filter-trait "Category=Build" --report-trx
 
 # Run specific test
-dotnet test src/TestUtils/src/Microsoft.Maui.IntegrationTests \
-  --filter "FullyQualifiedName~AppleTemplateTests.RunOniOS"
+dotnet test --project src/TestUtils/src/Microsoft.Maui.IntegrationTests \
+  -- --filter-method "Microsoft.Maui.IntegrationTests.AppleTemplateTests.RunOniOS*" --report-trx
 ```
 
 ## Common Pitfalls
@@ -232,10 +222,10 @@ dotnet test src/TestUtils/src/Microsoft.Maui.IntegrationTests \
 | Issue | Solution |
 |-------|----------|
 | Template not found | Verify workloads installed, `MAUI_PACKAGE_VERSION` set |
-| Xcode version mismatch | Set `SKIP_XCODE_VERSION_CHECK=true` |
+| Xcode version mismatch | Install the Xcode version required by the workload |
 | Device/simulator not found | Verify `IOS_TEST_DEVICE` or emulator is running |
-| XHarness timeout on iOS | Failure: discovery/install/launch share the command timeout; timeout alone never proves startup |
-| Architecture mismatch | Use `TestEnvironment.IOSSimulatorRuntimeIdentifier` |
+| App launch timeout on iOS | Failure: install/launch/exit verification share a 300-second timeout; timeout alone never proves startup |
+| Architecture mismatch | Verify the actual host, simulator and RID; `TestEnvironment.IOSSimulatorRuntimeIdentifier` is currently arm64 |
 
 ## Best Practices
 
@@ -243,10 +233,28 @@ The iOS template smoke tests inject `AppleTemplateLaunchProbe.cs` into the gener
 app (not the shipped templates). Both application `OnActivated` and
 `SceneOnActivated` start the same guarded main-run-loop timer, which waits
 15 seconds, writes a unique per-test completion marker, and exits with code zero.
-`XHarness.RunApple` requires both that marker in the application logs and exit code
-zero. Its existing 300-second command budget covers discovery, installation,
-launch, and execution; it is not the app's 15-second observation interval.
-Do not accept timeout codes or SIGKILL as evidence that the app started.
+`AppLaunch.RunApple` requires that marker in `application.log`, successful native
+commands, and a zero native application wait status for the launched PID from
+runningboard's `termination reported by launchd` log. `simctl launch --console`
+alone returns zero even for an application exiting nonzero, so its status is not
+sufficient. Missing native exit evidence fails closed. Its 300-second command
+budget covers installation, launch, execution and exit verification; it is not the
+app's 15-second observation interval. Do not accept timeout codes or SIGKILL as
+evidence that the app started. Logs are retained under `app-results/<test-name>/`.
+
+The fixture uses `simctl list runtimes --json` to select the newest available iOS
+runtime (or the `IOS_TEST_DEVICE` version), creates a dedicated compatible iPhone,
+and deletes it after testing. An explicit `IOS_TEST_DEVICE_UDID` is shut down but
+not deleted. App installation, launch, termination and uninstall use that same UUID.
+
+Android builds install via the workload's `Install` target with an explicit
+`AdbTarget`. `AppLaunch.RunAndroid` invokes `adb -s <id> shell am instrument -w`
+and requires both `INSTRUMENTATION_CODE: -1` and the unique completion marker
+returned only after the activity starts. A zero adb exit code alone is not success.
+The instrumented app is force-stopped after execution; device logs are retained,
+and teardown uninstalls the package on the same emulator. Both launch helpers
+accept cancellation, terminate their child process on cancellation/timeout, and
+perform bounded cleanup.
 
 For local template validation, set `DOTNET_CLI_HOME` to a session-owned directory
 before restoring tools and invoking the integration-test skill. This isolates
@@ -260,13 +268,13 @@ application activation alone is not raised for scene-based apps.
 
 ### DO
 - Use `BuildProps` from base class for isolation
-- Apply `[Category]` at the **class level** when all tests share the same category
+- Apply `[Trait("Category", ...)]` at the **class level** when all tests share the same category
 - Check platform with `TestEnvironment.Is*` before platform-specific tests
 - Use `TestEnvironment.IOSSimulatorRuntimeIdentifier` for iOS builds
 - Include meaningful assertion messages
 
 ### DON'T
 - Hardcode paths - use `TestDirectory`, `TestEnvironment` helpers
-- Add `[Category]` to each test method when the class has a category
+- Add a category trait to each test method when the class already has it
 - Skip platform guards for platform-specific tests
 - Hardcode iOS runtime identifiers (arm64 vs x64)

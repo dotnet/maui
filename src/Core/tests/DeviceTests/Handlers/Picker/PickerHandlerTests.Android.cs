@@ -17,6 +17,103 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public Task WrappedMaterialMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
+		{
+			var original = PickerHandler2.Mapper;
+			PickerHandler2.Mapper = new PropertyMapper<IPicker, PickerHandler2>(original);
+			PickerHandler2? handler = null;
+			try
+			{
+				var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" } };
+				handler = CreateHandler<PickerHandler2>(picker);
+				Assert.False(handler.PlatformView.Picker.Enabled);
+			}
+			finally
+			{
+				PickerHandler2.Mapper = original;
+				((IElementHandler?)handler)?.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public async Task MenuPopupSelectsAndDismissesWithoutChangingSelectionOnCancel()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var picker = new PickerStub
+				{
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 0,
+					PresentationMode = PickerPresentationMode.Menu
+				};
+				using var anchor = new MauiPicker(MauiContext.Context);
+				using var popup = new PickerMenuPopup(MauiContext.Context);
+				await anchor.AttachAndRun(() =>
+				{
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.OnItemClick(null, null, 1, 1);
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.False(picker.IsOpen);
+
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.Dismiss();
+					Assert.False(picker.IsOpen);
+					Assert.Equal(1, picker.SelectedIndex);
+
+					picker.IsEnabled = false;
+					popup.Show(picker, anchor);
+					Assert.False(picker.IsOpen);
+					return Task.CompletedTask;
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisabledMenuOpenResetsVirtualState(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				picker.IsOpen = true;
+				handler.UpdateValue(nameof(IPicker.IsOpen));
+				Assert.False(picker.IsOpen);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuOpenWaitsForAnchorDuringHandlerInitialization(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new PickerStub { IsOpen = true, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				Assert.False(picker.IsFocused);
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					picker.PresentationMode = PickerPresentationMode.Default;
+					handler.UpdateValue(nameof(IPicker.PresentationMode));
+					await AssertHelpers.AssertEventually(() => !picker.IsFocused && !picker.IsOpen);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		[Fact(DisplayName = "Title Initializes Correctly")]
 		public async Task TitleInitializesCorrectly()
 		{
@@ -38,6 +135,91 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			await ValidatePropertyInitValue(picker, () => picker.TitleColor, GetNativeTitleColor, picker.TitleColor);
+		}
+
+		[Fact(DisplayName = "Clearing Title Color Restores Native Hint Colors")]
+		public async Task ClearingTitleColorRestoresNativeHintColors()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					Title = "Select an Item"
+				};
+				var handler = CreateHandler(picker);
+				var platformPicker = handler.PlatformView;
+				var defaultHintTextColors = platformPicker.HintTextColors;
+				Assert.NotNull(defaultHintTextColors);
+
+				try
+				{
+					foreach (var color in new[] { Colors.Red, Colors.Blue })
+					{
+						picker.TitleColor = color;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+						Assert.Equal(color.ToPlatform().ToArgb(), platformPicker.CurrentHintTextColor);
+
+						picker.TitleColor = null;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						var restoredColors = platformPicker.HintTextColors;
+						Assert.NotNull(restoredColors);
+						Assert.Equal(defaultHintTextColors.DefaultColor, restoredColors.DefaultColor);
+						Assert.Equal(defaultHintTextColors.IsStateful, restoredColors.IsStateful);
+
+						platformPicker.Enabled = false;
+						Assert.Equal(
+							defaultHintTextColors.GetColorForState(platformPicker.GetDrawableState(), new AColor(defaultHintTextColors.DefaultColor)),
+							platformPicker.CurrentHintTextColor);
+						platformPicker.Enabled = true;
+						Assert.Equal(
+							defaultHintTextColors.GetColorForState(platformPicker.GetDrawableState(), new AColor(defaultHintTextColors.DefaultColor)),
+							platformPicker.CurrentHintTextColor);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Clearing Material Title Color Restores Native Hint Colors")]
+		public async Task ClearingMaterialTitleColorRestoresNativeHintColors()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					Title = "Select an Item"
+				};
+				var handler = CreateHandler<PickerHandler2>(picker);
+				var platformPicker = handler.PlatformView;
+
+				try
+				{
+					var defaultHintTextColors = platformPicker.DefaultHintTextColor;
+
+					foreach (var color in new[] { Colors.Red, Colors.Blue })
+					{
+						picker.TitleColor = color;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						var customColors = platformPicker.DefaultHintTextColor;
+						Assert.NotNull(customColors);
+						Assert.Equal(color.ToPlatform().ToArgb(), customColors.DefaultColor);
+
+						picker.TitleColor = null;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						Assert.Equal(defaultHintTextColors, platformPicker.DefaultHintTextColor);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
 		}
 
 		[Fact(DisplayName = "Text Color Initializes Correctly")]

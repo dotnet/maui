@@ -323,12 +323,6 @@ Describe 'Copilot reviewer configuration' {
         $content | Should -Not -Match 'transient auth-validation 401'
     }
 
-    It 'keeps the local test reviewer on long context without an environment override' {
-        $reviewTests = Get-Content -Raw (Join-Path $PSScriptRoot 'Review-Tests.ps1')
-        $reviewTests | Should -Not -Match 'COPILOT_REVIEW_TESTS_MODEL'
-        $reviewTests | Should -Match ([regex]::Escape('"--context", "long_context"'))
-    }
-
     It 'delegates Post label transitions to the shared REST helper' {
         $content | Should -Not -Match '(?m)^\s*gh\s+pr\s+edit\b'
         $content | Should -Not -Match ([regex]::Escape('s/agent-gate-skipped'))
@@ -437,7 +431,6 @@ Describe 'Reviewer pipeline timeout containment' {
         $analysisJobBlock | Should -Match 'artifact:\s*''uifail-analysis'''
         $copilotStepBlock | Should -Match 'COPILOT_GITHUB_TOKEN:\s*\$\(COPILOT_TOKEN\)'
         $copilotStepBlock | Should -Not -Match '(?m)^\s+GH_TOKEN:'
-        $copilotStepBlock | Should -Not -Match '(?m)^\s+ASSET_WRITE_TOKEN:'
 
         $postJobBlock | Should -Match 'dependsOn:\s*AnalyzeUIFailures'
         $postJobBlock | Should -Match 'vmImage:\s*ubuntu-22\.04'
@@ -445,7 +438,6 @@ Describe 'Reviewer pipeline timeout containment' {
         $postJobBlock | Should -Match 'persistCredentials:\s*false'
         $postJobBlock | Should -Match ([regex]::Escape(
             'Copy-BoundedDiagnosticFile -Source $source -Destination $destination -MaxBytes 256KB'))
-        $postJobBlock | Should -Match 'ASSET_WRITE_TOKEN:\s*\$\(SnapshotAssetToken\)'
         $postJobBlock | Should -Not -Match 'Analyze-UITestFailures\.ps1'
         $postJobBlock | Should -Not -Match '\bcopilot\s+--allow-all\b'
         $postJobBlock | Should -Not -Match '(?m)^\s+EMBED_TOKEN_'
@@ -956,29 +948,6 @@ Describe 'Reviewer pipeline timeout containment' {
         $pipelineContent | Should -Match ([regex]::Escape("contains no runnable tests on platform '`$platform'"))
         $pipelineContent | Should -Match '(?s)elseif \(\$categoryTestCount -eq 0\).*?\$hadFailure = \$true'
         $pipelineContent | Should -Match '(?s)elseif \(\$emptyCategories -gt 0\).*?\$resultIcon = ''⚠️'''
-    }
-}
-
-Describe 'Snapshot diff asset publishing' {
-    It 'publishes through the orphan asset-only branch with a contention fallback' {
-        $assetStart = $pipelineContent.IndexOf("`$assetBranch = 'review-tests-assets-v2'")
-        $assetEnd = $pipelineContent.IndexOf('# 3) render the collapsible baseline|actual|diff image section', $assetStart)
-
-        $assetStart | Should -BeGreaterThan -1
-        $assetEnd | Should -BeGreaterThan $assetStart
-        $assetBlock = $pipelineContent.Substring($assetStart, $assetEnd - $assetStart)
-
-        $assetBlock | Should -Match ([regex]::Escape('$assetPrefix = "pr-$prNumber/azdo-review/$(Build.BuildId)"'))
-        $assetBlock | Should -Match ([regex]::Escape("parents = @()"))
-        $assetBlock | Should -Match ([regex]::Escape("path = '.review-tests-assets'"))
-        $assetBlock | Should -Match ([regex]::Escape("'^pr-[1-9][0-9]*$'"))
-        $assetBlock | Should -Match ([regex]::Escape("'HTTP (?:401|403|404)"))
-        $assetBlock | Should -Match ([regex]::Escape('$maxFf = 6'))
-        $assetBlock | Should -Match 'asset ref update permanently rejected'
-        $assetBlock | Should -Match ([regex]::Escape('$buildRef = "$assetBranch-b$(Build.BuildId)"'))
-        $assetBlock | Should -Match 'unique asset ref publish failed'
-        $assetBlock | Should -Not -Match ([regex]::Escape("`$assetBranch = 'review-tests-assets'"))
-        $assetBlock | Should -Not -Match 'heavy concurrency'
     }
 }
 

@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Controls
 				case MauiTextView textView:
 					_mauiTextView = textView;
 					_mauiTextView.LayoutChanged += OnLayoutChanged;
+					UpdatePlatformWidthFixed();
 					break;
 				case MauiMaterialTextView materialTextView:
 					_mauiMaterialTextView = materialTextView;
@@ -37,10 +38,27 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>
+		/// When the parent fixes the label's width, the platform view requests a new layout itself if a
+		/// text or font change alters its height, so those changes don't need to invalidate the measure.
+		/// </summary>
+		bool PlatformViewGuardsTextSize => _mauiTextView is not null && IsHorizontallyFixed;
+
+		bool IsHorizontallyFixed => (Constraint & LayoutConstraint.HorizontallyFixed) != 0;
+
+		internal override void OnConstraintChanged(LayoutConstraint oldConstraint, LayoutConstraint newConstraint)
+		{
+			base.OnConstraintChanged(oldConstraint, newConstraint);
+			UpdatePlatformWidthFixed();
+		}
+
+		void UpdatePlatformWidthFixed() => _mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+
 		void DetachLayoutChanged()
 		{
 			if (_mauiTextView is not null)
 			{
+				_mauiTextView.SetWidthFixedByParent(false);
 				_mauiTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiTextView = null;
 			}
@@ -49,6 +67,15 @@ namespace Microsoft.Maui.Controls
 			{
 				_mauiMaterialTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiMaterialTextView = null;
+			}
+		}
+
+		partial void OnSpanGestureRecognizersChanged()
+		{
+			// Span regions are skipped while no span has gesture recognizers, so calculate them now
+			if (Handler is ILabelHandler { PlatformView: { } platformView } && HasFormattedTextSpans)
+			{
+				platformView.RequestLayout();
 			}
 		}
 
@@ -63,6 +90,16 @@ namespace Microsoft.Maui.Controls
 		public static void MapLineBreakMode(ILabelHandler handler, Label label)
 		{
 			handler.PlatformView?.UpdateLineBreakMode(label);
+		}
+
+		static void MapIsTextSelectableFocusable(ILabelHandler handler, Label label)
+		{
+			// With a wrapper (shadow, clip) the gesture manager makes the wrapper focusable, which selection never touches.
+			if (!label.IsConnectingHandler() && !label.IsTextSelectable && handler.ContainerView is null &&
+				(label.HasAccessibleTapGesture() || label.HasAccessibleLongPressGesture()))
+			{
+				handler.PlatformView.Focusable = true;
+			}
 		}
 
 		public static void MapMaxLines(ILabelHandler handler, Label label)
@@ -89,6 +126,12 @@ namespace Microsoft.Maui.Controls
 
 			// don't attempt to layout if this is not a formatted text WITH some text
 			if (virtualView.TextType != TextType.Text || text?.Spans == null || text.Spans.Count == 0)
+			{
+				return;
+			}
+
+			// Span regions are only used to hit test span gesture recognizers
+			if (!virtualView.HasSpanGestureRecognizers())
 			{
 				return;
 			}

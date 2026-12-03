@@ -3,6 +3,7 @@
     "language": "en",
     "words": [
         "Blazor",
+        "Emscripten",
         "Skia",
         "Resizetizer",
         "nugets",
@@ -23,7 +24,24 @@
         "devicectl",
         "xcdevice",
         "MAUIX",
-        "Parameterless"
+        "Parameterless",
+        "AUMID",
+        "MSIX",
+        "binlogs",
+        "runsettings",
+        "PKCE",
+        "unregistration",
+        "SWIX",
+        "webauthn",
+        "Passwordless",
+        "worktree",
+        "noninteractive",
+        "frontmatter",
+        "Vally",
+        "Markout",
+        "Emscripten",
+        "Trimmable",
+        "typemap"
     ],
     "ignoreWords": [],
     "patterns": [

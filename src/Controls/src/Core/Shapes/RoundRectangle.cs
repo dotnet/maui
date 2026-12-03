@@ -2,10 +2,12 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
-	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle
+	[ElementHandler(typeof(RoundRectangleHandler))]
+	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle, INativeShape
 	{
 		public RoundRectangle() : base()
 		{
@@ -14,7 +16,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(RoundRectangle), new CornerRadius());
+			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(RoundRectangle), new CornerRadius());
 
 		/// <summary>
 		/// Gets or sets the corner radius for the round rectangle.
@@ -23,8 +25,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <remarks>When specifying corner radii, the order of values is top left, top right, bottom left, and bottom right.</remarks>
 		public CornerRadius CornerRadius
 		{
-			set { SetValue(CornerRadiusProperty, value); }
-			get { return (CornerRadius)GetValue(CornerRadiusProperty); }
+			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
 		}
 		double _fallbackWidth;
 		double _fallbackHeight;
@@ -114,6 +116,27 @@ namespace Microsoft.Maui.Controls.Shapes
 			path.AppendRoundedRectangle(x, y, w, h, topLeftCornerRadius, topRightCornerRadius, bottomLeftCornerRadius, bottomRightCornerRadius);
 
 			return path;
+		}
+
+		bool INativeShape.TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness)
+		{
+			var radius = CornerRadius;
+			if (CanUseNativeShape &&
+				radius.TopLeft >= 0 &&
+				radius.TopLeft == radius.TopRight &&
+				radius.TopLeft == radius.BottomLeft &&
+				radius.TopLeft == radius.BottomRight)
+			{
+				kind = NativeShapeKind.RoundRectangle;
+				cornerRadius = (float)radius.TopLeft;
+				strokeThickness = (float)StrokeThickness;
+				return true;
+			}
+
+			kind = NativeShapeKind.None;
+			cornerRadius = 0;
+			strokeThickness = 0;
+			return false;
 		}
 
 		PathF IRoundRectangle.InnerPath()

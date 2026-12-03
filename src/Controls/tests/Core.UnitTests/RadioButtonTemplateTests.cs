@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Xunit;
@@ -76,6 +78,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TemplateFromAppLevelImplicitStyleAddsTapGestureToCompositeRecognizers()
+		{
+			// https://github.com/dotnet/maui/issues/14949
+			// An application-level implicit style applies the ControlTemplate while the
+			// RadioButton is still being constructed. The tap gesture added during
+			// OnApplyTemplate must still end up in CompositeGestureRecognizers, which is
+			// the collection the iOS/MacCatalyst gesture manager attaches to.
+			ApplicationExtensions.CreateAndSetMockApplication();
+			try
+			{
+				var implicitStyle = new Style(typeof(RadioButton));
+				implicitStyle.Setters.Add(new Setter
+				{
+					Property = TemplatedView.ControlTemplateProperty,
+					Value = new ControlTemplate(() => new Grid { new ContentPresenter() })
+				});
+				Application.Current.Resources.Add(implicitStyle);
+
+				var radioButton = new RadioButton();
+
+				Assert.NotNull(radioButton.ControlTemplate);
+				var tapGesture = Assert.Single(radioButton.GestureRecognizers.OfType<TapGestureRecognizer>());
+				var compositeTapGesture = Assert.Single(((IGestureController)radioButton).CompositeGestureRecognizers.OfType<TapGestureRecognizer>());
+				Assert.Same(tapGesture, compositeTapGesture);
+				Assert.Same(radioButton, tapGesture.Parent);
+			}
+			finally
+			{
+				Application.ClearCurrent();
+			}
+		}
+
+		[Fact]
 		public void BorderSpecificRadioButtonStyleSetsPropertyOnTemplateRoot()
 		{
 			var borderColor = Colors.Magenta;
@@ -96,6 +131,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			RoundRectangle rec = (RoundRectangle)root.StrokeShape;
 			Assert.Equal(rec.CornerRadius, cornerRadiusProperty);
+		}
+
+		[Fact]
+		public void DefaultTemplateBindsStringContentStyle()
+		{
+			var radioButton = new RadioButton
+			{
+				Content = "Choice",
+				TextColor = Colors.Red,
+				FontSize = 30,
+				ControlTemplate = RadioButton.DefaultTemplate,
+			};
+
+			var border = Assert.IsType<Border>(((IControlTemplated)radioButton).TemplateRoot);
+			var grid = Assert.IsType<Grid>(border.Content);
+			var presenter = Assert.Single(grid.Children.OfType<ContentPresenter>());
+			var label = Assert.IsAssignableFrom<Label>(presenter.Content);
+			Assert.Equal("Choice", label.Text);
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			radioButton.TextColor = Colors.Blue;
+			radioButton.FontSize = 24;
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(24d, label.FontSize);
 		}
 	}
 }

@@ -6,9 +6,7 @@ using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
 {
-#if NET11_0_OR_GREATER
 	public
-#endif
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
@@ -22,7 +20,7 @@ namespace Microsoft.Maui.Controls
 				((IElementDefinition)parent)?.AddResourcesChangedListener(OnParentResourcesChanged);
 			}
 
-			public static BindableProperty AppThemeProperty = BindableProperty.Create("AppTheme", typeof(AppTheme), typeof(AppThemeBinding), AppTheme.Unspecified,
+			public static BindableProperty AppThemeProperty = BindableProperty<AppTheme>.CreateCompatible("AppTheme", typeof(AppThemeBinding), AppTheme.Unspecified,
 				propertyChanged: (bindable, oldValue, newValue) => ((AppThemeProxy)bindable).OnAppThemeChanged());
 			readonly Element _parent;
 
@@ -69,7 +67,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			_weakTarget = new WeakReference<BindableObject>(bindObj);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
@@ -84,7 +82,7 @@ namespace Microsoft.Maui.Controls
 			_appThemeProxy = null;
 
 			base.Unapply(fromBindingContextChanged);
-			_weakTarget = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
 		}
 
@@ -119,7 +117,8 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);

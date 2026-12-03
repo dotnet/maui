@@ -41,6 +41,7 @@ When performing a code review on PRs that change functional code, run the pr-fin
   - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
+- **XAML** - On `main`, the XAML source generator (XSG) compiles XAML to C# at build time; runtime inflation remains available when selected.
 - **Testing frameworks**:
   - **xUnit** - Unit tests (`*.UnitTests.csproj`)
   - **NUnit** - UI tests (`TestCases.Shared.Tests`)
@@ -52,6 +53,11 @@ This guidance assumes:
 - Repository is already cloned and tools are restored (`dotnet tool restore` completed)
 - Build tasks are compiled (`Microsoft.Maui.BuildTasks.slnf` built successfully)
 - Correct .NET SDK version installed (verify with `dotnet --version` against `global.json`)
+
+In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
+errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
+before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
+and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
 
@@ -90,10 +96,23 @@ Platform-specific files use naming conventions to control compilation:
 
 **Example**: If you have both `CollectionView.ios.cs` and `CollectionView.maccatalyst.cs`, both will compile for MacCatalyst builds. The `.maccatalyst.cs` file won't compile for iOS, but the `.ios.cs` file will compile for both iOS and MacCatalyst.
 
+### Handlers and Mappers
+
+- Built-in controls declare their default handler with the internal `[ElementHandler]` attribute on the control class, not with DI registrations. `ConfigureMauiHandlers`/`AddHandler` are for app and library overrides.
+- Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
+- When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
+
+### Memory Safety and Unsafe Code
+
+- Preserve `MemorySafetyRulesVersion=2`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
+- Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
+- Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
+- Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
+
 ### Sample Projects
 
-- `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
-- `src/Controls/samples/Maui.Controls.Sample.Sandbox` - Empty project for testing/reproduction
+- `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
+- `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
 - `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
@@ -109,6 +128,35 @@ Major test projects:
 
 Find all tests: `find . -name "*.UnitTests.csproj"`
 
+#### Runtime async and GC/leak tests
+
+Runtime async is enabled for the current .NET TFM in `Directory.Build.targets`.
+An async test frame can retain its target through a continuation after an
+`await`; a `{ }` scope or assigning a local to `null` does not reliably remove
+all such roots. A live `WeakReference` alone is not proof of a product leak.
+
+- Create the target in a separate synchronous `[MethodImpl(MethodImplOptions.NoInlining)]`
+  helper returning only weak references. If setup must await, isolate it in a
+  helper that completes before collection; do not keep the target in the async
+  method performing the leak assertions.
+- Call `GC.KeepAlive` on intended long-lived sources/owners **after** the leak
+  assertions (e.g. commands, shared collections, or the containing window).
+  Otherwise, collecting the source can make a real leak test pass incorrectly.
+  Do not keep the target itself alive.
+- Pass mutable structs by `ref` when a setup helper must modify the caller's
+  instance. Assert setup/removal actually occurred; mutating a copy can produce
+  a vacuous passing test.
+- Validate with runtime async enabled in both Debug and Release. An opt-out is
+  a diagnostic comparison, not a fix or proof that production code cannot leak.
+  Do not mask failures with longer delays or more GC retries.
+- Verify the test catches the real retention path (e.g. fails without the
+  product fix or with a deliberately retained reference). For unexplained
+  failures, inspect GC roots to distinguish test-frame roots from product roots.
+
+Examples: [WeakEventProxyTests](../src/Controls/tests/Core.UnitTests/WeakEventProxyTests.cs),
+[SetterSpecificityListTests](../src/Controls/tests/Core.UnitTests/SetterSpecificityListTests.cs),
+and [NavigationUnitTest](../src/Controls/tests/Core.UnitTests/NavigationUnitTest.cs).
+
 ### CI Pipelines (Azure DevOps)
 
 When referencing or triggering CI pipelines, use these current pipeline names:
@@ -122,10 +170,6 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 **⚠️ Old pipeline names** (e.g., `MAUI-UITests-public`, `MAUI-public`) are **outdated** and should NOT be used. Always use the names above.
 
 ### Investigating CI Failures
-
-For `/review tests` and the local `Review-Tests.ps1` runner, use only the
-`review-test-failures` skill. It owns failure attribution and the single structured
-comment; do not chain other review skills in that lane.
 
 For other CI investigations or merge-readiness assessments, **always use the
 `azdo-build-investigator` skill**. Its instructions direct you to invoke the
@@ -160,14 +204,6 @@ Always format code before committing:
 dotnet format Microsoft.Maui.sln --no-restore --exclude Templates/src --exclude-diagnostics CA1822
 ```
 
-### Performance PR Reviews
-
-The explicit `/review performance` PR command is a separate hosted entrypoint:
-`copilot-review-performance.md` runs isolated managed benchmarks and calls
-`perf-analysis`, then renders and validates one gh-aw safe-output comment. It does
-not run native devices; keep those coverage gaps explicit. Do not route this
-subcommand through the full `/review` pipeline or missed-command recovery.
-
 ## Contribution Guidelines
 
 ### Handling Existing PRs for Assigned Issues
@@ -195,6 +231,14 @@ When working with public API changes:
 - **Always add correct API entries** to PublicAPI.Unshipped.txt files
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
+
+### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
+
+MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
+
+- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
+- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
+- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
 
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
@@ -239,7 +283,17 @@ git add .
 git commit -m "Fix: Description of the change"
 ```
 1. **STOP and ask the user** before pushing: "Changes are committed locally. Would you like me to push these changes to the PR?"
-2. Exception: If the user's instructions explicitly include pushing, proceed without asking.
+2. Exception: If the user's instructions explicitly include pushing (for example "push and open a PR"), proceed without asking; this overrides every ask-before-pushing rule in this section.
+
+**Stacked branches:** before debugging a failure on a branch stacked on another PR, merge the latest base branch. The fix may already be there; do not re-fix it independently.
+
+**PR assessment:** after pushing new commits, refresh the Agent assessment's `Assessed revision` to the new head SHA (and reassess) rather than leaving a stale revision.
+
+### Agent tool tips
+
+- Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
+- The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
+- `write_agent`/`read_agent` work only with background agents; sync task results are final.
 
 ### Documentation
 - Update XML documentation for public APIs
@@ -370,7 +424,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
-   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XamlC behavior", "reproduce XAML parsing bug"
+   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
 
 9. **verify-tests-fail-without-fix** (`.github/skills/verify-tests-fail-without-fix/SKILL.md`)

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +27,15 @@ namespace Microsoft.Maui.UnitTests.Hosting
 	[Collection(MainThreadStaticStateCollection.Name)]
 	public class EssentialsDIBridgeTests : IDisposable
 	{
-		public void Dispose()
+		public EssentialsDIBridgeTests()
+		{
+			// Other hosting tests can initialize facades before this fixture runs.
+			ResetFacadeImplementations();
+		}
+
+		public void Dispose() => ResetFacadeImplementations();
+
+		static void ResetFacadeImplementations()
 		{
 			// Clear backing fields directly to avoid initializing platform defaults during cleanup
 			// and to cover platform-specific types without a common setter contract.
@@ -113,6 +122,18 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			// Platform-specific types may not exist in the current TFM (e.g. ActivityStateManager on non-Android)
 			if (type is not null)
 				ResetStaticField(type, fieldName);
+		}
+
+		[Fact]
+		public void NewFixtureClearsPreviouslyInitializedFacades()
+		{
+			_ = Preferences.Default;
+			_ = AppInfo.Current;
+
+			using var fixture = new EssentialsDIBridgeTests();
+
+			Assert.Null(GetStaticField(typeof(Preferences), "defaultImplementation"));
+			Assert.Null(GetStaticField(typeof(AppInfo), "currentImplementation"));
 		}
 
 		[Fact]
@@ -476,6 +497,18 @@ namespace Microsoft.Maui.UnitTests.Hosting
 #else
 			Assert.Same(mock, AppActions.Current);
 #endif
+		}
+
+		[Fact]
+		public void BuildWithoutVersionTrackingOrAppActionsDoesNotCreateTheirFacades()
+		{
+			var builder = MauiApp.CreateBuilder();
+			builder.ConfigureEssentials(_ => { });
+
+			using var app = builder.Build();
+
+			Assert.Null(GetStaticField(typeof(VersionTracking), "defaultImplementation"));
+			Assert.Null(GetStaticField(typeof(AppActions), "currentImplementation"));
 		}
 
 		[Fact]
@@ -1453,23 +1486,12 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		[Fact]
 		public async Task AppInfoSecureStorageReleasesDisposedPredecessor()
 		{
-			MauiApp? predecessorApp = null;
 			MauiApp? successorApp = null;
-			WeakReference? predecessorSecureStorageReference = null;
 
 			try
 			{
-				(predecessorApp, predecessorSecureStorageReference) =
-					BuildDisposableSecureStorageApp();
-
-				var successorBuilder = MauiApp.CreateBuilder();
-				successorBuilder.Services.AddSingleton<IAppInfo>(
-					new StubAppInfo(packageName: "successor.package"));
-				successorApp = successorBuilder.Build();
-				Assert.IsType<AppInfoSecureStorage>(SecureStorage.Default);
-
-				predecessorApp.Dispose();
-				predecessorApp = null;
+				var predecessorSecureStorageReference =
+					BuildAppWithDisposedSecureStoragePredecessor(out successorApp);
 
 				Assert.False(
 					await TestHelpers.WaitForCollect(predecessorSecureStorageReference),
@@ -1478,18 +1500,26 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			finally
 			{
 				successorApp?.Dispose();
-				predecessorApp?.Dispose();
 			}
 		}
 
-		static (MauiApp App, WeakReference SecureStorageReference) BuildDisposableSecureStorageApp()
+		// Collection can resume before the first await returns, so keep predecessor roots in a separate frame.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference BuildAppWithDisposedSecureStoragePredecessor(out MauiApp successorApp)
 		{
 			var builder = MauiApp.CreateBuilder();
 			builder.Services.AddSingleton<ISecureStorage>(_ => new StubSecureStorage());
-			var app = builder.Build();
-			return (
-				app,
-				new WeakReference(app.Services.GetRequiredService<ISecureStorage>()));
+			using var predecessorApp = builder.Build();
+			var reference = new WeakReference(
+				predecessorApp.Services.GetRequiredService<ISecureStorage>());
+
+			var successorBuilder = MauiApp.CreateBuilder();
+			successorBuilder.Services.AddSingleton<IAppInfo>(
+				new StubAppInfo(packageName: "successor.package"));
+			successorApp = successorBuilder.Build();
+			Assert.IsType<AppInfoSecureStorage>(SecureStorage.Default);
+
+			return reference;
 		}
 
 		[Fact]
@@ -1911,7 +1941,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			// code. The ConfigureEssentials delegates are forced (via a Barrier) to run at the same
 			// time; if initialization serialized them under a global lock, the second build could
 			// never enter its delegate and this would deadlock. Facade ownership is still serialized
-			// per type by FacadeBridgeState<T>.SyncRoot, which the ownership tests cover.
+			// per type by FacadeBridgeState.Of(type).SyncRoot, which the ownership tests cover.
 			var timeout = TimeSpan.FromSeconds(30);
 			var probe = new InitializationConcurrencyProbe(timeout);
 			var firstBuilder = MauiApp.CreateBuilder();

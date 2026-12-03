@@ -21,18 +21,19 @@ namespace Microsoft.Maui.Controls
 	/// The WebView supports navigation events and JavaScript evaluation.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+	[ElementHandler(typeof(WebViewHandler))]
 	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView
 	{
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
-		public static readonly BindableProperty SourceProperty = BindableProperty.Create(nameof(Source), typeof(WebViewSource), typeof(WebView), default(WebViewSource),
+		public static readonly BindableProperty SourceProperty = BindableProperty<WebViewSource>.CreateCompatible(nameof(Source), typeof(WebView), default(WebViewSource),
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
-				var source = oldvalue as WebViewSource;
+				var source = oldvalue;
 				if (source != null)
 					source.SourceChanged -= ((WebView)bindable).OnSourceChanged;
 			}, propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
-				var source = newvalue as WebViewSource;
+				var source = newvalue;
 				var webview = (WebView)bindable;
 				if (source != null)
 				{
@@ -41,21 +42,21 @@ namespace Microsoft.Maui.Controls
 				}
 			});
 
-		static readonly BindablePropertyKey CanGoBackPropertyKey = BindableProperty.CreateReadOnly(nameof(CanGoBack), typeof(bool), typeof(WebView), false);
+		static readonly BindablePropertyKey CanGoBackPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoBack), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoBack"/>.</summary>
 		public static readonly BindableProperty CanGoBackProperty = CanGoBackPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey CanGoForwardPropertyKey = BindableProperty.CreateReadOnly(nameof(CanGoForward), typeof(bool), typeof(WebView), false);
+		static readonly BindablePropertyKey CanGoForwardPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoForward), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoForward"/>.</summary>
 		public static readonly BindableProperty CanGoForwardProperty = CanGoForwardPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="UserAgent"/>.</summary>
-		public static readonly BindableProperty UserAgentProperty = BindableProperty.Create(nameof(UserAgent), typeof(string), typeof(WebView), null);
+		public static readonly BindableProperty UserAgentProperty = BindableProperty<string>.CreateCompatible(nameof(UserAgent), typeof(WebView), null);
 
 		/// <summary>Bindable property for <see cref="Cookies"/>.</summary>
-		public static readonly BindableProperty CookiesProperty = BindableProperty.Create(nameof(Cookies), typeof(CookieContainer), typeof(WebView), null);
+		public static readonly BindableProperty CookiesProperty = BindableProperty<CookieContainer>.CreateCompatible(nameof(Cookies), typeof(WebView), null);
 
 		readonly Lazy<PlatformConfigurationRegistry<WebView>> _platformConfigurationRegistry;
 
@@ -74,7 +75,7 @@ namespace Microsoft.Maui.Controls
 		bool IWebViewController.CanGoBack
 		{
 			get { return CanGoBack; }
-			set { SetValue(CanGoBackPropertyKey, value); }
+			set { SetValueTyped<bool>(CanGoBackPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -82,14 +83,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool CanGoBack
 		{
-			get { return (bool)GetValue(CanGoBackProperty); }
+			get { return GetValue((BindableProperty<bool>)CanGoBackProperty); }
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		bool IWebViewController.CanGoForward
 		{
 			get { return CanGoForward; }
-			set { SetValue(CanGoForwardPropertyKey, value); }
+			set { SetValueTyped<bool>(CanGoForwardPropertyKey, value); }
 		}
 
 		/// <summary>
@@ -97,7 +98,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool CanGoForward
 		{
-			get { return (bool)GetValue(CanGoForwardProperty); }
+			get { return GetValue((BindableProperty<bool>)CanGoForwardProperty); }
 		}
 
 		/// <summary>
@@ -109,8 +110,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public string UserAgent
 		{
-			get { return (string)GetValue(UserAgentProperty); }
-			set { SetValue(UserAgentProperty, value ?? UserAgent); }
+			get { return GetValue((BindableProperty<string>)UserAgentProperty); }
+			set { SetValue((BindableProperty<string>)UserAgentProperty, value ?? UserAgent); }
 		}
 
 		/// <summary>
@@ -118,8 +119,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public CookieContainer Cookies
 		{
-			get { return (CookieContainer)GetValue(CookiesProperty); }
-			set { SetValue(CookiesProperty, value); }
+			get { return GetValue((BindableProperty<CookieContainer>)CookiesProperty); }
+			set { SetValue((BindableProperty<CookieContainer>)CookiesProperty, value); }
 		}
 
 		/// <summary>
@@ -128,8 +129,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(WebViewSourceTypeConverter))]
 		public WebViewSource Source
 		{
-			get { return (WebViewSource)GetValue(SourceProperty); }
-			set { SetValue(SourceProperty, value); }
+			get { return GetValue((BindableProperty<WebViewSource>)SourceProperty); }
+			set { SetValue((BindableProperty<WebViewSource>)SourceProperty, value); }
 		}
 
 		/// <summary>
@@ -169,17 +170,24 @@ namespace Microsoft.Maui.Controls
 
 			string result;
 
-			if (_evaluateJavaScriptRequested != null) // With Handlers we don't use events, if is null we are using a renderer and a handler otherwise.
+			try
 			{
-				// This is the WebViewRenderer subscribing to these requests; the handler stuff
-				// doesn't use them.
-				result = await _evaluateJavaScriptRequested?.Invoke(script);
+				if (_evaluateJavaScriptRequested != null) // With Handlers we don't use events, if is null we are using a renderer and a handler otherwise.
+				{
+					// This is the WebViewRenderer subscribing to these requests; the handler stuff
+					// doesn't use them.
+					result = await _evaluateJavaScriptRequested?.Invoke(script);
+				}
+				else
+				{
+					// Use the handler command to evaluate the JS
+					result = await Handler.InvokeAsync(nameof(IWebView.EvaluateJavaScriptAsync),
+						new EvaluateJavaScriptAsyncRequest(script));
+				}
 			}
-			else
+			catch (Exception ex) when (IsEvaluationResultLost(ex))
 			{
-				// Use the handler command to evaluate the JS
-				result = await Handler.InvokeAsync(nameof(IWebView.EvaluateJavaScriptAsync),
-					new EvaluateJavaScriptAsyncRequest(script));
+				result = null;
 			}
 
 			//if the js function errored or returned null/undefined treat it as null
@@ -192,6 +200,20 @@ namespace Microsoft.Maui.Controls
 				result = result.Trim('"');
 
 			return result;
+		}
+
+		static bool IsEvaluationResultLost(Exception exception)
+		{
+#if IOS || MACCATALYST
+			// The script wrapper above only produces values WebKit can return, so WebKit reports an
+			// unsupported result type only when no result arrived: the page running the script was
+			// destroyed first, e.g. by a navigation to another site in a new web content process.
+			return exception is Foundation.NSErrorException { Error: { } error }
+				&& error.Domain == "WKErrorDomain"
+				&& error.Code == (nint)(long)WebKit.WKErrorCode.JavaScriptResultTypeIsUnsupported;
+#else
+			return false;
+#endif
 		}
 
 		/// <summary>

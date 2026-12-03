@@ -1,10 +1,10 @@
-#nullable disable
+﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -18,8 +18,12 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	/// <remarks>The <see cref="BindableObject" /> class provides a data storage mechanism that enables the application developer to synchronize data between objects in response to changes, for example, between the View and View Model in the MVVM design pattern. All of the visual elements in the <c>Microsoft.Maui.Controls</c> namespace inherit from <see cref="BindableObject" /> class, so they can all be used to bind the data behind their user interface.</remarks>
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)]
-	public abstract class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
+	public abstract partial class BindableObject : INotifyPropertyChanged, IDynamicResourceHandler
 	{
+		// Keep common property-store snapshots off the pool; larger stores use a cleared rental below.
+		const int SmallStackedPropertyContexts = 8;
+		const int MaxStackedPropertyContexts = 32;
+
 		IDispatcher _dispatcher;
 
 		/// <summary>
@@ -36,12 +40,15 @@ namespace Microsoft.Maui.Controls
 		{
 			// try use the current thread's dispatcher
 			_dispatcher = Dispatching.Dispatcher.GetForCurrentThread();
+			_tracksPropertySets = this is Element;
 		}
 
 		internal ushort _triggerCount = 0;
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
+		// Only elements forward sets to a handler; plain bindable objects skip the notification marker and completion hook.
+		readonly bool _tracksPropertySets;
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
@@ -129,6 +136,12 @@ namespace Microsoft.Maui.Controls
 			if (bpcontext == null)
 				return;
 
+			if (bpcontext.IsTyped)
+			{
+				property.ClearTypedValue(this, bpcontext, specificity);
+				return;
+			}
+
 			var original = bpcontext.Values.GetSpecificityAndValue();
 			if (original.Key == SetterSpecificity.FromHandler)
 			{
@@ -136,7 +149,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var newValue = bpcontext.Values.GetClearedValue(specificity);
-			var changed = !Equals(original.Value, newValue);
+			var changed = !IsSameValue(property, original.Value, newValue);
 			if (changed)
 			{
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
@@ -151,6 +164,13 @@ namespace Microsoft.Maui.Controls
 
 			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
 		}
+
+		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
+		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
+		static bool IsSameValue(BindableProperty property, object value, object original)
+			=> ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
+				? ReferenceEquals(value, original)
+				: Equals(value, original);
 
 		/// <summary>
 		/// Returns the value that is contained in the given bindable property.
@@ -170,7 +190,9 @@ namespace Microsoft.Maui.Controls
 
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 
-			return context == null ? property.DefaultValue : context.Values.GetValue();
+			if (context == null)
+				return property.DefaultValue;
+			return context.GetValueAsObject();
 		}
 
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
@@ -313,12 +335,20 @@ namespace Microsoft.Maui.Controls
 
 			var context = GetOrCreateContext(targetProperty);
 
-			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied
+			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
+			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
 			var currentSpecificity = context.Values.GetSpecificity();
-			if (currentSpecificity > SetterSpecificity.FromBinding)
-			{
-				var currentValue = context.Values.GetValue();
+			// Only a binding that will actually become effective can end a hold or a claim; one stored beneath a
+			// higher-priority binding must not veto the animation.
+			var bindingWillApply = context.Bindings.Count == 0 || specificity >= context.Bindings.GetSpecificity();
+			if (currentSpecificity == SetterSpecificity.Animation)
+				currentSpecificity = bindingWillApply ? PrepareBindingUnderAnimation(context, binding) : context.Values.GetClearedSpecificity();
+			else if (context.AnimationOwner is not null && bindingWillApply)
+				RelinquishClaimForBinding(context, binding);
 
+			if (currentSpecificity > SetterSpecificity.FromBinding && specificity >= SetterSpecificity.FromBinding)
+			{
+				context.Values.CopyValue(currentSpecificity, SetterSpecificity.FromBinding);
 				context.Values.Remove(currentSpecificity);
 				// Also remove any ManualValueSetter entries that might interfere with binding value comparison.
 				// This fixes issue #29459 where switching bindings didn't trigger propertyChanged.
@@ -332,7 +362,6 @@ namespace Microsoft.Maui.Controls
 				{
 					context.Values.Remove(SetterSpecificity.ManualValueSetter);
 				}
-				context.Values.SetValue(SetterSpecificity.FromBinding, currentValue);
 			}
 
 			BindingBase oldBinding = null;
@@ -381,13 +410,13 @@ namespace Microsoft.Maui.Controls
 			if (binding != null)
 			{
 				binding.Context = value;
-				bindable._inheritedContext = null;
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
 			}
 			else
 			{
-				bindable._inheritedContext = new WeakReference(value);
+				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
@@ -640,6 +669,29 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
+		/// Sets <paramref name="value"/> like <see cref="SetValue(BindablePropertyKey, object)"/>, without boxing it when
+		/// that call would change nothing.
+		/// </summary>
+		/// <remarks>
+		/// The call changes nothing when the property already holds a manually set value with the same bits, and
+		/// nothing defers or intercepts the write: it raises no notifications and only stores an equal box.
+		/// </remarks>
+		internal void SetValueIfChanged(BindablePropertyKey propertyKey, double value)
+		{
+			var context = GetContext(propertyKey.BindableProperty);
+			if (context is not null
+				&& (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsDefaultValueCreated)) == 0
+				&& context.Values.GetSpecificityAndValue() is { Key: var specificity, Value: double current }
+				&& specificity == SetterSpecificity.ManualValueSetter
+				&& BitConverter.DoubleToInt64Bits(current) == BitConverter.DoubleToInt64Bits(value))
+			{
+				return;
+			}
+
+			SetValue(propertyKey, value);
+		}
+
+		/// <summary>
 		/// Method for internal use to set the value of the specified property.
 		/// </summary>
 		/// <param name="property">The bindable property to assign a value to.</param>
@@ -677,8 +729,59 @@ namespace Microsoft.Maui.Controls
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
-			BindablePropertyContext context = GetOrCreateContext(property);
+			var context = GetOrCreateContext(property);
+			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
+			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
+			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
+				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
+			else
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		}
 
+		// Out of line so the untyped object path keeps its inlining.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			// What the typed algorithm leaves to the object pipeline (re-entrancy, dynamic resources, animations, handler
+			// writes) goes there with the caller's box, rather than unboxed and boxed again.
+			if (RequiresObjectPipeline(context, specificity, context.GetSpecificity()))
+				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity);
+			// Writing back the stored instance (a handler refresh, a re-applied setter, the same Color from a theme
+			// binding) changes nothing: skip unboxing, comparing and storing it.
+			else if (context.IsTopInstance(value, specificity))
+				SetSameTypedValue(property, context);
+			else if (!context.TrySetBelowTheTwoHighest(specificity, value))
+				property.SetCoercedValue(this, context, value, attributes, privateAttributes, specificity);
+		}
+
+		// What a typed write of the value it already holds does after storing it (see SetValueTypedGuarded and
+		// SetValueActual<T>): no PropertyChanging/PropertyChanged, only the completion notification, under the same guard.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
+		{
+			bool currentlyApplying = _applying;
+			context.Attributes |= BindableContextAttributes.IsBeingSet;
+			try
+			{
+				context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+				if (_tracksPropertySets)
+					OnBindablePropertySetCompleted(property, false);
+
+				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+				if (delayQueue != null)
+					ApplyDelayedSetters(delayQueue);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
 			bool currentlyApplying = _applying;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
@@ -714,30 +817,71 @@ namespace Microsoft.Maui.Controls
 
 		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
 		{
-			var specificityAndValue = context.Values.GetSpecificityAndValue();
+			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
+			if (context.IsTyped)
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent);
+			else
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent);
+		}
+
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent)
+			where TStore : struct, IValueStore
+		{
+			var specificityAndValue = values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
+
+			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
+			bool holdLostToHandler = false;
+
+			// User input during a run's begin delay (owned, nothing shown yet) ends the run's claim as well.
+			if (specificity == SetterSpecificity.FromHandler && context.AnimationOwner is not null && originalSpecificity != SetterSpecificity.Animation)
+			{
+				// An echo of the displayed value is dropped, as during a hold: neither stored nor ending the claim.
+				if (IsSameValue(property, value, original))
+					return;
+
+				holdLostToHandler = true;
+			}
+
+			if (originalSpecificity == SetterSpecificity.Animation && specificity != SetterSpecificity.Animation)
+			{
+				if (specificity != SetterSpecificity.FromHandler)
+				{
+					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity);
+					return;
+				}
+
+				// A handler echoing the displayed value back neither ends the hold nor is stored.
+				if (IsSameValue(property, value, original))
+					return;
+
+				// User input beats animation: the hold ends and the handler's value stands. The animated value stays in
+				// place through PropertyChanging (subscribers read what was on screen) and is removed just before the
+				// handler's value is stored, below.
+				holdLostToHandler = true;
+			}
 
 			//if the last value was set from handler, override it
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.Values.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = context.Values.GetSpecificity();
+				values.Remove(SetterSpecificity.FromHandler);
+				originalSpecificity = values.GetSpecificity();
 			}
 
 			if (specificity == SetterSpecificity.DynamicResourceSetter
 				&& (context.Attributes & BindableContextAttributes.IsDynamicResource) != 0
 				&& originalSpecificity == SetterSpecificity.ManualValueSetter)
 			{
-				context.Values.Remove(SetterSpecificity.ManualValueSetter);
-				originalSpecificity = context.Values.GetSpecificity();
+				values.Remove(SetterSpecificity.ManualValueSetter);
+				originalSpecificity = values.GetSpecificity();
 			}
 
 			//We keep setter of lower specificity so we can unapply
 			if (specificity < originalSpecificity)
 			{
-				context.Values.SetValue(specificity, value);
+				values.SetValue(specificity, value);
 				return;
 			}
 
@@ -747,15 +891,37 @@ namespace Microsoft.Maui.Controls
 			// bool clearOneWayBindings = (attributes & SetValueFlags.ClearOneWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
-			bool sameValue = ReferenceEquals(context.Property, BindingContextProperty) ? ReferenceEquals(value, original) : Equals(value, original);
-			if (!silent && (!sameValue || raiseOnEqual))
+			bool sameValue = IsSameValue(context.Property, value, original);
+			if (holdLostToHandler)
+			{
+				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
+				// a PropertyChanging handler does can commit, release or reclaim through the ended hold; the animated value
+				// itself stays visible to those handlers. However PropertyChanging ends, the value goes and the former owner
+				// is told, so a throwing handler can't leave either behind.
+				var formerOwner = context.AnimationOwner;
+				context.AnimationOwner = null;
+				try
+				{
+					if (!silent && (!sameValue || raiseOnEqual))
+					{
+						property.PropertyChanging?.Invoke(this, original, value);
+						NotifyPropertyChanging(property);
+					}
+				}
+				finally
+				{
+					values.Remove(SetterSpecificity.Animation);
+					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
+				}
+			}
+			else if (!silent && (!sameValue || raiseOnEqual))
 			{
 				property.PropertyChanging?.Invoke(this, original, value);
 
 				NotifyPropertyChanging(property);
 			}
 
-			context.Values.SetValue(specificity, value);
+			values.SetValue(specificity, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
@@ -769,7 +935,8 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				// Animated values are presentation only: they never reach a binding source.
+				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -782,24 +949,155 @@ namespace Microsoft.Maui.Controls
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
 			}
+
 		}
 
-		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
+		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
+			if (!_tracksPropertySets)
+			{
+				if (willFirePropertyChanged)
+				{
+					NotifyPropertyChanged(property);
+					property.PropertyChanged?.Invoke(this, original, value);
+				}
+				return;
+			}
+
 			if (willFirePropertyChanged)
 			{
-				NotifyPropertyChanged(property);
-				property.PropertyChanged?.Invoke(this, original, value);
+				// A throwing notification must not leave the name marked: later OnPropertyChanged calls for the
+				// property would never reach the handler.
+				var outer = EnterPropertySetNotification(property.PropertyName);
+				try
+				{
+					NotifyPropertyChanged(property);
+					property.PropertyChanged?.Invoke(this, original, value);
+				}
+				finally
+				{
+					ExitPropertySetNotification(outer);
+				}
 			}
+			OnBindablePropertySetCompleted(property, didChange);
+		}
+
+		// Typed counterpart: same order, the typed callback receives the unboxed values.
+		void OnBindablePropertySet<T>(BindableProperty<T> property, T original, T value)
+		{
+			if (!_tracksPropertySets)
+			{
+				NotifyPropertyChanged(property);
+				property.TypedPropertyChanged?.Invoke(this, original, value);
+				return;
+			}
+
+			var outer = EnterPropertySetNotification(property.PropertyName);
+			try
+			{
+				NotifyPropertyChanged(property);
+				property.TypedPropertyChanged?.Invoke(this, original, value);
+			}
+			finally
+			{
+				ExitPropertySetNotification(outer);
+			}
+			OnBindablePropertySetCompleted(property, true);
+		}
+
+		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
+		// one, so enclosing names go to a counted map that only exists once sets nest (the same name can nest).
+		string _propertySetNotificationName;
+		Dictionary<string, int> _outerPropertySetNotificationNames;
+
+		string EnterPropertySetNotification(string name)
+		{
+			var outer = _propertySetNotificationName;
+			if (outer is not null)
+			{
+				var outers = _outerPropertySetNotificationNames ??= new Dictionary<string, int>(StringComparer.Ordinal);
+				outers[outer] = outers.TryGetValue(outer, out var count) ? count + 1 : 1;
+			}
+			_propertySetNotificationName = name;
+			return outer;
+		}
+
+		void ExitPropertySetNotification(string outer)
+		{
+			_propertySetNotificationName = outer;
+			if (outer is not null && _outerPropertySetNotificationNames.TryGetValue(outer, out var count))
+			{
+				if (count > 1)
+					_outerPropertySetNotificationNames[outer] = count - 1;
+				else
+					_outerPropertySetNotificationNames.Remove(outer);
+			}
+		}
+
+		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
+		private protected bool IsRaisingPropertySetNotification(string propertyName)
+			=> propertyName is not null
+				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
+					|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false));
+
+		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
+		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
+		{
 		}
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
-			var prop = _properties.Values.ToArray();
-
-			for (int i = 0, propLength = prop.Length; i < propLength; i++)
+			// With no bound context, ApplyBinding would be a no-op for every context and could not run
+			// user code, so skipping the snapshot is equivalent.
+			bool hasBinding = false;
+			foreach (var context in _properties.Values)
 			{
-				BindablePropertyContext context = prop[i];
+				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
+				{
+					hasBinding = true;
+					break;
+				}
+			}
+
+			if (!hasBinding)
+				return;
+
+			var propertyCount = _properties.Count;
+			if (propertyCount <= SmallStackedPropertyContexts)
+			{
+				SmallPropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			if (propertyCount <= MaxStackedPropertyContexts)
+			{
+				PropertyContextBuffer propertyContextBuffer = default;
+				ApplyBindings(propertyContextBuffer, propertyCount, fromBindingContextChanged);
+				return;
+			}
+
+			var propertyContexts = ArrayPool<BindablePropertyContext>.Shared.Rent(propertyCount);
+			try
+			{
+				ApplyBindings(propertyContexts, propertyCount, fromBindingContextChanged);
+			}
+			finally
+			{
+				ArrayPool<BindablePropertyContext>.Shared.Return(propertyContexts, clearArray: true);
+			}
+		}
+
+		void ApplyBindings(Span<BindablePropertyContext> propertyContexts, int propertyCount, bool fromBindingContextChanged)
+		{
+			// Snapshot every context: applying a binding can add contexts or bind an existing one.
+			var index = 0;
+			foreach (var propertyContext in _properties.Values)
+				propertyContexts[index++] = propertyContext;
+
+			for (int i = 0; i < propertyCount; i++)
+			{
+				BindablePropertyContext context = propertyContexts[i];
 				if (ReferenceEquals(context.Property, BindingContextProperty))
 				{
 					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
@@ -808,6 +1106,26 @@ namespace Microsoft.Maui.Controls
 
 				ApplyBinding(context, fromBindingContextChanged);
 			}
+		}
+
+		// Re-resolves the RelativeSource bindings set on this object, e.g. when the element a behavior is attached to changes.
+		internal void ReapplyRelativeSourceBindings()
+		{
+			List<BindablePropertyContext> contexts = null;
+			foreach (var context in _properties.Values)
+			{
+				if (context.Bindings.Count != 0
+					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
+				{
+					(contexts ??= new()).Add(context);
+				}
+			}
+
+			if (contexts is null)
+				return;
+
+			foreach (var context in contexts)
+				ApplyBinding(context, fromBindingContextChanged: false);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -834,34 +1152,20 @@ namespace Microsoft.Maui.Controls
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
 		{
+			// Applies to every BindingBase (Binding, TypedBinding, MultiBinding), not only Binding (#10792)
 			object context = bindable._inheritedContext?.Target;
-			var oldBinding = oldBindingBase as Binding;
-			var newBinding = newBindingBase as Binding;
 
-			if (context == null && oldBinding != null)
-				context = oldBinding.Context;
-			if (context != null && newBinding != null)
-				newBinding.Context = context;
+			if (context == null && oldBindingBase != null)
+				context = oldBindingBase.Context;
+			if (context != null && newBindingBase != null)
+				newBindingBase.Context = context;
 		}
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			bindable._inheritedContext = null;
+			WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 			bindable.ApplyBindings(fromBindingContextChanged: true);
 			bindable.OnBindingContextChanged();
-		}
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		BindablePropertyContext CreateContext(BindableProperty property)
-		{
-			var defaultValueCreator = property.DefaultValueCreator;
-			var context = new BindablePropertyContext { Property = property };
-			context.Values.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(this) : property.DefaultValue);
-
-			if (defaultValueCreator != null)
-				context.Attributes = BindableContextAttributes.IsDefaultValueCreated;
-
-			return context;
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -877,7 +1181,16 @@ namespace Microsoft.Maui.Controls
 			// DefaultValueCreator, which is arbitrary user code and may mutate other
 			// BindableProperties, resizing _properties and invalidating the returned ref.
 			// See dotnet/maui#36744.
-			context = CreateContext(property);
+			context = property.CreateContext(this);
+			_properties[property.InternalId] = context;
+			return context;
+		}
+
+		// The creating half of GetOrCreateContext, out of line so typed accessors don't repeat it for every T.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		BindablePropertyContext CreateContext(BindableProperty property)
+		{
+			var context = property.CreateContext(this);
 			_properties[property.InternalId] = context;
 			return context;
 		}
@@ -900,6 +1213,16 @@ namespace Microsoft.Maui.Controls
 				currentbinding = null;
 				if (count > 1)
 					currentbinding = context.Bindings.GetClearedValue();
+
+				// A TwoWay / OneWayToSource fallback promoted under an animation would read and write back the
+				// animated value; the hold or claim ends first, as it does when such a binding is set.
+				if (currentbinding is not null && context.AnimationOwner is not null)
+				{
+					if (context.Values.GetSpecificity() == SetterSpecificity.Animation)
+						PrepareBindingUnderAnimation(context, currentbinding);
+					else
+						RelinquishClaimForBinding(context, currentbinding);
+				}
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
@@ -957,8 +1280,178 @@ namespace Microsoft.Maui.Controls
 			property.CoerceValue?.Invoke(this, currentValue);
 		}
 
+		internal interface IValueStore
+		{
+			KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue();
+			SetterSpecificity GetSpecificity();
+			void SetValue(SetterSpecificity specificity, object value);
+			void Remove(SetterSpecificity specificity);
+		}
+
+		internal sealed class ObjectBindablePropertyContext : BindablePropertyContext
+		{
+			public SetterSpecificityList<object> Store;
+
+			public ObjectBindablePropertyContext() : base(isTyped: false) { }
+		}
+
+		/// <summary>
+		/// The T-independent half of <see cref="BindablePropertyContext{T}"/>: which specificities are set, and the rare
+		/// entries below the two highest. Only the two highest values are stored unboxed, in the derived class, so all the
+		/// bookkeeping and the whole object view are shared by every T.
+		/// </summary>
+		internal abstract class TypedBindablePropertyContext : BindablePropertyContext
+		{
+			public int Count;
+			public SetterSpecificity TopSpecificity;
+			public SetterSpecificity SecondSpecificity;
+
+			// Entries below the two highest, highest first. Fewer than 1% of contexts ever have them, so they are boxed.
+			OverflowValues _overflow;
+
+			private protected TypedBindablePropertyContext(bool boxesValues, bool keepsBoxes, bool cachesBoxes) : base(isTyped: true, boxesValues, keepsBoxes, cachesBoxes) { }
+
+			public SetterSpecificity GetSpecificity() => Count >= 1 ? TopSpecificity : default;
+			public SetterSpecificity GetClearedSpecificity() => Count >= 2 ? SecondSpecificity : default;
+
+			// The only per-T members of the object view. slot: 0 is the highest value, 1 the second one, anything else default(T).
+			private protected abstract object GetBoxedSlot(int slot);
+			private protected abstract void SetBoxedValueCore(SetterSpecificity specificity, object value);
+
+			public void SetBoxedValue(SetterSpecificity specificity, object value)
+			{
+				if (TrySetBelowTheTwoHighest(specificity, value))
+					return;
+
+				bool readThroughObjects = TopBox is not null;
+				SetBoxedValueCore(specificity, value);
+				if (readThroughObjects && KeepsBoxes && value is not null && TopSpecificity == specificity)
+					TopBox = value;
+			}
+
+			// Whether the highest value was read through the object API since it was stored.
+			public bool HasTopBox => TopBox is not null;
+
+			// The box of an object write that just stored the highest value.
+			public void AdoptTopBox(object box) => TopBox = box;
+
+			// Below the two highest values everything is stored boxed anyway: keep the caller's box rather than unbox and
+			// box the value again. Only an exact instance of the property type, which is what unboxing would accept. Such a
+			// write changes nothing visible (no notifications, no callbacks), unless the highest value is the handler's,
+			// which every other write removes first.
+			public bool TrySetBelowTheTwoHighest(SetterSpecificity specificity, object value)
+			{
+				if (!KeepsBoxes || Count < 2 || specificity >= SecondSpecificity || TopSpecificity == SetterSpecificity.FromHandler
+					|| value is null || value.GetType() != Property.ReturnType)
+					return false;
+
+				SetOverflow(specificity, value);
+				return true;
+			}
+
+			public abstract void Remove(SetterSpecificity specificity);
+
+			// The highest value is default(T) while Count is 0, so slot 0 covers that case too.
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			internal object BoxTop()
+			{
+				var box = GetBoxedSlot(0);
+				if (CachesBoxes)
+					TopBox = box;
+				return box;
+			}
+
+			// Whether value is the very instance stored as the highest value at specificity: an object write of it can't
+			// change anything. Not for null, which a value type stores as a missing box, nor for a box a mutable struct may
+			// have been changed through.
+			public bool IsTopInstance(object value, SetterSpecificity specificity)
+				=> value is not null && ReferenceEquals(value, TopBox) && (KeepsBoxes || !BoxesValues) && Count >= 1 && TopSpecificity == specificity;
+
+			public object GetBoxedClearedValue() => GetBoxedSlot(Count >= 2 ? 1 : -1);
+
+			// Removing a lower or absent specificity leaves the effective value unchanged.
+			public object GetBoxedClearedValue(SetterSpecificity specificity)
+				=> Count == 0 || specificity == TopSpecificity ? GetBoxedClearedValue() : GetBoxedValue();
+
+			public object GetBoxedValue(SetterSpecificity specificity)
+			{
+				if (Count >= 1 && TopSpecificity == specificity)
+					return GetBoxedValue();
+				if (Count >= 2 && SecondSpecificity == specificity)
+					return GetBoxedSlot(1);
+				if (Count >= 3)
+				{
+					var overflow = _overflow.Values;
+					for (int i = 0; i < overflow.Count; i++)
+					{
+						if (overflow.GetSpecificityAt(i) == specificity)
+							return overflow.GetValueAt(i);
+					}
+				}
+				return GetBoxedSlot(-1);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			private protected void SetOverflow(SetterSpecificity specificity, object value)
+			{
+				var overflow = _overflow ??= new OverflowValues();
+				int count = overflow.Values.Count;
+				overflow.Values.SetValue(specificity, value);
+				Count += overflow.Values.Count - count;
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			private protected object PopOverflow(out SetterSpecificity specificity)
+			{
+				var top = _overflow.Values.GetSpecificityAndValue();
+				_overflow.Values.Remove(top.Key);
+				Count--;
+				specificity = top.Key;
+				return top.Value;
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			private protected void RemoveOverflow(SetterSpecificity specificity)
+			{
+				int count = _overflow.Values.Count;
+				_overflow.Values.Remove(specificity);
+				Count -= count - _overflow.Values.Count;
+			}
+
+			sealed class OverflowValues
+			{
+				public SetterSpecificityList<object> Values;
+			}
+		}
+
+		readonly struct ObjectValuesStore : IValueStore
+		{
+			readonly BindablePropertyContext _context;
+			public ObjectValuesStore(BindablePropertyContext context) => _context = context;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _context.ObjectValues.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _context.ObjectValues.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value)
+			{
+				if (specificity == SetterSpecificity.Animation)
+					_context.AnimationVersion++;
+				_context.ObjectValues.SetValue(specificity, value);
+			}
+
+			public void Remove(SetterSpecificity specificity) => _context.ObjectValues.Remove(specificity);
+		}
+
+		readonly struct ValuesViewStore : IValueStore
+		{
+			readonly BindablePropertyContext.ValuesView _values;
+			public ValuesViewStore(BindablePropertyContext.ValuesView values) => _values = values;
+			public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue() => _values.GetSpecificityAndValue();
+			public SetterSpecificity GetSpecificity() => _values.GetSpecificity();
+			public void SetValue(SetterSpecificity specificity, object value) => _values.SetValue(specificity, value);
+			public void Remove(SetterSpecificity specificity) => _values.Remove(specificity);
+		}
+
 		[Flags]
-		internal enum BindableContextAttributes
+		internal enum BindableContextAttributes : byte
 		{
 			IsBeingSet = 1 << 1,
 			//GO AWAY
@@ -967,7 +1460,7 @@ namespace Microsoft.Maui.Controls
 			IsDefaultValueCreated = 1 << 5,
 		}
 
-		internal sealed class BindablePropertyContext
+		internal abstract class BindablePropertyContext
 		{
 			public BindableContextAttributes Attributes;
 
@@ -975,7 +1468,149 @@ namespace Microsoft.Maui.Controls
 
 			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
-			public SetterSpecificityList<object> Values;
+
+			// Untyped contexts are ObjectBindablePropertyContext; typed ones derive from TypedBindablePropertyContext and
+			// store their values unboxed instead. Neither carries the other's storage.
+			public ref SetterSpecificityList<object> ObjectValues
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => ref ((ObjectBindablePropertyContext)this).Store;
+			}
+
+			/// <summary>Object view over the stored values, regardless of how they are stored.</summary>
+			public ValuesView Values => new ValuesView(this);
+
+			private protected BindablePropertyContext(bool isTyped, bool boxesValues = false, bool keepsBoxes = false, bool cachesBoxes = false)
+			{
+				IsTyped = isTyped;
+				_boxing = (boxesValues ? Boxing.BoxesValues : 0) | (keepsBoxes ? Boxing.KeepsBoxes : 0) | (cachesBoxes ? Boxing.CachesBoxes : 0);
+			}
+
+			// Fixed by the concrete type: ObjectValues casts this to ObjectBindablePropertyContext when false.
+			// Untyped contexts use ObjectValues directly, so the legacy path pays a predictable branch instead of a
+			// virtual call.
+			public readonly bool IsTyped;
+
+			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and AnimationVersion: that
+			// keeps untyped contexts from growing for TopBox, which they don't use.
+			[Flags]
+			enum Boxing : byte
+			{
+				// A typed context whose values are value types, so object reads need a box.
+				BoxesValues = 1,
+
+				// Values are primitives or enums: nothing can change a box of one, so a caller's box can be kept as the stored
+				// value. A box of another struct can be changed through an interface it implements.
+				KeepsBoxes = 2,
+
+				// Object reads keep the box they make. Not for bool, whose boxes are shared: keeping one costs a write barrier
+				// and saves nothing.
+				CachesBoxes = 4,
+			}
+
+			readonly Boxing _boxing;
+
+			private protected bool BoxesValues => (_boxing & Boxing.BoxesValues) != 0;
+			private protected bool KeepsBoxes => (_boxing & Boxing.KeepsBoxes) != 0;
+			private protected bool CachesBoxes => (_boxing & Boxing.CachesBoxes) != 0;
+
+			// The highest value of a typed context as an object, so object reads (GetValue(BindableProperty), bindings, the
+			// handler, VS tooling) don't box it on every call. Always current for reference types, where it is the value
+			// itself. For value types (except bool) it is made by the first object read; once the property is read that way,
+			// an object write of a primitive or enum keeps the box it came in (as an object-storing property would), and any
+			// other write clears it, so writes to properties nobody reads through the object API never store a box.
+			// Here rather than in TypedBindablePropertyContext so an object read needs no cast to it, which calls a helper as
+			// the class isn't sealed. Unused by untyped contexts.
+			private protected object TopBox;
+
+			/// <summary>The highest value of a typed context as an object. Only for typed contexts.</summary>
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public object GetBoxedValue()
+			{
+				var box = TopBox;
+				return box is not null || !BoxesValues ? box : ((TypedBindablePropertyContext)this).BoxTop();
+			}
+
+			/// <summary>The highest value as an object, for any context.</summary>
+			// TopBox first: a typed context read through objects has one, so it returns without any other check. The type
+			// check then reaches the untyped store without a separate cast.
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public object GetValueAsObject()
+			{
+				var box = TopBox;
+				if (box is not null)
+					return box;
+				if (this is ObjectBindablePropertyContext untyped)
+					return untyped.Store.GetValue();
+				return BoxesValues ? ((TypedBindablePropertyContext)this).BoxTop() : null;
+			}
+
+			internal readonly struct ValuesView
+			{
+				readonly BindablePropertyContext _context;
+				public ValuesView(BindablePropertyContext context) => _context = context;
+
+				TypedBindablePropertyContext Typed => (TypedBindablePropertyContext)_context;
+
+				public int Count => _context.IsTyped ? Typed.Count : _context.ObjectValues.Count;
+				public SetterSpecificity GetSpecificity() => _context.IsTyped ? Typed.GetSpecificity() : _context.ObjectValues.GetSpecificity();
+				public SetterSpecificity GetClearedSpecificity() => _context.IsTyped ? Typed.GetClearedSpecificity() : _context.ObjectValues.GetClearedSpecificity();
+				public object GetValue() => _context.IsTyped ? _context.GetBoxedValue() : _context.ObjectValues.GetValue();
+				public object GetValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedValue(specificity) : _context.ObjectValues.GetValue(specificity);
+				public object GetClearedValue() => _context.IsTyped ? Typed.GetBoxedClearedValue() : _context.ObjectValues.GetClearedValue();
+				public object GetClearedValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedClearedValue(specificity) : _context.ObjectValues.GetClearedValue(specificity);
+				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
+					=> _context.IsTyped ? new KeyValuePair<SetterSpecificity, object>(Typed.GetSpecificity(), Typed.GetBoxedValue()) : _context.ObjectValues.GetSpecificityAndValue();
+
+				public void SetValue(SetterSpecificity specificity, object value)
+				{
+					if (specificity == SetterSpecificity.Animation)
+						_context.AnimationVersion++;
+					if (_context.IsTyped)
+						Typed.SetBoxedValue(specificity, value);
+					else
+						_context.ObjectValues.SetValue(specificity, value);
+				}
+
+				// Stores the value at one specificity at another one too.
+				public void CopyValue(SetterSpecificity from, SetterSpecificity to)
+				{
+					if (to == SetterSpecificity.Animation)
+						_context.AnimationVersion++;
+					if (_context.IsTyped)
+						Typed.SetBoxedValue(to, Typed.GetBoxedValue(from));
+					else
+						_context.ObjectValues.SetValue(to, _context.ObjectValues.GetValue(from));
+				}
+
+				public void Remove(SetterSpecificity specificity)
+				{
+					if (_context.IsTyped)
+						Typed.Remove(specificity);
+					else
+						_context.ObjectValues.Remove(specificity);
+				}
+			}
+
+			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
+			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+
+			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
+			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
+			// object read, so box identity can't tell.
+			public int AnimationVersion;
+		}
+
+		[InlineArray(SmallStackedPropertyContexts)]
+		struct SmallPropertyContextBuffer
+		{
+			BindablePropertyContext _element;
+		}
+
+		[InlineArray(MaxStackedPropertyContexts)]
+		struct PropertyContextBuffer
+		{
+			BindablePropertyContext _element;
 		}
 
 

@@ -16,11 +16,10 @@ public class SimpleTemplateTest : BaseTemplateTests
 	[InlineData("maui", DotNetCurrent, "Release", false, "", "TrimMode=partial")]
 	[InlineData("maui", DotNetCurrent, "Debug", false, "--sample-content", "")]
 	[InlineData("maui", DotNetCurrent, "Release", false, "--sample-content", "TrimMode=partial")]
-	//Debug not ready yet
-	//[InlineData("maui", DotNetCurrent, "Debug", false, "--sample-content", "UseMonoRuntime=false")]
+	[InlineData("maui", DotNetCurrent, "Debug", false, "--sample-content", "UseMonoRuntime=false")]
 	[InlineData("maui", DotNetCurrent, "Release", false, "--sample-content", "UseMonoRuntime=false EnablePreviewFeatures=true")]
-	[InlineData("maui", DotNetCurrent, "Debug", false, "--with-avalonia", "", Skip = AvaloniaBuildSkipReason)]
-	[InlineData("maui", DotNetCurrent, "Release", false, "--with-avalonia", "TrimMode=partial", Skip = AvaloniaBuildSkipReason)]
+	[InlineData("maui", DotNetCurrent, "Debug", false, "--with-avalonia", "")]
+	[InlineData("maui", DotNetCurrent, "Release", false, "--with-avalonia", "TrimMode=partial")]
 	[InlineData("maui-blazor", DotNetPrevious, "Debug", false, "", "")]
 	[InlineData("maui-blazor", DotNetPrevious, "Release", false, "", "")]
 	[InlineData("maui-blazor", DotNetCurrent, "Debug", false, "", "")]
@@ -64,6 +63,56 @@ public class SimpleTemplateTest : BaseTemplateTests
 		string target = shouldPack ? "Pack" : "";
 		Assert.True(DotnetInternal.Build(projectFile, config, target: target, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	public void PackagedQueryPropertyGeneratorLoadsWithBindingInterceptorsSetting(string bindingInterceptorsSupport)
+	{
+		SetTestIdentifier(bindingInterceptorsSupport);
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+
+		Assert.True(DotnetInternal.New("mauilib", projectDir, DotNetCurrent, output: _output),
+			$"Unable to create template mauilib. Check test output for errors.");
+		File.WriteAllText(Path.Combine(projectDir, "QueryPropertyModel.cs"), """
+			using Microsoft.Maui.Controls;
+
+			namespace PackagedAnalyzerConsumer;
+
+			[QueryProperty(nameof(Value), "value")]
+			public partial class QueryPropertyModel
+			{
+				public string Value { get; set; } = "";
+			}
+
+			public static class BindingConsumer
+			{
+				public static void Bind(Label target) =>
+					target.SetBinding(Label.TextProperty, static (BindingModel model) => model.Text);
+			}
+
+			public sealed class BindingModel
+			{
+				public string Text { get; set; } = "";
+			}
+			""");
+
+		var buildProps = BuildProps;
+		var generatedFilesDirectory = Path.Combine(projectDir, "obj", "generated");
+		buildProps.Add($"_MauiBindingInterceptorsSupport={bindingInterceptorsSupport}");
+		buildProps.Add("UseSharedCompilation=false");
+		buildProps.Add("EmitCompilerGeneratedFiles=true");
+		buildProps.Add($"CompilerGeneratedFilesOutputPath={generatedFilesDirectory}");
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: $"{DotNetCurrent}-android", properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
+			$"Project {Path.GetFileName(projectFile)} failed to build with _MauiBindingInterceptorsSupport={bindingInterceptorsSupport}.");
+		var generatedFiles = Directory.GetFiles(generatedFilesDirectory, "*.g.cs", SearchOption.AllDirectories);
+		Assert.Single(generatedFiles, path => path.EndsWith("QueryProperties.g.cs", StringComparison.Ordinal));
+		Assert.Equal(
+			bool.Parse(bindingInterceptorsSupport),
+			generatedFiles.Any(path => Path.GetFileName(path).StartsWith("BindingSourceGen-", StringComparison.Ordinal)));
 	}
 
 	[Theory]
@@ -335,6 +384,13 @@ public class SimpleTemplateTest : BaseTemplateTests
 		var mv = framework == DotNetPrevious ? MauiVersionPrevious : MauiVersionCurrent;
 		if (!string.IsNullOrEmpty(mv))
 		{
+			if (framework == DotNetPrevious)
+			{
+				var versions = XDocument.Load(Path.Combine(TestEnvironment.GetMauiDirectory(), "eng", "Versions.props"));
+				var defaultVersion = versions.Descendants("MicrosoftMauiPreviousDotNetReleasedVersion").Single().Value;
+				Assert.NotEqual(defaultVersion, mv);
+			}
+
 			FileUtilities.ReplaceInFile(projectFile,
 				"</Project>",
 				$"<PropertyGroup><MauiVersion>{mv}</MauiVersion></PropertyGroup></Project>");
@@ -352,6 +408,14 @@ public class SimpleTemplateTest : BaseTemplateTests
 		string target = shouldPack ? "Pack" : "";
 		Assert.True(DotnetInternal.Build(projectFile, config, target: target, binlogPath: binlogDir, properties: buildProps, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+
+		if (!string.IsNullOrEmpty(mv))
+		{
+			using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+			foreach (var targetFramework in assets.RootElement.GetProperty("targets").EnumerateObject())
+				Assert.True(targetFramework.Value.TryGetProperty($"Microsoft.Maui.Controls/{mv}", out _),
+					$"Target {targetFramework.Name} did not resolve Microsoft.Maui.Controls version {mv}.");
+		}
 	}
 
 #if ENABLE_PREVIOUS_TFM_BUILDS

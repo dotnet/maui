@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.Versioning;
 using Android.Content;
 using Android.Runtime;
 using Android.Webkit;
@@ -12,7 +11,6 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
-	[SupportedOSPlatform("android23.0")]
 	internal class WebKitWebViewClient : WebViewClient
 	{
 		// Using an IP address means that WebView doesn't wait for any DNS resolution,
@@ -87,7 +85,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			ActivityFlags.ExcludeStoppedPackages |
 			ActivityFlags.ClearTop |
 			ActivityFlags.SingleTop |
-			ActivityFlags.MatchExternal |
 			ActivityFlags.NewTask |
 			ActivityFlags.MultipleTask |
 			ActivityFlags.NewDocument |
@@ -113,9 +110,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
-#pragma warning disable CA1416 // TODO: base.ShouldOverrideUrlLoading(,) is supported from Android 24.0
 			=> ShouldOverrideUrlLoadingCore(request) || base.ShouldOverrideUrlLoading(view, request);
-#pragma warning restore CA1416
 
 		private bool ShouldOverrideUrlLoadingCore(IWebResourceRequest? request)
 		{
@@ -166,7 +161,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				intent.AddCategory(Intent.CategoryBrowsable);
 				intent.SetComponent(null);
 				intent.Selector = null;
-				intent.SetFlags(intent.Flags & AllowedIntentFlags);
+				var allowedFlags = AllowedIntentFlags;
+				if (OperatingSystem.IsAndroidVersionAtLeast(28))
+					allowedFlags |= ActivityFlags.MatchExternal;
+				intent.SetFlags(intent.Flags & allowedFlags);
 			}
 
 			return intent;
@@ -245,6 +243,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				_webViewHandler.WebviewManager.TryGetResponseContentInternal(requestUri, allowFallbackOnHostPage, out var statusCode, out var statusMessage, out var content, out var headers))
 			{
 				var contentType = headers["Content-Type"];
+
+				// Android WebView writes the mimeType argument as the Content-Type header and then appends every
+				// entry of responseHeaders, so leaving Content-Type in the map sends it twice ("text/css, text/css").
+				headers.Remove("Content-Type");
 
 				// By default local caching is disabled so that user scripts are always re-executed. Applications can
 				// opt specific resources into caching via BlazorWebView.StaticContentCacheControlProvider.

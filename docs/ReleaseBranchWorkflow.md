@@ -138,6 +138,40 @@ from the old SR `N+1` inflight and becomes the SR `N+1` candidate, while the old
 inflight advances to SR `N+2`. The real release cut is manual and independent of these moves.
 Continue the daily `net11`-to-`main` merges.
 
+## Daily candidate-to-inflight synchronization
+
+The **Sync candidate into inflight** workflow merges the active candidate into
+the following SR's inflight branch every day at **05:15 UTC**, or through
+zero-input manual activation. It reads `eng/release-rollover.json` from trusted
+`main` and uses `Get-ReleaseRolloverPlan.ps1` to resolve the current pair, so an SR
+rotation does not require updating the schedule or hard-coding branch names.
+
+The invariant is commit ancestry, not equal commit counts: inflight must contain
+every candidate commit, but retains all inflight-only commits. The workflow
+merges a pinned candidate SHA through GitHub's merge API, never rebases,
+force-pushes, resets, deletes branches, or merges individual PRs. When candidate
+is already an ancestor of inflight, it does nothing. After a merge it verifies
+that both the candidate snapshot and the previous inflight tip remain ancestors.
+It shares the release-tracking concurrency group to serialize with rollover.
+
+Conflicts, missing branches, protection failures, and a candidate advancing
+during synchronization fail the run explicitly. A maintainer must resolve
+conflicts while preserving both histories, or satisfy the existing branch
+protections, then rerun. The workflow does not bypass protections or choose a
+conflict resolution automatically. Its repository-scoped `GITHUB_TOKEN` needs
+contents-write permission; no new secret is required. GitHub Actions push
+workflows do not activate from writes using that token; this synchronization
+does not claim to validate the resulting branch through CI.
+
+Inspect the live route and missing candidate commit count without any writes:
+
+```powershell
+pwsh -NoProfile -File eng/scripts/Sync-CandidateIntoInflight.ps1 -PlanOnly
+```
+
+The daily schedule becomes active once the workflow is deployed on `main`;
+until a successful run, containment is not guaranteed.
+
 ## Rolling integration PRs
 
 Maintain these two draft PRs against the fixes branch, `net11`:
@@ -379,14 +413,43 @@ branches. Verify that the internal mirror has the exact selected public commit,
 that its default-channel/feed wiring matches the existing nightly contract, and
 that a signed internal build publishes the expected artifacts. Do not rewrite
 mirror history or promote workload-release packages as part of this migration.
-The **Prepare signed release publication** workflow keeps the selected candidate
-mirrored automatically. Its independent nightly-mirror job runs hourly, after
-release tracking succeeds, and when canonical state or mirror tooling changes on
-`main`. It uses trusted `main` code and the existing Azure federation identity;
-candidate code is fetched as Git data, never executed in that credentialed job.
-The internal candidate's own 05:00 UTC schedule then runs official pipeline 1095,
-without an additional competing build trigger. Advancing `currentSr` therefore
-selects and mirrors the next candidate without a manual per-SR sync.
+The dnceng `dotnet-mirroring` configuration must list `candidate/<band>-srN` as
+an optional fast-forward pattern, as it does `main` and `release/*`, so the
+selected candidate reaches the internal `dotnet-maui` repository. The `net11`
+review lane and the `inflight/<band>-srN` staging lanes aren't mirrored, because
+official nightlies build only from the candidate. Switching `nightlyMode` to
+`versioned` would first require mirroring the inflight lanes. Fast-forward
+mirroring alone never follows a public rebase or force-push: the branch stops
+mirroring (and a mirroring issue is filed). The configuration must therefore
+also list the candidate lanes under its opt-in `followRewrites` patterns. For
+those branches, the mirror resets the internal branch to the rewritten public
+tip with a leased push, but only when the public repository activity shows that
+the internal tip was once a published tip of the same public branch, so no
+internal-only commit can be dropped. When that can't be verified, the branch
+stays blocked until a maintainer verifies that no internal-only commits would be
+dropped and performs a leased internal sync. The internal candidate's own
+05:00 UTC schedule then runs official pipeline 1095, without an additional
+competing build trigger. Advancing `currentSr` therefore selects and mirrors the
+next candidate without a manual per-SR change.
+
+Candidate nightlies publish to the production `.NET 11.0.1xx SDK` channel, so
+`.azuredevops/policies/branchClassification.yml` classifies `candidate/*` as a
+production branch, as it does `main`, `release/*` and `inflight/current`.
+Arcade's production-channel validation checks the build's branch against this
+classification during promotion. Today a mismatch is only an audit warning
+("is not classified as a production branch"), but enforcement would block
+publication. The classification service reads the file from the internal
+repository's default branch (`main`); after changing it, confirm the service
+lists the new pattern before relying on it.
+
+The **Prepare signed release publication** workflow also has an opt-in
+nightly-mirror job that performs those leased syncs. It runs only while the
+repository variable `RELEASE_NIGHTLY_MIRROR_ENABLED` is `true`; enable it only
+after the existing Azure federation identity is onboarded to the dnceng
+organization, because until then every run fails with TF400813. Once enabled it
+runs hourly, after release tracking succeeds, and when canonical state or mirror
+tooling changes on `main`. It uses trusted `main` code; candidate code is fetched
+as Git data, never executed in that credentialed job.
 
 The existing federated identity needs Git read/contribute/create-branch and
 force-push permission on the internal candidate and
@@ -473,10 +536,18 @@ candidate source also matches. The receipt makes this pause resumable:
 does not activate the replacement lanes, and does not prepare forward flow.
 A maintainer must review, run required CI and use **Create a merge commit**,
 not squash/rebase, so the exact prepared child remains an ancestor of `net11`.
+Force-pushing or rebasing `net11` breaks that ancestry for every unpublished
+lane: the publication reconciler fails until its prepared commit is an ancestor
+of `net11` again.
 The merged-PR trigger then revalidates that ancestry and resumes the same receipt.
+If the normalization PR is squash- or rebase-merged anyway, the runner warns,
+ignores that merge and opens a replacement draft PR from the same pinned head
+(its diff may be empty because the tree already landed). Merging the replacement
+with **Create a merge commit** records the ancestry and resumes the receipt.
 Existing protections and bypass actors are never changed by this workflow.
-If net11 acquires unrelated work before normalization, the runner refuses to
-overwrite it. Servicing preparation runs independently in the publication
+While normalization is pending, net11 may advance from the approved candidate
+merge, but the runner never overwrites it and refuses history that no longer
+descends from that merge. Servicing preparation runs independently in the publication
 reconciler before a real manual cut. The next-lane runner reconciles the next tracking pair and prepares
 the normalized net11-to-main forward PR when eligible. A raw release-to-main PR
 is not used, so servicing configuration cannot overwrite feature-major settings.
@@ -549,6 +620,15 @@ housekeeping, next lanes and state-PR preparation do not require a real release 
 The **Prepare signed release publication** workflow follows completion and polls
 hourly, and wakes on merged staging servicing PRs and real release-branch creation.
 It inventories all retained receipts for the configured band, not just `currentSr`.
+A lane is reported as `published` and skipped when a stable, non-draft GitHub
+Release for that SR is tagged at the exact live release head, that commit's
+`eng/Versions.props` matches the tag, and its tree is identical to the reviewed
+servicing merge of the lane's current receipt generation. That check runs only
+after servicing preparation, so a superseding candidate generation still gets
+its own servicing PR and is never reported as published while the release
+branch holds older content. Nothing is signed, dispatched or re-verified
+against later integration history for a published lane. A hotfix that moves the
+release head is not covered until its own release is published.
 Its trusted job automatically prepares the separate servicing/stable PR against
 `automation/release/<band>-srN` before a real release exists. An old actual
 release ref does not block this preparation and is never adopted as approval.
@@ -677,6 +757,14 @@ forward-merge PR daily at 06:40 UTC, on pushes to `net11`, or on zero-input
 manual activation. It reads trusted branch roles from `main` and uses a
 separate `automation/forward-servicing-fixes` head so GitHub's post-merge branch
 deletion cannot delete the servicing branch.
+
+Manual forward PRs must follow the same rule: push a separate branch such as
+`forward/net11-to-main-<sha>` and never open a PR whose head is `net11`,
+`inflight/*` or `candidate/*`. The repository has `delete_branch_on_merge`
+enabled, so merging such a PR deletes the long-lived branch and closes every PR
+that targets it. The `MAUI long-lived branch deletion guard` ruleset blocks
+deletion of `net11`, `net12`, `inflight/*` and `candidate/*`; keep its patterns
+in sync with the roles in `eng/release-rollover.json`.
 
 Forwarding waits until the feature branch's actual major exceeds the servicing
 major. It also waits for post-staging fixes housekeeping: the source must have

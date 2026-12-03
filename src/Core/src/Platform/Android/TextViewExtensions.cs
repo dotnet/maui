@@ -16,6 +16,68 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly ConditionalWeakTable<TextView, StrongBox<int>> s_htmlGenerations = new();
 		static readonly ConditionalWeakTable<TextView, ColorStateList> defaultTextColors = new();
+		static readonly ConditionalWeakTable<TextView, InteractionState> s_preSelectableInteractionStates = new();
+
+		sealed record InteractionState(global::Android.Text.Method.IMovementMethod? MovementMethod, ViewFocusability? FocusableMode, bool Focusable, bool FocusableInTouchMode, bool Clickable, bool LongClickable);
+
+		public static void UpdateIsTextSelectable(this TextView textView, ILabel label)
+		{
+			var isSelectable = label.IsTextSelectable;
+
+			// SetTextIsSelectable rewrites focusable, clickable and long-clickable and replaces the
+			// movement method, so only call it on a change to not disturb other components that
+			// own these flags (for example the gesture manager).
+			if (textView.IsTextSelectable == isSelectable)
+			{
+				return;
+			}
+
+			// Selection that this mapping did not turn on (for example a custom handler calling SetTextIsSelectable)
+			// is left alone while the property is unset.
+			if (!isSelectable && !s_preSelectableInteractionStates.TryGetValue(textView, out _))
+			{
+				return;
+			}
+
+			if (isSelectable)
+			{
+				s_preSelectableInteractionStates.AddOrUpdate(textView, new InteractionState(
+					textView.MovementMethod,
+					OperatingSystem.IsAndroidVersionAtLeast(26) ? textView.GetFocusable() : null,
+					textView.Focusable,
+					textView.FocusableInTouchMode,
+					textView.Clickable,
+					textView.LongClickable));
+
+				textView.SetTextIsSelectable(true);
+				return;
+			}
+
+			textView.SetTextIsSelectable(false);
+
+			// Turning selection off clears the flags, so give them back what they were before.
+			if (s_preSelectableInteractionStates.TryGetValue(textView, out var state))
+			{
+				s_preSelectableInteractionStates.Remove(textView);
+
+				// Assigning a movement method recalculates focusability, so it has to be restored before the focus flags.
+				textView.MovementMethod = state.MovementMethod;
+
+				// Focusable can be "auto" (focusable only while clickable), which a plain bool can't represent.
+				if (state.FocusableMode is { } focusableMode && OperatingSystem.IsAndroidVersionAtLeast(26))
+				{
+					textView.SetFocusable(focusableMode);
+				}
+				else
+				{
+					textView.Focusable = state.Focusable;
+				}
+
+				textView.FocusableInTouchMode = state.FocusableInTouchMode;
+				textView.Clickable = state.Clickable;
+				textView.LongClickable = state.LongClickable;
+			}
+		}
 
 		public static void UpdateTextPlainText(this TextView textView, IText label)
 		{
@@ -66,9 +128,9 @@ namespace Microsoft.Maui.Platform
 		internal static void UpdateTextColor(this TextView textView, Microsoft.Maui.Graphics.Color? textColor)
 		{
 			// Cache the original themed TextColors the first time this control is updated.
-			if (textView.TextColors is ColorStateList currentColors)
+			if (!defaultTextColors.TryGetValue(textView, out _) && textView.TextColors is ColorStateList currentColors)
 			{
-				defaultTextColors.GetValue(textView, _ => currentColors);
+				defaultTextColors.AddOrUpdate(textView, currentColors);
 			}
 
 			if (textColor is null)
@@ -157,24 +219,35 @@ namespace Microsoft.Maui.Platform
 					break;
 				case FlowDirection.RightToLeft:
 					platformView.LayoutDirection = ALayoutDirection.Rtl;
-#pragma warning disable CA1416 // Introduced in API 23: https://developer.android.com/reference/android/view/View#TEXT_DIRECTION_FIRST_STRONG_RTL
 					platformView.TextDirection = ATextDirection.FirstStrongRtl;
-#pragma warning restore CA1416
 					break;
 				case FlowDirection.LeftToRight:
 					platformView.LayoutDirection = ALayoutDirection.Ltr;
-#pragma warning disable CA1416 // Introduced in API 23: https://developer.android.com/reference/android/view/View#TEXT_DIRECTION_FIRST_STRONG_LTR
 					platformView.TextDirection = ATextDirection.FirstStrongLtr;
-#pragma warning restore CA1416
 					break;
 			}
 		}
 
 		public static void UpdateLineHeight(this TextView textView, ILabel label)
 		{
-			if (label.LineHeight >= 0)
+			// Like iOS and Windows, 0 keeps the natural line height: as a multiplier it would stack every line on the first
+			if (label.LineHeight <= 0)
+				return;
+
+			// The line spacing multiplier also scales the font padding that TextView adds to the first line,
+			// making the gap below it larger, so plain text gets the same fixed extra on every line instead.
+			// Spanned text (HTML) keeps the multiplier, which spaces lines of different sizes by their own height.
+			if (!textView.IsTextSpanned() && textView.Paint?.GetFontMetricsInt() is { } fontMetrics)
+				textView.SetLineSpacing((fontMetrics.Descent - fontMetrics.Ascent) * ((float)label.LineHeight - 1), 1);
+			else
 				textView.SetLineSpacing(0, (float)label.LineHeight);
 		}
+
+		// Plain text is a java.lang.String. "is ISpanned" doesn't work here: in a trimmed app,
+		// formatted text (a SpannedString) can come back as a plain ICharSequence wrapper.
+		// The check runs in Java to avoid creating a peer for the text on every measure.
+		internal static bool IsTextSpanned(this TextView textView) =>
+			PlatformInterop.IsTextSpanned(textView);
 
 		internal static void Focus(this TextView textView, FocusRequest request)
 		{
@@ -183,7 +256,7 @@ namespace Microsoft.Maui.Platform
 
 			textView.Focus(request, () =>
 			{
-				if (textView.ShowSoftInputOnFocus)
+				if (textView.ShowSoftInputOnFocus && textView.OnCheckIsTextEditor())
 					ViewExtensions.PostShowSoftInput(textView);
 			});
 		}

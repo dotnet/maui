@@ -1,1 +1,83 @@
 #nullable enable
+Microsoft.Maui.IContentButton
+Microsoft.Maui.Handlers.IContentButtonHandler
+Microsoft.Maui.Handlers.IContentButtonHandler.VirtualView.get -> Microsoft.Maui.IContentButton!
+Microsoft.Maui.Handlers.IContentButtonHandler.PlatformView.get -> UIKit.UIButton!
+Microsoft.Maui.Handlers.ContentButtonHandler
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler() -> void
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper, Microsoft.Maui.CommandMapper? commandMapper) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.CreatePlatformView() -> UIKit.UIButton!
+override Microsoft.Maui.Handlers.ContentButtonHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.ConnectHandler(UIKit.UIButton! platformView) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.DisconnectHandler(UIKit.UIButton! platformView) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.SetVirtualView(Microsoft.Maui.IElement! view) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.UpdateValue(string! property) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
+static Microsoft.Maui.Handlers.ContentButtonHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapBackground(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapContent(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapCornerRadius(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapIsEnabled(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapPadding(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeColor(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.MenuFlyoutItemHandler.MapSource(Microsoft.Maui.Handlers.IMenuFlyoutItemHandler! handler, Microsoft.Maui.IMenuFlyoutItem! view) -> void
+static Microsoft.Maui.Easing.CubicBezier(double x1, double y1, double x2, double y2) -> Microsoft.Maui.Easing!
+static Microsoft.Maui.Easing.Spring(double bounce = 0.2) -> Microsoft.Maui.Easing!
+static Microsoft.Maui.Easing.Steps(int count, bool jumpAtStart = false) -> Microsoft.Maui.Easing!
+static readonly Microsoft.Maui.Easing.Hold -> Microsoft.Maui.Easing!
+Microsoft.Maui.ILabel.IsTextSelectable.get -> bool
+~override Microsoft.Maui.Platform.MauiLabel.HitTest(CoreGraphics.CGPoint point, UIKit.UIEvent uievent) -> UIKit.UIView
+override Microsoft.Maui.Platform.MauiLabel.LayoutSubviews() -> void
+static Microsoft.Maui.Handlers.LabelHandler.MapIsTextSelectable(Microsoft.Maui.Handlers.ILabelHandler! handler, Microsoft.Maui.ILabel! label) -> void
+static Microsoft.Maui.Platform.LabelExtensions.UpdateIsTextSelectable(this Microsoft.Maui.Platform.MauiLabel! platformLabel, Microsoft.Maui.ILabel! label) -> void
+~override Microsoft.Maui.Platform.MauiLabel.Text.get -> string
+~override Microsoft.Maui.Platform.MauiLabel.Text.set -> void
+~override Microsoft.Maui.Platform.MauiLabel.AttributedText.get -> Foundation.NSAttributedString
+~override Microsoft.Maui.Platform.MauiLabel.AttributedText.set -> void
+Microsoft.Maui.IImageCache
+Microsoft.Maui.IImageCache.ClearAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.Maui.IImageCache.RemoveAsync(System.Uri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.Maui.IImageSourcePartFallbacks
+Microsoft.Maui.IImageSourcePartFallbacks.ErrorSource.get -> Microsoft.Maui.IImageSource?
+Microsoft.Maui.IImageSourcePartFallbacks.KeepPreviousImageWhileLoading.get -> bool
+Microsoft.Maui.IImageSourcePartFallbacks.PlaceholderSource.get -> Microsoft.Maui.IImageSource?
+Microsoft.Maui.ImageLoadingOptions
+Microsoft.Maui.ImageLoadingOptions.CacheDirectory.get -> string?
+Microsoft.Maui.ImageLoadingOptions.CacheDirectory.set -> void
+Microsoft.Maui.ImageLoadingOptions.ConfigureHttpClient.get -> System.Action<System.Net.Http.HttpClient!>?
+Microsoft.Maui.ImageLoadingOptions.ConfigureHttpClient.set -> void
+Microsoft.Maui.ImageLoadingOptions.DiskCacheSizeLimit.get -> long
+Microsoft.Maui.ImageLoadingOptions.DiskCacheSizeLimit.set -> void
+Microsoft.Maui.ImageLoadingOptions.HttpMessageHandlerFactory.get -> System.Func<System.Net.Http.HttpMessageHandler!>?
+Microsoft.Maui.ImageLoadingOptions.HttpMessageHandlerFactory.set -> void
+Microsoft.Maui.ImageLoadingOptions.ImageLoadingOptions() -> void
+Microsoft.Maui.ImageLoadingOptions.MaxConcurrentDownloads.get -> int
+Microsoft.Maui.ImageLoadingOptions.MaxConcurrentDownloads.set -> void
+Microsoft.Maui.ImageLoadingOptions.MaxDownloadSize.get -> long?
+Microsoft.Maui.ImageLoadingOptions.MaxDownloadSize.set -> void
+Microsoft.Maui.ImageLoadingOptions.MaxRetryCount.get -> int
+Microsoft.Maui.ImageLoadingOptions.MaxRetryCount.set -> void
+Microsoft.Maui.ImageLoadingOptions.MemoryCacheSizeLimit.get -> long
+Microsoft.Maui.ImageLoadingOptions.MemoryCacheSizeLimit.set -> void
+Microsoft.Maui.ImageLoadingOptions.RequestTimeout.get -> System.TimeSpan
+Microsoft.Maui.ImageLoadingOptions.RequestTimeout.set -> void
+Microsoft.Maui.ImageLoadingOptions.RetryDelay.get -> System.TimeSpan
+Microsoft.Maui.ImageLoadingOptions.RetryDelay.set -> void
+override Microsoft.Maui.Platform.MauiImageView.LayoutSubviews() -> void
+static Microsoft.Maui.Handlers.ImageHandler.MapReload(Microsoft.Maui.Handlers.IImageHandler! handler, Microsoft.Maui.IImage! image, object? args) -> void
+static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImageLoading(this Microsoft.Maui.Hosting.MauiAppBuilder! builder, System.Action<Microsoft.Maui.ImageLoadingOptions!>! configureDelegate) -> Microsoft.Maui.Hosting.MauiAppBuilder!
+*REMOVED*override Microsoft.Maui.Platform.MauiCheckBox.Enabled.get -> bool
+override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
+override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
+Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
+Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
+Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
+static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void

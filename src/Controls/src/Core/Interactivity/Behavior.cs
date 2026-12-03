@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls
 {
@@ -23,16 +24,70 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected Type AssociatedType { get; }
 
+		List<WeakReference<BindableObject>> _attachedTo;
+
+		/// <summary>
+		/// The element this behavior is attached to when it is attached to exactly one element, otherwise null.
+		/// RelativeSource bindings set on the behavior resolve from this element, because a behavior is not part
+		/// of the element tree and the same instance can be shared by several elements.
+		/// </summary>
+		internal Element AssociatedElement
+		{
+			get
+			{
+				if (_attachedTo is null)
+					return null;
+
+				BindableObject single = null;
+				for (int i = _attachedTo.Count - 1; i >= 0; i--)
+				{
+					if (!_attachedTo[i].TryGetTarget(out var attached))
+					{
+						_attachedTo.RemoveAt(i);
+						continue;
+					}
+
+					if (single is not null)
+						return null;
+					single = attached;
+				}
+
+				return single as Element;
+			}
+		}
+
 		void IAttachedObject.AttachTo(BindableObject bindable)
 		{
 			if (bindable == null)
 				throw new ArgumentNullException(nameof(bindable));
 			if (!AssociatedType.IsInstanceOfType(bindable))
 				throw new InvalidOperationException("bindable not an instance of AssociatedType");
+
+			(_attachedTo ??= new()).Add(new WeakReference<BindableObject>(bindable));
+			// Resolve RelativeSource bindings before OnAttachedTo, so the behavior can read their values there.
+			ReapplyRelativeSourceBindings();
 			OnAttachedTo(bindable);
 		}
 
-		void IAttachedObject.DetachFrom(BindableObject bindable) => OnDetachingFrom(bindable);
+		void IAttachedObject.DetachFrom(BindableObject bindable)
+		{
+			OnDetachingFrom(bindable);
+
+			if (_attachedTo is null)
+				return;
+
+			for (int i = _attachedTo.Count - 1; i >= 0; i--)
+			{
+				if (!_attachedTo[i].TryGetTarget(out var attached) || ReferenceEquals(attached, bindable))
+				{
+					_attachedTo.RemoveAt(i);
+					if (attached is not null)
+						break;
+				}
+			}
+
+			ReapplyRelativeSourceBindings();
+		}
 
 		/// <summary>
 		/// Application developers override this method to implement the behaviors that will be associated with <paramref name="bindable" />.
