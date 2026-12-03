@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 				var colDef = new ColumnDefinitionCollection();
 				colDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
 				return colDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
 		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions),
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls
 				var rowDef = new RowDefinitionCollection();
 				rowDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
 				return rowDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowSpacing"/>.</summary>
 		public static readonly BindableProperty RowSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(RowSpacing),

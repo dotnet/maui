@@ -132,14 +132,16 @@ namespace Microsoft.Maui.Controls
 		internal override void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
 			=> bindable.ClearValueTyped(this, (BindableObject.BindablePropertyContext<T>)context, specificity);
 
-		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
+		internal override BindableObject.BindablePropertyContext CreateContext(BindableObject bindable, bool deferDefaultValue = false)
 		{
 			var context = new BindableObject.BindablePropertyContext<T> { Property = this };
 			var creator = TypedDefaultValueCreator;
-			context.SetValue(SetterSpecificity.DefaultValue, creator != null ? creator(bindable) : TypedDefaultValue);
+			context.SetValue(SetterSpecificity.DefaultValue, creator != null && !deferDefaultValue ? creator(bindable) : TypedDefaultValue);
 
 			if (creator != null)
-				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				context.Attributes = deferDefaultValue
+					? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
+					: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
 
 			return context;
 		}
@@ -163,6 +165,8 @@ namespace Microsoft.Maui.Controls
 					return property.TypedDefaultValue;
 				context = CreateContext(property);
 			}
+			else if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0)
+				EnsureDefaultValueForRead(context);
 
 			return ((BindablePropertyContext<T>)context).GetValue();
 		}
@@ -181,7 +185,7 @@ namespace Microsoft.Maui.Controls
 			// handler), no binding argument and no set in progress. Everything else goes to SetValueTypedSlow.
 			if (property.IsPlainTypedSet && (typeof(T).IsValueType || value is not BindingBase))
 			{
-				var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContext(property));
+				var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
 				var originalSpecificity = context.GetSpecificity();
 				if ((context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) == 0
 					&& context.AnimationOwner is null
@@ -245,7 +249,7 @@ namespace Microsoft.Maui.Controls
 			if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
-			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContext(property));
+			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
 
 			// The same check as for object writes (BindableObject.SetTypedValue), inline: compiled bindings write through here.
 			var originalSpecificity = context.GetSpecificity();
@@ -339,6 +343,12 @@ namespace Microsoft.Maui.Controls
 		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box)
 		{
 			T original = context.GetValue();
+
+			if (ShouldCreateDeferredDefaultValue(context, originalSpecificity) && IsSameValue(property, value, original))
+			{
+				CreateDeferredDefaultValue(context);
+				original = context.GetValue();
+			}
 
 			if (originalSpecificity == SetterSpecificity.FromHandler)
 			{
