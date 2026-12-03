@@ -130,10 +130,6 @@ namespace Microsoft.Maui.ApplicationModel
 		public static IAppActions Current =>
 			EssentialsImplementation.GetOrCreate(ref currentImplementation, static () => new AppActionsImplementation());
 
-		// App action intents can only be meaningful after app code or the DI bridge created or set
-		// the implementation, so lifecycle forwarding does not create one.
-		internal static IAppActions? CurrentIfCreated => System.Threading.Volatile.Read(ref currentImplementation);
-
 		internal static void SetCurrent(IAppActions? implementation) =>
 			EssentialsImplementation.Set(ref currentImplementation, implementation);
 	}

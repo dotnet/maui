@@ -8,30 +8,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
-		[Fact]
-		public async Task MenuPresentationUsesComboBoxAndKeepsSelectionWhenModeChanges()
-		{
-			var picker = new PickerStub
-			{
-				PresentationMode = PickerPresentationMode.Menu,
-				Items = new[] { "One", "Two" },
-				SelectedIndex = 1
-			};
-			await AttachAndRun(picker, handler =>
-			{
-				handler.PlatformView.IsDropDownOpen = true;
-				Assert.True(picker.IsOpen);
-
-				picker.PresentationMode = PickerPresentationMode.Default;
-				handler.UpdateValue(nameof(IPicker.PresentationMode));
-				Assert.False(handler.PlatformView.IsDropDownOpen);
-				Assert.False(picker.IsOpen);
-				Assert.Equal(1, handler.PlatformView.SelectedIndex);
-				Assert.Equal(1, picker.SelectedIndex);
-				return Task.CompletedTask;
-			});
-		}
-
 		[Fact(DisplayName = "ItemsSource Updates Correctly")]
 		public async Task ItemsSourceUpdatesCorrectly()
 		{

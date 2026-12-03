@@ -329,15 +329,12 @@ namespace Microsoft.Maui.Controls
 		#region HotReload
 
 		IView IReplaceableView.ReplacedView =>
-			RuntimeFeature.IsHotReloadEnabled ? MauiHotReloadHelper.GetReplacedView(this) ?? this : this;
+			MauiHotReloadHelper.GetReplacedView(this) ?? this;
 
 		IReloadHandler IHotReloadableView.ReloadHandler { get; set; }
 
 		void IHotReloadableView.TransferState(IView newView)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			//TODO: LEt you hot reload the the ViewModel
 			if (newView is View v)
 				v.BindingContext = BindingContext;
@@ -345,9 +342,6 @@ namespace Microsoft.Maui.Controls
 
 		void IHotReloadableView.Reload()
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			Dispatcher.Dispatch(() =>
 			{
 				this.CheckHandlers();

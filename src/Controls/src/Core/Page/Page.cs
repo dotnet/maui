@@ -12,7 +12,6 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -22,7 +21,6 @@ namespace Microsoft.Maui.Controls
 	/// <remarks><see cref = "Page" /> is primarily a base class for more useful derived types. Objects that are derived from the <see cref="Page"/> class are most prominently used as the top level UI element in .NET MAUI applications. In addition to their role as the main pages of applications, <see cref="Page"/> objects and their descendants can be used with navigation classes, such as <see cref="NavigationPage"/> or <see cref="FlyoutPage"/>, among others, to provide rich user experiences that conform to the expected behaviors on each platform.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(PageHandler))]
 	public partial class Page : VisualElement, ILayout, IPageController, IElementConfiguration<Page>, IPaddingElement, ISafeAreaView2, IView, ITitledElement, IToolbarElement, ISafeAreaView, IConstrainedView
 #if IOS
 	,IiOSPageSpecifics
@@ -210,18 +208,10 @@ namespace Microsoft.Maui.Controls
 		// TODO: Mark this obsolete and fix everywhere that references this property to use the more correct add/remove logical children
 		public ObservableCollection<Element> InternalChildren { get; } = new ObservableCollection<Element>();
 
-#if IOS || MACCATALYST
 		/// <inheritdoc/>
 #pragma warning disable CS0618 // Type or member is obsolete
 		bool ISafeAreaView.IgnoreSafeArea => !On<PlatformConfiguration.iOS>().UsingSafeArea();
 #pragma warning restore CS0618 // Type or member is obsolete
-#else
-		// Installed only when an app uses the iOS platform-specific API.
-		internal static Func<Page, bool> UsingSafeArea { get; set; }
-
-		/// <inheritdoc/>
-		bool ISafeAreaView.IgnoreSafeArea => !(UsingSafeArea?.Invoke(this) ?? false);
-#endif
 
 		bool IConstrainedView.HasFixedConstraints => true;
 

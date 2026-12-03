@@ -6,7 +6,9 @@ using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
 {
+#if NET11_0_OR_GREATER
 	public
+#endif
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
@@ -67,7 +69,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
+			_weakTarget = new WeakReference<BindableObject>(bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
@@ -82,7 +84,7 @@ namespace Microsoft.Maui.Controls
 			_appThemeProxy = null;
 
 			base.Unapply(fromBindingContextChanged);
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			_weakTarget = null;
 			_targetProperty = null;
 		}
 
@@ -117,8 +119,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+					BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);

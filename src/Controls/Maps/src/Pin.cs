@@ -149,10 +149,17 @@ namespace Microsoft.Maui.Controls.Maps
 		{
 			unchecked
 			{
+#if NETSTANDARD2_0
+				int hashCode = Label?.GetHashCode() ?? 0;
+				hashCode = (hashCode * 397) ^ Location.GetHashCode();
+				hashCode = (hashCode * 397) ^ (int)Type;
+				hashCode = (hashCode * 397) ^ (Address?.GetHashCode() ?? 0);
+#else
 				int hashCode = Label?.GetHashCode(StringComparison.Ordinal) ?? 0;
 				hashCode = (hashCode * 397) ^ Location.GetHashCode();
 				hashCode = (hashCode * 397) ^ (int)Type;
 				hashCode = (hashCode * 397) ^ (Address?.GetHashCode(StringComparison.Ordinal) ?? 0);
+#endif
 				return hashCode;
 			}
 		}
