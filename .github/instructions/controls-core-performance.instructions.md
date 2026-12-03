@@ -17,8 +17,9 @@ for measuring, see [`docs/design/MeasuringAllocations.md`](../../docs/design/Mea
 Constructors, `OnParentSet` and handler attach must not allocate for features most elements
 don't use: gesture managers, visual-state lists, merged styles, behavior/trigger collections,
 child lists, name scopes, navigation proxies, listener lists. Use a nullable field with `??=` on
-first write; reads return a shared empty instance. Internal code checks the field, not the lazy
-public getter. Don't use `Lazy<T>` per instance (a `Lazy<T>`, a `Func<T>` and a helper, even
+first write. Read-only paths may return a shared empty instance; getters callers can mutate
+(`Triggers`, `Behaviors`) still create a per-owner instance. Internal code checks the field, not
+the lazy public getter. Don't use `Lazy<T>` per instance (a `Lazy<T>`, a `Func<T>` and a helper, even
 unread).
 
 ```csharp
@@ -76,8 +77,9 @@ lazy app-wide state from per-element paths: reading `Application.SystemResources
 Field-like events copy the invocation list on each `+=`/`-=`. When every list item subscribes to
 the same ancestor (`ParentSet`, `BindingContextChanged`, `PropertyChanged`), building and clearing
 is O(n²): 4,000 RelativeSource items allocated 335 MB to build and 435 MB to clear (#41188).
-Stop walking ancestors at the first match, and use an amortized O(1) store
-(`ScalableEventHandler<T>`, #41188) for events with many subscribers.
+Stop walking ancestors at the first match, and use a store that doesn't copy per subscription
+(`ScalableEventHandler<T>`, #41188: O(1) append, allocation-free removal) for events with many
+subscribers.
 
 ## 6. Track targets once, without a weak reference or box per target
 

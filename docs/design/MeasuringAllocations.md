@@ -19,7 +19,7 @@ fixes (e.g. #41152, #41153, #41161, #41181, #41200). Coding rules:
 |---|---|---|
 | Does this path allocate, and how much? | Unit test with `GC.GetAllocatedBytesForCurrentThread()` | Exact; prefer it. |
 | How many objects of a type exist, and who holds them? | `.gcdump` (`dotnet-gcdump`) | Retained bytes and owners; read programmatically. |
-| Which stacks allocate? | EventPipe allocation trace (`dotnet-trace`) | Per-type totals exact, per-stack splits statistical. |
+| Which stacks allocate? | EventPipe allocation trace (`dotnet-trace`) | Per-type totals exact up to the last sample (a stopped trace can miss the tail); per-stack splits statistical. |
 | Does the app allocate less? | `GC.GetTotalAllocatedBytes(true)` at first draw and after settling, device A/B | Alternate base and head launches; report ranges. |
 | How many Java peers exist? | `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` | After forced GCs. |
 | Is it faster? | BenchmarkDotNet, or alternating device runs | Timing on a shared device or emulator is noise. |
@@ -42,7 +42,7 @@ Counts are stable across runs; timing isn't. On a shared device, report counts o
   frequent types (`String`, `Int32[]`, `BindablePropertyContext`) a stack can be credited with
   others' allocations; large `String` tiles under fonts or `OnMeasure` were artefacts. Trust
   per-type counts and confirm sites by reading code or with a unit probe.
-- **Tooling traps:** analyzers can drop nested generic names (`Dictionary`2+Entry<…>[]` shown as
+- **Tooling traps:** analyzers can drop nested generic names (``Dictionary`2+Entry<…>[]`` shown as
   `Dictionary<…>[]`); `dotnet-gcdump report` columns were unreliable (walk the graph via
   `GCHeapDump`); this runtime wrote empty `BulkType` names (resolve TypeDef tokens against
   `linked/` assemblies).

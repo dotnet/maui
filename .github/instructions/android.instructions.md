@@ -126,7 +126,7 @@ so throwaway peers stay registered for seconds. Each navigation in the sample ap
 
 - **No per-view C# event subscription for framework-wide concerns.** `FocusChange +=`, `Touch +=`,
   `KeyPress +=` create a Java `I*ListenerImplementor` per view. Use one listener per window
-  (`ViewTreeObserver.OnGlobalFocusChangeListener`, #41202) or subscribe only where needed. A
+  (`ViewTreeObserver.GlobalFocusChange`, #41202) or subscribe only where needed. A
   shared `SetOn*Listener` would clash with user listeners (one per view).
 - **Don't `-=` what you never `+=`**: it still allocates. Track a bool (`_touchHandlerAdded`, #41181).
 - **Read primitives, not boxed Java values.** `ValueAnimator.AnimatedValue` creates a
@@ -144,8 +144,10 @@ so throwaway peers stay registered for seconds. Each navigation in the sample ap
   ```
 
 - **Cache lookups that change only on configuration changes.** `DeviceDisplay.MainDisplayInfo`
-  cost about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache and
-  invalidate from `IComponentCallbacks.OnConfigurationChanged` (#41182).
+  cost about 4 peers and 8 JNI calls per read, and a toolkit read it in measure. Cache the
+  `Display` and configuration-dependent values (size, density, orientation), invalidated from
+  `IComponentCallbacks.OnConfigurationChanged`; keep rotation and refresh rate live, since they
+  can change without a configuration change (#41182).
 - **Dispose animators and listeners at animation end**, one listener for both callbacks (#41185).
 - **Guard with a device test** counting
   `Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count` (#41182).

@@ -7,6 +7,7 @@ applyTo:
   - "src/Controls/src/Core/ScrollView/**"
   - "src/Graphics/src/Graphics/Platforms/**"
   - "src/Graphics/src/Graphics/PathF*.cs"
+  - "src/Graphics/src/Graphics/ArcFlattener.cs"
 ---
 # Performance-Critical Path Rules
 
