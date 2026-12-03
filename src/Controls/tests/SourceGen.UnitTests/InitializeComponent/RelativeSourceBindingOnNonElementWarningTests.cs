@@ -138,6 +138,28 @@ $$"""
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2027");
 	}
 
+	[Fact]
+	public void RelativeSourceBindingWithClrNamespacePropertyElement_EmitsWarning()
+	{
+		var (result, _) = RunGenerator(Page("""
+			<Label xmlns:mx="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml">
+				<Label.Behaviors>
+					<local:CommandBehavior>
+						<local:CommandBehavior.Command>
+							<mx:BindingExtension>
+								<mx:BindingExtension.Source>
+									<RelativeSource Mode="Self" />
+								</mx:BindingExtension.Source>
+							</mx:BindingExtension>
+						</local:CommandBehavior.Command>
+					</local:CommandBehavior>
+				</Label.Behaviors>
+			</Label>
+			"""), CodeBehind);
+
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+	}
+
 	[Theory]
 	[InlineData("""<Label Text="{Binding Title, Source={RelativeSource AncestorType={x:Type ContentPage}}}" />""")]
 	[InlineData("""<Label><Label.Behaviors><local:CommandBehavior Command="{Binding BindingContext, Source={x:Reference page}}" /></Label.Behaviors></Label>""")]

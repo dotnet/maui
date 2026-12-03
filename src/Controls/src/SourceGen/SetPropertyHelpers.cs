@@ -1016,13 +1016,13 @@ static class SetPropertyHelpers
 			&& !IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Binding", context))
 			return false;
 
-		if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var source)
-			&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out source)
-			&& !bindingNode.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Source"), out source))
-			return false;
+		foreach (var property in bindingNode.Properties)
+		{
+			if (property.Key.LocalName == "Source" && property.Value is ElementNode sourceNode)
+				return IsFrameworkType(sourceNode, "Microsoft.Maui.Controls.Xaml.RelativeSourceExtension", context);
+		}
 
-		return source is ElementNode sourceNode
-			&& IsFrameworkType(sourceNode, "Microsoft.Maui.Controls.Xaml.RelativeSourceExtension", context);
+		return false;
 	}
 
 	static bool IsFrameworkType(ElementNode node, string metadataName, SourceGenContext context)
