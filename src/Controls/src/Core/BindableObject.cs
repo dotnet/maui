@@ -1171,6 +1171,9 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		internal BindablePropertyContext GetContext(BindableProperty property) => _properties.TryGetValue(property.InternalId, out var result) ? result : null;
 
+		/// <summary>Whether <paramref name="property"/> has been read or stored on this object, without creating anything.</summary>
+		internal bool HasContext(BindableProperty property) => _properties.ContainsKey(property.InternalId);
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		BindablePropertyContext GetOrCreateContext(BindableProperty property)
 		{

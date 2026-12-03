@@ -28,29 +28,6 @@ namespace Microsoft.Maui.Controls.Shapes
 			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
 			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
 		}
-		double _fallbackWidth;
-		double _fallbackHeight;
-
-		internal override double WidthForPathComputation
-		{
-			get
-			{
-				var width = Width;
-
-				return width == -1 ? _fallbackWidth : width;
-			}
-		}
-
-		internal override double HeightForPathComputation
-		{
-			get
-			{
-				var height = Height;
-
-				return height == -1 ? _fallbackHeight : height;
-			}
-		}
-
 		// TODO this should move to a remapped mapper
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{

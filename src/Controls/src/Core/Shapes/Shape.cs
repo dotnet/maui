@@ -45,8 +45,8 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		public abstract PathF GetPath();
 
-		double _fallbackWidth;
-		double _fallbackHeight;
+		private protected double _fallbackWidth;
+		private protected double _fallbackHeight;
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
 		public static readonly BindableProperty FillProperty =
@@ -361,6 +361,13 @@ namespace Microsoft.Maui.Controls.Shapes
 		internal void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset)
 		{
 #if PLATFORM
+			TransformPathForBounds(path, viewBounds, strokeInset, Aspect);
+#endif
+		}
+
+		internal static void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset, Stretch aspect)
+		{
+#if PLATFORM
 
 			// TODO: not using this.GetPath().Bounds.Size;
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves
@@ -373,7 +380,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			Matrix3x2 transform;
 
-			if (Aspect == Stretch.None)
+			if (aspect == Stretch.None)
 			{
 				float translateX = 0;
 				float translateY = 0;
@@ -419,7 +426,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				float widthScale = float.IsNaN(calculatedWidth) || float.IsInfinity(calculatedWidth) ? 0 : calculatedWidth;
 				float heightScale = float.IsNaN(calculatedHeight) || float.IsInfinity(calculatedHeight) ? 0 : calculatedHeight;
 
-				switch (Aspect)
+				switch (aspect)
 				{
 					case Stretch.None:
 						break;
