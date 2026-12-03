@@ -1797,7 +1797,7 @@ static class UpdateComponentCodeWriter
 			if (replacement.IsLazyResource(dictionary, context))
 			{
 				var preserveLegacyKey = !changesTargetType && isImplicitStyle
-					&& GetLegacyPropertyElementKeyType(style, replacement, context) is not null;
+					&& GetDeferredLegacyKeyType(style, replacement, context, isAddition: false) is not null;
 				// Don't run a deferred TargetType extension merely to discover the live key.
 				// Its inferred key may not match the key of a hot-added factory.
 				if (!changesTargetType && isImplicitStyle && !preserveLegacyKey
@@ -2028,11 +2028,21 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	static INamedTypeSymbol? GetLegacyPropertyElementKeyType(ElementNode original, ElementNode expanded, SourceGenContext context)
-		=> !context.ProjectItem.TrimmableStyles
-			&& original.Properties.TryGetValue(new XmlName("", "TargetType"), out var target) && target is ElementNode
-				? SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context)
-				: null;
+	static INamedTypeSymbol? GetDeferredLegacyKeyType(ElementNode original, ElementNode expanded, SourceGenContext context, bool isAddition)
+	{
+		var targetName = new XmlName("", "TargetType");
+		if ((isAddition && context.ProjectItem.TrimmableStyles)
+			|| !original.Properties.TryGetValue(targetName, out var originalTarget)
+			|| !expanded.Properties.TryGetValue(targetName, out var expandedTarget))
+			return null;
+
+		return originalTarget is ElementNode
+			|| (originalTarget is MarkupNode
+				&& expandedTarget is ElementNode { Properties.Count: 0, CollectionItems.Count: 1 } extension
+				&& extension.CollectionItems[0] is ValueNode { Value: string })
+			? SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context)
+			: null;
+	}
 
 	// Defer the extension until lookup, after its literal siblings have been registered.
 	// The siblings cannot look up the style themselves or occupy its registration key.

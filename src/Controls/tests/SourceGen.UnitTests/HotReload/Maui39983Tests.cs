@@ -401,6 +401,7 @@ public class Maui39983Tests
 
 	const string RuntimeTargetExtension = """
 		namespace Test39983;
+		[global::Microsoft.Maui.Controls.ContentProperty(nameof(TypeName))]
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
 		{
 			public string TypeName { get; set; } = "";
@@ -554,9 +555,12 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget(bool shared)
+	[InlineData(false, false, "false")]
+	[InlineData(true, false, "false")]
+	[InlineData(false, true, "false")]
+	[InlineData(false, false, "true")]
+	[InlineData(false, true, "true")]
+	public void LegacyImplicitStyleSetterEdit_DoesNotProbeDeferredTarget(bool shared, bool positional, string trimming)
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string color) => new Dictionary<string, XamlHotReloadDocument>
 		{
@@ -566,15 +570,16 @@ public class Maui39983Tests
 				                    xmlns:local="clr-namespace:Test39983"
 				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
 				                    x:Class="Test39983.Styles">
-				    <Style {{(shared ? "" : """x:Shared="False" """)}}>
-				        <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
+				    <Style {{(shared ? "" : """x:Shared="False" """)}} {{(positional ? """TargetType="{local:Type maui:Label}" """ : "")}}>
+				        {{(positional ? "" : """<Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>""")}}
 				        <Setter Property="Label.TextColor" Value="{{color}}" />
 				    </Style>
 				</ResourceDictionary>
-				""", LazyRD: true, TrimmableStyles: "false"),
+				""", LazyRD: true, TrimmableStyles: trimming),
 		};
 		const string extension = """
 			namespace Test39983;
+			[global::Microsoft.Maui.Controls.ContentProperty(nameof(TypeName))]
 			public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
 			{
 				public string TypeName { get; set; }
