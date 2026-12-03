@@ -113,7 +113,7 @@ public class Issue30536 : ContentPage
 #if WINDOWS
 	// Windows API declarations
 	[DllImport("user32.dll")]
-	private static safe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+	private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
  
 	// ShowWindow constants
 	private const int SW_MINIMIZE = 6;

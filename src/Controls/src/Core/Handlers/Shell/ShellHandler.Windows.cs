@@ -14,13 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class ShellHandler : ViewHandler<Shell, ShellView>
 	{
-		// SAFETY: HWND is an opaque handle; this API returns a window property without exposing or dereferencing managed memory.
 		[DllImport("user32.dll", SetLastError = true)]
-		static extern safe int GetWindowLong(IntPtr hWnd, int nIndex);
+		static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
-		// SAFETY: HWND is an opaque handle; this API receives a scalar window style, not a pointer or managed buffer.
 		[DllImport("user32.dll", SetLastError = true)]
-		static extern safe int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+		static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
 		const int GWL_EXSTYLE = -20;
 		const int WS_EX_LAYOUTRTL = 0x00400000;

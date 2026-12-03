@@ -349,7 +349,6 @@ internal partial class ElementWrapper : ContentControl
 	// Stored so RecycleElement can unsubscribe without a flag — mirrors iOS prepareForReuse.
 	SizeChangedEventHandler? _contentSizeChangedHandler;
 	FrameworkElement? _observedContent;
-	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
 	WAccessibilityView? _defaultAccessibilityView;
 	bool _semanticsRefreshAttached;
 
@@ -552,17 +551,10 @@ internal partial class ElementWrapper : ContentControl
 				? new global::Windows.Foundation.Size(cachedSize.Width, finalSize.Height)
 				: new global::Windows.Foundation.Size(finalSize.Width, cachedSize.Height);
 			base.ArrangeOverride(arrangeSize);
-			// Arrange runs for every realized item; reuse the clip geometry instead of allocating one each time.
-			var clipRect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height);
-			_uniformSizeClip ??= new Microsoft.UI.Xaml.Media.RectangleGeometry();
-			if (_uniformSizeClip.Rect != clipRect)
+			Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
 			{
-				_uniformSizeClip.Rect = clipRect;
-			}
-			if (!ReferenceEquals(Clip, _uniformSizeClip))
-			{
-				Clip = _uniformSizeClip;
-			}
+				Rect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height)
+			};
 			return arrangeSize;
 		}
 		// Clear any clip from a previously cached state (recycled container scenario)

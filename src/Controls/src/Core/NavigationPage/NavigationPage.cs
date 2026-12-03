@@ -12,9 +12,6 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Page"/> that manages the navigation and user-experience of a stack of other pages.</summary>
-#if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
-	[ElementHandler(typeof(NavigationViewHandler))]
-#endif
 	public partial class NavigationPage : Page, IPageContainer<Page>, IBarElement, IElementConfiguration<NavigationPage>, IStackNavigationView, IToolbarElement
 	{
 		/// <summary>Bindable property for attached property <c>BackButtonTitle</c>.</summary>
@@ -757,13 +754,7 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
-#if WINDOWS
-					// WinUI completes navigation inside Loaded; avoid running window closure or
-					// another navigation inline in that native callback.
-					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-#else
 					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
-#endif
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)

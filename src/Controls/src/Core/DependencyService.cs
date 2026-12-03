@@ -116,14 +116,6 @@ namespace Microsoft.Maui.Controls
 				if (s_initialized)
 					return;
 
-				// MAUI-hosted apps call SetToInitialized during startup, so this lazy scan only runs when
-				// DependencyService is used before the app is built. The switch lets the trimmer remove it.
-				if (!RuntimeFeature.IsDependencyServiceAssemblyScanningEnabled)
-				{
-					s_initialized = true;
-					return;
-				}
-
 				Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
 				if (Internals.Registrar.ExtraAssemblies != null)
 				{
