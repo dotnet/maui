@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
@@ -90,6 +91,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.Parent = app;
 
 			Assert.Equal(AppTheme.Light, view.Theme);
+		}
+
+		[Fact]
+		public void ThemeBindingSetBeforeAttachFollowsThemeOnAttach()
+		{
+			var label = new Label();
+			label.SetAppThemeColor(Label.TextColorProperty, Colors.Green, Colors.Red);
+
+			app.UserAppTheme = AppTheme.Dark;
+			app.LoadPage(new ContentPage { Content = label });
+
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void StyleThemeBindingStopsFollowingThemeWhenStyleIsRemoved()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+			};
+			var label = new Label { Style = style };
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			label.Style = null;
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Null(label.TextColor);
+
+			label.Style = style;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void ThemeBindingWithDynamicResourceValuesFollowsThemeAndResource()
+		{
+			var page = new ContentPage();
+			page.Resources["LightColor"] = Colors.Green;
+			page.Resources["DarkColor"] = Colors.Red;
+			var label = new Label();
+			label.SetBinding(Label.TextColorProperty, new AppThemeBinding { Light = new DynamicResource("LightColor"), Dark = new DynamicResource("DarkColor") });
+			page.Content = label;
+			app.LoadPage(page);
+
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			page.Resources["DarkColor"] = Colors.Blue;
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Green, label.TextColor);
 		}
 
 		[Fact]
