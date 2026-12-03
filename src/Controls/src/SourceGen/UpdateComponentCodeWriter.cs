@@ -349,7 +349,7 @@ static class UpdateComponentCodeWriter
 					if (!unknownKey && !keys.Contains(key))
 						return false;
 					var owner = origin as ElementNode ?? origin.Parent as ElementNode ?? origin.Parent?.Parent as ElementNode;
-					return owner is null || KnownMarkups.GetResourceNodeIncludingLazy(owner, scopeContext, key) is null;
+					return owner is null || KnownMarkups.GetResourceNodeIncludingLazy(owner, scopeContext, key, includeImplicitStyles: true) is null;
 				}
 
 				bool ReferencesStyle(ElementNode element, INode origin) =>

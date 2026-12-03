@@ -806,7 +806,8 @@ public class Maui39983Tests
 	[MetadataUpdateTheory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public void RetargetWithShadowedStaticResource_UpdatesLiveDictionary(bool nested)
+	[InlineData(true, true)]
+	public void RetargetWithShadowedStaticResource_UpdatesLiveDictionary(bool nested, bool implicitStyle = false)
 	{
 		const string consumer = """<BoxView BindingContext="{StaticResource Microsoft.Maui.Controls.Label}" />""";
 		var content = nested ? $$"""
@@ -830,7 +831,7 @@ public class Maui39983Tests
 				    <Style x:Name="Accent" TargetType="{{target}}" />
 				    <ContentView x:Key="Preview">
 				        <ContentView.Resources>
-				            <x:String x:Key="Microsoft.Maui.Controls.Label">local label</x:String>
+				            {{(implicitStyle ? """<Style TargetType="Label" />""" : """<x:String x:Key="Microsoft.Maui.Controls.Label">local label</x:String>""")}}
 				        </ContentView.Resources>
 				        {{content}}
 				    </ContentView>
@@ -847,13 +848,14 @@ public class Maui39983Tests
 			var box = nested
 				? Assert.IsType<BoxView>(Assert.IsType<VerticalStackLayout>(preview.Content).Children[0])
 				: Assert.IsType<BoxView>(preview.Content);
-			Assert.Equal("local label", box.BindingContext);
+			var localResource = preview.Resources[typeof(Label).FullName!];
+			Assert.Same(localResource, box.BindingContext);
 			Assert.True(dictionary.ContainsKey(typeof(Label).FullName!));
 			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
 			Assert.False(dictionary.ContainsKey(typeof(Label).FullName!));
 			Assert.Equal(typeof(Button), Assert.IsType<Style>(dictionary[typeof(Button).FullName!]).TargetType);
 			Assert.Same(preview, dictionary["Preview"]);
-			Assert.Equal("local label", box.BindingContext);
+			Assert.Same(localResource, box.BindingContext);
 		});
 	}
 
