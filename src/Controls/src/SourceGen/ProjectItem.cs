@@ -15,6 +15,13 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 
 	public bool EnableHotReload => !Options.IsFalse("build_property.MauiEnableHotReload");
 
+	/// <summary>
+	/// Infers DataTemplate item types from ItemsSource. Set
+	/// <c>MauiXamlInferDataTemplateDataType=false</c> to retain inherited template annotations.
+	/// Explicit x:DataType annotations (including x:Null) always take precedence.
+	/// </summary>
+	public bool InferDataTemplateDataType => !Options.IsFalse("build_property.MauiXamlInferDataTemplateDataType");
+
 	public bool EnableLineInfo
 	{
 		get

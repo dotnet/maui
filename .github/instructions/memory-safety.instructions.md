@@ -10,7 +10,7 @@ applyTo:
 # Memory safety and `unsafe` code
 
 MAUI is adopting the [updated C# memory-safety rules](https://devblogs.microsoft.com/dotnet/improving-csharp-memory-safety/).
-Set `MauiUpdatedMemorySafetyRules=true` to opt in. An `unsafe` member declares caller obligations;
+Set `MemorySafetyRulesVersion=2` to opt in. An `unsafe` member declares caller obligations;
 its body still needs an explicit unsafe context.
 
 ## Do not regress

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <TargetFrameworks>$(_MauiDotNetTfm)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludePreviousTfms)' == 'true'">$(TargetFrameworks);$(_MauiPreviousDotNetTfm)</TargetFrameworks>
     <IsPackable>false</IsPackable>

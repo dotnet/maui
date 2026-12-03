@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>The default height of cells.</summary>
 		public const int DefaultCellHeight = 40;
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(Cell), BooleanBoxes.TrueBox, propertyChanged: OnIsEnabledPropertyChanged);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(Cell), true, propertyChanged: OnIsEnabledPropertyChanged);
 
 		ObservableCollection<MenuItem> _contextActions;
 		List<MenuItem> _currentContextActions;
@@ -142,8 +142,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the IsEnabled state of the Cell. This is a bindable property.</summary>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		/// <summary>Gets the height of the rendered cell on the device.</summary>
@@ -304,7 +304,7 @@ namespace Microsoft.Maui.Controls
 			_nextCallToForceUpdateSizeQueued = false;
 		}
 
-		static void OnIsEnabledPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnIsEnabledPropertyChanged(BindableObject bindable, bool oldvalue, bool newvalue)
 		{
 			(bindable as Cell).OnPropertyChanged(nameof(HasContextActions));
 		}

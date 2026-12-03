@@ -457,7 +457,7 @@ namespace Microsoft.Maui.Controls
 				//if we are pop or navigating back, we need to apply the query attributes to the ShellContent
 				if (isPopping && mergedData.Count > 0)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 
 				// Skip applying query attributes if the merged data is empty and we're popping back
@@ -473,7 +473,7 @@ namespace Microsoft.Maui.Controls
 				// Skip setting query attributes if the merged data is empty and we're popping back
 				if (mergedData.Count > 0 || !isPopping)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 			}
 			else if (element is Page)
@@ -488,7 +488,7 @@ namespace Microsoft.Maui.Controls
 				var mergedData = MergeData(element, filteredQuery, isPopping);
 				if (mergedData.Count > 0 || !isPopping)
 				{
-					element.SetValue(ShellContent.QueryAttributesProperty, mergedData);
+					element.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, mergedData);
 				}
 			}
 
@@ -499,7 +499,7 @@ namespace Microsoft.Maui.Controls
 
 				var returnValue = new ShellRouteParameters(data);
 
-				var existing = (ShellRouteParameters)shellElement.GetValue(ShellContent.QueryAttributesProperty);
+				var existing = shellElement.GetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty);
 
 				if (existing == null)
 					return data;

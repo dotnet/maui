@@ -28,27 +28,27 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="X1"/>.</summary>
 		public static readonly BindableProperty X1Property =
-			BindableProperty.Create(nameof(X1), typeof(double), typeof(Line), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(X1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y1"/>.</summary>
 		public static readonly BindableProperty Y1Property =
-			BindableProperty.Create(nameof(Y1), typeof(double), typeof(Line), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(Y1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="X2"/>.</summary>
 		public static readonly BindableProperty X2Property =
-			BindableProperty.Create(nameof(X2), typeof(double), typeof(Line), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(X2), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y2"/>.</summary>
 		public static readonly BindableProperty Y2Property =
-			BindableProperty.Create(nameof(Y2), typeof(double), typeof(Line), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(Y2), typeof(Line), 0.0d);
 
 		/// <summary>
 		/// Gets or sets the x-coordinate of the line's start point. This is a bindable property.
 		/// </summary>
 		public double X1
 		{
-			set { SetValue(X1Property, value); }
-			get { return (double)GetValue(X1Property); }
+			set { SetValue((BindableProperty<double>)X1Property, value); }
+			get { return GetValue((BindableProperty<double>)X1Property); }
 		}
 
 		/// <summary>
@@ -56,8 +56,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Y1
 		{
-			set { SetValue(Y1Property, value); }
-			get { return (double)GetValue(Y1Property); }
+			set { SetValue((BindableProperty<double>)Y1Property, value); }
+			get { return GetValue((BindableProperty<double>)Y1Property); }
 		}
 
 		/// <summary>
@@ -65,8 +65,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double X2
 		{
-			set { SetValue(X2Property, value); }
-			get { return (double)GetValue(X2Property); }
+			set { SetValue((BindableProperty<double>)X2Property, value); }
+			get { return GetValue((BindableProperty<double>)X2Property); }
 		}
 
 		/// <summary>
@@ -74,8 +74,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Y2
 		{
-			set { SetValue(Y2Property, value); }
-			get { return (double)GetValue(Y2Property); }
+			set { SetValue((BindableProperty<double>)Y2Property, value); }
+			get { return GetValue((BindableProperty<double>)Y2Property); }
 		}
 
 		// TODO this should move to a remapped mapper

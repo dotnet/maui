@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IsOpaque"/>.</summary>
 		public static readonly BindableProperty IsOpaqueProperty = ImageElement.IsOpaqueProperty;
 
-		internal static readonly BindablePropertyKey IsLoadingPropertyKey = BindableProperty.CreateReadOnly(nameof(IsLoading), typeof(bool), typeof(Image), default(bool));
+		internal static readonly BindablePropertyKey IsLoadingPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsLoading), typeof(Image), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsLoading"/>.</summary>
 		public static readonly BindableProperty IsLoadingProperty = IsLoadingPropertyKey.BindableProperty;
@@ -55,17 +55,17 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty IsAnimationPlayingProperty = ImageElement.IsAnimationPlayingProperty;
 
 		/// <summary>Bindable property for <see cref="PlaceholderSource"/>.</summary>
-		public static readonly BindableProperty PlaceholderSourceProperty = BindableProperty.Create(nameof(PlaceholderSource), typeof(ImageSource), typeof(Image), default(ImageSource),
+		public static readonly BindableProperty PlaceholderSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(PlaceholderSource), typeof(Image), default(ImageSource),
 			propertyChanged: OnFallbackSourceChanged);
 
 		/// <summary>Bindable property for <see cref="ErrorSource"/>.</summary>
-		public static readonly BindableProperty ErrorSourceProperty = BindableProperty.Create(nameof(ErrorSource), typeof(ImageSource), typeof(Image), default(ImageSource),
+		public static readonly BindableProperty ErrorSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ErrorSource), typeof(Image), default(ImageSource),
 			propertyChanged: OnFallbackSourceChanged);
 
 		/// <summary>Bindable property for <see cref="KeepPreviousImageWhileLoading"/>.</summary>
-		public static readonly BindableProperty KeepPreviousImageWhileLoadingProperty = BindableProperty.Create(nameof(KeepPreviousImageWhileLoading), typeof(bool), typeof(Image), false);
+		public static readonly BindableProperty KeepPreviousImageWhileLoadingProperty = BindableProperty<bool>.CreateCompatible(nameof(KeepPreviousImageWhileLoading), typeof(Image), false);
 
-		static readonly BindablePropertyKey LoadingStatePropertyKey = BindableProperty.CreateReadOnly(nameof(LoadingState), typeof(ImageLoadingState), typeof(Image), ImageLoadingState.Idle);
+		static readonly BindablePropertyKey LoadingStatePropertyKey = BindableProperty<ImageLoadingState>.CreateReadOnlyCompatible(nameof(LoadingState), typeof(Image), ImageLoadingState.Idle);
 
 		/// <summary>Bindable property for <see cref="LoadingState"/>.</summary>
 		public static readonly BindableProperty LoadingStateProperty = LoadingStatePropertyKey.BindableProperty;
@@ -82,8 +82,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>An <see cref="Microsoft.Maui.Aspect"/> value that determines how the image is scaled. The default is <see cref="Microsoft.Maui.Aspect.AspectFit"/>.</value>
 		public Aspect Aspect
 		{
-			get { return (Aspect)GetValue(AspectProperty); }
-			set { SetValue(AspectProperty, value); }
+			get { return GetValue((BindableProperty<Aspect>)AspectProperty); }
+			set { SetValue((BindableProperty<Aspect>)AspectProperty, value); }
 		}
 
 		/// <summary>Gets the loading status of the image. This is a bindable property.</summary>
@@ -91,8 +91,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This property can be used to show loading indicators while images are being loaded from remote sources.</remarks>
 		public bool IsLoading
 		{
-			get => (bool)GetValue(IsLoadingProperty);
-			private set => SetValue(IsLoadingPropertyKey, value);
+			get => GetValue((BindableProperty<bool>)IsLoadingProperty);
+			private set => SetValueTyped<bool>(IsLoadingPropertyKey, value);
 		}
 
 		/// <summary>Gets or sets a Boolean value that hints to the rendering engine that it may safely omit drawing visual elements behind the image. This is a bindable property.</summary>
@@ -100,24 +100,24 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Setting this property does not change the visual opacity of the image. Instead, it provides a hint to the rendering engine that may improve performance by skipping the rendering of elements behind the image.</remarks>
 		public bool IsOpaque
 		{
-			get { return (bool)GetValue(IsOpaqueProperty); }
-			set { SetValue(IsOpaqueProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsOpaqueProperty); }
+			set { SetValue((BindableProperty<bool>)IsOpaqueProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that indicates whether animated images should play. This is a bindable property.</summary>
 		/// <value>A <see cref="bool"/> that indicates whether animated images (such as GIFs) should play. The default is <see langword="true"/>.</value>
 		public bool IsAnimationPlaying
 		{
-			get { return (bool)GetValue(IsAnimationPlayingProperty); }
-			set { SetValue(IsAnimationPlayingProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsAnimationPlayingProperty); }
+			set { SetValue((BindableProperty<bool>)IsAnimationPlayingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the source of the image. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource Source
 		{
-			get { return (ImageSource)GetValue(SourceProperty); }
-			set { SetValue(SourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)SourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)SourceProperty, value); }
 		}
 
 		/// <summary>Gets or sets the image shown while <see cref="Source"/> is loading. This is a bindable property.</summary>
@@ -129,8 +129,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource PlaceholderSource
 		{
-			get { return (ImageSource)GetValue(PlaceholderSourceProperty); }
-			set { SetValue(PlaceholderSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)PlaceholderSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)PlaceholderSourceProperty, value); }
 		}
 
 		/// <summary>Gets or sets the image shown when <see cref="Source"/> fails to load. This is a bindable property.</summary>
@@ -139,8 +139,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource ErrorSource
 		{
-			get { return (ImageSource)GetValue(ErrorSourceProperty); }
-			set { SetValue(ErrorSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)ErrorSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)ErrorSourceProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether the current image stays visible while a new <see cref="Source"/> loads. This is a bindable property.</summary>
@@ -154,8 +154,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool KeepPreviousImageWhileLoading
 		{
-			get => (bool)GetValue(KeepPreviousImageWhileLoadingProperty);
-			set => SetValue(KeepPreviousImageWhileLoadingProperty, value);
+			get => GetValue((BindableProperty<bool>)KeepPreviousImageWhileLoadingProperty);
+			set => SetValue((BindableProperty<bool>)KeepPreviousImageWhileLoadingProperty, value);
 		}
 
 		/// <summary>Gets the loading state of <see cref="Source"/>. This is a bindable property.</summary>
@@ -163,8 +163,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Use this property, for example in a trigger, to show a loading indicator or a retry button.</remarks>
 		public ImageLoadingState LoadingState
 		{
-			get => (ImageLoadingState)GetValue(LoadingStateProperty);
-			private set => SetValue(LoadingStatePropertyKey, value);
+			get => GetValue((BindableProperty<ImageLoadingState>)LoadingStateProperty);
+			private set => SetValueTyped<ImageLoadingState>(LoadingStatePropertyKey, value);
 		}
 
 		/// <summary>Occurs when <see cref="Source"/> has loaded and is displayed.</summary>
