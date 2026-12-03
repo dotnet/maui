@@ -95,7 +95,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformMeasure == null)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 				return;
@@ -137,7 +137,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformArrange == null || _context == null)
 			{
 				return;
 			}

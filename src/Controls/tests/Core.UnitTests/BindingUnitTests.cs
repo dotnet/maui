@@ -21,11 +21,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class BindingUnitTests
 		: BindingBaseUnitTests
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 		public BindingUnitTests()
 		{
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		bool _disposed;
@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			if (disposing)
 			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+				RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			}
 
 			_disposed = true;
@@ -2622,7 +2622,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var entry = new Entry { BindingContext = vm };
 			entry.SetBinding(Entry.TextProperty, "Value", BindingMode.TwoWay);
 
-			Assert.Equal(3.14.ToString(CultureInfo.CurrentCulture), entry.Text);
+			Assert.Equal("3.14", entry.Text);
 
 			entry.SetValueFromRenderer(Entry.TextProperty, "");
 
