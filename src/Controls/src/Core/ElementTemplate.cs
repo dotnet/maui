@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>Base class for <see cref="Microsoft.Maui.Controls.DataTemplate"/> and <see cref="Microsoft.Maui.Controls.ControlTemplate"/> classes.</summary>
 	public class ElementTemplate : IElementDefinition
 	{
-		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
+		List<Action<object, ResourcesChangedEventArgs>> _changeHandlers;
 		Element _parent;
 		bool _canRecycle; // aka IsDeclarative
 
@@ -37,10 +37,10 @@ namespace Microsoft.Maui.Controls
 
 		public Func<object> LoadTemplate { get; set; }
 
-		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals)
+		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
 		{
-			_changeHandlers ??= new List<(Action<object, ResourcesChangedEventArgs>, bool)>(1);
-			_changeHandlers.Add((onchanged, includeRemovals));
+			_changeHandlers = _changeHandlers ?? new List<Action<object, ResourcesChangedEventArgs>>(1);
+			_changeHandlers.Add(onchanged);
 		}
 
 		internal bool CanRecycle => _canRecycle;
@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Controls
 					((IElementDefinition)_parent).RemoveResourcesChangedListener(OnResourcesChanged);
 				_parent = value;
 				if (_parent != null)
-					((IElementDefinition)_parent).AddResourcesChangedListener(OnResourcesChanged, includeRemovals: true);
+					((IElementDefinition)_parent).AddResourcesChangedListener(OnResourcesChanged);
 			}
 		}
 
@@ -67,13 +67,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
-			for (var i = 0; i < _changeHandlers.Count; i++)
-			{
-				if (_changeHandlers[i].Handler != onchanged)
-					continue;
-				_changeHandlers.RemoveAt(i);
-				break;
-			}
+			_changeHandlers.Remove(onchanged);
 		}
 
 		/// <summary>Used by the XAML infrastructure to load data templates and set up the content of the resulting UI.</summary>
@@ -107,17 +101,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
-			if (e.IsRemoval)
-			{
-				foreach (var (handler, includeRemovals) in _changeHandlers.ToArray())
-					if (includeRemovals)
-						handler(this, e);
-			}
-			else
-			{
-				foreach (var (handler, _) in _changeHandlers)
-					handler(this, e);
-			}
+			foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers)
+				handler(this, e);
 		}
 	}
 }
