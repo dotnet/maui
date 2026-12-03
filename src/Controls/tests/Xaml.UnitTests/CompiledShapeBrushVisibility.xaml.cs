@@ -28,7 +28,7 @@ public partial class CompiledShapeBrushVisibility : ContentPage
 		static void AssertSameSolidBrush(string value, Brush actual)
 		{
 			var expected = (SolidColorBrush)Convert(new BrushTypeConverter(), value);
-			var actualBrush = Assert.IsType<SolidColorBrush>(actual);
+			var actualBrush = Assert.IsAssignableFrom<SolidColorBrush>(actual);
 			Assert.Equal(expected.Color, actualBrush.Color);
 		}
 
@@ -53,6 +53,7 @@ public partial class CompiledShapeBrushVisibility : ContentPage
 			AssertSameSolidBrush("rgba(0, 128, 255, 0.5)", page.border3.Background);
 			AssertSameSolidBrush("red", page.border4.Background);
 			Assert.Same(Colors.Red, ((SolidColorBrush)page.border4.Background).Color);
+			AssertSameSolidBrush("#123456", page.hex0.Background);
 			Assert.IsType<LinearGradientBrush>(page.border7.Background);
 
 			Assert.True(page.border0.IsVisible);
@@ -61,16 +62,37 @@ public partial class CompiledShapeBrushVisibility : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
-		internal void EachElementGetsItsOwnShapeAndBrush(XamlInflator inflator)
+		internal void EachElementGetsItsOwnShapeAndNonNamedBrush(XamlInflator inflator)
 		{
 			var page = new CompiledShapeBrushVisibility(inflator);
 
 			Assert.NotSame(page.border0.StrokeShape, page.border1.StrokeShape);
-			Assert.NotSame(page.border0.Background, page.border1.Background);
+			Assert.NotSame(page.hex0.Background, page.hex1.Background);
 
 			// Mutating one element's brush must not affect another element.
-			((SolidColorBrush)page.border0.Background).Color = Colors.Green;
-			Assert.Equal(Colors.Transparent, ((SolidColorBrush)page.border1.Background).Color);
+			((SolidColorBrush)page.hex0.Background).Color = Colors.Green;
+			Assert.Equal(Color.FromArgb("#123456"), ((SolidColorBrush)page.hex1.Background).Color);
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void NamedColorBrushes(XamlInflator inflator)
+		{
+			var page = new CompiledShapeBrushVisibility(inflator);
+
+			if (inflator == XamlInflator.SourceGen)
+			{
+				// SourceGen uses the cached immutable brushes for named colors.
+				Assert.Same(Brush.Transparent, page.border0.Background);
+				Assert.Same(Brush.Transparent, page.border1.Background);
+				Assert.Same(Brush.Red, page.border4.Background);
+			}
+			else
+			{
+				Assert.NotSame(page.border0.Background, page.border1.Background);
+			}
+
+			Assert.Equal(Colors.Transparent, ((SolidColorBrush)page.border0.Background).Color);
 		}
 
 		[Theory]

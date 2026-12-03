@@ -19,6 +19,8 @@
         <Border x:Name="border6" StrokeShape="Line" />
         <Border x:Name="border7" StrokeShape="Polygon 0,0 10,0 10,10" Background="linear-gradient(90deg, Red, Blue)" />
         <Border x:Name="border8" StrokeShape="RoundRectangle" />
+        <Border x:Name="hex0" Background="#123456" />
+        <Border x:Name="hex1" Background="#123456" />
         <Border x:Name="styled0" Style="{StaticResource styled}" />
         <Border x:Name="styled1" Style="{StaticResource styled}" />
     </VerticalStackLayout>
