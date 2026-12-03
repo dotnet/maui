@@ -72,7 +72,7 @@ static class BindingExtensionInlining
 		if (node.CollectionItems.Count > 1)
 			return false;
 		if (node.CollectionItems.Count == 1
-			&& (node.CollectionItems[0] is not ValueNode || TryGetProperty(node, "Path", out _)))
+			&& (node.CollectionItems[0] is not ValueNode { Value: not Expression } || TryGetProperty(node, "Path", out _)))
 			return false;
 
 		return true;
@@ -85,8 +85,9 @@ static class BindingExtensionInlining
 
 	static bool CanInlineValue(string propertyName, INode value, SourceGenContext context)
 	{
-		if (value is ValueNode)
-			return propertyName != "Converter";
+		// Runtime C# expressions must keep their original property assignment order.
+		if (value is ValueNode literal)
+			return literal.Value is not Expression && propertyName != "Converter";
 
 		if (value is not ElementNode element)
 			return false;

@@ -1,5 +1,9 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -20,10 +24,19 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Test;
 
-[XamlProcessing(XamlInflator.SourceGen)]
 public partial class TestPage : ContentPage
 {
 	public TestPage() => InitializeComponent();
+
+	string CurrentParameter { get; set; } = "old";
+
+	ViewModel CreateSource()
+	{
+		CurrentParameter = "new";
+		return new ViewModel { Name = "name" };
+	}
+
+	IValueConverter CreateConverter() => new TestConverter();
 }
 
 public class ViewModel
@@ -34,7 +47,7 @@ public class ViewModel
 
 public class TestConverter : IValueConverter
 {
-	public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+	public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => $"{value}-{parameter}";
 	public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
 }
 
@@ -123,6 +136,67 @@ $"""
 		Assert.DoesNotContain("BindingExtension()", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(\"Missing\", global::Microsoft.Maui.Controls.BindingMode.Default, (global::Microsoft.Maui.Controls.IValueConverter)testConverter1, null, null, (object)testPage)", generated, StringComparison.Ordinal);
 		Assert.Contains("{ UpdateSourceEventName = \"Changed\", ConverterCulture = ", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BindingExpressionsAreEvaluatedInXamlOrder()
+	{
+		var xaml = Page("""
+		<Label x:Name="resultLabel">
+			<Label.Text>
+				<Binding x:DataType="{x:Null}" Path="Name"
+					Source="{this.CreateSource()}" ConverterParameter="{this.CurrentParameter}"
+					Converter="{StaticResource converter}" />
+			</Label.Text>
+		</Label>
+		""");
+
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(Code, cancellationToken: cancellationToken));
+		var file = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml);
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, file);
+		Assert.Empty(result.Diagnostics);
+
+		using var stream = new MemoryStream();
+		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: cancellationToken);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+		stream.Position = 0;
+		var loadContext = new AssemblyLoadContext(nameof(BindingExpressionsAreEvaluatedInXamlOrder), isCollectible: true);
+		try
+		{
+			var assembly = loadContext.LoadFromStream(stream);
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
+			Assert.Equal("name-new", page.FindByName<Label>("resultLabel").Text);
+		}
+		finally
+		{
+			loadContext.Unload();
+		}
+	}
+
+	[Fact]
+	public void TemplateBindingExpressionsAreEvaluatedInXamlOrder()
+	{
+		var generated = Generate("""
+		<ContentView>
+			<ContentView.ControlTemplate>
+				<ControlTemplate x:DataType="{x:Null}">
+					<Label>
+						<Label.Text>
+							<TemplateBinding Path="Content" ConverterParameter="{this.CurrentParameter}"
+								Converter="{this.CreateConverter()}" />
+						</Label.Text>
+					</Label>
+				</ControlTemplate>
+			</ContentView.ControlTemplate>
+		</ContentView>
+		""");
+
+		var parameter = generated.IndexOf("this.CurrentParameter", StringComparison.Ordinal);
+		var converter = generated.IndexOf("this.CreateConverter()", StringComparison.Ordinal);
+		Assert.True(parameter >= 0, $"The ConverterParameter expression was not emitted:{Environment.NewLine}{generated}");
+		Assert.True(converter > parameter, $"Converter was not emitted after ConverterParameter:{Environment.NewLine}{generated}");
 	}
 
 	[Fact]
