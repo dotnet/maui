@@ -245,6 +245,13 @@
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>因為 x:DataType 批注來自外部範圍，所以可能未正確編譯繫結。請確定您以正確的 x:DataType 標註所有 DataTemplate XAML 元素。如需詳細資訊，請參閱 https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings。</value>
   </data>
+  <data name="TemplateDataTypeMismatchTitle" xml:space="preserve">
+    <value>Explicit template data type differs from inferred item type</value>
+  </data>
+  <data name="TemplateDataTypeMismatch" xml:space="preserve">
+    <value>DataTemplate for "{2}" declares x:DataType "{0}", but ItemsSource suggests "{1}". The explicit x:DataType is used; keep it if intentional.</value>
+    <comment>0 is the explicit type, 1 is the inferred type, 2 is the owner and template property</comment>
+  </data>
   <data name="NamescopeError" xml:space="preserve">
     <value>命名範圍錯誤</value>
   </data>
