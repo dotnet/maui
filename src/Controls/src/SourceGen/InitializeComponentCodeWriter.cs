@@ -402,8 +402,8 @@ $$"""
 				parseError = true;
 				return null;
 			}
-			oldIds = NodeIdHelper.AssignIds(oldRoot);
 		}
+		oldRoot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 		oldIds ??= NodeIdHelper.AssignIds(oldRoot);
 
 		// Always parse new XAML against current compilation

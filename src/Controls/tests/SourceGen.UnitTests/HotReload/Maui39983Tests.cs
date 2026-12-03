@@ -221,6 +221,58 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void RetargetWithNamedStyleConsumer_LeavesLiveDictionaryUnchanged(bool keepReference)
+	{
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target, string color, bool hasReference) =>
+			new Dictionary<string, XamlHotReloadDocument>
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Name="BaseStyle" TargetType="{{target}}">
+					        <Setter Property="VisualElement.BackgroundColor" Value="{{color}}" />
+					    </Style>
+					    <Style x:Key="Derived" TargetType="Label"{{(hasReference ? " BasedOn=\"{x:Reference BaseStyle}\"" : "")}} />
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithNamedStyleConsumer_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource);
+		var generations = harness.GenerateDocuments(Snapshot("View", "Red", true), Snapshot("VisualElement", "Blue", keepReference));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var oldKey = typeof(View).FullName!;
+			var newKey = typeof(VisualElement).FullName!;
+			var original = Assert.IsType<Style>(dictionary[oldKey]);
+			var derived = Assert.IsType<Style>(dictionary["Derived"]);
+			Assert.Same(original, derived.BasedOn);
+			Assert.Equal(Colors.Red, new Label { Style = derived }.BackgroundColor);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(original, dictionary[oldKey]);
+			Assert.False(dictionary.ContainsKey(newKey));
+			Assert.Same(derived, dictionary["Derived"]);
+			Assert.Same(original, derived.BasedOn);
+			Assert.Equal(Colors.Red, new Label { Style = derived }.BackgroundColor);
+
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			Assert.False(fresh.ContainsKey(oldKey));
+			var freshDerived = Assert.IsType<Style>(fresh["Derived"]);
+			var replacement = Assert.IsType<Style>(fresh[newKey]);
+			Assert.Equal(Colors.Blue, new Label { Style = replacement }.BackgroundColor);
+			if (keepReference)
+				Assert.Same(replacement, freshDerived.BasedOn);
+			else
+				Assert.Null(freshDerived.BasedOn);
+		});
+	}
+
 	const string RuntimeTargetExtension = """
 		namespace Test39983;
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>

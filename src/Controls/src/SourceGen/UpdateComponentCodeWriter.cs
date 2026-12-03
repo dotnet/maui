@@ -152,13 +152,14 @@ static class UpdateComponentCodeWriter
 		int compIdx = 0;
 		var replacedStyles = new HashSet<ElementNode>();
 		var oldImplicitStyleKeys = new List<string>();
+		var retargetedStyles = new List<(ElementNode Old, ElementNode New)>();
 		var replacementNodes = new List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)>();
 		bool replacementUsesStaticResource = false;
 		foreach (var nodeDiff in diff.NodeChanges)
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
-			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys,
+			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, retargetedStyles,
 				replacementNodes, ref replacementUsesStaticResource, newIds,
 				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 			if (styleChange is null)
@@ -248,6 +249,47 @@ static class UpdateComponentCodeWriter
 		// the other replacement keys are installed.
 		if (oldImplicitStyleKeys.Count > 0 && replacedStyles.Count > 1 && replacementUsesStaticResource)
 			return null;
+
+		if (retargetedStyles.Count > 0)
+		{
+			INode? ExpandReferenceMarkup(MarkupNode markup) =>
+				ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+					projectItem, static _ => { });
+			var referenceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension");
+			if (referenceType is not null
+				&& (HasIncomingStyleReference(retargetedStyles.Select(pair => pair.Old))
+					|| HasIncomingStyleReference(retargetedStyles.Select(pair => pair.New))))
+				return null;
+
+			// A consumer can retain an old reference even if its source changed in this edit.
+			bool HasIncomingStyleReference(IEnumerable<ElementNode> styles)
+			{
+				var names = new HashSet<string>(StringComparer.Ordinal);
+				var namedStyles = new HashSet<ElementNode>();
+				SGRootNode? dictionary = null;
+				foreach (var style in styles)
+				{
+					if (style.Parent is SGRootNode parent
+						&& style.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name })
+					{
+						dictionary = parent;
+						names.Add(name);
+						namedStyles.Add(style);
+					}
+				}
+
+				bool ReferencesStyle(ElementNode element)
+					=> element.XmlType.Name is "Reference" or "ReferenceExtension"
+						&& TryGetReferenceName(element, out var name) && names.Contains(name)
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+						&& SymbolEqualityComparer.Default.Equals(type, referenceType);
+
+				return dictionary is not null && dictionary.CollectionItems.Concat(dictionary.Properties.Values).Any(node =>
+					(node is not ElementNode element || !namedStyles.Contains(element))
+					&& ContainsResourceReference(node, ReferencesStyle, ExpandReferenceMarkup));
+			}
+		}
 
 		// x:Reference would read the old field or registration if the named replacement
 		// has not been published yet. Decline before emitting any live dictionary changes.
@@ -1544,6 +1586,7 @@ static class UpdateComponentCodeWriter
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
 		List<string> oldImplicitStyleKeys,
+		List<(ElementNode Old, ElementNode New)> retargetedStyles,
 		List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)> replacementNodes,
 		ref bool replacementUsesStaticResource,
 		Dictionary<ElementNode, string>? nodeIds,
@@ -1672,7 +1715,10 @@ static class UpdateComponentCodeWriter
 			{
 				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
 				if (!SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
+				{
+					retargetedStyles.Add((nodeDiff.OldNode!, style));
 					oldImplicitStyleKeys.Add($"typeof({oldTargetType.ToFQDisplayString()}).FullName!");
+				}
 			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
