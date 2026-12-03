@@ -95,35 +95,56 @@ parameters:
   default:
   - name: coreclr
     useCoreClr: true
+# Opt-in: also run the Apple device tests on Helix with `dotnet test` (no XHarness) to keep Helix
+# available as extra capacity and to compare cost. Public project only. See eng/helix/devicetests/README.md.
+- name: runOnHelix
+  type: boolean
+  default: false
+- name: helixQueue
+  type: string
+  default: osx.26.arm64.open
+# Set to false with runOnHelix for a Helix-only run.
+- name: runDirectDeviceTests
+  type: boolean
+  default: true
 
 stages:
 - ${{ each targetFrameworkVersion in parameters.targetFrameworkVersions }}:
-  - template: /eng/pipelines/arcade/stage-device-tests.yml@self
-    parameters:
-      ${{ if eq(variables['System.TeamProject'], 'internal') }}:
-        androidPool: ${{ parameters.androidPoolInternal }}
-        windowsPool: ${{ parameters.windowsPoolInternal }}
-        applePools: ${{ parameters.applePoolsInternal }}
-      ${{ else }}:
-        androidPool: ${{ parameters.androidPoolPublic }}
-        windowsPool: ${{ parameters.windowsPoolPublic }}
-        applePools: ${{ parameters.applePoolsPublic }}
-      runWindowsTests: ${{ parameters.runWindowsTests }}
-      windowsPackaging: ${{ parameters.windowsPackaging }}
-      requireWindows11: ${{ parameters.requireWindows11 }}
-      runtimes: ${{ parameters.runtimes }}
-      TargetFrameworkVersion: ${{ targetFrameworkVersion.tfm }}
-      # A `/review run-device-tests` dispatch: only the selected platforms (CoreCLR only), projects and
-      # categories. Only RunTestsMode 'full' keeps everything; any other value narrows to the listed
-      # platforms, so an unfilled request runs nothing.
-      ${{ if and(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-devicetests/'), ne(variables['RunTestsMode'], 'full')) }}:
-        selectedRun: true
-        selectedPlatforms:
-        - ${{ each platform in split(variables['RunDeviceTestsPlatforms'], ',') }}:
-          - ${{ platform }}
-        selectedProjects: ${{ variables['RunDeviceTestsProjects'] }}
-        selectedFilters:
-          ${{ if ne(variables['RunDeviceTestsControlsSkip'], '') }}:
-            controls: SkipCategories=${{ replace(variables['RunDeviceTestsControlsSkip'], '+', ',') }}
-          ${{ if ne(variables['RunDeviceTestsCoreSkip'], '') }}:
-            core: SkipCategories=${{ replace(variables['RunDeviceTestsCoreSkip'], '+', ',') }}
+  - ${{ if eq(parameters.runOnHelix, true) }}:
+    - ${{ if ne(variables['System.TeamProject'], 'internal') }}:
+      - template: /eng/pipelines/arcade/stage-device-tests-helix.yml@self
+        parameters:
+          applePool: ${{ parameters.applePoolsPublic[0].pool }}
+          submitPool: ${{ parameters.androidPoolPublic }}
+          helixQueue: ${{ parameters.helixQueue }}
+          TargetFrameworkVersion: ${{ targetFrameworkVersion.tfm }}
+  - ${{ if eq(parameters.runDirectDeviceTests, true) }}:
+    - template: /eng/pipelines/arcade/stage-device-tests.yml@self
+      parameters:
+        ${{ if eq(variables['System.TeamProject'], 'internal') }}:
+          androidPool: ${{ parameters.androidPoolInternal }}
+          windowsPool: ${{ parameters.windowsPoolInternal }}
+          applePools: ${{ parameters.applePoolsInternal }}
+        ${{ else }}:
+          androidPool: ${{ parameters.androidPoolPublic }}
+          windowsPool: ${{ parameters.windowsPoolPublic }}
+          applePools: ${{ parameters.applePoolsPublic }}
+        runWindowsTests: ${{ parameters.runWindowsTests }}
+        windowsPackaging: ${{ parameters.windowsPackaging }}
+        requireWindows11: ${{ parameters.requireWindows11 }}
+        runtimes: ${{ parameters.runtimes }}
+        TargetFrameworkVersion: ${{ targetFrameworkVersion.tfm }}
+        # A `/review run-device-tests` dispatch: only the selected platforms (CoreCLR only), projects and
+        # categories. Only RunTestsMode 'full' keeps everything; any other value narrows to the listed
+        # platforms, so an unfilled request runs nothing.
+        ${{ if and(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-devicetests/'), ne(variables['RunTestsMode'], 'full')) }}:
+          selectedRun: true
+          selectedPlatforms:
+          - ${{ each platform in split(variables['RunDeviceTestsPlatforms'], ',') }}:
+            - ${{ platform }}
+          selectedProjects: ${{ variables['RunDeviceTestsProjects'] }}
+          selectedFilters:
+            ${{ if ne(variables['RunDeviceTestsControlsSkip'], '') }}:
+              controls: SkipCategories=${{ replace(variables['RunDeviceTestsControlsSkip'], '+', ',') }}
+            ${{ if ne(variables['RunDeviceTestsCoreSkip'], '') }}:
+              core: SkipCategories=${{ replace(variables['RunDeviceTestsCoreSkip'], '+', ',') }}
