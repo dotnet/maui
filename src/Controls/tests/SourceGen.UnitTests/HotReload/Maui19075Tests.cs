@@ -207,4 +207,37 @@ public class Maui19075Tests
 		});
 		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
 	}
+
+	[MetadataUpdateFact]
+	public void ElementReferenceToNamedSiblingStaysSkipped()
+	{
+		static string WithReference(string text) => Page($"""
+			<Label x:Name="source" />
+			<ContentView>
+				<ContentView.Content>
+					<Label Text="{text}">
+						<Label.BindingContext><x:Reference Name="source" /></Label.BindingContext>
+					</Label>
+				</ContentView.Content>
+			</ContentView>
+			""");
+
+		using var harness = new XamlHotReloadTestHarness(nameof(ElementReferenceToNamedSiblingStaysSkipped), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(WithReference("Before"), WithReference("After"));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var layout = Assert.IsType<VerticalStackLayout>(page.Content);
+			var owner = Assert.IsType<ContentView>(layout.Children[1]);
+			var label = Assert.IsType<Label>(owner.Content);
+			Assert.Same(layout.Children[0], label.BindingContext);
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			Assert.Same(label, owner.Content);
+			Assert.Same(layout.Children[0], label.BindingContext);
+			Assert.Equal("Before", label.Text);
+		});
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+	}
 }

@@ -1215,15 +1215,26 @@ static class UpdateComponentCodeWriter
 			|| propName.Contains('.')
 			|| !ownerNode.Properties.TryGetValue(propDiff.PropertyName, out var ownerValue)
 			|| !ReferenceEquals(ownerValue, valueNode)
-			|| ContainsNode(valueNode, static node => node is MarkupNode || IsNamedElement(node))
 			|| (propDiff.OldNode is { } oldValue && ContainsNode(oldValue, IsNamedElement)))
+			return false;
+
+		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
+		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
+		if (ContainsNode(valueNode, node => node is MarkupNode || IsNamedElement(node)
+			|| (node is ElementNode element
+				&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+				&& type is not null
+				&& ((markupExtension is not null && type.Implements(markupExtension))
+					// Inline styles can still use triggers and setters, which do not resolve names.
+					|| (valueProvider is not null && type.Implements(valueProvider)
+						&& !InheritsFrom(type, "global::Microsoft.Maui.Controls.TriggerBase")
+						&& type.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Setter")))))
 			return false;
 
 		if (!valueNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var valueType)
 			|| valueType is null
 			|| InheritsFrom(valueType, "global::Microsoft.Maui.Controls.ElementTemplate")
-			|| valueType.AllInterfaces.Any(i => i.Name is "IMarkupExtension" or "IValueProvider"
-				&& i.ContainingNamespace?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Xaml"))
+			|| (valueProvider is not null && valueType.Implements(valueProvider)))
 			return false;
 
 		var property = FindProperty(ownerType, propName);
