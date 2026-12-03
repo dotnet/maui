@@ -70,17 +70,11 @@ $$"""
 	[InlineData("CommandBehavior", "{Binding Source={RelativeSource Mode=FindAncestorBindingContext, AncestorType={x:Type ContentPage}}}", "RelativeBindingSourceMode.FindAncestorBindingContext,")]
 	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource Self}}", "RelativeBindingSource.Self")]
 	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource TemplatedParent}}", "RelativeBindingSource.TemplatedParent")]
-	public void RelativeSourceBindingOnBehavior_EmitsWarning(string behavior, string binding, string expectedSource)
+	public void RelativeSourceBindingOnBehavior_DoesNotEmitWarning(string behavior, string binding, string expectedSource)
 	{
 		var (result, generated) = RunGenerator(Page($"""<Label><Label.Behaviors><local:{behavior} Command="{binding}" /></Label.Behaviors></Label>"""), CodeBehind);
 
-		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
-		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
-		Assert.Contains("\"Command\"", warning.GetMessage(), StringComparison.Ordinal);
-		Assert.Contains(behavior, warning.GetMessage(), StringComparison.Ordinal);
-		Assert.Contains("x:Reference", warning.GetMessage(), StringComparison.Ordinal);
-		Assert.EndsWith("Test.xaml", warning.Location.GetLineSpan().Path, StringComparison.Ordinal);
-		Assert.Equal(7, warning.Location.GetLineSpan().StartLinePosition.Line);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2027");
 		Assert.Contains(expectedSource, generated, StringComparison.Ordinal);
 	}
 
@@ -88,37 +82,44 @@ $$"""
 	public void RelativeSourceBindingWithPropertyElementSyntax_EmitsWarning()
 	{
 		var (result, _) = RunGenerator(Page("""
-			<Label>
-				<Label.Behaviors>
-					<local:CommandBehavior>
-						<local:CommandBehavior.Command>
+			<Grid>
+				<Grid.RowDefinitions>
+					<RowDefinition>
+						<RowDefinition.Height>
 							<Binding Path="BindingContext">
 								<Binding.Source>
 									<RelativeSource Mode="FindAncestor" AncestorType="{x:Type ContentPage}" />
 								</Binding.Source>
 							</Binding>
-						</local:CommandBehavior.Command>
-					</local:CommandBehavior>
-				</Label.Behaviors>
-			</Label>
+						</RowDefinition.Height>
+					</RowDefinition>
+				</Grid.RowDefinitions>
+			</Grid>
 			"""), CodeBehind);
 
 		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
 	}
 
-	[Fact]
-	public void RelativeSourceBindingOnNonElementBindableObject_EmitsWarning()
+	[Theory]
+	[InlineData("{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}")]
+	[InlineData("{TemplateBinding Height}")]
+	public void RelativeSourceBindingOnNonElementBindableObject_EmitsWarning(string binding)
 	{
-		var (result, _) = RunGenerator(Page("""
+		var (result, _) = RunGenerator(Page($$"""
 			<Grid>
 				<Grid.RowDefinitions>
-					<RowDefinition Height="{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}" />
+					<RowDefinition Height="{{binding}}" />
 				</Grid.RowDefinitions>
 			</Grid>
 			"""), CodeBehind);
 
 		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+		Assert.Contains("\"Height\"", warning.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("RowDefinition", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("x:Reference", warning.GetMessage(), StringComparison.Ordinal);
+		Assert.EndsWith("Test.xaml", warning.Location.GetLineSpan().Path, StringComparison.Ordinal);
+		Assert.Equal(9, warning.Location.GetLineSpan().StartLinePosition.Line);
 	}
 
 	[Theory]
@@ -127,13 +128,13 @@ $$"""
 	public void CustomRelativeSource_DoesNotEmitWarning(string binding, string sourceType)
 	{
 		var (result, _) = RunGenerator(Page($$"""
-			<Label>
-				<Label.Behaviors>
-					<local:CommandBehavior x:DataType="{x:Null}">
-						<local:CommandBehavior.Command>{{binding}}</local:CommandBehavior.Command>
-					</local:CommandBehavior>
-				</Label.Behaviors>
-			</Label>
+			<Grid>
+				<Grid.RowDefinitions>
+					<RowDefinition x:DataType="{x:Null}">
+						<RowDefinition.Height>{{binding}}</RowDefinition.Height>
+					</RowDefinition>
+				</Grid.RowDefinitions>
+			</Grid>
 			"""), CodeBehind + "\n" + sourceType);
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2027");
@@ -143,19 +144,19 @@ $$"""
 	public void RelativeSourceBindingWithClrNamespacePropertyElement_EmitsWarning()
 	{
 		var (result, _) = RunGenerator(Page("""
-			<Label xmlns:mx="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml">
-				<Label.Behaviors>
-					<local:CommandBehavior>
-						<local:CommandBehavior.Command>
+			<Grid xmlns:mx="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml">
+				<Grid.RowDefinitions>
+					<RowDefinition>
+						<RowDefinition.Height>
 							<mx:BindingExtension>
 								<mx:BindingExtension.Source>
 									<RelativeSource Mode="Self" />
 								</mx:BindingExtension.Source>
 							</mx:BindingExtension>
-						</local:CommandBehavior.Command>
-					</local:CommandBehavior>
-				</Label.Behaviors>
-			</Label>
+						</RowDefinition.Height>
+					</RowDefinition>
+				</Grid.RowDefinitions>
+			</Grid>
 			"""), CodeBehind);
 
 		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
