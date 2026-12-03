@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -177,111 +177,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			}
 
 			[Fact]
-			public void SkippedOutputsPreserveTheirLastWriteTimes()
-			{
-				Directory.CreateDirectory(DestinationDirectory);
-
-				var source = Path.Combine(DestinationDirectory, "camera.png");
-				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "camera.png"), source);
-
-				var inputsFile = Path.Combine(DestinationDirectory, "mauiimage.inputs");
-				File.WriteAllText(inputsFile, "ResizeQuality=Auto");
-
-				var item = new TaskItem(source);
-				var task = GetNewTask(item);
-				task.InputsFile = inputsFile;
-
-				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				Assert.True(task.OutputsUpdated);
-
-				var stableOutputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-				File.SetLastWriteTimeUtc(source, stableOutputTime.AddDays(-1));
-				File.SetLastWriteTimeUtc(inputsFile, stableOutputTime.AddDays(-1));
-
-				foreach (var output in task.CopiedResources)
-					File.SetLastWriteTimeUtc(output.ItemSpec, stableOutputTime);
-
-				LogErrorEvents.Clear();
-				LogMessageEvents.Clear();
-
-				task = GetNewTask(item);
-				task.InputsFile = inputsFile;
-
-				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				Assert.False(task.OutputsUpdated);
-				Assert.Contains(LogMessageEvents, e => e.Message.Contains("Skipping ", StringComparison.OrdinalIgnoreCase));
-				Assert.All(task.CopiedResources, output =>
-					Assert.Equal(
-						stableOutputTime,
-						File.GetLastWriteTimeUtc(output.ItemSpec)));
-			}
-
-			[Fact]
-			public void SkippedAppIconOutputsPreserveTheirLastWriteTimes()
-			{
-				Directory.CreateDirectory(DestinationDirectory);
-
-				var background = Path.Combine(DestinationDirectory, "dotnet_background.svg");
-				var foreground = Path.Combine(DestinationDirectory, "dotnet_foreground.svg");
-				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "dotnet_background.svg"), background);
-				File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "dotnet_foreground.svg"), foreground);
-
-				var inputsFile = Path.Combine(DestinationDirectory, "mauiimage.inputs");
-				File.WriteAllText(inputsFile, "ResizeQuality=Auto");
-
-				var item = new TaskItem(background, new Dictionary<string, string>
-				{
-					["IsAppIcon"] = bool.TrueString,
-					["ForegroundFile"] = foreground,
-					["Link"] = "appicon",
-				});
-				var task = GetNewTask(item);
-				task.InputsFile = inputsFile;
-
-				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				Assert.True(task.OutputsUpdated);
-
-				var stableOutputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-				File.SetLastWriteTimeUtc(background, stableOutputTime.AddDays(-1));
-				File.SetLastWriteTimeUtc(foreground, stableOutputTime.AddDays(-1));
-				File.SetLastWriteTimeUtc(inputsFile, stableOutputTime.AddDays(-1));
-
-				foreach (var output in task.CopiedResources)
-					File.SetLastWriteTimeUtc(output.ItemSpec, stableOutputTime);
-
-				LogErrorEvents.Clear();
-				LogMessageEvents.Clear();
-
-				task = GetNewTask(item);
-				task.InputsFile = inputsFile;
-
-				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				Assert.False(task.OutputsUpdated);
-				Assert.Contains(LogMessageEvents, e => e.Message.Contains("Skipping ", StringComparison.OrdinalIgnoreCase));
-				Assert.All(task.CopiedResources, output =>
-					Assert.Equal(
-						stableOutputTime,
-						File.GetLastWriteTimeUtc(output.ItemSpec)));
-			}
-
-			[Fact]
-			public void CopiedResourcesUseDeterministicPathOrder()
-			{
-				var names = new[] { "zebra", "alpha", "middle", "beta" };
-				var items = names
-					.Select(name => new TaskItem(
-						"images/camera.png",
-						new Dictionary<string, string> { ["Link"] = name }))
-					.ToArray();
-
-				var task = GetNewTask(items);
-				Assert.True(task.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-
-				var paths = task.CopiedResources.Select(item => item.ItemSpec.Replace('\\', '/')).ToArray();
-				Assert.Equal(paths.OrderBy(path => path, StringComparer.Ordinal), paths);
-			}
-
-			[Fact]
 			public void CanUseSameFileMultipleTimesWithDifferentLinks()
 			{
 				var items = new[]
@@ -405,60 +300,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 			protected override string GetPlatformCopyOutputFileName(string file) =>
 				$"drawable/{file}";
-
-			[Fact]
-			public void LosslessWebPReplacesRasterizedPng()
-			{
-				var items = new[]
-				{
-					new TaskItem("images/camera_color.svg"),
-					new TaskItem("images/loginbg.png", new Dictionary<string, string> { ["Resize"] = "false" }),
-				};
-
-				var task = GetNewTask(items);
-				task.UseLosslessWebP = true;
-				var success = task.Execute();
-				Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
-
-				AssertFileSize("drawable-mdpi/camera_color.webp", 256, 256);
-				AssertFileSize("drawable-xxxhdpi/camera_color.webp", 1024, 1024);
-				AssertFileNotExists("drawable-mdpi/camera_color.png");
-				AssertFileNotExists("drawable-xxxhdpi/camera_color.png");
-				using (var codec = SKCodec.Create(Path.Combine(DestinationDirectory, "drawable-mdpi/camera_color.webp")))
-					Assert.Equal(SKEncodedImageFormat.Webp, codec.EncodedFormat);
-
-				// Raster images that are only copied keep their original format.
-				AssertFileExists("drawable/loginbg.png");
-				AssertFileNotExists("drawable/loginbg.webp");
-			}
-
-			[Fact]
-			public void LosslessWebPHasSamePixelsAsPng()
-			{
-				var items = new[]
-				{
-					new TaskItem("images/camera_color.svg"),
-				};
-
-				var pngTask = GetNewTask(items);
-				Assert.True(pngTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				var pngPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.png");
-
-				var webpTask = GetNewTask(items);
-				webpTask.UseLosslessWebP = true;
-				Assert.True(webpTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				var webpPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.webp");
-
-				Assert.Equal(pngPixels, webpPixels);
-			}
-
-			SKColor[] ReadUnpremultipliedPixels(string file)
-			{
-				using var codec = SKCodec.Create(Path.Combine(DestinationDirectory, file));
-				using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul));
-				Assert.Equal(SKCodecResult.Success, codec.GetPixels(bitmap.Info, bitmap.GetPixels()));
-				return bitmap.Pixels;
-			}
 
 			[Fact]
 			public void NoItemsSucceed()
@@ -1486,18 +1327,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				$"Resources/{file}";
 
 			[Fact]
-			public void LosslessWebPIsOnlyUsedForAndroid()
-			{
-				var task = GetNewTask(new TaskItem("images/camera_color.svg"));
-				task.UseLosslessWebP = true;
-				var success = task.Execute();
-				Assert.True(success, LogErrorEvents.FirstOrDefault()?.Message);
-
-				AssertFileSize("camera_color.png", 256, 256);
-				AssertFileNotExists("camera_color.webp");
-			}
-
-			[Fact]
 			public void NoItemsSucceed()
 			{
 				var task = GetNewTask();
@@ -2195,7 +2024,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				{
 					item.SetMetadata("BaseSize", baseSize);
 				}
-				var size = ResizeImageInfo.Parse(item, TaskEnvironment.Fallback);
+				var size = ResizeImageInfo.Parse(item);
 				Assert.Equal(resize, size.Resize);
 			}
 		}

@@ -148,10 +148,9 @@ namespace Microsoft.Maui.Graphics
 			// IMPORTANT! Update RectTypeDesignConverter.IsValid if making changes here
 			if (!string.IsNullOrEmpty(value))
 			{
-				var span = value.AsSpan();
-				Span<Range> xy = stackalloc Range[3];
-				if (span.Split(xy, ',') == 2 && double.TryParse(span[xy[0]], NumberStyles.Number, CultureInfo.InvariantCulture, out var x)
-					&& double.TryParse(span[xy[1]], NumberStyles.Number, CultureInfo.InvariantCulture, out var y))
+				string[] xy = value.Split(',');
+				if (xy.Length == 2 && double.TryParse(xy[0], NumberStyles.Number, CultureInfo.InvariantCulture, out var x)
+					&& double.TryParse(xy[1], NumberStyles.Number, CultureInfo.InvariantCulture, out var y))
 				{
 					point = new Point(x, y);
 					return true;
