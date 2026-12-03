@@ -961,6 +961,8 @@ static class SetPropertyHelpers
 
 	static void SetBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, INode node, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
+		ReportRelativeSourceBindingOnNonElement(parentVar.Type, localName, (ElementNode)node, context);
+
 		var localVariable = getNodeValue((ElementNode)node, context.Compilation.ObjectType);
 
 		if (bpFieldSymbol != null)
@@ -975,6 +977,44 @@ static class SetPropertyHelpers
 			var bpName = explicitPropertyName ?? $"{localName}Property";
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({parentVar.Type.ToFQDisplayString()}.{bpName}, {localVariable.ValueAccessor});");
 		}
+	}
+
+	/// <summary>
+	/// RelativeSource bindings (including TemplateBinding) are resolved from the target's position in the
+	/// element tree, so <c>Binding.Apply</c> throws when the target is a <c>BindableObject</c> that is not an
+	/// <c>Element</c>, such as a <c>Behavior</c>, a <c>TriggerBase</c> or a <c>RowDefinition</c>.
+	/// </summary>
+	static void ReportRelativeSourceBindingOnNonElement(ITypeSymbol targetType, string localName, ElementNode bindingNode, SourceGenContext context)
+	{
+		if (!IsRelativeSourceBinding(bindingNode))
+			return;
+
+		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		var element = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Element");
+		if (bindableObject is null || element is null
+			|| !targetType.InheritsFrom(bindableObject, context)
+			|| targetType.InheritsFrom(element, context))
+			return;
+
+		var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindingNode, localName);
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.RelativeSourceBindingOnNonElement, location, localName, targetType.Name));
+	}
+
+	static bool IsRelativeSourceBinding(ElementNode bindingNode)
+	{
+		if (bindingNode.XmlType.Name is "TemplateBinding" or "TemplateBindingExtension")
+			return true;
+
+		if (bindingNode.XmlType.Name is not ("Binding" or "BindingExtension"))
+			return false;
+
+		if (!bindingNode.Properties.TryGetValue(new XmlName("", "Source"), out var source)
+			&& !bindingNode.Properties.TryGetValue(new XmlName(null, "Source"), out source)
+			&& !bindingNode.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Source"), out source))
+			return false;
+
+		return source is ElementNode sourceNode
+			&& sourceNode.XmlType.Name is "RelativeSource" or "RelativeSourceExtension";
 	}
 
 	static bool CanAdd(ILocalValue parentVar, string localName, IFieldSymbol? bpFieldSymbol, bool attached, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)

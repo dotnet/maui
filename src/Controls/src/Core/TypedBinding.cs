@@ -177,7 +177,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (relativeSourceTarget is not Element)
 				{
 					var message = bindObj is not null
-						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
+						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element. Behaviors and other non-Element objects have no parent to resolve a RelativeSource from; use Source={{x:Reference}} or set their BindingContext explicitly."
 						: "Cannot apply relative binding when the target object is null.";
 
 					throw new InvalidOperationException(message);

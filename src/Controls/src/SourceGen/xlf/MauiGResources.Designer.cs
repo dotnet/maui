@@ -287,5 +287,7 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string ObsoleteFontSizeMessage => ResourceManager.GetString("ObsoleteFontSizeMessage", resourceCulture);
 		internal static string ReadOnlyBindablePropertyTitle => ResourceManager.GetString("ReadOnlyBindablePropertyTitle", resourceCulture);
 		internal static string ReadOnlyBindablePropertyMessage => ResourceManager.GetString("ReadOnlyBindablePropertyMessage", resourceCulture);
+		internal static string RelativeSourceBindingOnNonElementTitle => ResourceManager.GetString("RelativeSourceBindingOnNonElementTitle", resourceCulture);
+		internal static string RelativeSourceBindingOnNonElementMessage => ResourceManager.GetString("RelativeSourceBindingOnNonElementMessage", resourceCulture);
 	}
 }
