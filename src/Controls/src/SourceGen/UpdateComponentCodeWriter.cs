@@ -152,13 +152,14 @@ static class UpdateComponentCodeWriter
 		int compIdx = 0;
 		var replacedStyles = new HashSet<ElementNode>();
 		var oldImplicitStyleKeys = new List<string>();
+		var replacementNodes = new List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)>();
 		bool replacementUsesStaticResource = false;
 		foreach (var nodeDiff in diff.NodeChanges)
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
 
 			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys,
-				ref replacementUsesStaticResource, newIds,
+				replacementNodes, ref replacementUsesStaticResource, newIds,
 				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 			if (styleChange is null)
 				return null;
@@ -247,6 +248,36 @@ static class UpdateComponentCodeWriter
 		// the other replacement keys are installed.
 		if (oldImplicitStyleKeys.Count > 0 && replacedStyles.Count > 1 && replacementUsesStaticResource)
 			return null;
+
+		// x:Reference would read the old field or registration if the named replacement
+		// has not been published yet. Decline before emitting any live dictionary changes.
+		if (oldImplicitStyleKeys.Count > 0 && replacementNodes.Count > 1 && newIds is not null)
+		{
+			var referenceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension");
+			foreach (var (original, expanded, _) in replacementNodes)
+			{
+				var enclosingScope = GetEnclosingResourceNameScope(original.Parent);
+				var replacedNames = new HashSet<string>(StringComparer.Ordinal);
+				foreach (var named in newIds.Keys)
+				{
+					if (named.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name }
+						&& GetEnclosingResourceNameScope(named) == enclosingScope
+						&& !IsResourceDescendant(named, original)
+						&& replacementNodes.Any(other => other.IsImplicit && IsResourceDescendant(named, other.Original)))
+						replacedNames.Add(name);
+				}
+
+				if (replacedNames.Count > 0 && ContainsResourceReference(expanded,
+					element => element.XmlType.Name is "Reference" or "ReferenceExtension"
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
+						&& TryGetReferenceName(element, out var name) && replacedNames.Contains(name),
+					markup => ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+						projectItem, static _ => { })))
+					return null;
+			}
+		}
 
 		codeWriter.Flush();
 		// Remove stale keys before any resource writes, including child-list additions. A replacement
@@ -1226,27 +1257,30 @@ static class UpdateComponentCodeWriter
 	}
 
 	static bool ContainsStaticResourceReference(INode node, Func<MarkupNode, INode?> expandMarkup)
+		=> ContainsResourceReference(node, element => IsStaticResourceExtension(element.XmlType.Name), expandMarkup);
+
+	static bool ContainsResourceReference(INode node, Func<ElementNode, bool> matches, Func<MarkupNode, INode?> expandMarkup)
 	{
 		if (node is MarkupNode markup)
 		{
 			var expanded = expandMarkup(markup);
-			return expanded is not null && ContainsStaticResourceReference(expanded, expandMarkup);
+			return expanded is not null && ContainsResourceReference(expanded, matches, expandMarkup);
 		}
 
 		if (node is ElementNode element)
 		{
-			if (IsStaticResourceExtension(element.XmlType.Name))
+			if (matches(element))
 				return true;
 
 			foreach (var property in element.Properties.Values)
 			{
-				if (ContainsStaticResourceReference(property, expandMarkup))
+				if (ContainsResourceReference(property, matches, expandMarkup))
 					return true;
 			}
 
 			foreach (var child in element.CollectionItems)
 			{
-				if (ContainsStaticResourceReference(child, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup))
 					return true;
 			}
 
@@ -1257,7 +1291,7 @@ static class UpdateComponentCodeWriter
 		{
 			foreach (var child in list.CollectionItems)
 			{
-				if (ContainsStaticResourceReference(child, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup))
 					return true;
 			}
 		}
@@ -1510,6 +1544,7 @@ static class UpdateComponentCodeWriter
 		NodeDiff nodeDiff,
 		HashSet<ElementNode> replacedStyles,
 		List<string> oldImplicitStyleKeys,
+		List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)> replacementNodes,
 		ref bool replacementUsesStaticResource,
 		Dictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
@@ -1628,6 +1663,7 @@ static class UpdateComponentCodeWriter
 			}
 
 			var replacement = CreateReplacement(includeBase: true);
+			replacementNodes.Add((style, replacement, isImplicitStyle));
 			if (!replacementUsesStaticResource)
 				replacementUsesStaticResource = ContainsStaticResourceReference(replacement, markup =>
 					ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,

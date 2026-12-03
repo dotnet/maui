@@ -174,6 +174,53 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateFact]
+	public void RetargetWithForwardNamedBase_LeavesLiveDictionaryUnchanged()
+	{
+		const string derivedTypes = """
+			namespace Test39983;
+			public class DerivedLabel : global::Microsoft.Maui.Controls.Label { }
+			public class DerivedButton : global::Microsoft.Maui.Controls.Button { }
+			""";
+		static IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string target) =>
+			new Dictionary<string, XamlHotReloadDocument>(StringComparer.Ordinal)
+			{
+				["MainPage.xaml"] = new($$"""
+					<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+					                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+					                    xmlns:local="clr-namespace:Test39983"
+					                    x:Class="Test39983.Styles">
+					    <Style x:Name="Accent" TargetType="local:Derived{{target}}" BasedOn="{x:Reference BaseStyle}" />
+					    <Style x:Name="BaseStyle" TargetType="{{target}}" />
+					</ResourceDictionary>
+					""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+			};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithForwardNamedBase_LeavesLiveDictionaryUnchanged),
+			"Test39983.Styles", DictionarySource, additionalSources: [derivedTypes]);
+		var generations = harness.GenerateDocuments(Snapshot("Label"), Snapshot("Button"));
+
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var labelKey = typeof(Label).FullName!;
+			var accent = Assert.IsType<Style>(dictionary["Test39983.DerivedLabel"]);
+			var baseStyle = Assert.IsType<Style>(dictionary[labelKey]);
+			Assert.Same(baseStyle, accent.BasedOn);
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Same(accent, dictionary["Test39983.DerivedLabel"]);
+			Assert.Same(baseStyle, dictionary[labelKey]);
+			Assert.Same(baseStyle, accent.BasedOn);
+			Assert.False(dictionary.ContainsKey("Test39983.DerivedButton"));
+			Assert.False(dictionary.ContainsKey(typeof(Button).FullName!));
+
+			var fresh = live.CreateInstance<MauiResourceDictionary>();
+			var newBase = Assert.IsType<Style>(fresh[typeof(Button).FullName!]);
+			var newAccent = Assert.IsType<Style>(fresh["Test39983.DerivedButton"]);
+			Assert.Same(newBase, newAccent.BasedOn);
+		});
+	}
+
 	const string RuntimeTargetExtension = """
 		namespace Test39983;
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>
