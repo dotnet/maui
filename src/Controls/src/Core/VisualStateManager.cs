@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for attached property <c>VisualStateGroups</c>.</summary>
 		public static readonly BindableProperty VisualStateGroupsProperty =
-			BindableProperty<VisualStateGroupList>.CreateCompatible("VisualStateGroups", typeof(VisualElement),
+			BindableProperty.CreateAttached("VisualStateGroups", typeof(VisualStateGroupList), typeof(VisualElement),
 				defaultValue: null, propertyChanged: VisualStateGroupsPropertyChanged,
 				defaultValueCreator: bindable => new VisualStateGroupList(true) { VisualElement = (VisualElement)bindable });
 
@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="visualElement">The visual element to get visual state groups from.</param>
 		/// <returns>The collection of visual state groups.</returns>
 		public static VisualStateGroupList GetVisualStateGroups(VisualElement visualElement)
-			=> visualElement.GetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty);
+			=> (VisualStateGroupList)visualElement.GetValue(VisualStateGroupsProperty);
 
 		/// <summary>
 		/// Sets the collection of <see cref="VisualStateGroup"/> objects for the specified <paramref name="visualElement"/>.
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="visualElement">The visual element to set visual state groups on.</param>
 		/// <param name="value">The collection of visual state groups to set.</param>
 		public static void SetVisualStateGroups(VisualElement visualElement, VisualStateGroupList value)
-			=> visualElement.SetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty, value);
+			=> visualElement.SetValue(VisualStateGroupsProperty, value);
 
 		/// <summary>
 		/// Transitions the <paramref name="visualElement"/> to the specified visual state.
@@ -244,7 +244,7 @@ namespace Microsoft.Maui.Controls
 
 		internal static void UpdateStateTriggers(VisualElement visualElement)
 		{
-			var groups = visualElement.GetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty);
+			var groups = (VisualStateGroupList)visualElement.GetValue(VisualStateGroupsProperty);
 
 			foreach (VisualStateGroup group in groups)
 			{
@@ -680,25 +680,16 @@ namespace Microsoft.Maui.Controls
 				return firstExistCustomTrigger.VisualState;
 			}
 
-			// First trigger with the largest value, as OrderByDescending(...).FirstOrDefault() would return.
-			AdaptiveTrigger latestMinWindowWidthAdaptiveTrigger = null;
-			foreach (var conflict in conflicts)
-			{
-				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowWidth != -1d &&
-					(latestMinWindowWidthAdaptiveTrigger is null || trigger.MinWindowWidth > latestMinWindowWidthAdaptiveTrigger.MinWindowWidth))
-					latestMinWindowWidthAdaptiveTrigger = trigger;
-			}
+			var adaptiveTriggers = conflicts.Where(c => c is AdaptiveTrigger);
+
+			var minWindowWidthAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowWidth != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowWidth);
+			var latestMinWindowWidthAdaptiveTrigger = minWindowWidthAdaptiveTriggers.FirstOrDefault();
 
 			if (latestMinWindowWidthAdaptiveTrigger != null)
 				return latestMinWindowWidthAdaptiveTrigger.VisualState;
 
-			AdaptiveTrigger latestMinWindowHeightAdaptiveTrigger = null;
-			foreach (var conflict in conflicts)
-			{
-				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowHeight != -1d &&
-					(latestMinWindowHeightAdaptiveTrigger is null || trigger.MinWindowHeight > latestMinWindowHeightAdaptiveTrigger.MinWindowHeight))
-					latestMinWindowHeightAdaptiveTrigger = trigger;
-			}
+			var minWindowHeightAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowHeight != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowHeight);
+			var latestMinWindowHeightAdaptiveTrigger = minWindowHeightAdaptiveTriggers.FirstOrDefault();
 
 			if (latestMinWindowHeightAdaptiveTrigger != null)
 				return latestMinWindowHeightAdaptiveTrigger.VisualState;

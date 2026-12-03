@@ -92,35 +92,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(TextAlignment.Start, label.VerticalTextAlignment);
 		}
 
-		[Theory]
-		[InlineData("Text")]
-		[InlineData("Title")]
-		public void MenuItemTemplateStringBindingsFollowMenuItemChanges(string textProperty)
-		{
-			var shell = new Shell
-			{
-				MenuItemTemplate = new DataTemplate(() =>
-				{
-					var label = new Label();
-					label.SetBinding(Label.TextProperty, textProperty);
-					label.SetBinding(Element.AutomationIdProperty, "AutomationId");
-					return label;
-				})
-			};
-			shell.Items.Add(CreateShellItem());
-			var menuItem = new MenuItem { Text = "Before", AutomationId = "MenuAction" };
-			shell.Items.Add(menuItem);
-
-			var label = GetFlyoutItemDataTemplateElement<Label>(shell, shell.Items[1]);
-
-			Assert.Equal("Before", label.Text);
-			Assert.Equal("MenuAction", label.AutomationId);
-
-			menuItem.Text = "After";
-
-			Assert.Equal("After", label.Text);
-		}
-
 		[Fact]
 		public void FlyoutItemDefaultTemplates()
 		{

@@ -29,6 +29,7 @@ namespace Microsoft.Maui.ApplicationModel
 				var eventStore = new EKEventStore();
 
 				Tuple<bool, NSError> results = null;
+#if NET8_0_OR_GREATER
 				if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
 				{
 					if (entityType == EKEntityType.Reminder)
@@ -37,6 +38,7 @@ namespace Microsoft.Maui.ApplicationModel
 						results = await eventStore.RequestFullAccessToEventsAsync();
 				}
 				else
+#endif
 				{
 					results = await eventStore.RequestAccessAsync(entityType);
 				}

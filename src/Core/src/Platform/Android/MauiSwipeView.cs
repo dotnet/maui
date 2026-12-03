@@ -21,7 +21,7 @@ using SDebug = System.Diagnostics.Debug;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiSwipeView : ContentViewGroup, IMauiSwipeView
+	public class MauiSwipeView : ContentViewGroup
 	{
 		const float OpenSwipeThresholdPercentage = 0.6f; // 60%
 		const long SwipeAnimationDuration = 200;
@@ -704,8 +704,6 @@ namespace Microsoft.Maui.Platform
 				i++;
 			}
 		}
-
-		void IMauiSwipeView.UpdateIsVisibleSwipeItem(ISwipeItem item) => UpdateIsVisibleSwipeItem(item);
 
 		internal void UpdateIsVisibleSwipeItem(ISwipeItem item)
 		{
