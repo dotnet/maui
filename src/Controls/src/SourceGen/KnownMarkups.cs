@@ -1199,9 +1199,8 @@ internal class KnownMarkups
 				}
 			}
 
-			returnType = context.Compilation.ObjectType;
-			value = string.Empty;
-			return false;
+			// Not defined in this file (or not resolvable at compile time): look it up at runtime.
+			return TryProvideRuntimeStaticResource(eNode, key, context, out returnType, out value);
 		}
 
 		if (variable is ILocalValue localVar && !localVar.Type.Equals(context.Compilation.GetTypeByMetadataName("System.String")!, SymbolEqualityComparer.Default))
@@ -1275,6 +1274,64 @@ internal class KnownMarkups
 		returnType = context.Compilation.ObjectType;
 		value = string.Empty;
 		return false;
+	}
+
+	/// <summary>
+	/// Emits a direct <c>StaticResourceResolver.Resolve</c> call. It walks the same objects as
+	/// <c>StaticResourceExtension.ProvideValue</c> without allocating a service provider, a value
+	/// target provider or the extension, and without reflecting over the target property.
+	/// </summary>
+	static bool TryProvideRuntimeStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
+	{
+		returnType = context.Compilation.ObjectType;
+		value = string.Empty;
+
+		// Incremental Hot Reload keeps the service provider path: edits must not add the synthesized
+		// lambdas and inline array types this emits to Edit-and-Continue deltas.
+		if (context.ProjectItem.EnableIncrementalHotReload)
+			return false;
+
+		var resolver = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver");
+		if (resolver is null)
+			return false;
+
+		var parents = node.ParentObjects(context).Select(v => v.ValueAccessor).ToList();
+		if (parents.Count == 0)
+			parents.Add("null");
+		// A collection expression lets the compiler pass the parents on the stack.
+		var parentsExpression = $"[{string.Join(", ", parents)}]";
+
+		string targetArguments;
+		var (bpFieldSymbol, propertySymbol, extensionProperty) = node.GetValueTargetMembers(context);
+		if (bpFieldSymbol is not null)
+			targetArguments = bpFieldSymbol.ToFQDisplayString();
+		else if (propertySymbol is not null && GetTypeOfExpression(propertySymbol.Type) is string propertyType)
+		{
+			var propertyInfo = extensionProperty is not null
+				? ServiceProviderExtensions.GetExtensionPropertyInfo(extensionProperty)
+				: $"typeof({propertySymbol.ContainingSymbol.ToFQDisplayString()}).GetProperty({SymbolDisplay.FormatLiteral(propertySymbol.Name, true)})";
+			targetArguments = $"{propertyType}, static () => {propertyInfo}";
+		}
+		else
+			targetArguments = "(global::System.Type?)null, null";
+
+		var rootVar = context.Variables.FirstOrDefault(kvp => kvp.Key is SGRootNode).Value;
+		var lineInfo = (IXmlLineInfo)node;
+		var (line, position) = lineInfo.HasLineInfo() ? (lineInfo.LineNumber, lineInfo.LinePosition) : (0, 0);
+
+		value = $"{resolver.ToFQDisplayString()}.Resolve({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})";
+		return true;
+
+		static string? GetTypeOfExpression(ITypeSymbol type)
+		{
+			if (type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.TypeParameter or TypeKind.Error || type.SpecialType == SpecialType.System_Void)
+				return null;
+			if (type.TypeKind == TypeKind.Dynamic)
+				return "typeof(object)";
+			if (type.IsReferenceType)
+				type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+			return $"typeof({type.ToFQDisplayString()})";
+		}
 	}
 
 	/// <summary>
