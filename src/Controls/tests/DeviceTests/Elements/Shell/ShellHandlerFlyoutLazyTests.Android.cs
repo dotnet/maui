@@ -123,6 +123,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FlyoutOpenedNativelyBeforeTheFirstLayoutIsBuilt()
+		{
+			SetupBuilder();
+			var header = new Label { Text = "Header" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Title = "Item 1", Items = { new ContentPage() } };
+				shell.FlyoutHeader = header;
+			});
+
+			// Before the first layout, DrawerLayout.OpenDrawer marks the drawer open
+			// without raising DrawerStateChanged or DrawerOpened.
+			bool openedBeforeLayout = false;
+			shell.HandlerChanged += OnHandlerChanged;
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var shellContext = (IShellContext)shell.Handler!;
+				var drawerLayout = GetDrawerLayout(shellContext);
+				var flyoutView = GetFlyoutPlatformView(shellContext);
+
+				Assert.True(openedBeforeLayout, "The drawer was laid out before the test could open it.");
+				await AssertionExtensions.AssertEventually(() => drawerLayout.IsDrawerOpen(flyoutView));
+				await AssertionExtensions.AssertEventually(() =>
+					header.Handler is not null && GetFlyoutMenuReyclerView(shellContext).ChildCount == 1);
+			});
+
+			void OnHandlerChanged(object? sender, EventArgs e)
+			{
+				shell.HandlerChanged -= OnHandlerChanged;
+				var drawerLayout = (MauiDrawerLayout)((IShellContext)shell.Handler!).CurrentDrawerLayout;
+				drawerLayout.ViewAttachedToWindow += OnAttached;
+
+				void OnAttached(object? s, AView.ViewAttachedToWindowEventArgs args)
+				{
+					drawerLayout.ViewAttachedToWindow -= OnAttached;
+					if (drawerLayout.IsLaidOut || drawerLayout.FlyoutView is not AView flyout)
+						return;
+
+					openedBeforeLayout = true;
+					drawerLayout.OpenDrawer(flyout);
+				}
+			}
+		}
+
+		[Fact]
 		public async Task ChangesBeforeTheFirstOpenAreShownWhenOpened()
 		{
 			SetupBuilder();

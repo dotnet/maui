@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		// While true, the header, footer, background and flyout items are not built.
 		// They're built by EnsureContentLoaded when the drawer starts moving or is shown.
 		bool _isContentDeferred;
+		DrawerLayout _drawerLayout;
 
 		public ShellFlyoutTemplatedContentRenderer(IShellContext shellContext)
 			: this(shellContext, deferContentUntilShown: false)
@@ -63,7 +64,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			_shellContext = shellContext;
 			_isContentDeferred = deferContentUntilShown;
-			_shellContext.CurrentDrawerLayout.DrawerStateChanged += OnFlyoutStateChanging;
+			_drawerLayout = _shellContext.CurrentDrawerLayout;
+			_drawerLayout.DrawerStateChanged += OnFlyoutStateChanging;
 			LoadView(shellContext);
 		}
 
@@ -80,7 +82,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				else if (_flyoutContentView == null)
 					UpdateFlyoutContent();
 
-				_shellContext.CurrentDrawerLayout.DrawerStateChanged -= OnFlyoutStateChanging;
+				UnsubscribeFromDrawerStateChanged();
 			}
 		}
 
@@ -93,6 +95,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			_isContentDeferred = false;
+			UnsubscribeFromDrawerStateChanged();
+
+			if (View is ShellFlyoutLayout deferredLayout)
+				deferredLayout.LayoutChanging -= OnDeferredFlyoutLayout;
 
 			UpdateFlyoutHeader();
 			UpdateFlyoutBackground();
@@ -102,7 +108,33 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// it's created after the first layout pass, because views added during a layout
 			// pass aren't laid out until something else requests a layout.
 			OnFlyoutViewLayoutChanging();
-			ListenForInitialLayout();
+
+			if (View?.MeasuredWidth > 0 && View is ShellFlyoutLayout sfl)
+				sfl.LayoutChanging += OnFlyoutViewLayoutChanging;
+			else
+				ListenForInitialLayout();
+		}
+
+		// DrawerLayout.OpenDrawer before the first layout marks the drawer open without raising
+		// DrawerStateChanged or DrawerOpened, so check whether the drawer is visible on layout.
+		void OnDeferredFlyoutLayout()
+		{
+			if (_isContentDeferred &&
+				View is AView view &&
+				view.Parent is DrawerLayout drawerLayout &&
+				drawerLayout.IsDrawerVisible(view))
+			{
+				// Views added during this layout pass wouldn't be laid out until the next one
+				view.Post(EnsureContentLoaded);
+			}
+		}
+
+		void UnsubscribeFromDrawerStateChanged()
+		{
+			if (_drawerLayout.IsAlive())
+				_drawerLayout.DrawerStateChanged -= OnFlyoutStateChanging;
+
+			_drawerLayout = null;
 		}
 
 		// Temporary workaround:
@@ -211,7 +243,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateFlyoutFooter();
 
 			if (_isContentDeferred)
+			{
+				if (View is ShellFlyoutLayout deferredLayout)
+					deferredLayout.LayoutChanging += OnDeferredFlyoutLayout;
+
 				return;
+			}
 
 			if (FlyoutView.FlyoutBehavior == FlyoutBehavior.Locked)
 				OnFlyoutViewLayoutChanging();
@@ -783,6 +820,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal void Disconnect()
 		{
+			UnsubscribeFromDrawerStateChanged();
 
 			if (_rootView is CoordinatorLayout coordinator)
 			{
@@ -832,7 +870,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					_rootView.RemoveView(_footerView);
 
 				if (View != null && View is ShellFlyoutLayout sfl)
+				{
 					sfl.LayoutChanging -= OnFlyoutViewLayoutChanging;
+					sfl.LayoutChanging -= OnDeferredFlyoutLayout;
+				}
 
 				_headerView?.LayoutChange -= OnHeaderViewLayoutChange;
 
