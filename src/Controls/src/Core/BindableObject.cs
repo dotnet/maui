@@ -191,7 +191,7 @@ namespace Microsoft.Maui.Controls
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 
 			if (context == null)
-				return property.GetDefaultValue(this);
+				return property.HasInstanceDefault ? property.GetDefaultValue(this) : property.DefaultValue;
 			return context.GetValueAsObject();
 		}
 
@@ -1039,6 +1039,14 @@ namespace Microsoft.Maui.Controls
 			=> propertyName is not null
 				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
 					|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false));
+
+		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
+		// from now on the stored value is the property's value.
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
+
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
+		{
+		}
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
