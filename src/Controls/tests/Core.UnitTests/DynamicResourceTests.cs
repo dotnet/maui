@@ -712,6 +712,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 #pragma warning disable CS0612 // Type or member is obsolete
 		[Fact]
+		public void AttachingElementResolvesCustomSystemResourceAndSubscribesToUpdates()
+		{
+			var originalProvider = DependencyService.Get<ISystemResourcesProvider>();
+			var app = new MockApplication();
+			Assert.False(app.TryGetSystemResources("missing", out _));
+			Assert.Null(app.SystemResourcesIfCreated);
+
+			var provider = new AccentResourcesProvider();
+			DependencyService.RegisterSingleton<ISystemResourcesProvider>(provider);
+			try
+			{
+				var label = new Label();
+				label.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+				var page = new ContentPage { Content = label };
+
+				Assert.Null(app.SystemResourcesIfCreated);
+				app.AddWindow(new Window(page));
+
+				Assert.Equal(Colors.Red, label.TextColor);
+				provider.Resources["AccentColor"] = Colors.Blue;
+				Assert.Equal(Colors.Blue, label.TextColor);
+			}
+			finally
+			{
+				DependencyService.RegisterSingleton<ISystemResourcesProvider>(originalProvider);
+			}
+		}
+
+		sealed class AccentResourcesProvider : ISystemResourcesProvider
+		{
+			public ResourceDictionary Resources { get; } = new() { { "AccentColor", Colors.Red } };
+
+			public IResourceDictionary GetSystemResources() => Resources;
+		}
+
+		[Fact]
 		public void SystemStylesResolveWhenUsed()
 		{
 			var app = new MockApplication();

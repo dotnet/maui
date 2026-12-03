@@ -156,16 +156,20 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Gets the system resources when they may contain <paramref name="key"/>, without creating them for
-		/// other keys. The built-in providers only define the <c>Device.Styles</c> keys, and creating them costs
-		/// a DependencyService lookup plus platform theme queries.
+		/// other keys when the provider is known to define only the <c>Device.Styles</c> keys.
 		/// </summary>
 		internal bool TryGetSystemResources(string key, [NotNullWhen(true)] out IResourceDictionary? systemResources)
 		{
-			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) ? _systemResources.Value : null;
+			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) || HasCustomSystemResources()
+				? _systemResources.Value : null;
 			return systemResources is not null;
 		}
 
 #pragma warning disable CS0612 // Type or member is obsolete
+		static bool HasCustomSystemResources() =>
+			DependencyService.GetImplementationType<ISystemResourcesProvider>() is { } type &&
+			!typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
+
 		static bool IsSystemStyleKey(string key) =>
 			key == Device.Styles.TitleStyleKey ||
 			key == Device.Styles.SubtitleStyleKey ||
