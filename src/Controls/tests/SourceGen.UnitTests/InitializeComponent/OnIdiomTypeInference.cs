@@ -75,7 +75,7 @@ public class CustomValueView : View
 	}
 
 	[Fact]
-	public void InfersSetterPropertyType()
+	public void InfersSetterPropertyTypeWithoutSelectingIdiomEarly()
 	{
 		var xaml = """
 <?xml version="1.0" encoding="utf-8" ?>
@@ -93,7 +93,9 @@ public class CustomValueView : View
 		var (result, generated) = RunGenerator(xaml, Code);
 
 		Assert.False(result.Diagnostics.Any());
-		Assert.Contains("double onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch { var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Desktop => 24D, _ => 18D };", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.OnIdiom<double>", generated, StringComparison.Ordinal);
+		Assert.Contains("setter.Value = (object)onIdiom;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("DeviceInfo.Idiom", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 	}
 

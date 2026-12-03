@@ -1335,6 +1335,13 @@ internal class KnownMarkups
 			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Devices.DeviceInfo") is null)
 			return false;
 
+		// A shared style's setter selects its idiom when applied, not when created.
+		if (node.Parent is ElementNode parent
+			&& parent.XmlType.IsOfAnyType("Setter")
+			&& node.TryGetPropertyName(parent, out var propertyName)
+			&& propertyName.LocalName == "Value")
+			return false;
+
 		var targetType = namedType.TypeArguments[0];
 		var values = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
 		foreach (var property in node.Properties)
