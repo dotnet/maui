@@ -587,6 +587,126 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplatePreservesEmptySlotMeasurement(bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid { WidthRequest = 240, HeightRequest = 120 };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = new Grid { WidthRequest = 180, HeightRequest = 80 },
+				Header = hasHeaderAndFooter ? new Label { Text = "Header", HeightRequest = 50 } : null,
+				Footer = hasHeaderAndFooter ? new Label { Text = "Footer", HeightRequest = 30 } : null
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+
+				if (hasHeaderAndFooter)
+				{
+					await AssertEventually(() =>
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0 &&
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0);
+				}
+
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					// Supply a viewport without masking GetDesiredSize with a HeightRequest.
+					nativeCollectionView.Frame = new CGRect(0, 0, 300, 400);
+					var emptySlot = controller.LayoutEmptyView();
+					var expectedHeight = hasHeaderAndFooter ? 320 : 400;
+					Assert.Equal(expectedHeight, emptySlot.Height, 1);
+					var customViewSize = handler.GetDesiredSize(300, double.PositiveInfinity);
+					Assert.Equal(expectedHeight, customViewSize.Height, 1);
+
+					collectionView.EmptyView = null;
+					collectionView.EmptyViewTemplate = new DataTemplate(() => templateContent);
+					controller.LayoutEmptyView();
+
+					var templateSize = handler.GetDesiredSize(300, double.PositiveInfinity);
+					Assert.Equal(customViewSize, templateSize);
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplateCollapsesAndRestoresWithEmptySlot(bool collapseWidth)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid { WidthRequest = 240, HeightRequest = 120 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 400,
+				ItemsSource = Array.Empty<string>(),
+				EmptyViewTemplate = new DataTemplate(() => templateContent),
+				Header = new Label { Text = "Header", HeightRequest = 50 },
+				Footer = new Label { Text = "Footer", HeightRequest = 30 }
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+				await AssertEventually(() => templateContent.Handler?.PlatformView is UIView view &&
+					view.Bounds.Width > 0 && view.Bounds.Height > 0 &&
+					nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0 &&
+					nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0);
+
+				var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					controller.LayoutEmptyView();
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+
+					var header = nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag);
+					var footer = nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+					nativeCollectionView.Frame = collapseWidth
+						? new CGRect(originalFrame.X, originalFrame.Y, 0, originalFrame.Height)
+						: new CGRect(originalFrame.X, originalFrame.Y, originalFrame.Width, header.Frame.Height + footer.Frame.Height);
+					var emptySlot = controller.LayoutEmptyView();
+
+					Assert.Equal(0, collapseWidth ? nativeContent.Bounds.Width : nativeContent.Bounds.Height);
+					Assert.Equal(emptySlot.Size.ToSize(), controller.GetSize());
+
+					nativeCollectionView.Frame = originalFrame;
+					var restoredSlot = controller.LayoutEmptyView();
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+					Assert.Equal(restoredSlot.Size.ToSize(), controller.GetSize());
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Grouped CollectionView EmptyView Tracks Groups")]
 		public Task GroupedCollectionViewEmptyViewTracksGroups()
 		{

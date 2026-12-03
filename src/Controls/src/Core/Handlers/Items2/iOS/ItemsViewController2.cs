@@ -48,6 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		VisualElement _emptyViewFormsElement;
 		List<string> _cellReuseIds = new List<string>();
 		CGSize _previousContentSize;
+		CGSize _emptyViewSlotSize;
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		protected UICollectionViewDelegateFlowLayout Delegator { get; set; }
@@ -607,7 +608,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_emptyViewDisplayed)
 			{
-				return _emptyUIView.Frame.Size.ToSize();
+				// Preserve empty-slot measurement independently of the template's rendered size.
+				return _emptyViewSlotSize.ToSize();
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -792,6 +794,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			_emptyUIView = null;
 			_emptyViewFormsElement = null;
+			_emptyViewSlotSize = CGSize.Empty;
 		}
 
 		virtual internal CGRect LayoutEmptyView()
@@ -802,23 +805,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var frame = DetermineEmptyViewFrame();
+			_emptyViewSlotSize = frame.Size;
 			var isWrapped = _emptyUIView is GeneralWrapperView;
+			var hasSpace = frame.Width > 0 && frame.Height > 0;
 
 			if (_emptyViewFormsElement != null && ((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
 			{
-				if (frame.Width > 0 && frame.Height > 0)
+				if (hasSpace)
 				{
 					_emptyViewFormsElement.Measure(frame.Width, frame.Height);
 
-					// Arrange in the native container's local coordinate space (0,0).
-					// The native container (_emptyUIView) is already positioned correctly by iOS,
-					// so the MAUI element just needs to fill its container without additional offset.
+					// Only wrapped content uses local coordinates; templates are direct CollectionView children.
 					var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : frame.ToRectangle();
 					_emptyViewFormsElement.Arrange(bounds);
 				}
 			}
 
-			if ((_emptyViewFormsElement == null || isWrapped) && !_emptyUIView.Frame.Equals(frame))
+			// Collapse templates explicitly when their slot has no area; Arrange honors explicit size requests.
+			if ((_emptyViewFormsElement == null || isWrapped || !hasSpace) && !_emptyUIView.Frame.Equals(frame))
 			{
 				// UIKit's Frame is undefined under a non-identity transform.
 				_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
