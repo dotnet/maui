@@ -1594,14 +1594,14 @@ namespace Microsoft.Maui.Controls
 			if (!this.HasVisualStateGroups())
 				return;
 
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
+			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
 
 			if (groups.Count == 0)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
+			foreach (var group in groups.Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
 					{
 						if (attach)
 							stateTrigger.SendAttached();
@@ -1776,14 +1776,14 @@ namespace Microsoft.Maui.Controls
 
 		void PropagateBindingContextToStateTriggers()
 		{
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
+			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
 
 			if (groups.Count == 0)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
+			foreach (var group in groups.Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
 						SetInheritedBindingContext(stateTrigger, BindingContext);
 		}
 
