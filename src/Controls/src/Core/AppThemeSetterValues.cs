@@ -35,6 +35,7 @@ namespace Microsoft.Maui.Controls
 		internal static bool CanApply(BindableObject target, BindableProperty property, object? value, SetterSpecificity specificity, out Element element, out AppThemeBinding values)
 		{
 			if (target is Element e && value is AppThemeBinding binding && specificity < SetterSpecificity.FromBinding &&
+				property != BindableObject.BindingContextProperty && property.BindingChanging is null &&
 				binding.HasOnlyConstantValues && !e.GetIsBound(property) &&
 				(e.AppThemeSetterValues?.IndexOf(property) ?? -1) < 0)
 			{

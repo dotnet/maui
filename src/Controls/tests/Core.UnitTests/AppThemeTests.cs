@@ -252,6 +252,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ThemedBindingContextOverridesInheritedContext()
+		{
+			var lightModel = new object();
+			var darkModel = new object();
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = BindableObject.BindingContextProperty, Value = new AppThemeBinding { Light = lightModel, Dark = darkModel } } }
+				}
+			};
+			app.LoadPage(new ContentPage { BindingContext = new object(), Content = label });
+			Assert.Same(lightModel, label.BindingContext);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Same(darkModel, label.BindingContext);
+		}
+
+		[Fact]
 		public void ExplicitStyleThemeSetterRevealsImplicitStyleThemeSetterWhenRemoved()
 		{
 			var page = new ContentPage();
