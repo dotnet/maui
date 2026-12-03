@@ -94,9 +94,15 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		{
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest("https://api.example.com/start", Headers());
+			Assert.Null(state.GetPendingHeaders("https://api.example.com/start")); // its navigation has not started yet
 
+			state.OnNavigationStarting(1, "https://api.example.com/start", isRedirected: false, canceled: false);
 			Assert.NotNull(state.GetPendingHeaders("https://api.example.com/start"));
+
+			state.OnNavigationStarting(1, "https://api.example.com/home", isRedirected: true, canceled: false);
 			Assert.NotNull(state.GetPendingHeaders("https://api.example.com/home")); // same-origin redirect
+
+			state.OnNavigationStarting(1, "https://evil.net/landing", isRedirected: true, canceled: false);
 			Assert.Null(state.GetPendingHeaders("https://evil.net/landing")); // cross-origin redirect
 
 			state.OnCommitted("https://api.example.com/home");
@@ -206,6 +212,143 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			// X-Tenant has the same value in every scope, so it is still recognized; the first token is not.
 			Assert.DoesNotContain("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer first")));
 			Assert.Contains("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer 15")));
+		}
+
+		// Windows: the pending headers belong to the WebView2 navigation that loads their URL.
+
+		[Fact]
+		public void CanceledNavigationDoesNotLeaveHeadersForALaterLink()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: true);
+
+			// A link from the page still displayed, to the same origin.
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void FailedNavigationDoesNotLeaveHeadersPending()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationCompleted(7);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void HeadersStayPendingAcrossSameOriginRedirectsOfTheirNavigation()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: false);
+
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/login"));
+		}
+
+		[Fact]
+		public void CanceledRedirectDropsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: true);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void ANavigationThatReplacesOursDropsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(8, "https://a.example.com/help", isRedirected: false, canceled: false);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void ANavigationStartedBeforeOursDoesNotTakeOrDropTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+
+			// A link clicked just before the request started: not ours, canceled.
+			state.OnNavigationStarting(6, "https://a.example.com/help", isRedirected: false, canceled: true);
+			state.OnNavigationCompleted(6);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
+		}
+
+		[Fact]
+		public void CompletionOfASupersededNavigationKeepsTheNewerHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/first", Headers("Bearer first"));
+			state.OnNavigationStarting(7, "https://a.example.com/first", isRedirected: false, canceled: false);
+
+			// A newer Source with headers, then the old navigation reports that it was stopped.
+			state.BeginRequest("https://a.example.com/second", Headers("Bearer second"));
+			state.OnNavigationCompleted(7);
+			state.OnNavigationStarting(8, "https://a.example.com/second", isRedirected: false, canceled: false);
+
+			Assert.Equal("Bearer second", state.GetPendingHeaders("https://a.example.com/second")!["Authorization"]);
+		}
+
+		[Fact]
+		public void AnIframeOfThePageStillDisplayedDoesNotGetTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			// While waiting for the response, the old page reloads a same-origin iframe.
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/widget"));
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
+		}
+
+		[Fact]
+		public void AfterARedirectOnlyItsTargetGetsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: false);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/login"));
+		}
+
+		[Fact]
+		public void TheFragmentIsNotPartOfTheRequestedUrl()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/page#section", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/page#section", isRedirected: false, canceled: false);
+
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/page"));
+		}
+
+		[Fact]
+		public void TheNavigationIsBoundByItsNormalizedUrl()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://A.Example.com", Headers());
+
+			state.OnNavigationStarting(7, "https://a.example.com/", isRedirected: false, canceled: true);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/"));
 		}
 	}
 }

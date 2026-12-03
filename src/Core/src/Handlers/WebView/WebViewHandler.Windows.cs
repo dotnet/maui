@@ -505,6 +505,9 @@ namespace Microsoft.Maui.Handlers
 
 			void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
 			{
+				// Drop the headers of a navigation that ended without a commit (failure or stop) before anything else.
+				Handler?.RequestHeaders.OnNavigationCompleted(args.NavigationId);
+
 				if (Handler is WebViewHandler handler && handler._navigationResult is not WebNavigationResult.Cancel)
 				{
 					if (args.IsSuccess)
@@ -519,6 +522,9 @@ namespace Microsoft.Maui.Handlers
 				if (Handler is WebViewHandler handler)
 				{
 					handler.OnNavigationStarting(sender, args);
+
+					// After Navigating has had its say: a canceled navigation must not leave its headers pending.
+					handler.RequestHeaders.OnNavigationStarting(args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
 				}
 			}
 

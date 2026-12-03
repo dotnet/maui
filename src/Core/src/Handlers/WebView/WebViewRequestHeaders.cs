@@ -66,6 +66,9 @@ namespace Microsoft.Maui.Handlers
 
 		readonly List<WebViewRequestHeaderScope> _scopes = new();
 		WebViewRequestHeaderScope? _pending;
+		string? _pendingUrl;
+		ulong? _pendingNavigationId;
+		string? _navigationUrl;
 		WebViewRequestHeaderScope? _current;
 		bool _otherNavigation;
 
@@ -75,11 +78,73 @@ namespace Microsoft.Maui.Handlers
 			_otherNavigation = false;
 			if (headers is null || headers.Count == 0)
 			{
-				_pending = null;
+				ClearPending();
 				return;
 			}
 
 			_pending = RememberScope(url, headers);
+			_pendingUrl = NormalizeUrl(url);
+			_pendingNavigationId = null;
+			_navigationUrl = null;
+		}
+
+		void ClearPending()
+		{
+			_pending = null;
+			_pendingUrl = null;
+			_pendingNavigationId = null;
+			_navigationUrl = null;
+		}
+
+		// The URL as it is requested: absolute, without the fragment, which is not sent.
+		static string? NormalizeUrl(string? url) =>
+			Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Query) : url;
+
+		/// <summary>
+		/// A top-level navigation is starting (Windows). The first non-redirected navigation to the URL of the pending
+		/// request is bound to it by <paramref name="navigationId"/>; redirects keep the same id. The pending headers are
+		/// dropped when their navigation is canceled or a different navigation replaces it, so that they cannot reach a
+		/// later request that is not part of it, such as a link on the page still displayed.
+		/// </summary>
+		public void OnNavigationStarting(ulong navigationId, string? url, bool isRedirected, bool canceled)
+		{
+			if (_pending is null)
+				return;
+
+			if (_pendingNavigationId is null)
+			{
+				// Not ours yet: a navigation started before ours (or not to its URL) leaves the request pending.
+				if (isRedirected || !string.Equals(NormalizeUrl(url), _pendingUrl, StringComparison.Ordinal))
+					return;
+
+				_pendingNavigationId = navigationId;
+			}
+			else if (_pendingNavigationId != navigationId)
+			{
+				// Another top-level navigation replaces ours.
+				if (!isRedirected)
+					ClearPending();
+				return;
+			}
+
+			if (canceled)
+			{
+				ClearPending();
+				return;
+			}
+
+			// The request this navigation sends next: the first one, or the target of its redirect.
+			_navigationUrl = NormalizeUrl(url);
+		}
+
+		/// <summary>
+		/// A top-level navigation completed, failed or was stopped (Windows). The pending headers of that navigation are
+		/// dropped; a newer request, not yet bound or bound to another navigation, is kept.
+		/// </summary>
+		public void OnNavigationCompleted(ulong navigationId)
+		{
+			if (_pendingNavigationId == navigationId)
+				ClearPending();
 		}
 
 		// WebKit reports a navigation identity at commit. Keep its header scope separate from
@@ -100,7 +165,7 @@ namespace Microsoft.Maui.Handlers
 		/// <summary>A navigation not started by LoadUrl, reload or back (a link, a script, a plain Source): its redirects are not ours.</summary>
 		public void BeginOtherNavigation()
 		{
-			_pending = null;
+			ClearPending();
 			_otherNavigation = true;
 		}
 
@@ -108,7 +173,7 @@ namespace Microsoft.Maui.Handlers
 		public void OnCommitted(string? url)
 		{
 			OnCommitted(url, _pending);
-			_pending = null;
+			ClearPending();
 			_otherNavigation = false;
 		}
 
@@ -120,8 +185,19 @@ namespace Microsoft.Maui.Handlers
 		/// in progress (same-origin redirects included); null for any other request. For engines where the headers are
 		/// added to each request by the app (Windows).
 		/// </summary>
+		/// <remarks>
+		/// WebView2 does not say which frame a Document request comes from, so the headers go only to the request of the
+		/// navigation they are bound to (see <see cref="OnNavigationStarting"/>): its URL, or that of its latest redirect,
+		/// as reported by NavigationStarting. Another Document request, such as an iframe of the page still displayed, does
+		/// not get them, unless it asks for that same URL while the navigation is in progress.
+		/// </remarks>
 		public IReadOnlyDictionary<string, string>? GetPendingHeaders(string? url) =>
-			_pending is { } scope && scope.IsAllowed(url) ? scope.Headers : null;
+			_pending is { } scope &&
+			_navigationUrl is not null &&
+			string.Equals(NormalizeUrl(url), _navigationUrl, StringComparison.Ordinal) &&
+			scope.IsAllowed(url)
+				? scope.Headers
+				: null;
 
 		/// <summary>
 		/// Whether a top-level redirect to <paramref name="url"/> must be loaded again without headers. For engines that
