@@ -533,6 +533,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NonBindableResourceValuesDoNotAllocateBindableResourceTracking()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "foo");
+			var parent = new ContentView { Resources = new ResourceDictionary { { "foo", "FOO" } }, Content = label };
+
+			parent.Resources["foo"] = "BAR";
+
+			Assert.Equal("BAR", label.Text);
+			var field = typeof(Element).GetField("_bindableResources", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+			Assert.Null(field.GetValue(label));
+			Assert.Null(field.GetValue(parent));
+		}
+
+		[Fact]
 		public void ClearedResourcesDoesNotClearValues()
 		{
 			var layout0 = new ContentView { Resources = new ResourceDictionary { { "foo", "FOO" } } };

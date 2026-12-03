@@ -77,9 +77,9 @@ namespace Microsoft.Maui.Controls
 
 		void IPaddingElement.OnPaddingPropertyChanged(Thickness oldValue, Thickness newValue) => InvalidateMeasure();
 
-		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
 
-		IReadOnlyList<Element> IControlTemplated.InternalChildren => LogicalChildrenInternal;
+		IReadOnlyList<Element> IControlTemplated.InternalChildren => LiveLogicalChildrenInternal;
 
 		bool IControlTemplated.RemoveAt(int index)
 		{
