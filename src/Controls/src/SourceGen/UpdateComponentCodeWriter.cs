@@ -234,7 +234,7 @@ static class UpdateComponentCodeWriter
 					{
 						if (propDiff.PropertyName == XmlName.xName)
 							continue;
-						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeDiff.NewNode);
+						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeDiff.NewNode, isTemplateNode);
 					}
 				}
 				else
@@ -2178,7 +2178,8 @@ static class UpdateComponentCodeWriter
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem,
-		ElementNode? ownerNode)
+		ElementNode? ownerNode,
+		bool isTemplateNode)
 	{
 		var propName = propDiff.PropertyName.LocalName;
 
@@ -2235,7 +2236,8 @@ static class UpdateComponentCodeWriter
 		{
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				return;
-			if (nodeType != null && TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, nodeType, $"(({nodeType.ToFQDisplayString()}){varName}!)", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			// The reconstruction context does not register newly created template components.
+			if (!isTemplateNode && nodeType != null && TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, nodeType, $"(({nodeType.ToFQDisplayString()}){varName}!)", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 				return;
 			codeWriter.WriteLine($"// Complex property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
 			return;

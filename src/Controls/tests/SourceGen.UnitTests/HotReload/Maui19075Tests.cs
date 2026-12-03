@@ -240,4 +240,45 @@ public class Maui19075Tests
 		});
 		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
 	}
+
+	[MetadataUpdateFact]
+	public void AddedTemplateBrushStaysSkippedAcrossSuccessiveUpdates()
+	{
+		static string WithTemplate(string brush) => Page($"""
+			<CollectionView>
+				<CollectionView.ItemTemplate>
+					<DataTemplate>
+						<BoxView WidthRequest="10">
+							{brush}
+						</BoxView>
+					</DataTemplate>
+				</CollectionView.ItemTemplate>
+			</CollectionView>
+			""");
+		static string Brush(string color) => $"""<BoxView.Background><SolidColorBrush Color="{color}" /></BoxView.Background>""";
+
+		using var harness = new XamlHotReloadTestHarness(nameof(AddedTemplateBrushStaysSkippedAcrossSuccessiveUpdates), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(WithTemplate(""), WithTemplate(Brush("Red")), WithTemplate(Brush("Blue")));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var collection = Assert.IsType<CollectionView>(Assert.IsType<VerticalStackLayout>(page.Content).Children[0]);
+			var box = Assert.IsType<BoxView>(collection.ItemTemplate.CreateContent());
+			var originalBackground = box.Background;
+			Assert.True(BrushIsEmpty(originalBackground));
+
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Same(originalBackground, box.Background);
+
+			live.ApplyUpdate<ContentPage>(2);
+			Assert.Same(originalBackground, box.Background);
+			var currentLayout = Assert.IsType<VerticalStackLayout>(live.CreateInstance<ContentPage>().Content);
+			var currentCollection = Assert.IsType<CollectionView>(currentLayout.Children[0]);
+			var current = Assert.IsType<BoxView>(currentCollection.ItemTemplate.CreateContent());
+			Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(current.Background).Color);
+		});
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+
+		static bool BrushIsEmpty(Brush brush) => brush is null || brush.IsEmpty;
+	}
 }
