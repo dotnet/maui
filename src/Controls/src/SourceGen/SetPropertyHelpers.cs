@@ -24,6 +24,28 @@ static class SetPropertyHelpers
 		if (propertyName.Equals(XmlName._CreateContent))
 			return; //already handled
 
+		if (valueNode is ValueNode { Value: ParentContextSource parentContext } sourceNode)
+		{
+			if (propertyName.LocalName != "Source"
+				|| sourceNode.Parent is not ElementNode bindingNode
+				|| !SymbolEqualityComparer.Default.Equals(parentVar.Type, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension")))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, sourceNode, "ParentContext"),
+					"'ParentContext' is supported only as Binding.Source inside an inline DataTemplate."));
+			}
+			else if (KnownMarkups.TryResolveParentContext(bindingNode, parentContext, context, out var owner, out _, out var error))
+			{
+				writer.WriteLine($"{parentVar.ValueAccessor}.Source = {owner!.ValueAccessor};");
+			}
+			else
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, sourceNode, "ParentContext"), error));
+			}
+			return;
+		}
+
 		//TODO I believe ContentProperty should be resolved here
 		var localName = propertyName.LocalName;
 		bool attached = false;
@@ -1097,9 +1119,6 @@ static class SetPropertyHelpers
 		if (parentElement == null)
 			return false;
 
-		if (TryHandleOuterContextExpression(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, context, vn, parentElement))
-			return true;
-
 		if (TryHandleNamedElementExpression(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, context, vn, parentElement))
 			return true;
 
@@ -1260,89 +1279,6 @@ static class SetPropertyHelpers
 			writer.Indent--;
 			writer.WriteLine("}");
 		}
-	}
-
-	static bool TryHandleOuterContextExpression(
-		IndentedTextWriter writer,
-		ILocalValue parentVar,
-		IFieldSymbol? bpFieldSymbol,
-		string localName,
-		string? explicitPropertyName,
-		string expression,
-		SourceGenContext context,
-		ValueNode valueNode,
-		ElementNode parentElement)
-	{
-		if (!TryParseNamedElementMemberPath(expression, out var name, out var path) || name != "outer")
-			return false;
-
-		if (FindNamedElementInEnclosingScopes(parentElement, name) is not null
-			|| MemberResolver.HasMember(context.RootType, name, includeMethods: false, context.Compilation)
-			|| (XDataTypeResolver.TryGetXDataType(parentElement, context, out var itemType)
-				&& MemberResolver.HasMember(itemType, name, includeMethods: false, context.Compilation)))
-			return false;
-
-		if (!context.ProjectItem.EnablePreviewFeatures)
-		{
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
-				LocationCreate(context.ProjectItem.RelativePath!, valueNode, expression),
-				"The experimental 'outer' template scope requires EnablePreviewFeatures=true."));
-			return true;
-		}
-
-		var template = parentElement;
-		while (template is not null && template.XmlType.Name is not ("DataTemplate" or "ControlTemplate"))
-			template = GetParentElement(template);
-
-		var owner = template is null ? null : GetParentElement(template);
-		ILocalValue? source = null;
-		for (var scope = context; scope is not null && source is null; scope = scope.ParentContext)
-		{
-			if (owner is not null)
-				scope.Variables.TryGetValue(owner, out source);
-		}
-
-		// Capture the declaration-site owner, not a row ancestor or a snapshot of its BindingContext.
-		if (template is null || template.XmlType.Name != "DataTemplate" || owner is null || source is null
-			|| XDataTypeResolver.GetScope(parentElement, context).Kind == XDataTypeScopeKind.ExplicitNull
-			|| !template.TryGetPropertyName(owner, out var property) || property.LocalName != "ItemTemplate"
-			|| !source.Type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ItemsView")!, context)
-			|| !XDataTypeResolver.TryGetXDataType(owner, context, out var outerType) || outerType is null)
-		{
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
-				LocationCreate(context.ProjectItem.RelativePath!, valueNode, expression),
-				"'outer' requires an inline ItemsView.ItemTemplate with a known outer BindingContext type."));
-			return true;
-		}
-
-		var extensionType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension")!;
-		var extension = new LocalVariable(extensionType, NamingHelpers.CreateUniqueVariableName(context, extensionType));
-		var bindingNode = new ElementNode(new XmlType(XamlParser.MauiUri, "Binding", null),
-			XamlParser.MauiUri, valueNode.NamespaceResolver, valueNode.LineNumber, valueNode.LinePosition)
-		{
-			Parent = parentElement,
-		};
-		bindingNode.Properties[new XmlName(XamlParser.MauiUri, "Source")] = valueNode;
-		context.Variables[bindingNode] = extension;
-		var compiler = new CompiledBindingMarkup(bindingNode, $"BindingContext.{path}", extension, context)
-		{
-			ReferencedBindingContextType = outerType,
-		};
-		var compiled = compiler.TryCompileBinding(source.Type, false, out var binding, out var diagnostic);
-		context.Variables.Remove(bindingNode);
-		if (!compiled)
-		{
-			context.ReportDiagnostic(diagnostic ?? Diagnostic.Create(Descriptors.XamlParserError,
-				LocationCreate(context.ProjectItem.RelativePath!, valueNode, expression),
-				$"Cannot compile outer-context path '{path}'."));
-			return true;
-		}
-
-		var bpName = bpFieldSymbol?.ToFQDisplayString()
-			?? $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
-		writer.WriteLine($"var {extension.ValueAccessor} = new global::Microsoft.Maui.Controls.Xaml.BindingExtension {{ Source = {source.ValueAccessor} }};");
-		writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName}, {binding});");
-		return true;
 	}
 
 	static bool TryHandleNamedElementExpression(

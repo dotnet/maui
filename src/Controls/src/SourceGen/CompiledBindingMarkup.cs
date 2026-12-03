@@ -25,13 +25,19 @@ internal struct CompiledBindingMarkup
 		_path = path;
 		_bindingExtension = bindingExtension;
 		ReferencedBindingContextType = null;
+		IsParentContextBinding = false;
+		IsSourceSelfPath = false;
 	}
 
 	/// <summary>
-	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c>, if known. When set, a leading
-	/// <c>BindingContext</c> path part is followed by a cast to this type so the rest of the path can be compiled.
+	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c> or captured by ParentContext.
+	/// When set, a leading <c>BindingContext</c> path part is followed by a cast to this type.
 	/// </summary>
 	public ITypeSymbol? ReferencedBindingContextType { get; set; }
+
+	public bool IsParentContextBinding { get; set; }
+
+	public bool IsSourceSelfPath { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -227,6 +233,7 @@ internal struct CompiledBindingMarkup
 		if (_node.HasProperty("TargetNullValue"))
 			propertyFlags |= BindingPropertyFlags.TargetNullValue;
 		var hasConverterCulture = !isTemplateBinding && _node.HasProperty("ConverterCulture");
+		var hasUpdateSourceEventName = IsParentContextBinding && !isTemplateBinding && _node.HasProperty("UpdateSourceEventName");
 
 		//Generate the complete inline binding creation method
 		using var stringWriter = new StringWriter();
@@ -282,6 +289,13 @@ internal struct CompiledBindingMarkup
 			ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
+		// The lowered BindingContext path observes the owner, but "." must not replace its context.
+		if (IsSourceSelfPath)
+		{
+			generateSetter = false;
+			generateShouldUseSetter = false;
+		}
+
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
 		if (generateSetter)
 		{
@@ -325,7 +339,10 @@ internal struct CompiledBindingMarkup
 		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
 		code.Indent++;
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
-		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+		if (IsParentContextBinding)
+			AppendParentContextGetter(code, binding);
+		else
+			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
 		if (isOneTime)
 		{
@@ -341,7 +358,7 @@ internal struct CompiledBindingMarkup
 		code.Indent--;
 
 		// Object initializer if any properties are set
-		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture)
+		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture || hasUpdateSourceEventName)
 		{
 			code.WriteLine();
 			code.WriteLine("{");
@@ -357,6 +374,8 @@ internal struct CompiledBindingMarkup
 				code.WriteLine("ConverterCulture = extension.ConverterCulture,");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
 				code.WriteLine("StringFormat = extension.StringFormat,");
+			if (hasUpdateSourceEventName)
+				code.WriteLine("UpdateSourceEventName = extension.UpdateSourceEventName,");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Source))
 			{
 				if (isTemplateBinding)
@@ -409,6 +428,54 @@ internal struct CompiledBindingMarkup
 		newBindingExpression = $"{methodName}({extVariable.ValueAccessor})";
 
 		return true;
+	}
+
+	void AppendParentContextGetter(IndentedTextWriter code, BindingInvocationDescription binding)
+	{
+		code.WriteLine("getter: static source =>");
+		code.WriteLine("{");
+		code.Indent++;
+
+		var expression = "source";
+		var nextVariable = 0;
+		var previousWasCast = false;
+
+		void RequireValue(string pattern)
+		{
+			var variable = $"__path{nextVariable++}";
+			code.WriteLine($"if ({expression} is not {pattern} {variable})");
+			code.Indent++;
+			code.WriteLine("return (default!, false);");
+			code.Indent--;
+			expression = variable;
+		}
+
+		foreach (var part in binding.Path)
+		{
+			if (part is Cast cast)
+			{
+				RequireValue(cast.TargetType.GlobalName);
+				previousWasCast = true;
+			}
+			else
+			{
+				var access = part;
+				if (part is ConditionalAccess conditional)
+				{
+					if (!previousWasCast)
+						RequireValue("{ }");
+					access = conditional.Part;
+				}
+				expression = AccessExpressionBuilder.ExtendExpression(expression, access);
+				previousWasCast = false;
+			}
+		}
+
+		if (IsSourceSelfPath)
+			RequireValue(ReferencedBindingContextType!.CreateTypeDescription(enabledNullable: true).GlobalName);
+		code.WriteLine($"return ({expression}, true);");
+		code.Indent--;
+		code.WriteLine("},");
 	}
 
 	bool TryParsePath(

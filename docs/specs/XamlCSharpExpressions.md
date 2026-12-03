@@ -32,33 +32,41 @@ However, there's no way to directly invoke C# code (methods, properties, express
 </ContentPage>
 ```
 
-## Experimental lexical template scope (local PoC)
+## Experimental ParentContext binding source (local PoC)
 
-With `EnablePreviewFeatures=true`, an inline `ItemsView.ItemTemplate` can use
-`{outer.DeleteCommand}` to bind to the declaration-site items view's live
-`BindingContext`, independently of the row's binding context:
+With `EnablePreviewFeatures=true`, an inline `DataTemplate` can use
+`Source={ParentContext}` to bind to its declaration owner's live `BindingContext`,
+independently of the row's context:
 
 ```xml
 <CollectionView ItemsSource="{Binding Items}" IsGrouped="False">
   <CollectionView.ItemTemplate>
-    <DataTemplate>
-      <Button Command="{outer.DeleteCommand}" CommandParameter="{Binding .}" />
+    <DataTemplate x:DataType="local:Item">
+      <Button Command="{Binding DeleteCommand, Source={ParentContext}}"
+              CommandParameter="{Binding .}" />
     </DataTemplate>
   </CollectionView.ItemTemplate>
 </CollectionView>
 ```
 
-The generator captures the items view directly and compiles the path
-`BindingContext.DeleteCommand` with the known outer context type. There is no
-runtime ancestor or name lookup. Replacing the outer context or notifying a
-command change updates existing rows; recycling a row updates its item parameter.
-Nested templates use their nearest declaration-site items view.
+The generator captures the element that owns the template and compiles
+`BindingContext.DeleteCommand` against its known context type. There is no
+runtime ancestor or name lookup. Changes to the owner's context or command update
+existing rows; recycling a row updates its item parameter. Nested templates use
+their nearest declaration owner, not necessarily the page.
 
-This prototype supports simple member paths on bindable targets only. Existing
-members or named elements called `outer` take precedence. An unknown outer type,
-`x:DataType="{x:Null}"`, non-inline templates, and use outside an item template
-produce diagnostics. Resource templates, runtime XAML inflation, compound
-expressions, and live Hot Reload edits are not implemented. Initial generation
+The prototype accepts inline templates assigned to a `DataTemplate` property of
+a `BindableObject`, including `BindableLayout.ItemTemplate`. The owner must have
+a known `x:DataType` or inferred context type; a binding-level `x:DataType` can
+specify the outer type explicitly. Unknown types, `x:DataType="{x:Null}"`,
+unsupported arguments, resource templates, and use outside a supported inline
+template produce diagnostics instead of a reflection binding.
+
+Element-form `<Binding Path="DeleteCommand" Source="{ParentContext}" />` is
+also supported. Existing page members named `ParentContext` take precedence in
+that element form, as do real markup extensions; the nested form in the example
+avoids the page-member ambiguity. Resource-template capture, runtime XAML
+inflation, and live Hot Reload edits are not implemented. Initial generation
 with Hot Reload enabled is covered, not incremental edits. Syntax and the
 resource-template capture contract remain design questions; this is not a
 production-ready feature.
