@@ -178,12 +178,12 @@ extends:
     # the only step between the start and the end of CodeQL. On nights when no scan is due, CodeQL does nothing and the
     # job is only a build.
     # This is a separate stage, so that it cannot hold up the publishing. It runs after Pack because it needs the
-    # runtime manifest packages that Pack macOS publishes.
+    # runtime manifest packages that Pack macOS publishes, so a failed Pack stage skips it. The CodeQLNoBuild stage
+    # below does not have that dependency.
     - ${{ if and(in(variables['Build.Reason'], 'Schedule', 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
       - stage: CodeQL
         displayName: CodeQL
         dependsOn: Pack
-        condition: succeededOrFailed()
         jobs:
           - template: /eng/common/templates-official/job/job.yml@self
             parameters:

@@ -458,11 +458,12 @@ or change signing and validation of the actual release artifacts.
 ### CodeQL for the compiled languages
 
 The official pipeline scans C# and Java in the `CodeQL` stage (job `CodeQL
-Windows`). The stage runs after `Pack`, in the scheduled and manual builds of
-`main`. Its job builds the shipping projects (`/p:BuildPackageProjects=true`)
-between explicit `CodeQL3000Init@0` and `CodeQL3000Finalize@0` tasks.
-`ci-official.yml` turns off the compiled scan that the 1ES template injects
-into every job; the SDL Sources job still scans the interpreted languages.
+Windows`). The stage runs after `Pack`, only when `Pack` succeeded, in the
+scheduled and manual builds of `main`. Its job builds the shipping projects
+(`/p:BuildPackageProjects=true`) between explicit `CodeQL3000Init@0` and
+`CodeQL3000Finalize@0` tasks. `ci-official.yml` turns off the compiled scan
+that the 1ES template injects into every job; the SDL Sources job still scans
+the interpreted languages.
 
 The `CodeQLNoBuild` stage scans the same languages without a build, in the same
 builds. It has one Linux job for each language (`CodeQL csharp Linux (no
