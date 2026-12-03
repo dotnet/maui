@@ -682,6 +682,54 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateFact]
+	public void HotAddedTrimmableStyle_SetterEditDoesNotOverwriteHintedKey()
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(string? color) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    x:Class="Test39983.Styles">
+				    <x:String x:Key="Retained">before</x:String>
+				    {{(color is null ? "" : $$"""
+				        <Style x:Shared="False">
+				            <Style.TargetType xmlns=""><local:TypeExtension>maui:Button</local:TypeExtension></Style.TargetType>
+				            <Setter Property="Label.TextColor" Value="{{color}}" />
+				        </Style>
+				        """)}}
+				</ResourceDictionary>
+				""", LazyRD: true, TrimmableStyles: "true"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(HotAddedTrimmableStyle_SetterEditDoesNotOverwriteHintedKey),
+			"Test39983.Styles", DictionarySource, RuntimeTargetExtension);
+		var generations = harness.GenerateDocuments(Snapshot(null), Snapshot("Red"), Snapshot("Blue"));
+		Assert.DoesNotContain(generations[1].GeneratorResult.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			var labelKey = typeof(Label).FullName!;
+			var buttonKey = typeof(Button).FullName!;
+			var incumbent = new Style(typeof(Button));
+			dictionary.Add(incumbent);
+			// This instance is not tracked by the harness, so it only receives the final patch.
+			var delayedDictionary = Assert.IsAssignableFrom<MauiResourceDictionary>(Activator.CreateInstance(dictionary.GetType()));
+
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.Equal(Colors.Red, new Label { Style = Assert.IsType<Style>(dictionary[labelKey]) }.TextColor);
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(2));
+			Assert.Same(incumbent, dictionary[buttonKey]);
+			Assert.True(dictionary.ContainsKey(labelKey));
+
+			var update = delayedDictionary.GetType().GetMethod("UpdateComponent", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(update);
+			update.Invoke(delayedDictionary, null);
+			Assert.Equal(Colors.Blue, new Label { Style = Assert.IsType<Style>(delayedDictionary[labelKey]) }.TextColor);
+		});
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

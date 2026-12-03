@@ -370,7 +370,15 @@ static class SetPropertyHelpers
 				writer.WriteLine("}");
 			}
 		}
+		else if (factoryName is null && isImplicitStyle && !runtimeKey && context.ProjectItem.EnableIncrementalHotReload
+			&& context.ProjectItem.TrimmableStyles && node.Parent is SGRootNode
+			&& GetStyleTargetType(node, context, reportDiagnostics: false) is null && context.TryGetNodeId(node, out var styleId))
+		{
+			writer.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterComponent(this, \"{GetLegacyStyleRegistrationId(styleId)}\");");
+		}
 	}
+
+	internal static string GetLegacyStyleRegistrationId(string nodeId) => $"legacy-style-key:{CSharpExpressionHelpers.EscapeForString(nodeId)}";
 
 	internal static string? EmitRuntimeStyleTarget(IndentedTextWriter writer, ElementNode node, SourceGenContext context)
 	{

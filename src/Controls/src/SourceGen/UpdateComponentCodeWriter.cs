@@ -1820,6 +1820,15 @@ static class UpdateComponentCodeWriter
 					context.NodeIds = replacementIds;
 				var styleId = nodeIds?.TryGetValue(style, out var id) == true
 					? id : $"{style.LineNumber}_{style.LinePosition}";
+				// Trimming-enabled hot additions use the runtime key, not the cold factory's hint.
+				var requireColdRegistration = preserveLegacyKey && context.ProjectItem.TrimmableStyles;
+				if (requireColdRegistration)
+				{
+					if (nodeIds?.ContainsKey(style) != true)
+						return null;
+					codeWriter.WriteLine($"if (global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{SetPropertyHelpers.GetLegacyStyleRegistrationId(styleId)}\") != null)");
+				}
+				using var coldRegistrationGuard = requireColdRegistration ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
 				string? liveFactory = null;
 				if (!isImplicitStyle && style.Properties.Keys.Any(name => name.LocalName == "BasedOn"))
 				{
