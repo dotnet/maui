@@ -24,9 +24,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (oldText != newText)
 			{
-				// Moving to the end of long text is expensive in WinUI. Before an Editor is
-				// loaded, let the cursor and selection mappings apply the requested position.
-				bool moveCursor = inputView is not Editor || platformControl.IsLoaded;
+				bool moveCursor = platformControl.ShouldMoveCaretOnTextUpdate(inputView, newText.Length);
 				int cursorPosition = moveCursor && hasFocus
 					? platformControl.GetCursorPosition(newText.Length - oldText.Length)
 					: newText.Length;
