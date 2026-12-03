@@ -581,8 +581,6 @@ internal static class LayoutFactory2
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
 		nfloat _emptyViewWidth;
-		bool _emptyViewVisible;
-		bool _hasLaidOut;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -606,48 +604,57 @@ internal static class LayoutFactory2
 				_currentSize = collectionView.Bounds.Size;
 			}
 
-			HeaderWidth = FooterWidth = 0;
-			if (_emptyViewVisible)
+			nfloat headerWidth = 0, footerWidth = 0;
+			if (IsEmptyViewAttached)
 			{
 				foreach (var attributes in GetAllBaseAttributes())
 				{
 					if (IsSupplementary(attributes, HeaderKind))
-						HeaderWidth = attributes.Frame.Width;
+						headerWidth = attributes.Frame.Width;
 					else if (IsSupplementary(attributes, FooterKind))
-						FooterWidth = attributes.Frame.Width;
+						footerWidth = attributes.Frame.Width;
 				}
 			}
+
+			// Base self-sizing invalidations refresh these widths (estimated -> measured).
+			if (!IsClose(headerWidth, HeaderWidth) || !IsClose(footerWidth, FooterWidth))
+			{
+				HeaderWidth = headerWidth;
+				FooterWidth = footerWidth;
+				_supplementaryWidthsChanged = true;
+			}
 		}
+
+		bool _supplementaryWidthsChanged;
+
+		internal bool ConsumeSupplementaryWidthsChanged()
+		{
+			var changed = _supplementaryWidthsChanged;
+			_supplementaryWidthsChanged = false;
+			return changed;
+		}
+
+		static bool IsClose(nfloat a, nfloat b) => Math.Abs((double)(a - b)) < 0.5;
 
 		internal nfloat HeaderWidth { get; private set; }
 
 		internal nfloat FooterWidth { get; private set; }
 
+		internal bool IsEmptyViewAttached { get; private set; }
+
 		// The horizontal EmptyView is a plain subview the layout doesn't know about, so reserve its
 		// width between the global header and footer (#41051).
-		internal void SetEmptyView(CGRect frame)
+		internal void SetEmptyView(CGRect frame, bool attached)
 		{
-			var visible = frame.Width > 0 && frame.Height > 0 && _groupingInfo?.IsGrouped != true;
-			if (visible != _emptyViewVisible)
-				_hasLaidOut = false;
-
-			// Wait for one layout pass so UIKit self-sizes the footer before it can move offscreen.
-			var width = visible && (_headerFooterInfo?.HasFooter != true || _hasLaidOut) ? frame.Width : 0;
-			if (visible == _emptyViewVisible && width == _emptyViewWidth)
+			attached = attached && Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+				&& _groupingInfo?.IsGrouped != true;
+			nfloat width = attached ? (nfloat)Math.Max(0, frame.Width) : 0;
+			if (attached == IsEmptyViewAttached && IsClose(width, _emptyViewWidth))
 				return;
 
-			_emptyViewVisible = visible;
+			IsEmptyViewAttached = attached;
 			_emptyViewWidth = width;
 			InvalidateLayout();
-		}
-
-		// Returns true when the EmptyView needs to be laid out again after this layout pass.
-		internal bool OnLayoutPassCompleted()
-		{
-			if (CollectionView is { Window: not null } collectionView && collectionView.Bounds.Width > 0 && collectionView.Bounds.Height > 0)
-				_hasLaidOut = true;
-
-			return _emptyViewVisible;
 		}
 
 		static bool IsSupplementary(UICollectionViewLayoutAttributes attributes, string kind) =>
@@ -733,7 +740,7 @@ internal static class LayoutFactory2
 			var snapPointsType = _snapInfo.SnapType;
 			var alignment = _snapInfo.SnapAligment;
 
-			if (snapPointsType == SnapPointsType.None)
+			if (snapPointsType == SnapPointsType.None || IsEmptyViewAttached)
 			{
 				// Nothing to do here; fall back to the default
 				return base.TargetContentOffset(proposedContentOffset, scrollingVelocity);

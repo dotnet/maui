@@ -263,10 +263,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
 
-			// Re-layout a horizontal EmptyView once UIKit has sized the header/footer (#41051).
+			// Update the horizontal EmptyView as UIKit resolves supplementary size estimates.
 			if (IsHorizontal
 				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
-				&& layout.OnLayoutPassCompleted())
+				&& layout.IsEmptyViewAttached
+				&& layout.ConsumeSupplementaryWidthsChanged())
 			{
 				LayoutEmptyView();
 			}
@@ -762,6 +763,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				};
 			}
 		}
+
+		internal bool IsEmptyViewAttached => _emptyUIView?.Superview is not null;
 
 		void ShowEmptyView()
 		{
