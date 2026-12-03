@@ -53,12 +53,12 @@ public class Maui19075Tests
 				</local:DrawingBox>
 		""");
 
-	static string BackgroundBrush(string color) => Page($"""
+	static string BackgroundBrush(string color, string otherColor = "Blue") => Page($"""
 				<BoxView>
 					<BoxView.Background>
 						<LinearGradientBrush>
 							<GradientStop Color="{color}" Offset="0" />
-							<GradientStop Color="Blue" Offset="1" />
+							<GradientStop Color="{otherColor}" Offset="1" />
 						</LinearGradientBrush>
 					</BoxView.Background>
 				</BoxView>
@@ -132,6 +132,58 @@ public class Maui19075Tests
 	{
 		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushWithXNameStaysSkipped), "Test19075.MainPage", PageSource);
 		var generation = harness.Generate(NamedBrush("Green"), NamedBrush("Red"));
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+	}
+
+	[MetadataUpdateFact]
+	public void NestedBrushWithDynamicResourceStaysSkipped()
+	{
+		const string dynamicResource = "{DynamicResource Accent}";
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushWithDynamicResourceStaysSkipped), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(BackgroundBrush("Green", dynamicResource), BackgroundBrush("Red", dynamicResource));
+
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var box = (BoxView)((VerticalStackLayout)page.Content).Children[0];
+			var brush = Assert.IsType<LinearGradientBrush>(box.Background);
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			Assert.Same(brush, box.Background);
+			Assert.Equal(Colors.Green, brush.GradientStops[0].Color);
+		});
+		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
+	}
+
+	[MetadataUpdateFact]
+	public void NestedBrushWithBindingStaysSkipped()
+	{
+		static string Brush(string path) => Page($$"""
+			<BoxView>
+				<BoxView.Background>
+					<SolidColorBrush Color="{Binding {{path}}}" />
+				</BoxView.Background>
+			</BoxView>
+			""");
+
+		using var harness = new XamlHotReloadTestHarness(nameof(NestedBrushWithBindingStaysSkipped), "Test19075.MainPage", PageSource);
+		var generation = harness.Generate(Brush("Accent"), Brush("SecondaryAccent"));
+
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var box = (BoxView)((VerticalStackLayout)page.Content).Children[0];
+			var brush = Assert.IsType<SolidColorBrush>(box.Background);
+			page.BindingContext = new { Accent = Colors.Green };
+			Assert.Equal(Colors.Green, brush.Color);
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			Assert.Same(brush, box.Background);
+			page.BindingContext = new { Accent = Colors.Blue };
+			Assert.Equal(Colors.Blue, brush.Color);
+		});
 		Assert.Contains(SkipMarker, generation[1].UpdateComponentSource, System.StringComparison.Ordinal);
 	}
 }

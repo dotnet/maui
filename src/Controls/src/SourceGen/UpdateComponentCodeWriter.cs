@@ -1193,7 +1193,8 @@ static class UpdateComponentCodeWriter
 	/// and reassigning it. Outside templates, any edit inside such a property element surfaces as a
 	/// whole-property diff on the owner, so the value is always rebuilt rather than patched.
 	/// Only single values implicitly assignable to the property type are supported: collections,
-	/// templates, markup-extension elements and subtrees declaring <c>x:Name</c> keep the skip path.
+	/// templates, markup-extension elements, and values containing unexpanded markup keep the skip
+	/// path, as do new value subtrees declaring <c>x:Name</c>.
 	/// </summary>
 	static bool TryEmitExistingElementComplexProperty(
 		IndentedTextWriter codeWriter,
@@ -1214,7 +1215,7 @@ static class UpdateComponentCodeWriter
 			|| propName.Contains('.')
 			|| !ownerNode.Properties.TryGetValue(propDiff.PropertyName, out var ownerValue)
 			|| !ReferenceEquals(ownerValue, valueNode)
-			|| ContainsXName(valueNode))
+			|| ContainsNode(valueNode, static node => node is MarkupNode || IsNamedElement(node)))
 			return false;
 
 		if (!valueNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var valueType)
@@ -1250,20 +1251,23 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
-	static bool ContainsXName(INode node)
+	static bool IsNamedElement(INode node) => node is ElementNode element && element.Properties.ContainsKey(XmlName.xName);
+
+	static bool ContainsNode(INode node, Func<INode, bool> predicate)
 	{
+		if (predicate(node))
+			return true;
+
 		if (node is ElementNode element)
 		{
-			if (element.Properties.ContainsKey(XmlName.xName))
-				return true;
 			foreach (var property in element.Properties.Values)
 			{
-				if (ContainsXName(property))
+				if (ContainsNode(property, predicate))
 					return true;
 			}
 			foreach (var child in element.CollectionItems)
 			{
-				if (ContainsXName(child))
+				if (ContainsNode(child, predicate))
 					return true;
 			}
 		}
@@ -1271,7 +1275,7 @@ static class UpdateComponentCodeWriter
 		{
 			foreach (var child in list.CollectionItems)
 			{
-				if (ContainsXName(child))
+				if (ContainsNode(child, predicate))
 					return true;
 			}
 		}
