@@ -106,22 +106,11 @@ To build and run Blazor Desktop samples, check out the [Blazor Desktop](https://
 
 ### Public CI Apple toolchains
 
-The macOS template `Build` and `AOT` categories separate current- and
-previous-framework cases. Previous-framework iOS-only jobs select Xcode 27.0,
-matching the .NET 11 iOS compatibility SDK. Template `Build` cases can target
-multiple platforms and use the default compilation pool: the .NET 11
-MacCatalyst compatibility SDK recommends Xcode 27.1, as does the .NET 12 iOS
-SDK. The pool must provide the Xcode 27.1 SDK for .NET 12 iOS builds; Xcode 27.0
-is not sufficient. Apple SDK version validation is currently bypassed in the
-integration tests. Compound test filters use single-quoted arguments in the
-shared PowerShell runner.
-
-Internal jobs that install the pinned Xcode Universal Package select that exact
-application and verify its build version before compiling.
-
-The iOS simulator x64 NativeAOT cases target .NET 11 because the .NET 12 Apple
-workload no longer provides an x64 simulator runtime pack. They do not provide
-.NET 12 x64 simulator coverage.
+The macOS template `Build` category uses separate toolchains without removing
+coverage. Previous-framework (.NET 10) cases run on the hosted `macOS-26` image
+with Xcode 26.5, matching their Apple compatibility SDK. The complementary cases
+retain the main branch's GoldenGate/Xcode 27 compilation pool. Compound test
+filters use single-quoted arguments in the shared PowerShell runner.
 
 macOS jobs, public and internal, select the agent image's Xcode that matches
 `XCODE` in `eng/pipelines/common/variables.yml`, because the iOS SDK requires that
@@ -279,6 +268,22 @@ You will be able to set breakpoints in Tasks (but not Targets) and step through 
 If you want to test in-tree in VSCode, the `Build Platform Sample` command will ask you if you want to debug MSBuild tasks and fill in the `MSBUILDDEBUGONSTART` for you. The PID text will appear in the `Terminal` window in VSCode. You can then use the `Attach to Process` Run and Debug option to attach to the process.
 
 
+### Unit-test hang diagnostics
+
+The PR and official unit-test stages enable MTP's HangDump extension with
+`-p:EnableUnitTestHangDump=true --hangdump --hangdump-timeout 10m --hangdump-type Mini`.
+After ten minutes without test activity, MTP records the in-progress tests, takes
+a small dump, and terminates the hung test process. Each build/test step also has
+a thirty-minute limit as a fallback for hangs outside test execution, leaving
+time for result validation and artifact publication before the job limit.
+
+Download the `UnitTests-<job>-<configuration>-<attempt>` pipeline artifact.
+Each project's results directory contains its TRX/binlog and, on a hang, the
+`*_hang.dmp` and companion `.log` listing the in-progress tests when the host can
+respond. A completely unresponsive host may only produce a dump. Mini dumps
+preserve thread stacks without the size of full heap dumps; inspect them with
+`dotnet-dump` or a native debugger. A fallback step timeout may not produce a dump.
+
 ### Integration Tests
 
 The Integration test project under `src/TestUtils/src/Microsoft.Maui.IntegrationTests` contains tests that build and/or run MAUI templates or other projects.
@@ -402,14 +407,6 @@ Build the device test projects:
 Select an exact device, not a shared default/booted device. The native host accepts
 `MauiTestFilter=Category=Shell` or
 `MauiTestFilter=SkipCategories=CollectionView,Shell,HybridWebView`.
-
-HybridWebView device-test helpers allow 60 seconds for page readiness and 25
-seconds for status polling, including time spent awaiting each JavaScript
-evaluation. Test operations have a separate 60-second limit. On Windows,
-initialization errors are reported by `EvaluateJavaScriptAsync`; inspect the
-inner exception for WebView2's native controller-creation error. Successful
-completion of WinUI's `EnsureCoreWebView2Async` alone does not establish that
-`CoreWebView2` was created.
 
 ```bash
 # Android: substitute the serial of your emulator

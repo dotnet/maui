@@ -35,14 +35,14 @@ namespace Microsoft.Maui.Controls
 		#region Attached Properties
 
 		/// <summary>Bindable property for attached property <c>LayoutFlags</c>.</summary>
-		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty<AbsoluteLayoutFlags>.CreateCompatible("LayoutFlags",
-			typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
+		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty.CreateAttached("LayoutFlags",
+			typeof(AbsoluteLayoutFlags), typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
 
 		/// <summary>Bindable property for attached property <c>LayoutBounds</c>.</summary>
-		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty<Rect>.CreateCompatible("LayoutBounds",
-			typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize), propertyChanged: LayoutBoundsPropertyChanged);
+		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty.CreateAttached("LayoutBounds",
+			typeof(Rect), typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize), propertyChanged: LayoutBoundsPropertyChanged);
 
-		static void LayoutBoundsPropertyChanged(BindableObject bindable, Rect oldValue, Rect newValue)
+		static void LayoutBoundsPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (bindable is View view && view.Parent is Maui.ILayout layout)
 			{
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The layout flags applied to the given bindable object.</returns>
 		public static AbsoluteLayoutFlags GetLayoutFlags(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty);
+			return (AbsoluteLayoutFlags)bindable.GetValue(LayoutFlagsProperty);
 		}
 
 		/// <summary>
@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(BoundsTypeConverter))]
 		public static Rect GetLayoutBounds(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<Rect>)LayoutBoundsProperty);
+			return (Rect)bindable.GetValue(LayoutBoundsProperty);
 		}
 
 		/// <summary>
@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public static void SetLayoutFlags(BindableObject bindable, AbsoluteLayoutFlags flags)
 		{
-			bindable.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
+			bindable.SetValue(LayoutFlagsProperty, flags);
 		}
 
 		/// <summary>
@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="bounds">The bounds to set on the given bindable object.</param>
 		public static void SetLayoutBounds(BindableObject bindable, Rect bounds)
 		{
-			bindable.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
+			bindable.SetValue(LayoutBoundsProperty, bounds);
 		}
 
 		#endregion
@@ -104,7 +104,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => bo.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty),
+				BindableObject bo => (AbsoluteLayoutFlags)bo.GetValue(LayoutFlagsProperty),
 				_ => _viewInfo[view].LayoutFlags,
 			};
 		}
@@ -118,7 +118,7 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => bo.GetValue((BindableProperty<Rect>)LayoutBoundsProperty),
+				BindableObject bo => (Rect)bo.GetValue(LayoutBoundsProperty),
 				_ => _viewInfo[view].LayoutBounds,
 			};
 		}
@@ -133,7 +133,7 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
+					bo.SetValue(LayoutFlagsProperty, flags);
 					break;
 				default:
 					_viewInfo[view].LayoutFlags = flags;
@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
+					bo.SetValue(LayoutBoundsProperty, bounds);
 					break;
 				default:
 					_viewInfo[view].LayoutBounds = bounds;
