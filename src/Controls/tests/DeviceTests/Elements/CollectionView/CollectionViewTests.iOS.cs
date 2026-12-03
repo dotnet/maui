@@ -152,6 +152,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HorizontalEmptyViewTemplateReservesRequestedWidth()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			const double emptyWidth = 200;
+			const double supplementaryWidth = 200;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 320,
+				HeightRequest = 240,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				Header = new Label { Text = "Header", WidthRequest = supplementaryWidth },
+				Footer = new Label { Text = "Footer", WidthRequest = supplementaryWidth },
+				EmptyView = "Empty",
+				EmptyViewTemplate = new DataTemplate(() => new Label { Text = "Empty", WidthRequest = emptyWidth })
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var platformView = handler.Controller.CollectionView;
+				var indexPath = NSIndexPath.FromItemSection(0, 0);
+
+				await AssertEventually(() =>
+				{
+					var header = platformView.CollectionViewLayout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
+					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
+				}, message: "The visible header should self-size before scrolling to the footer.");
+
+				await AssertEventually(() =>
+				{
+					// Bring the footer onscreen so UIKit replaces its estimated width.
+					var endOffset = Math.Max(0, (double)(platformView.ContentSize.Width - platformView.Bounds.Width));
+					platformView.SetContentOffset(new CGPoint(endOffset, 0), false);
+					platformView.LayoutIfNeeded();
+
+					var layout = platformView.CollectionViewLayout;
+					var header = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Header, indexPath);
+					var footer = layout.LayoutAttributesForSupplementaryView(UICollectionElementKindSectionKey.Footer, indexPath);
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+
+					return header is not null && footer is not null && empty is not null
+						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
+						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
+						&& Math.Abs((double)empty.Frame.Width - emptyWidth) < 1
+						&& Math.Abs((double)(footer.Frame.X - empty.Frame.Right)) < 1
+						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
+				}, message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
+			});
+		}
+
+		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
 			EnsureHandlerCreated(builder =>

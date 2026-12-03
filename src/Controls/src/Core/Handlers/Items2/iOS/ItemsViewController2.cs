@@ -766,6 +766,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal bool IsEmptyViewAttached => _emptyUIView?.Superview is not null;
 
+		private protected nfloat MeasureEmptyViewWidth(CGSize availableSize) =>
+			_emptyViewFormsElement is IView view
+				? (nfloat)view.Measure(availableSize.Width, availableSize.Height).Width
+				: _emptyUIView?.SizeThatFits(availableSize).Width ?? 0;
+
 		void ShowEmptyView()
 		{
 			if (_emptyViewDisplayed || _emptyUIView == null)
