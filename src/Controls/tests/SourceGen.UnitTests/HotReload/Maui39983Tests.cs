@@ -345,6 +345,59 @@ public class Maui39983Tests
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData(false)]
+	public void RetargetWithLocalReference_DoesNotTreatItAsAnIncomingReference(bool replaceConsumer)
+	{
+		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool after) => new Dictionary<string, XamlHotReloadDocument>
+		{
+			["MainPage.xaml"] = new($$"""
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				                    xmlns:local="clr-namespace:Test39983"
+				                    x:Class="Test39983.Styles">
+				    <Style x:Name="Accent" TargetType="{{(after ? "Button" : "Label")}}" />
+				    <Style {{(replaceConsumer ? "x:Name=\"Consumer\"" : "x:Key=\"Consumer\"")}}
+				           TargetType="{{(after && replaceConsumer ? "local:CustomContentView" : "ContentView")}}">
+				        {{(replaceConsumer ? """
+				            <Setter Property="ControlTemplate">
+				                <ControlTemplate>
+				                    <VerticalStackLayout>
+				                        <Label x:Name="Accent" />
+				                        <Label BindingContext="{x:Reference Accent}" />
+				                    </VerticalStackLayout>
+				                </ControlTemplate>
+				            </Setter>
+				            """ : """
+				            <Setter Property="BindingContext">
+				                <VerticalStackLayout>
+				                    <Label x:Name="Accent" />
+				                    <Label BindingContext="{x:Reference Accent}" />
+				                </VerticalStackLayout>
+				            </Setter>
+				            """)}}
+				    </Style>
+				</ResourceDictionary>
+				""", EnableDiagnostics: false, LazyRD: false, TrimmableStyles: "false"),
+		};
+		using var harness = new XamlHotReloadTestHarness(nameof(RetargetWithLocalReference_DoesNotTreatItAsAnIncomingReference),
+			"Test39983.Styles", DictionarySource,
+			"namespace Test39983; public class CustomContentView : global::Microsoft.Maui.Controls.ContentView { }");
+		var generations = harness.GenerateDocuments(Snapshot(false), Snapshot(true));
+		harness.RunLive(generations, live =>
+		{
+			var dictionary = live.GetInstance<MauiResourceDictionary>();
+			Assert.True(dictionary.ContainsKey(typeof(Label).FullName!));
+			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
+			Assert.False(dictionary.ContainsKey(typeof(Label).FullName!));
+			Assert.True(dictionary.ContainsKey(typeof(Button).FullName!));
+			var consumer = Assert.IsType<Style>(dictionary[replaceConsumer ? "Test39983.CustomContentView" : "Consumer"]);
+			var value = Assert.Single(consumer.Setters).Value;
+			var layout = Assert.IsType<VerticalStackLayout>(replaceConsumer ? Assert.IsType<ControlTemplate>(value).CreateContent() : value);
+			Assert.Same(layout.Children[0], Assert.IsType<Label>(layout.Children[1]).BindingContext);
+		});
+	}
+
 	const string RuntimeTargetExtension = """
 		namespace Test39983;
 		public class TypeExtension : global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::System.Type>

@@ -308,51 +308,14 @@ static class UpdateComponentCodeWriter
 					snapshot.Accept(new SimplifyOnPlatformVisitor(projectItem!.TargetFramework!), null);
 				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 
-				var templateNames = new HashSet<(INode Scope, string Name)>();
-				snapshot.Accept(new XamlNodeVisitor((node, _) =>
-				{
-					if (node is ElementNode named
-						&& named.Properties.TryGetValue(XmlName.xName, out var nameNode)
-						&& nameNode is ValueNode { Value: string name }
-						&& names.Contains(name)
-						&& GetEnclosingResourceNameScope(named) is ElementNode scope
-						&& SetNamescopesAndRegisterNamesVisitor.IsDataTemplate(scope, scope.Parent)
-						&& !HasUnresolvedPlatformOrIdiomAncestor(named, scope))
-						templateNames.Add((scope, name));
-				}), null);
-
-				static bool HasUnresolvedPlatformOrIdiomAncestor(INode named, INode scope)
-				{
-					// When no branch could be simplified, its name is not proof of shadowing.
-					for (INode? node = named; node is not null; node = node.Parent)
-					{
-						if (node is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri,
-							Name: "OnPlatform" or "OnPlatformExtension" or "OnIdiom" or "OnIdiomExtension" } })
-							return true;
-						if (node == scope)
-							break;
-					}
-					return false;
-				}
-
-				bool IsShadowed(INode? node, string name)
-				{
-					// x:Reference falls back through enclosing scopes if the inner scope has no name.
-					while (GetEnclosingResourceNameScope(node) is ElementNode scope && scope != snapshot)
-					{
-						if (templateNames.Contains((scope, name)))
-							return true;
-						node = scope.Parent;
-					}
-					return false;
-				}
+				var localNames = CollectLocalResourceNames(snapshot, snapshot);
 
 				bool ReferencesStyle(ElementNode element, INode origin)
 					=> element.XmlType.Name is "Reference" or "ReferenceExtension"
 						&& TryGetReferenceName(element, out var name) && names.Contains(name)
 						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
 						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
-						&& !IsShadowed(origin, name);
+						&& !IsResourceNameShadowed(origin, name, snapshot, localNames);
 
 				return snapshot.CollectionItems.Concat(snapshot.Properties.Values).Any(node =>
 					!replacedStylesInSnapshot.Contains(node)
@@ -2168,6 +2131,44 @@ static class UpdateComponentCodeWriter
 					|| SetNamescopesAndRegisterNamesVisitor.IsVisualStateGroupList(element)))
 				return node;
 		return null;
+	}
+
+	static HashSet<(INode Scope, string Name)> CollectLocalResourceNames(ElementNode tree, INode? enclosingScope)
+	{
+		var localNames = new HashSet<(INode Scope, string Name)>();
+		tree.Accept(new XamlNodeVisitor((node, _) =>
+		{
+			if (node is not ElementNode named
+				|| !named.Properties.TryGetValue(XmlName.xName, out var nameNode)
+				|| nameNode is not ValueNode { Value: string name }
+				|| GetEnclosingResourceNameScope(named) is not ElementNode scope || scope == enclosingScope)
+				return;
+
+			// Names in unresolved conditional markup do not prove shadowing.
+			for (INode? candidate = named; candidate is not null; candidate = candidate.Parent)
+			{
+				if (candidate is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri,
+					Name: "OnPlatform" or "OnPlatformExtension" or "OnIdiom" or "OnIdiomExtension" } })
+					return;
+				if (candidate == scope)
+					break;
+			}
+			localNames.Add((scope, name));
+		}), tree.Parent);
+		return localNames;
+	}
+
+	static bool IsResourceNameShadowed(INode? origin, string name, INode? enclosingScope,
+		HashSet<(INode Scope, string Name)> localNames)
+	{
+		// x:Reference falls back through enclosing scopes if the inner scope has no name.
+		while (GetEnclosingResourceNameScope(origin) is ElementNode scope && scope != enclosingScope)
+		{
+			if (localNames.Contains((scope, name)))
+				return true;
+			origin = scope.Parent;
+		}
+		return false;
 	}
 
 	static bool TryEmitResourceDictionaryItemChange(
