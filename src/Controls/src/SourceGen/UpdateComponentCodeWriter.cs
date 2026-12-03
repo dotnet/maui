@@ -342,11 +342,15 @@ static class UpdateComponentCodeWriter
 						replacedNames.Add(name);
 				}
 
-				if (replacedNames.Count > 0 && ContainsResourceReference(expanded,
-					element => element.XmlType.Name is "Reference" or "ReferenceExtension"
+				if (replacedNames.Count == 0)
+					continue;
+				var localNames = CollectLocalResourceNames(expanded, enclosingScope);
+				if (ContainsResourceReference(expanded,
+					(element, origin) => element.XmlType.Name is "Reference" or "ReferenceExtension"
 						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
 						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
-						&& TryGetReferenceName(element, out var name) && replacedNames.Contains(name),
+						&& TryGetReferenceName(element, out var name) && replacedNames.Contains(name)
+						&& !IsResourceNameShadowed(origin, name, enclosingScope, localNames),
 					markup => ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
 						projectItem, static _ => { })))
 					return null;

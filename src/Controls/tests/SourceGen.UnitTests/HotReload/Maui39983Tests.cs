@@ -347,6 +347,7 @@ public class Maui39983Tests
 
 	[MetadataUpdateTheory]
 	[InlineData(false)]
+	[InlineData(true)]
 	public void RetargetWithLocalReference_DoesNotTreatItAsAnIncomingReference(bool replaceConsumer)
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool after) => new Dictionary<string, XamlHotReloadDocument>
