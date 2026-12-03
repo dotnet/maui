@@ -508,8 +508,10 @@ public class Maui39983Tests
 				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 				                    xmlns:local="clr-namespace:Test39983"
+				                    xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
 				                    x:Class="Test39983.Styles">
-				    <Style TargetType="{local:Type TypeName=Label}" x:Shared="False">
+				    <Style x:Shared="False">
+				        <Style.TargetType xmlns=""><local:TypeExtension TypeName="maui:Label" /></Style.TargetType>
 				        <Setter Property="Label.TextColor" Value="{{color}}" />
 				    </Style>
 				</ResourceDictionary>
@@ -545,7 +547,7 @@ public class Maui39983Tests
 			var first = Assert.IsType<Style>(dictionary[key]);
 			Assert.NotSame(first, dictionary[key]);
 			Assert.Equal(2, Assert.IsType<int>(counter.GetValue(null)));
-			Assert.Equal(Colors.Red, new Label { Style = first }.TextColor);
+			Assert.Equal(Colors.Blue, new Label { Style = first }.TextColor);
 			var fresh = live.CreateInstance<MauiResourceDictionary>();
 			Assert.Equal(Colors.Blue, new Label { Style = Assert.IsType<Style>(fresh[key]) }.TextColor);
 		});

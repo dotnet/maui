@@ -1794,9 +1794,11 @@ static class UpdateComponentCodeWriter
 			}
 			if (replacement.IsLazyResource(dictionary, context))
 			{
+				var preserveLegacyKey = !changesTargetType && isImplicitStyle
+					&& UsesLegacyPropertyElementKey(style, replacement, context);
 				// Don't run a deferred TargetType extension merely to discover the live key.
 				// Its inferred key may not match the key of a hot-added factory.
-				if (!changesTargetType && isImplicitStyle
+				if (!changesTargetType && isImplicitStyle && !preserveLegacyKey
 					&& SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false) is null
 					&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(replacement, context) is not null)
 					return null;
@@ -1814,7 +1816,7 @@ static class UpdateComponentCodeWriter
 				}
 				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter,
 					context.Variables[dictionary], replacement, context, replacementFactoryName: $"CreateStyle_{styleId}",
-					updateLiveStyle: !isImplicitStyle, liveStyleFactoryName: liveFactory);
+					updateLiveStyle: !isImplicitStyle, liveStyleFactoryName: liveFactory, preserveLegacyKey: preserveLegacyKey);
 			}
 			else
 			{
@@ -2013,6 +2015,11 @@ static class UpdateComponentCodeWriter
 		}
 		return true;
 	}
+
+	static bool UsesLegacyPropertyElementKey(ElementNode original, ElementNode expanded, SourceGenContext context)
+		=> !context.ProjectItem.TrimmableStyles && !SetPropertyHelpers.IsSharedResource(expanded)
+			&& original.Properties.TryGetValue(new XmlName("", "TargetType"), out var target) && target is ElementNode
+			&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context) is not null;
 
 	static void SetResourceOuterNames(
 		IndentedTextWriter codeWriter,

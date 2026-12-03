@@ -185,7 +185,7 @@ static class SetPropertyHelpers
 	/// Adds a lazy resource to the ResourceDictionary using AddFactory.
 	/// Creates the resource on demand using a lambda, or a stable local function when replacing an entry.
 	/// </summary>
-	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null, bool guardRuntimeKey = false)
+	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null, bool guardRuntimeKey = false, bool preserveLegacyKey = false)
 	{
 		// Nested resources need the same metadata-update-safe factory form as the outer addition.
 		for (SourceGenContext? enclosingContext = context; enclosingContext != null; enclosingContext = enclosingContext.ParentContext)
@@ -229,9 +229,8 @@ static class SetPropertyHelpers
 		string? resourceKeyExpression;
 		if (isImplicitStyle)
 		{
-			// Only cold registration can reuse the historical inferred key.
 			resourceKeyExpression = GetStyleTargetTypeKey(node, context,
-				allowLegacyKey: !useLocalFactory && replacementFactoryName is null);
+				allowLegacyKey: preserveLegacyKey || (!useLocalFactory && replacementFactoryName is null));
 		}
 		else
 		{
@@ -421,8 +420,8 @@ static class SetPropertyHelpers
 		return targetType;
 	}
 
-	// Preserve the legacy cold factory key for custom Type extensions. Their actual markup
-	// must still run at factory invocation time, and this hint isn't safe for live edits.
+	// Preserve the legacy factory key for custom Type extensions. This is a registration
+	// convention, not a way to infer the extension's return value for a TargetType edit.
 	internal static INamedTypeSymbol? GetLegacyLazyStyleTargetType(ElementNode node, SourceGenContext context)
 		=> node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
 			&& target is ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension
