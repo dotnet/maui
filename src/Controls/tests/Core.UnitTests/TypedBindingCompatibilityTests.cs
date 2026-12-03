@@ -2319,6 +2319,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		static readonly BindableProperty<string?> TypedTextProperty =
+			BindableProperty<string?>.Create("TypedText", typeof(MockBindable), "default");
+
+		// Same as above with a BindableProperty<T> target, which writes to the source without boxing.
+		[Theory, MemberData(nameof(Shapes))]
+		public void DiagnosticHandlerThatRemovesTheBindingStopsATwoWayEditOfATypedTarget(Shape shape)
+		{
+			var first = new Node { Name = "first" };
+			var second = new Node { Name = "second" };
+			var vm = new Node { Child = first };
+			var binding = ChildName(shape);
+			binding.Mode = BindingMode.TwoWay;
+			var bindable = new MockBindable();
+			bindable.SetBinding(TypedTextProperty, binding);
+			bindable.BindingContext = vm;
+			second.BeforeSubscribe = () => throw new InvalidOperationException("Event addition failed");
+			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, e) =>
+			{
+				if (ReferenceEquals(e.Binding, binding))
+					bindable.RemoveBinding(TypedTextProperty);
+			};
+			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			BindingDiagnostics.BindingFailed += onFailure;
+
+			try
+			{
+				vm.SetChildSilently(second);
+				bindable.SetValue(TypedTextProperty, "from target");
+
+				Assert.Equal("second", second.Name);
+				Assert.Equal(0, vm.ListenerCount);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onFailure;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+			}
+		}
+
 		// The remove accessor of the previous object selects another object and disposes the one that replaced it, whose
 		// accessors throw from then on. The binding observes the object that the accessor selected.
 		[Theory, MemberData(nameof(Shapes))]
@@ -2469,17 +2509,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, first.ListenerCount + second.ListenerCount);
 		}
 
+		[Theory, MemberData(nameof(Shapes))]
+		public void RefreshFromADiagnosticHandlerIsNotOverwritten(Shape shape) =>
+			AssertDiagnosticRefreshIsNotOverwritten(shape, TextProperty);
+
+		[Theory, MemberData(nameof(Shapes))]
+		public void RefreshFromADiagnosticHandlerIsNotOverwrittenOnATypedTarget(Shape shape) =>
+			AssertDiagnosticRefreshIsNotOverwritten(shape, TypedTextProperty);
+
 		// Observing the new object throws, and a handler of the diagnostic replaces it, which refreshes the binding. The
 		// apply that reported the diagnostic doesn't overwrite the refreshed value.
-		[Theory, MemberData(nameof(Shapes))]
-		public void RefreshFromADiagnosticHandlerIsNotOverwritten(Shape shape)
+		static void AssertDiagnosticRefreshIsNotOverwritten(Shape shape, BindableProperty property)
 		{
 			var first = new Node { Name = "first" };
 			var second = new Node { Name = "second" };
 			var third = new Node { Name = "third" };
 			var vm = new Node { Child = first };
 			var binding = ChildName(shape);
-			var bindable = Bind(binding, vm);
+			var bindable = new MockBindable();
+			binding.Mode = BindingMode.OneWay;
+			bindable.SetBinding(property, binding);
+			bindable.BindingContext = vm;
+			Assert.Equal("first", bindable.GetValue(property));
 			second.BeforeSubscribe = () =>
 			{
 				second.BeforeSubscribe = null;
@@ -2493,11 +2544,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 
 			Assert.Single(failures);
-			Assert.Equal("third", bindable.GetValue(TextProperty));
+			Assert.Equal("third", bindable.GetValue(property));
 			Assert.Equal(0, second.ListenerCount);
 			Assert.Equal(1, third.ListenerCount);
 			third.Name = "changed";
-			Assert.Equal("changed", bindable.GetValue(TextProperty));
+			Assert.Equal("changed", bindable.GetValue(property));
 		}
 
 		// Releasing the end of a shorter path invokes a remove accessor that restores the original child with a new leaf.

@@ -4,20 +4,9 @@ namespace Microsoft.Maui.Controls
 	static class PaddingElement
 	{
 		/// <summary>Bindable property for <see cref="IPaddingElement.Padding"/>.</summary>
-		public static readonly BindableProperty PaddingProperty =
-			BindableProperty.Create(nameof(IPaddingElement.Padding), typeof(Thickness), typeof(IPaddingElement), default(Thickness),
-									propertyChanged: OnPaddingPropertyChanged,
-									defaultValueCreator: PaddingDefaultValueCreator);
-
-		static void OnPaddingPropertyChanged(BindableObject bindable, object oldValue, object newValue)
-		{
-			((IPaddingElement)bindable).OnPaddingPropertyChanged((Thickness)oldValue, (Thickness)newValue);
-		}
-
-		static object PaddingDefaultValueCreator(BindableObject bindable)
-		{
-			return ((IPaddingElement)bindable).PaddingDefaultValueCreator();
-		}
+		public static readonly BindableProperty PaddingProperty = BindableProperty<Thickness>.CreateCompatible(nameof(IPaddingElement.Padding), typeof(IPaddingElement), default(Thickness),
+			propertyChanged: (bindable, oldValue, newValue) => ((IPaddingElement)bindable).OnPaddingPropertyChanged(oldValue, newValue),
+			defaultValueCreator: bindable => ((IPaddingElement)bindable).PaddingDefaultValueCreator());
 
 		/// <summary>Bindable property for attached property <c>PaddingLeft</c>.</summary>
 		public static readonly BindableProperty PaddingLeftProperty =
@@ -26,9 +15,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPaddingLeftChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
 			padding.Left = (double)newValue;
-			bindable.SetValue(PaddingProperty, padding);
+			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingTop</c>.</summary>
@@ -38,9 +27,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPaddingTopChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
 			padding.Top = (double)newValue;
-			bindable.SetValue(PaddingProperty, padding);
+			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingRight</c>.</summary>
@@ -50,9 +39,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPaddingRightChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
 			padding.Right = (double)newValue;
-			bindable.SetValue(PaddingProperty, padding);
+			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingBottom</c>.</summary>
@@ -62,9 +51,9 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPaddingBottomChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
 			padding.Bottom = (double)newValue;
-			bindable.SetValue(PaddingProperty, padding);
+			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
 		}
 	}
 }

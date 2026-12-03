@@ -306,8 +306,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The padding around the image. The default is a <see cref="Thickness"/> with all values set to 0.</value>
 		public Thickness Padding
 		{
-			get { return (Thickness)GetValue(PaddingElement.PaddingProperty); }
-			set { SetValue(PaddingElement.PaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator()

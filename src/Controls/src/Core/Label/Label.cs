@@ -245,8 +245,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets a value that indicates whether the font for the label is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the <see cref="Microsoft.Maui.TextDecorations"/> applied to <see cref="Microsoft.Maui.Controls.Label.Text"/>.</summary>
@@ -268,14 +268,14 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontElement.FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontElement.FontSizeProperty, value); }
 		}
 
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the multiplier to apply to the default line height when displaying text. This is a bindable property.</summary>
@@ -306,8 +306,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Thickness"/> structure that represents the padding around the label content.</value>
 		public Thickness Padding
 		{
-			get { return (Thickness)GetValue(PaddingProperty); }
-			set { SetValue(PaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 		/// <summary>Determines whether the Label should display plain text or HTML text. This is a bindable property.</summary>
@@ -335,7 +335,11 @@ namespace Microsoft.Maui.Controls
 		void HandleFontChanged()
 		{
 			Handler?.UpdateValue(nameof(ITextStyle.Font));
-			InvalidateMeasureIfLabelSizeable();
+
+			if (!PlatformViewGuardsTextSize)
+			{
+				InvalidateMeasureIfLabelSizeable();
+			}
 		}
 
 		void ILineHeightElement.OnLineHeightChanged(double oldValue, double newValue) =>
@@ -350,7 +354,11 @@ namespace Microsoft.Maui.Controls
 		void OnFormattedTextChanged(object sender, PropertyChangedEventArgs e)
 		{
 			OnPropertyChanged(nameof(FormattedText));
-			InvalidateMeasureIfLabelSizeable();
+
+			if (!PlatformViewGuardsTextSize)
+			{
+				InvalidateMeasureIfLabelSizeable();
+			}
 		}
 
 		void SetupSpans(IEnumerable spans)
@@ -426,6 +434,32 @@ namespace Microsoft.Maui.Controls
 					// is never called, because the clear command is overridden.
 					break;
 			}
+
+			OnSpanGestureRecognizersChanged();
+		}
+
+		partial void OnSpanGestureRecognizersChanged();
+
+		/// <summary>
+		/// Gets whether any span has gesture recognizers, which are the only consumers of the span regions.
+		/// </summary>
+		internal bool HasSpanGestureRecognizers()
+		{
+			var spans = FormattedText?.Spans;
+			if (spans is null)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < spans.Count; i++)
+			{
+				if (spans[i].GestureRecognizers.Count > 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)
@@ -445,7 +479,7 @@ namespace Microsoft.Maui.Controls
 			// for labels that can grow in at least one direction (IsLabelSizeable),
 			// even for single-line horizontally-fixed labels (e.g. TailTruncation in
 			// a VerticalStackLayout), because the label height changes from 0 to line height.
-			if (TextChangedShouldInvalidateMeasure(label) || (wasEmpty != isEmpty && IsLabelSizeable(label)))
+			if ((TextChangedShouldInvalidateMeasure(label) && !label.PlatformViewGuardsTextSize) || (wasEmpty != isEmpty && IsLabelSizeable(label)))
 			{
 				label.InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 			}
@@ -556,7 +590,7 @@ namespace Microsoft.Maui.Controls
 			var constraint = label.Constraint;
 			var breakMode = label.LineBreakMode;
 			var isHorizontallySizeable = (constraint & LayoutConstraint.HorizontallyFixed) == 0;
-			var isMultiline = breakMode == LineBreakMode.CharacterWrap || breakMode == LineBreakMode.WordWrap;
+			var isMultiline = breakMode == LineBreakMode.CharacterWrap || breakMode == LineBreakMode.WordWrap || label.MaxLines > 1;
 			var isSingleLine = !isMultiline;
 
 			// If the label cannot grow horizontally and is only single line,
@@ -568,6 +602,13 @@ namespace Microsoft.Maui.Controls
 			// The label may grow/shrink based on the constraints, so we need to invalidate.
 			return true;
 		}
+
+#if !ANDROID
+		/// <summary>
+		/// Whether the platform view requests a new layout itself when a text or font change alters its size.
+		/// </summary>
+		bool PlatformViewGuardsTextSize => false;
+#endif
 
 		private protected override string GetDebuggerDisplay()
 		{

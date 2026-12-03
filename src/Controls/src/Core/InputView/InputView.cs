@@ -240,8 +240,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>
@@ -259,8 +259,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -270,8 +270,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Typically this should always be enabled for accessibility reasons.</remarks>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		double IFontElement.FontSizeDefaultValueCreator() =>
@@ -315,9 +315,9 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TextProperty, value, SetterSpecificity.FromHandler);
 		}
 
-		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
+		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)
 		{
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+			base.OnBindablePropertySetCompleted(property, changed);
 
 			// When the same CursorPosition or SelectionLength value is re-set, the bindable property
 			// system detects no change (changed=false) and does not fire PropertyChanged, so the

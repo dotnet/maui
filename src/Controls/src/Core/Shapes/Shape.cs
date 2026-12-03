@@ -142,6 +142,13 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>
+		/// Gets whether the path for given bounds only depends on those bounds and the shape's own
+		/// stroke thickness, so a platform can build an equivalent path itself.
+		/// </summary>
+		internal bool CanUseNativeShape =>
+			Aspect == Stretch.Fill && Width == -1 && Height == -1 && StrokeThickness >= 0;
+
+		/// <summary>
 		/// Gets the stroke inset used for path and measurement calculations.
 		/// </summary>
 		internal double GetPathStrokeInset(bool includeStroke = false) =>

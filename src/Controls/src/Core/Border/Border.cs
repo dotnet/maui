@@ -62,8 +62,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
-			set => SetValue(PaddingElement.PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>
@@ -438,6 +438,26 @@ namespace Microsoft.Maui.Controls
 		public Thickness PaddingDefaultValueCreator()
 		{
 			return Thickness.Zero;
+		}
+
+		/// <inheritdoc/>
+		protected override LayoutConstraint ComputeConstraintForView(View view)
+		{
+			// Padding and stroke thickness are fixed insets, so the content is fixed along each axis the border is,
+			// unless its alignment sizes it to its own content.
+			var result = LayoutConstraint.None;
+
+			if ((Constraint & LayoutConstraint.HorizontallyFixed) != 0 && view.HorizontalOptions.Alignment == LayoutAlignment.Fill)
+			{
+				result |= LayoutConstraint.HorizontallyFixed;
+			}
+
+			if ((Constraint & LayoutConstraint.VerticallyFixed) != 0 && view.VerticalOptions.Alignment == LayoutAlignment.Fill)
+			{
+				result |= LayoutConstraint.VerticallyFixed;
+			}
+
+			return result;
 		}
 
 		/// <inheritdoc/>

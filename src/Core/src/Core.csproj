@@ -6,7 +6,7 @@
          The hand-written code compiled for these TFMs builds under both rule sets, so re-enabling only requires
          removing this condition. -->
     <_MauiCoreTargetPlatform>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_MauiCoreTargetPlatform>
-    <MauiUpdatedMemorySafetyRules Condition="'$(_MauiCoreTargetPlatform)' != 'ios' and '$(_MauiCoreTargetPlatform)' != 'maccatalyst'">true</MauiUpdatedMemorySafetyRules>
+    <MemorySafetyRulesVersion Condition="'$(_MauiCoreTargetPlatform)' != 'ios' and '$(_MauiCoreTargetPlatform)' != 'maccatalyst'">2</MemorySafetyRulesVersion>
     <TargetFrameworks>$(_MauiDotNetTfm);$(MauiPlatforms)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludePreviousTfms)' == 'true'">$(TargetFrameworks);$(_MauiPreviousDotNetTfm);$(MauiPreviousPlatforms)</TargetFrameworks>
     <RootNamespace>Microsoft.Maui</RootNamespace>
