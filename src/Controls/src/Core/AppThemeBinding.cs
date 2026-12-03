@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -10,37 +11,16 @@ namespace Microsoft.Maui.Controls
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
-		class AppThemeProxy : Element
-		{
-			public AppThemeProxy(Element parent, AppThemeBinding binding)
-			{
-				_parent = parent;
-				Binding = binding;
-				this.SetDynamicResource(AppThemeProperty, AppThemeResource);
-				((IElementDefinition)parent)?.AddResourcesChangedListener(OnParentResourcesChanged);
-			}
-
-			public static BindableProperty AppThemeProperty = BindableProperty<AppTheme>.CreateCompatible("AppTheme", typeof(AppThemeBinding), AppTheme.Unspecified,
-				propertyChanged: (bindable, oldValue, newValue) => ((AppThemeProxy)bindable).OnAppThemeChanged());
-			readonly Element _parent;
-
-			public void OnAppThemeChanged()
-			{
-				Binding.Apply(false);
-			}
-
-			public AppThemeBinding Binding { get; }
-
-			public void Unsubscribe()
-			{
-				((IElementDefinition)_parent)?.RemoveResourcesChangedListener(OnParentResourcesChanged);
-			}
-		}
-
 		WeakReference<BindableObject> _weakTarget;
 		BindableProperty _targetProperty;
 		SetterSpecificity specificity;
-		AppThemeProxy _appThemeProxy;
+
+		// The target's resource-change notifications carry the app theme under AppThemeResource
+		// (see ResourcesExtensions). Listening on the target directly, instead of through a proxy
+		// Element with a DynamicResource, avoids allocating an Element per themed property.
+		Action<object, ResourcesChangedEventArgs> _resourcesChangedHandler;
+		Element _subscribedElement;
+		AppTheme _appliedTheme;
 
 		internal override BindingBase Clone()
 		{
@@ -72,18 +52,67 @@ namespace Microsoft.Maui.Controls
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
 			ApplyCore(false);
-			_appThemeProxy = new AppThemeProxy(bindObj as Element, this);
-
+			Subscribe(bindObj as Element);
 		}
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
-			_appThemeProxy?.Unsubscribe();
-			_appThemeProxy = null;
+			Unsubscribe();
 
 			base.Unapply(fromBindingContextChanged);
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
+		}
+
+		void Subscribe(Element element)
+		{
+			Unsubscribe();
+			// Unspecified forces a reapply on the first notification, as the target may not have been
+			// attached to an Application when the value was first computed.
+			_appliedTheme = AppTheme.Unspecified;
+			if (element is null)
+				return;
+
+			_subscribedElement = element;
+			((IElementDefinition)element).AddResourcesChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
+		}
+
+		void Unsubscribe()
+		{
+			if (_subscribedElement is null)
+				return;
+
+			((IElementDefinition)_subscribedElement).RemoveResourcesChangedListener(_resourcesChangedHandler);
+			_subscribedElement = null;
+		}
+
+		void OnTargetResourcesChanged(object sender, ResourcesChangedEventArgs e)
+		{
+			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval || !ContainsAppThemeResource(e.Keys))
+				return;
+
+			if (e.Resolver(AppThemeResource) is not AppTheme theme || theme == _appliedTheme)
+				return;
+
+			_appliedTheme = theme;
+			Apply(false);
+		}
+
+		static bool ContainsAppThemeResource(IEnumerable<string> keys)
+		{
+			if (keys is null)
+				return false;
+
+			if (keys is ICollection<string> collection)
+				return collection.Contains(AppThemeResource);
+
+			foreach (var key in keys)
+			{
+				if (string.Equals(key, AppThemeResource, StringComparison.Ordinal))
+					return true;
+			}
+
+			return false;
 		}
 
 		void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
