@@ -346,6 +346,8 @@ namespace Microsoft.Maui.Controls
 		/// event which includes the property name.
 		/// </para>
 		/// </remarks>
+		// Always returns an untyped property. Returning BindableProperty<T> for common primitive return types was measured
+		// twice and rejected: see docs/design/TypedBindableProperties.md ("Rejected alternatives").
 		public static BindableProperty Create(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue = null, BindingMode defaultBindingMode = BindingMode.OneWay,
 											  ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 											  CoerceValueDelegate coerceValue = null, CreateDefaultValueDelegate defaultValueCreator = null)
