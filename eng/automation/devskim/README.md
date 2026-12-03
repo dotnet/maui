@@ -65,12 +65,10 @@ repository="$PWD"
 pwsh eng/automation/devskim/Invoke-DevSkimScan.ps1 -DevSkim /tmp/devskim/devskim -OutputDirectory /tmp/devskim-reports
 ```
 
-The script's tests need Pester 5: `Invoke-Pester eng/automation/devskim/DevSkim.Tests.ps1`.
-
 ## Update DevSkim
 
 1. Change the version in `stage-devskim.yml`.
 2. Check the new version against what the script relies on: the command-line flags, the rule tags in
    `properties.tags` of each SARIF result, and the `Files analyzed` line at the end of the log that
    `--console-verbosity Debug` produces.
-3. Update `$validatedVersion` in `Invoke-DevSkimScan.ps1`, run the tests and run the script.
+3. Update `$validatedVersion` in `Invoke-DevSkimScan.ps1` and run the script.
