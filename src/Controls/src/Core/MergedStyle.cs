@@ -22,6 +22,10 @@ namespace Microsoft.Maui.Controls
 
 		readonly List<BindableProperty> _implicitStyles = new List<BindableProperty>();
 
+		readonly List<string> _implicitStyleKeys = new List<string>();
+
+		IList<Style> _cascadedImplicitStyles;
+
 		IList<Style> _classStyles;
 
 		IStyle _implicitStyle;
@@ -49,7 +53,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				if (value != null && !value.TargetType.IsAssignableFrom(TargetType))
 					MauiLogger<Style>.Log(LogLevel.Warning, $"Style TargetType {value.TargetType.FullName} is not compatible with element target type {TargetType}");
-				SetStyle(ImplicitStyle, ClassStyles, value);
+				SetStyle(ImplicitStyle, _cascadedImplicitStyles, ClassStyles, value);
 			}
 		}
 
@@ -90,13 +94,12 @@ namespace Microsoft.Maui.Controls
 		IList<Style> ClassStyles
 		{
 			get { return _classStyles; }
-			set { SetStyle(ImplicitStyle, value, Style); }
+			set { SetStyle(ImplicitStyle, _cascadedImplicitStyles, value, Style); }
 		}
 
 		IStyle ImplicitStyle
 		{
 			get { return _implicitStyle; }
-			set { SetStyle(value, ClassStyles, Style); }
 		}
 
 		public void Apply(BindableObject bindable, SetterSpecificity specificity)
@@ -106,8 +109,7 @@ namespace Microsoft.Maui.Controls
 
 		void Apply(BindableObject bindable)
 		{
-			//NOTE specificity could be more fine grained (using distance)
-			ImplicitStyle?.Apply(bindable, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
+			ApplyImplicitStyles(bindable);
 			if (ClassStyles != null)
 				foreach (var classStyle in ClassStyles)
 					//NOTE specificity could be more fine grained (using distance)
@@ -124,7 +126,7 @@ namespace Microsoft.Maui.Controls
 			if (ClassStyles != null)
 				foreach (var classStyle in ClassStyles)
 					((IStyle)classStyle)?.UnApply(bindable);
-			ImplicitStyle?.UnApply(bindable);
+			UnApplyImplicitStyles(bindable);
 		}
 
 		/// <summary>Unconditionally unapplies and reapplies all style layers on the target.</summary>
@@ -136,6 +138,7 @@ namespace Microsoft.Maui.Controls
 
 		internal bool ContainsStyle(Style style)
 			=> (_implicitStyle as Style)?.ContainsStyle(style, Target) == true
+				|| (_cascadedImplicitStyles?.Any(s => s.ContainsStyle(style, Target)) ?? false)
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
@@ -144,25 +147,104 @@ namespace Microsoft.Maui.Controls
 			ClassStyles = _classStyleProperties.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(TargetType))).ToList();
 		}
 
+		/// <summary>
+		/// Recomputes the cascaded implicit styles when a resource they depend on may have changed further up the tree.
+		/// </summary>
+		internal void OnResourceKeysChanged(IEnumerable<string> keys)
+		{
+			if (_implicitStyle is not Style { CanCascade: true })
+				return;
+			foreach (var key in keys)
+			{
+				if (_implicitStyleKeys.Contains(key))
+				{
+					OnImplicitStyleChanged();
+					return;
+				}
+			}
+		}
+
 		void OnImplicitStyleChanged()
 		{
-			var first = true;
-
-			foreach (BindableProperty implicitStyleProperty in _implicitStyles)
+			for (var i = 0; i < _implicitStyles.Count; i++)
 			{
-				var implicitStyle = (Style)Target.GetValue(implicitStyleProperty);
-				if (implicitStyle != null)
+				var implicitStyle = (Style)Target.GetValue(_implicitStyles[i]);
+				if (implicitStyle != null && (i == 0 || implicitStyle.ApplyToDerivedTypes))
 				{
-					if (first || implicitStyle.ApplyToDerivedTypes)
-					{
-						ImplicitStyle = implicitStyle;
-						return;
-					}
+					SetImplicitStyle(implicitStyle, GetCascadedImplicitStyles(implicitStyle, _implicitStyleKeys[i], i == 0));
+					return;
 				}
-				first = false;
 			}
 
-			ImplicitStyle = null;
+			SetImplicitStyle(null, null);
+		}
+
+		/// <summary>
+		/// When an implicit style has <see cref="Controls.Style.CanCascade"/> set, the implicit style for the same key
+		/// defined further up the resource chain (parents, then Application) is applied underneath it, and so on
+		/// as long as each of these styles also allows cascading (#20679).
+		/// </summary>
+		IList<Style> GetCascadedImplicitStyles(Style implicitStyle, string key, bool isExactTypeKey)
+		{
+			if (!implicitStyle.CanCascade || Target is not IElementDefinition element)
+				return null;
+
+			List<Style> cascadedStyles = null;
+			var found = false;
+			foreach (var value in element.GetResourcesAlongParentChain(key))
+			{
+				if (!found)
+				{
+					found = ReferenceEquals(value, implicitStyle);
+					continue;
+				}
+
+				if (value is not Style outer
+					|| (!isExactTypeKey && !outer.ApplyToDerivedTypes)
+					|| !outer.TargetType.IsAssignableFrom(TargetType))
+					continue;
+
+				// Skip styles already applied, e.g. through BasedOn
+				if (implicitStyle.ContainsStyle(outer, Target) || (cascadedStyles?.Any(s => s.ContainsStyle(outer, Target)) ?? false))
+					continue;
+
+				(cascadedStyles ??= new List<Style>()).Add(outer);
+				if (!outer.CanCascade)
+					break;
+			}
+
+			return cascadedStyles;
+		}
+
+		void SetImplicitStyle(IStyle implicitStyle, IList<Style> cascadedStyles)
+			=> SetStyle(implicitStyle, cascadedStyles, ClassStyles, Style);
+
+		static bool CascadedStylesEqual(IList<Style> a, IList<Style> b)
+		{
+			if ((a?.Count ?? 0) != (b?.Count ?? 0))
+				return false;
+			for (var i = 0; i < (a?.Count ?? 0); i++)
+				if (!ReferenceEquals(a[i], b[i]))
+					return false;
+			return true;
+		}
+
+		void ApplyImplicitStyles(BindableObject bindable)
+		{
+			// Outer (cascaded) implicit styles get a lower specificity, so the nearest implicit style wins
+			if (_cascadedImplicitStyles != null)
+				for (var i = _cascadedImplicitStyles.Count - 1; i >= 0; i--)
+					((IStyle)_cascadedImplicitStyles[i]).Apply(bindable, new SetterSpecificity((ushort)(SetterSpecificity.StyleImplicit - 1 - i), 0, 0, 0));
+			//NOTE specificity could be more fine grained (using distance)
+			ImplicitStyle?.Apply(bindable, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
+		}
+
+		void UnApplyImplicitStyles(BindableObject bindable)
+		{
+			ImplicitStyle?.UnApply(bindable);
+			if (_cascadedImplicitStyles != null)
+				foreach (var cascadedStyle in _cascadedImplicitStyles)
+					((IStyle)cascadedStyle).UnApply(bindable);
 		}
 
 		void RegisterImplicitStyles()
@@ -173,6 +255,7 @@ namespace Microsoft.Maui.Controls
 				BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
 						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
 				_implicitStyles.Add(implicitStyleProperty);
+				_implicitStyleKeys.Add(type.FullName);
 				Target.SetDynamicResource(implicitStyleProperty, type.FullName);
 				type = type.BaseType;
 				if (s_stopAtTypes.Contains(type))
@@ -186,22 +269,24 @@ namespace Microsoft.Maui.Controls
 			for (var i = 0; i < _implicitStyles.Count; i++)
 				Target.RemoveDynamicResource(_implicitStyles[i]);
 			_implicitStyles.Clear();
+			_implicitStyleKeys.Clear();
 
 			//Register the fallback
 			BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
 						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
 			_implicitStyles.Add(implicitStyleProperty);
+			_implicitStyleKeys.Add(fallbackTypeName);
 			Target.SetDynamicResource(implicitStyleProperty, fallbackTypeName);
 
 			//and proceed as usual - RegisterImplicitStyles handles apply via OnImplicitStyleChanged
 			RegisterImplicitStyles();
 		}
 
-		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
+		void SetStyle(IStyle implicitStyle, IList<Style> cascadedImplicitStyles, IList<Style> classStyles, IStyle style)
 		{
-			bool shouldReApplyStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles || Style != style;
-			bool shouldReApplyClassStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles;
-			bool shouldReApplyImplicitStyle = implicitStyle != ImplicitStyle;
+			bool shouldReApplyImplicitStyle = implicitStyle != ImplicitStyle || !CascadedStylesEqual(cascadedImplicitStyles, _cascadedImplicitStyles);
+			bool shouldReApplyClassStyle = shouldReApplyImplicitStyle || classStyles != ClassStyles;
+			bool shouldReApplyStyle = shouldReApplyClassStyle || Style != style;
 
 			if (shouldReApplyStyle)
 				Style?.UnApply(Target);
@@ -209,15 +294,15 @@ namespace Microsoft.Maui.Controls
 				foreach (var classStyle in ClassStyles)
 					((IStyle)classStyle)?.UnApply(Target);
 			if (shouldReApplyImplicitStyle)
-				ImplicitStyle?.UnApply(Target);
+				UnApplyImplicitStyles(Target);
 
 			_implicitStyle = implicitStyle;
+			_cascadedImplicitStyles = cascadedImplicitStyles;
 			_classStyles = classStyles;
 			_style = style;
 
-			//FIXME compute specificity
 			if (shouldReApplyImplicitStyle)
-				ImplicitStyle?.Apply(Target, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
+				ApplyImplicitStyles(Target);
 
 			if (shouldReApplyClassStyle && ClassStyles != null)
 				foreach (var classStyle in ClassStyles)

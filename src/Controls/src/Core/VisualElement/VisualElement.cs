@@ -1642,6 +1642,11 @@ namespace Microsoft.Maui.Controls
 					mergedClassStyles.AddRange(value.Value as List<Style>);
 					changedResources.Add(new KeyValuePair<string, object>(value.Key, mergedClassStyles));
 				}
+				else if (Resources.TryGetMaterializedCascadingStyle(value.Key, out var cascadingStyle))
+				{
+					// Descendants cascading from our implicit style need to know the outer one changed
+					changedResources.Add(new KeyValuePair<string, object>(value.Key, cascadingStyle));
+				}
 			}
 			if (changedResources.Count != 0)
 				OnResourcesChanged(changedResources);
@@ -1693,6 +1698,11 @@ namespace Microsoft.Maui.Controls
 							mergedStyleClasses.Add(new KeyValuePair<string, object>(key, mergedClassStyles));
 						}
 					}
+				}
+				else if (Resources.TryGetMaterializedCascadingStyle(key, out var cascadingStyle))
+				{
+					// Descendants cascading from our implicit style need to know the outer one changed
+					mergedStyleClasses.Add(new KeyValuePair<string, object>(key, cascadingStyle));
 				}
 			}
 
@@ -1747,6 +1757,11 @@ namespace Microsoft.Maui.Controls
 						// Child has the key but it's not a style list - just include parent styles
 						mergedStyleClasses.Add(new KeyValuePair<string, object>(key, parentStyles));
 					}
+				}
+				else if (Resources.TryGetMaterializedCascadingStyle(key, out var cascadingStyle))
+				{
+					// Descendants cascading from our implicit style need to know the outer one changed
+					mergedStyleClasses.Add(new KeyValuePair<string, object>(key, cascadingStyle));
 				}
 			}
 

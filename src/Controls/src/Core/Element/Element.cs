@@ -880,6 +880,12 @@ namespace Microsoft.Maui.Controls
 				return;
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
+			OnResourcesChangedCore(values);
+			GetMergedStyle()?.OnResourceKeysChanged(values.Select(v => v.Key));
+		}
+
+		void OnResourcesChangedCore(IEnumerable<KeyValuePair<string, object>> values)
+		{
 			foreach (KeyValuePair<string, object> value in values)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;
@@ -951,6 +957,21 @@ namespace Microsoft.Maui.Controls
 				return;
 			if (_bindableResources == null)
 				_bindableResources = new List<BindableObject>();
+			OnResourcesChangedKeysCore(keys, resolver);
+			GetMergedStyle()?.OnResourceKeysChanged(keys);
+		}
+
+		MergedStyle GetMergedStyle() => this switch
+		{
+			StyleableElement styleable => styleable._mergedStyle,
+			Span span => span._mergedStyle,
+			ImageSource imageSource => imageSource._mergedStyle,
+			Shadow shadow => shadow._mergedStyle,
+			_ => null,
+		};
+
+		void OnResourcesChangedKeysCore(IEnumerable<string> keys, Func<string, object> resolver)
+		{
 			foreach (string key in keys)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;
