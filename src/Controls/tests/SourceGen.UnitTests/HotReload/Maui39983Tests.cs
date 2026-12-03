@@ -613,10 +613,12 @@ public class Maui39983Tests
 	}
 
 	[MetadataUpdateTheory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool addString)
+	[InlineData("")]
+	[InlineData("String")]
+	[InlineData("Int32")]
+	public void AddLegacyImplicitStyle_PreservesDeferredTarget(string literalType)
 	{
+		var sibling = literalType.Length == 0 ? "" : $"""<x:{literalType} x:Key="Added">42</x:{literalType}>""";
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>
 		{
 			["MainPage.xaml"] = new($$"""
@@ -632,7 +634,7 @@ public class Maui39983Tests
 				            <Setter Property="Label.TextColor" Value="Red" />
 				        </Style>
 				        """ : "")}}
-				    {{(includeStyle && addString ? """<x:String x:Key="Added">after</x:String>""" : "")}}
+				    {{(includeStyle ? sibling : "")}}
 				</ResourceDictionary>
 				""", LazyRD: true, TrimmableStyles: "false"),
 		};
@@ -647,8 +649,10 @@ public class Maui39983Tests
 			Assert.False(dictionary.ContainsKey(key));
 			Assert.Same(dictionary, live.ApplyUpdate<MauiResourceDictionary>(1));
 			Assert.Equal(0, Assert.IsType<int>(counter.GetValue(null)));
-			if (addString)
-				Assert.Equal("after", dictionary["Added"]);
+			if (literalType == "String")
+				Assert.Equal("42", dictionary["Added"]);
+			if (literalType == "Int32")
+				Assert.Equal(42, dictionary["Added"]);
 			var style = Assert.IsType<Style>(dictionary[key]);
 			Assert.Equal(1, Assert.IsType<int>(counter.GetValue(null)));
 			Assert.NotSame(style, dictionary[key]);

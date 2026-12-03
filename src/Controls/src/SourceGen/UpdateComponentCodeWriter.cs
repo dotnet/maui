@@ -2008,8 +2008,8 @@ static class UpdateComponentCodeWriter
 			&& style.CollectionItems.All(child => child is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri, Name: "Setter" } } setter
 				&& setter.CollectionItems.Count == 0 && setter.Properties.Values.All(value => value is ValueNode))
 			&& additions.All(other => other == resource
-				|| (other.XmlType.Name == "String"
-					&& (other.XmlType.NamespaceUri == XamlParser.X2006Uri || other.XmlType.NamespaceUri == XamlParser.X2009Uri)
+				|| ((CreateValuesVisitor.IsXaml2009LanguagePrimitive(other)
+						|| other.XmlType is { NamespaceUri: XamlParser.X2006Uri, Name: "String" })
 					&& other.Properties.Count == 1
 					&& other.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string siblingKey }
 					&& siblingKey != styleKey
