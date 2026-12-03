@@ -1020,19 +1020,31 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		/// <summary>
-		/// Windows XAML is WinUI markup — not MAUI XAML — and is unconditionally stripped from
-		/// MauiXaml by _MauiRemovePlatformCompileItems even when Windows is the active platform.
-		/// This behaviour predates issue #36951 and is intentionally separate from the
-		/// Android/iOS/MacCatalyst filtering above.
+		/// Regression test for https://github.com/dotnet/maui/issues/33555.
+		///
+		/// XAML under Platforms/Windows used to always be treated as WinUI markup: it became a
+		/// WinUI Page (failing with WMC0001) and was stripped from MauiXaml, so a .NET MAUI
+		/// ResourceDictionary placed there could not build. Only XAML declaring the WinUI
+		/// presentation namespace (and App.xaml) is WinUI; other XAML must stay MauiXaml on Windows.
 		/// </summary>
-		[Fact]
-		public void SingleProject_RemovePlatformCompileItems_AlwaysRemovesWindowsMauiXaml()
+		[Theory]
+		[InlineData("windows", true)]
+		[InlineData("maccatalyst", false)]
+		[InlineData("android", false)]
+		public void SingleProject_WindowsFolderMauiXamlIsNotTreatedAsWinUI(string targetPlatformIdentifier, bool expectWindowsMauiXaml)
 		{
-			var log = BuildMauiXamlFilterProject("windows", new[] { "Windows" });
+			var log = BuildWindowsFolderXamlProject(targetPlatformIdentifier);
 			var itemsLine = GetNormalizedMauiXamlItemsLine(log);
+			var pagesLine = GetNormalizedLogLine(log, "PAGE_ITEMS:");
 
 			Assert.Contains("SharedPage.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
-			Assert.DoesNotContain("Platforms/Windows/", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("Platforms/Windows/App.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("Platforms/Windows/WinUIDictionary.xaml", itemsLine, StringComparison.OrdinalIgnoreCase);
+			Assert.Equal(expectWindowsMauiXaml, itemsLine.Contains("Platforms/Windows/MauiDictionary.xaml", StringComparison.OrdinalIgnoreCase));
+
+			// WinUI XAML compiler inputs: only actual WinUI markup, and only on Windows.
+			var expectedPages = targetPlatformIdentifier == "windows" ? " Platforms/Windows/WinUIDictionary.xaml" : "";
+			Assert.Equal($"PAGE_ITEMS:{expectedPages}", pagesLine.Trim());
 		}
 
 		/// <summary>
@@ -1107,9 +1119,63 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			return Build(projectFile, target: "_MauiRemovePlatformCompileItems");
 		}
 
-		static string GetNormalizedMauiXamlItemsLine(string log) =>
-			(log.Split('\n').FirstOrDefault(l => l.Contains("MAUIXAML_ITEMS:", StringComparison.OrdinalIgnoreCase)) ?? "")
-			.Replace('\\', '/');
+		/// <summary>
+		/// Evaluates the default MAUI XAML globs with Platforms/Windows content and runs
+		/// _MauiRemovePlatformCompileItems. The project doesn't use an SDK so that
+		/// TargetPlatformIdentifier can be set at evaluation time (the Windows Page/ApplicationDefinition
+		/// globs are evaluation-time items) without triggering workload resolution.
+		/// </summary>
+		string BuildWindowsFolderXamlProject(string targetPlatformIdentifier)
+		{
+			SetUp();
+
+			WriteFile("SharedPage.xaml", "<x/>");
+			WriteFile("Platforms/Windows/App.xaml", "<maui:Application xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:maui=\"using:Microsoft.Maui\" />");
+			WriteFile("Platforms/Windows/WinUIDictionary.xaml", "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" />");
+			WriteFile("Platforms/Windows/MauiDictionary.xaml", "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2009/xaml\" x:Class=\"Foo.MauiDictionary\" />");
+
+			var project = NewElement("Project");
+
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("TargetPlatformIdentifier").WithValue(targetPlatformIdentifier));
+			propertyGroup.Add(NewElement("SingleProject").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultMauiItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultEmbeddedResourceItems").WithValue("true"));
+			propertyGroup.Add(NewElement("EnableDefaultXamlItems").WithValue("true"));
+			project.Add(propertyGroup);
+
+			foreach (var file in new[] { "Microsoft.Maui.Controls.SingleProject.Before.targets", "Microsoft.Maui.Controls.Globs.props", "Microsoft.Maui.Controls.SingleProject.targets" })
+			{
+				project.Add(NewElement("Import").WithAttribute("Project", AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine(
+					"src", "Controls", "src", "Build.Tasks", "nuget", "buildTransitive", "netstandard2.0", file))));
+			}
+
+			var dumpTarget = NewElement("Target")
+				.WithAttribute("Name", "_TestDumpItems")
+				.WithAttribute("DependsOnTargets", "_MauiRemovePlatformCompileItems");
+			dumpTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "high")
+				.WithAttribute("Text", "MAUIXAML_ITEMS: @(MauiXaml->'%(Identity)', '|')"));
+			dumpTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "high")
+				.WithAttribute("Text", "PAGE_ITEMS: @(Page->'%(Identity)', '|')"));
+			project.Add(dumpTarget);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+
+			return Build(projectFile, target: "_TestDumpItems", command: "msbuild");
+		}
+
+		static string GetNormalizedMauiXamlItemsLine(string log) => GetNormalizedLogLine(log, "MAUIXAML_ITEMS:");
+
+		static string GetNormalizedLogLine(string log, string marker)
+		{
+			var line = log.Split('\n').FirstOrDefault(l => l.Contains(marker, StringComparison.OrdinalIgnoreCase)) ?? "";
+			var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+			return (index < 0 ? line : line.Substring(index)).Replace('\\', '/').TrimEnd('\r');
+		}
 
 		/// <summary>
 		/// Tests that the SingleProject Before targets use default Entitlements.plist when no custom CodesignEntitlements is set
