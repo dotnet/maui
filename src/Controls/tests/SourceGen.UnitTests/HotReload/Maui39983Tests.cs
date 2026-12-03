@@ -555,6 +555,7 @@ public class Maui39983Tests
 
 	[MetadataUpdateTheory]
 	[InlineData(false)]
+	[InlineData(true)]
 	public void AddLegacyImplicitStyle_PreservesDeferredTarget(bool addString)
 	{
 		IReadOnlyDictionary<string, XamlHotReloadDocument> Snapshot(bool includeStyle) => new Dictionary<string, XamlHotReloadDocument>

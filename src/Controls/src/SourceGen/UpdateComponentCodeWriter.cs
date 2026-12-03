@@ -1974,7 +1974,9 @@ static class UpdateComponentCodeWriter
 				? SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context)
 				: null;
 			// A runtime target can depend on a sibling addition, or vice versa.
-			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context))
+			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context)
+				&& (legacyTarget is null || legacyTarget.IsGenericType
+					|| !CanDeferLegacyStyleInBatch(node, resource, additions, legacyTarget.GetMetadataFullName())))
 				return false;
 			if (legacyTarget is not null)
 				targetType = $"typeof({legacyTarget.ToFQDisplayString()})";
@@ -2027,6 +2029,23 @@ static class UpdateComponentCodeWriter
 		=> !context.ProjectItem.TrimmableStyles && !SetPropertyHelpers.IsSharedResource(expanded)
 			&& original.Properties.TryGetValue(new XmlName("", "TargetType"), out var target) && target is ElementNode
 			&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context) is not null;
+
+	// Defer the extension until lookup, after its literal siblings have been registered.
+	// The siblings cannot look up the style themselves or occupy its registration key.
+	static bool CanDeferLegacyStyleInBatch(ElementNode style, ElementNode resource, IReadOnlyList<ElementNode> additions, string styleKey)
+		=> style.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			&& target is ElementNode extension && extension.CollectionItems.Count == 0
+			&& extension.Properties.All(pair => pair.Key.LocalName == "TypeName" && pair.Value is ValueNode)
+			&& style.Properties.All(pair => pair.Value == target || pair.Key == XmlName.xShared)
+			&& style.CollectionItems.All(child => child is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri, Name: "Setter" } } setter
+				&& setter.CollectionItems.Count == 0 && setter.Properties.Values.All(value => value is ValueNode))
+			&& additions.All(other => other == resource
+				|| (other.XmlType.Name == "String"
+					&& (other.XmlType.NamespaceUri == XamlParser.X2006Uri || other.XmlType.NamespaceUri == XamlParser.X2009Uri)
+					&& other.Properties.Count == 1
+					&& other.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string siblingKey }
+					&& siblingKey != styleKey
+					&& other.CollectionItems.Count == 1 && other.CollectionItems[0] is ValueNode { Value: string }));
 
 	static void SetResourceOuterNames(
 		IndentedTextWriter codeWriter,
