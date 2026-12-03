@@ -38,7 +38,6 @@ namespace Microsoft.Maui.Platform
 		public UIView? View => _view is not null && _view.TryGetTarget(out var view) ? view : null;
 
 		static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIView, object> s_nativePresentationSubviews = new();
-		static readonly object s_presenterSubviewMarker = new();
 
 		internal static bool IsPresenterSubview(UIView view) =>
 			view is NativeMenuButton or UnloadObserverView || s_nativePresentationSubviews.TryGetValue(view, out _);
@@ -170,7 +169,7 @@ namespace Microsoft.Maui.Platform
 			foreach (var subview in target.Subviews)
 			{
 				if (Array.IndexOf(existingSubviews, subview) < 0)
-					s_nativePresentationSubviews.TryAdd(subview, s_presenterSubviewMarker);
+					s_nativePresentationSubviews.TryAdd(subview, s_nativePresentationSubviews);
 			}
 		}
 
