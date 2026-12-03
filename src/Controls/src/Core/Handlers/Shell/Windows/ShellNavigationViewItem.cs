@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Controls.Platform
 {
+	[Microsoft.UI.Xaml.Data.Bindable]
 	public partial class ShellNavigationViewItem : NavigationViewItem
 	{
 		protected override AutomationPeer OnCreateAutomationPeer()

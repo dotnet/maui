@@ -1,13 +1,17 @@
 <ResourceDictionary
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	x:Class="Microsoft.Maui.Platform.MauiSliderStyle"
 	xmlns:uwp="using:Microsoft.Maui.Platform">
 
     <Style x:Key="MauiSliderImageThumbStyle" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Image Name="ThumbImage" Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"  />
+                    <Image Name="ThumbImage"
+                           DataContext="{Binding TemplatedParent, RelativeSource={RelativeSource TemplatedParent}}"
+                           x:DataType="uwp:MauiSlider"
+                           Source="{Binding ThumbImageSource}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

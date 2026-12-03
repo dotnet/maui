@@ -23,25 +23,25 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			throw new NotSupportedException();
 		}
+	}
 
-		// Generated binding metadata requires a non-generic type, unlike AsyncValue<T>.
-		[WinRT.GeneratedBindableCustomProperty]
-		internal sealed partial class ImageSourceContext : INotifyPropertyChanged
+	// Generated binding metadata requires a non-generic type, unlike AsyncValue<T>.
+	[WinRT.GeneratedBindableCustomProperty]
+	internal sealed partial class ImageSourceContext : INotifyPropertyChanged
+	{
+		readonly AsyncValue<Microsoft.UI.Xaml.Media.ImageSource> _value;
+
+		internal ImageSourceContext(Task<Microsoft.UI.Xaml.Media.ImageSource> value)
 		{
-			readonly AsyncValue<Microsoft.UI.Xaml.Media.ImageSource> _value;
-
-			internal ImageSourceContext(Task<Microsoft.UI.Xaml.Media.ImageSource> value)
-			{
-				_value = value.AsAsyncValue();
-				_value.PropertyChanged += OnPropertyChanged;
-			}
-
-			public Microsoft.UI.Xaml.Media.ImageSource Value => _value.Value;
-
-			public event PropertyChangedEventHandler PropertyChanged;
-
-			void OnPropertyChanged(object sender, PropertyChangedEventArgs e) =>
-				PropertyChanged?.Invoke(this, e);
+			_value = value.AsAsyncValue();
+			_value.PropertyChanged += OnPropertyChanged;
 		}
+
+		public Microsoft.UI.Xaml.Media.ImageSource Value => _value.Value;
+
+		public event PropertyChangedEventHandler PropertyChanged;
+
+		void OnPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			PropertyChanged?.Invoke(this, e);
 	}
 }

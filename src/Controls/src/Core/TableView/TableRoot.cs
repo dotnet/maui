@@ -10,7 +10,8 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// The root element of a <see cref="TableView"/> that contains <see cref="TableSection"/> items.
 	/// </summary>
-	public sealed class TableRoot : TableSectionBase<TableSection>
+	// partial lets the CsWinRT AOT generator emit the IBindableIterable vtable required by CollectionViewSource on Windows.
+	public sealed partial class TableRoot : TableSectionBase<TableSection>
 	{
 		readonly WeakEventManager _weakEventManager = new();
 		SectionSubscriptions _sectionSubscriptions;

@@ -1,6 +1,7 @@
 <ResourceDictionary
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Microsoft.Maui.Controls.Platform.ItemsViewStyles"
         xmlns:local="using:Microsoft.Maui.Controls.Platform"
         xmlns:controls="using:Microsoft.UI.Xaml.Controls"
         xmlns:items2="using:Microsoft.Maui.Controls.Handlers.Items2">
@@ -36,7 +37,7 @@
                 <ItemsWrapGrid Orientation="Horizontal"/>
         </ItemsPanelTemplate>
 
-        <DataTemplate x:Key="ItemsViewDefaultTemplate">
+        <DataTemplate x:Key="ItemsViewDefaultTemplate" x:DataType="local:ItemTemplateContext">
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
@@ -46,10 +47,11 @@
                 </local:ItemContentControl>
         </DataTemplate>
 
-        <DataTemplate x:Key="GroupHeaderTemplate">
+        <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:GroupTemplateContext">
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
                         DataContext="{Binding HeaderItemTemplateContext}"
+                        x:DataType="local:ItemTemplateContext"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
                         FormsDataContext="{Binding Item}"
@@ -57,7 +59,7 @@
                 </local:ItemContentControl>
         </DataTemplate>
 
-        <DataTemplate x:Key="CarouselItemsViewDefaultTemplate">
+        <DataTemplate x:Key="CarouselItemsViewDefaultTemplate" x:DataType="local:ItemTemplateContext">
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
