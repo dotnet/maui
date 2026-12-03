@@ -65,14 +65,14 @@ $$"""
 """;
 
 	[Theory]
-	[InlineData("CommandBehavior", "{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}")]
-	[InlineData("TouchBehavior", "{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}")]
-	[InlineData("CommandBehavior", "{Binding Source={RelativeSource AncestorBindingContext, AncestorType={x:Type ContentPage}}}")]
-	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource Self}}")]
-	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource TemplatedParent}}")]
-	public void RelativeSourceBindingOnBehavior_EmitsWarning(string behavior, string binding)
+	[InlineData("CommandBehavior", "{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}", "RelativeBindingSourceMode.FindAncestor,")]
+	[InlineData("TouchBehavior", "{Binding BindingContext, Source={RelativeSource AncestorType={x:Type ContentPage}}}", "RelativeBindingSourceMode.FindAncestor,")]
+	[InlineData("CommandBehavior", "{Binding Source={RelativeSource Mode=FindAncestorBindingContext, AncestorType={x:Type ContentPage}}}", "RelativeBindingSourceMode.FindAncestorBindingContext,")]
+	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource Self}}", "RelativeBindingSource.Self")]
+	[InlineData("CommandBehavior", "{Binding StyleId, Source={RelativeSource TemplatedParent}}", "RelativeBindingSource.TemplatedParent")]
+	public void RelativeSourceBindingOnBehavior_EmitsWarning(string behavior, string binding, string expectedSource)
 	{
-		var (result, _) = RunGenerator(Page($"""<Label><Label.Behaviors><local:{behavior} Command="{binding}" /></Label.Behaviors></Label>"""), CodeBehind);
+		var (result, generated) = RunGenerator(Page($"""<Label><Label.Behaviors><local:{behavior} Command="{binding}" /></Label.Behaviors></Label>"""), CodeBehind);
 
 		var warning = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
 		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
@@ -81,6 +81,7 @@ $$"""
 		Assert.Contains("x:Reference", warning.GetMessage(), StringComparison.Ordinal);
 		Assert.EndsWith("Test.xaml", warning.Location.GetLineSpan().Path, StringComparison.Ordinal);
 		Assert.Equal(7, warning.Location.GetLineSpan().StartLinePosition.Line);
+		Assert.Contains(expectedSource, generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
