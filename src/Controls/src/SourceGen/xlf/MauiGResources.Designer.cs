@@ -272,6 +272,8 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string BindingPropertyNotFound => ResourceManager.GetString("BindingPropertyNotFound", resourceCulture);
 		internal static string BindingSourceNotWritable => ResourceManager.GetString("BindingSourceNotWritable", resourceCulture);
 		internal static string BindingWithXDataTypeFromOuterScope => ResourceManager.GetString("BindingWithXDataTypeFromOuterScope", resourceCulture);
+		internal static string TemplateDataTypeMismatchTitle => ResourceManager.GetString("TemplateDataTypeMismatchTitle", resourceCulture);
+		internal static string TemplateDataTypeMismatch => ResourceManager.GetString("TemplateDataTypeMismatch", resourceCulture);
 
 		// Namescope diagnostics
 		internal static string NamescopeError => ResourceManager.GetString("NamescopeError", resourceCulture);
