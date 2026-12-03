@@ -616,9 +616,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_emptyViewDisplayed)
 			{
 				var size = _emptyUIView.Frame.Size.ToSize();
-				if (IsHorizontal && ItemsView is StructuredItemsView)
+				if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
 				{
-					size.Width = Math.Max(size.Width, CollectionView.CollectionViewLayout.CollectionViewContentSize.Width);
+					size.Width = Math.Max(size.Width, layout.CollectionViewContentSize.Width);
 				}
 
 				return size;
@@ -798,9 +798,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			_emptyViewDisplayed = false;
 
-			if (IsHorizontal)
+			if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
 			{
-				LayoutEmptyView();
+				layout.SetEmptyView(CGRect.Empty, false);
 			}
 		}
 

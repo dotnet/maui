@@ -203,16 +203,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				? HorizontalSupplementaryView2.ReuseId
 				: VerticalSupplementaryView2.ReuseId;
 		}
+
+		LayoutFactory2.CustomUICollectionViewCompositionalLayout HorizontalEmptyViewLayout =>
+			IsHorizontal
+			&& ItemsView is not GroupableItemsView { IsGrouped: true }
+			&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+			&& layout.Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+				? layout
+				: null;
+
 		internal override CGRect LayoutEmptyView()
 		{
 			var emptyViewFrame = base.LayoutEmptyView();
 
-			if (IsHorizontal
-				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+			if (HorizontalEmptyViewLayout is { } layout)
 			{
 				layout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
-				if (IsEmptyViewAttached
-					&& ItemsView is not GroupableItemsView { IsGrouped: true })
+				if (layout.IsEmptyViewAttached)
 				{
 					return emptyViewFrame;
 				}
@@ -233,8 +240,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override CGRect DetermineEmptyViewFrame()
 		{
-			if (IsHorizontal
-				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+			if (HorizontalEmptyViewLayout is { } layout)
 			{
 				return DetermineHorizontalEmptyViewFrame(layout);
 			}
@@ -259,15 +265,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var bounds = CollectionView.Bounds;
 
-			// Use layout-computed widths: header/footer views found by tag can be stale depending on property order.
-			nfloat headerWidth = layout.HeaderWidth;
-			nfloat footerWidth = layout.FooterWidth;
-
 			// Keep the EmptyView's desired width when the header and footer fill the viewport.
 			nfloat desiredWidth = CollectionView.ViewWithTag(EmptyTag)?.SizeThatFits(bounds.Size).Width ?? 0;
-			var width = Math.Max(0, Math.Max(bounds.Width - headerWidth - footerWidth, desiredWidth));
+			var width = Math.Max(0, Math.Max(bounds.Width - layout.HeaderWidth - layout.FooterWidth, desiredWidth));
 
-			return new CGRect(headerWidth, 0, width, bounds.Height);
+			return new CGRect(layout.HeaderWidth, 0, width, bounds.Height);
 		}
 
 		public override void ViewWillLayoutSubviews()
