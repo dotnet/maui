@@ -30,9 +30,9 @@ namespace Microsoft.Maui.Controls
 
 		string _baseResourceKey;
 
-		IList<Behavior> _behaviors;
+		AttachedCollection<Behavior> _behaviors;
 
-		IList<TriggerBase> _triggers;
+		AttachedCollection<TriggerBase> _triggers;
 
 		// Fields for lazy/trimmable styles
 		readonly string _assemblyQualifiedTargetTypeName;
@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Controls
 		/// then, this collection only contains items added from code. Such a style is never applied to
 		/// elements that are not instances of <see cref="TargetType"/>; a warning is logged instead.
 		/// </remarks>
-		public IList<Behavior> Behaviors => _behaviors ??= new AttachedCollection<Behavior>(GetAttachedTargets);
+		public IList<Behavior> Behaviors => _behaviors ??= new AttachedCollection<Behavior>(() => GetAttachedTargets(forTriggers: false));
 
 		/// <summary>
 		/// Gets or sets whether this style can cascade to nested elements.
@@ -188,7 +188,7 @@ namespace Microsoft.Maui.Controls
 		/// then, this collection only contains items added from code. Such a style is never applied to
 		/// elements that are not instances of <see cref="TargetType"/>; a warning is logged instead.
 		/// </remarks>
-		public IList<TriggerBase> Triggers => _triggers ??= new AttachedCollection<TriggerBase>(GetAttachedTargets);
+		public IList<TriggerBase> Triggers => _triggers ??= new AttachedCollection<TriggerBase>(() => GetAttachedTargets(forTriggers: true));
 
 		/// <summary>
 		/// Gets whether this style only applies to instances of its target type, as checked by the
@@ -483,18 +483,18 @@ namespace Microsoft.Maui.Controls
 		{
 			public SetterSpecificity Specificity;
 
-			// Whether the style's behaviors and triggers are attached to the target.
-			public bool IsAttached;
+			public bool BehaviorsAttached;
+			public bool TriggersAttached;
 		}
 
-		IEnumerable<BindableObject> GetAttachedTargets()
+		IEnumerable<BindableObject> GetAttachedTargets(bool forTriggers)
 		{
 			List<BindableObject> attachedTargets = null;
 			lock (_targets)
 			{
 				foreach (var target in (IEnumerable<KeyValuePair<BindableObject, AppliedTarget>>)_targets)
 				{
-					if (target.Value.IsAttached)
+					if (forTriggers ? target.Value.TriggersAttached : target.Value.BehaviorsAttached)
 						(attachedTargets ??= new()).Add(target.Key);
 				}
 			}
@@ -513,10 +513,11 @@ namespace Microsoft.Maui.Controls
 			foreach (Setter setter in Setters)
 				setter.Apply(bindable, specificity);
 
-			// Behaviors and triggers created or added later attach through GetAttachedTargets.
-			target.IsAttached = true;
-			(_behaviors as AttachedCollection<Behavior>)?.AttachTo(bindable);
-			(_triggers as AttachedCollection<TriggerBase>)?.AttachTo(bindable);
+			// Behavior callbacks can mutate Triggers before its attachment phase begins.
+			target.BehaviorsAttached = true;
+			_behaviors?.AttachTo(bindable);
+			target.TriggersAttached = true;
+			_triggers?.AttachTo(bindable);
 		}
 
 		void UnApplyCore(BindableObject bindable, Style basedOn, Style changedOwner = null, Style oldBase = null, Func<Style, bool> isRetained = null)
@@ -528,11 +529,16 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			if (target.IsAttached)
+			if (target.TriggersAttached)
 			{
-				(_triggers as AttachedCollection<TriggerBase>)?.DetachFrom(bindable);
-				(_behaviors as AttachedCollection<Behavior>)?.DetachFrom(bindable);
-				target.IsAttached = false;
+				_triggers?.DetachFrom(bindable);
+				// Stop exposing this target to trigger mutations before behavior detach callbacks run.
+				target.TriggersAttached = false;
+			}
+			if (target.BehaviorsAttached)
+			{
+				_behaviors?.DetachFrom(bindable);
+				target.BehaviorsAttached = false;
 			}
 
 			foreach (Setter setter in Setters)

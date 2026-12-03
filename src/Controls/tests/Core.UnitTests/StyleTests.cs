@@ -472,6 +472,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Detached);
 		}
 
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorAttachesFiresOnce()
+		{
+			var style = new Style(typeof(Button));
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Attached = () => style.Triggers.Add(new EventTrigger
+				{
+					Event = nameof(Button.Clicked),
+					Actions = { action }
+				})
+			});
+
+			var button = new Button { Style = style };
+			button.SendClicked();
+
+			Assert.Equal(1, action.Count);
+		}
+
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorDetachesOnlyFiresOnRemainingTarget()
+		{
+			var style = new Style(typeof(Button));
+			var button = new Button();
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Detaching = target =>
+				{
+					if (target == button)
+						style.Triggers.Add(new EventTrigger
+						{
+							Event = nameof(Button.Clicked),
+							Actions = { action }
+						});
+				}
+			});
+			button.Style = style;
+			var remaining = new Button { Style = style };
+
+			button.Style = null;
+			button.SendClicked();
+			Assert.Equal(0, action.Count);
+
+			remaining.SendClicked();
+			Assert.Equal(1, action.Count);
+		}
+
+		class CallbackBehavior : Behavior<Button>
+		{
+			public Action Attached { get; set; }
+			public Action<Button> Detaching { get; set; }
+
+			protected override void OnAttachedTo(Button bindable) => Attached?.Invoke();
+
+			protected override void OnDetachingFrom(Button bindable) => Detaching?.Invoke(bindable);
+		}
+
+		class CountClicksAction : TriggerAction<Button>
+		{
+			public int Count { get; private set; }
+
+			protected override void Invoke(Button sender) => Count++;
+		}
+
 		class CountingBehavior : Behavior<Label>
 		{
 			public List<BindableObject> Attached { get; } = new();
