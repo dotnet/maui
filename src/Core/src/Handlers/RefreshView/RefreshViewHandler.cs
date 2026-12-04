@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiRefreshView;
 using PlatformView = Microsoft.Maui.Platform.MauiSwipeRefreshLayout;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.RefreshContainer;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IRefreshView.IsRefreshEnabled)] = MapIsRefreshEnabled,
 			[nameof(IView.Background)] = MapBackground,
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IRefreshView, IRefreshViewHandler> CommandMapper = new(ViewCommandMapper)
 		{

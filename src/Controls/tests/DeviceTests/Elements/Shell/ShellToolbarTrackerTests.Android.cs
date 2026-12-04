@@ -1,0 +1,103 @@
+using System.Threading.Tasks;
+using Android.Content;
+using Google.Android.Material.AppBar;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
+using Xunit;
+using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	[Category(TestCategory.Shell)]
+	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
+	public class ShellToolbarTrackerTests : ControlsHandlerTestBase
+	{
+		[Fact]
+		public async Task MissingTitleViewOnlyRemapsWhenToolbarHasTitleView()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var page = new ContentPage();
+			var shell = await InvokeOnMainThreadAsync(() => new Shell { Items = { page } });
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(page);
+				var shellContext = Assert.IsAssignableFrom<IShellContext>(shell.Handler);
+				// Watch one toolbar across navigation, excluding initialization of the pushed fragments' toolbars.
+				var toolbar = new Toolbar(page);
+				int mappings = 0;
+				VisualElement mappedTitleView = null;
+				var mapper = new PropertyMapper<IToolbar, IToolbarHandler>(ToolbarHandler.Mapper);
+				mapper.AppendToMapping<IToolbar, IToolbarHandler>(
+					nameof(Toolbar.TitleView),
+					(_, view) =>
+					{
+						mappings++;
+						mappedTitleView = ((Toolbar)view).TitleView;
+					});
+				var handler = new ToolbarHandler(mapper);
+				handler.SetMauiContext(shell.Handler.MauiContext);
+				handler.SetVirtualView(toolbar);
+
+				using var nativeToolbar = handler.PlatformView;
+				using var appBar = new AppBarLayout(shellContext.AndroidContext);
+				appBar.AddView(nativeToolbar);
+				using var tracker = new TitleViewTracker(shellContext, nativeToolbar);
+				((IShellToolbarTracker)tracker).SetToolbar(toolbar);
+				tracker.Page = page;
+
+				int initialMappings = mappings;
+				for (int i = 0; i < 2; i++)
+				{
+					var nextPage = new ContentPage();
+					await shell.Navigation.PushAsync(nextPage, animated: false);
+					await OnNavigatedToAsync(nextPage);
+
+					int requestsBeforePop = tracker.TitleViewRequests;
+					await shell.Navigation.PopAsync(animated: false);
+					await OnNavigatedToAsync(page);
+
+					Assert.True(tracker.TitleViewRequests > requestsBeforePop, "Returning to the root page should request a title-view update.");
+					Assert.Null(toolbar.TitleView);
+					Assert.Equal(initialMappings, mappings);
+				}
+
+				var titleView = new Label { Text = "Existing title" };
+				toolbar.TitleView = titleView;
+				initialMappings = mappings;
+
+				tracker.RequestMissingTitleView(nativeToolbar);
+
+				Assert.Equal(initialMappings + 1, mappings);
+				Assert.Same(titleView, mappedTitleView);
+			});
+		}
+
+		sealed class TitleViewTracker : ShellToolbarTracker
+		{
+			public TitleViewTracker(IShellContext shellContext, AToolbar toolbar)
+				: base(shellContext, toolbar, shellContext.CurrentDrawerLayout)
+			{
+			}
+
+			public int TitleViewRequests { get; private set; }
+
+			public void RequestMissingTitleView(AToolbar toolbar) =>
+				UpdateTitleView(ShellContext.AndroidContext, toolbar, null);
+
+			protected override void UpdateTitleView(Context context, AToolbar toolbar, Controls.View titleView)
+			{
+				TitleViewRequests++;
+				base.UpdateTitleView(context, toolbar, titleView);
+			}
+		}
+	}
+}

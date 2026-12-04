@@ -1,6 +1,5 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
-using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Xunit;
@@ -22,18 +21,18 @@ public partial class BindingDiagnosticsTests : ContentPage
 #else
 	public class Tests : BaseTestFixture
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 
 		protected internal override void Setup()
 		{
 			base.Setup();
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		protected internal override void TearDown()
 		{
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			base.TearDown();
 		}
 
