@@ -472,6 +472,104 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task UnsuccessfulPopRestoresOtherShellImplicitRoutes(bool lookupFails, bool modal)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				const string destinationRoute = "Issue41234RollbackDestination";
+				var application = Assert.IsType<ApplicationStub>(MauiContext.Services.GetRequiredService<IApplication>());
+				var otherShell = new Shell();
+				otherShell.Items.Add(new ContentPage());
+				var otherWindow = new Window(otherShell);
+				application.SetWindow(otherWindow);
+				var window = ((IApplication)application).CreateWindow(null);
+				window.Activated();
+
+				EventHandler<ShellNavigatingEventArgs> onNavigating = null;
+				try
+				{
+					if (lookupFails)
+					{
+						Routing.RegisterRoute(destinationRoute, typeof(ContentPage));
+						await shell.GoToAsync(destinationRoute, false);
+					}
+					else
+					{
+						await shell.Navigation.PushAsync(new ContentPage(), false);
+					}
+
+					var firstPage = shell.CurrentPage;
+					var secondPage = new ContentPage();
+					if (modal)
+						await shell.Navigation.PushModalAsync(secondPage, false);
+					else
+						await shell.Navigation.PushAsync(secondPage, false);
+
+					var route = Routing.GetRoute(secondPage);
+					var otherPage = new ContentPage();
+					Routing.SetRoute(otherPage, route);
+					var otherNavigated = 0;
+					otherShell.Navigated += (_, _) => otherNavigated++;
+					await otherShell.Navigation.PushAsync(otherPage, false);
+					Assert.Equal(1, otherNavigated);
+
+					if (lookupFails)
+						Routing.UnRegisterRoute(destinationRoute);
+
+					var originalKeys = Routing.GetRouteKeys().ToArray();
+					var navigating = false;
+					onNavigating = (_, args) =>
+					{
+						navigating = true;
+						Assert.Null(Routing.GetOrCreateContent(Routing.GetRoute(firstPage)));
+						Assert.Same(otherPage, Routing.GetOrCreateContent(route));
+						args.Cancel();
+					};
+					shell.Navigating += onNavigating;
+
+					if (lookupFails)
+						await Assert.ThrowsAsync<ArgumentException>(() => shell.GoToAsync("..", false));
+					else
+						await shell.GoToAsync("..", false);
+
+					Assert.Equal(!lookupFails, navigating);
+					Assert.True(originalKeys.ToHashSet(StringComparer.Ordinal).SetEquals(Routing.GetRouteKeys()));
+					Assert.Null(Routing.GetOrCreateContent(Routing.GetRoute(firstPage)));
+					Assert.Same(otherPage, Routing.GetOrCreateContent(route));
+					Assert.Equal(modal ? 2 : 3, shell.Navigation.NavigationStack.Count);
+					Assert.Equal(modal ? 1 : 0, shell.Navigation.ModalStack.Count);
+					Assert.Same(otherPage, otherShell.CurrentPage);
+				}
+				finally
+				{
+					shell.Navigating -= onNavigating;
+					try
+					{
+						if (lookupFails)
+							Routing.RegisterRoute(destinationRoute, typeof(ContentPage));
+
+						if (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false);
+					}
+					finally
+					{
+						Routing.UnRegisterRoute(destinationRoute);
+						window.Deactivated();
+						window.Destroying();
+						application.SetWindow(shell.Window);
+					}
+				}
+			});
+		}
+
 		[Fact(DisplayName = "FlyoutContent Renderers When FlyoutBehavior Starts As Locked")]
 		public async Task FlyoutContentRenderersWhenFlyoutBehaviorStartsAsLocked()
 		{

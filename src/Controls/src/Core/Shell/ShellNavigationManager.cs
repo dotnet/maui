@@ -52,10 +52,6 @@ namespace Microsoft.Maui.Controls
 			while (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
-			// Another Shell's navigation may have cleared this Shell's implicit routes.
-			// Restore them before resolving a target such as "..".
-			Routing.RegisterImplicitPageRoutes(_shell);
-
 			bool registeredPagePushingRoute = shellNavigationParameters.PagePushing is not null && navigationRequest is null;
 			string pagePushingRoute = null;
 			Page previousPagePushingRoute = null;
@@ -70,15 +66,48 @@ namespace Microsoft.Maui.Controls
 			bool enableRelativeShellRoutes = shellNavigationParameters.EnableRelativeShellRoutes;
 			ShellNavigatingEventArgs deferredArgs = shellNavigationParameters.DeferredArgs;
 
+			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
 			bool navigationRequestComputedLocally = navigationRequest is null;
-			navigationRequest ??= ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+			navigationRequest ??= isRelativePopping
+				? ResolveRelativePopRequest()
+				: ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
 
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
-			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
+
+			ShellNavigationRequest ResolveRelativePopRequest()
+			{
+				var registrations = new List<(Page Page, string Route, Page PreviousPage)>();
+				try
+				{
+					foreach (var page in Routing.GetPushedPages(_shell))
+					{
+						var route = Routing.GetRoute(page);
+						if (Routing.IsUserDefined(route))
+						{
+							continue;
+						}
+
+						var previousPage = Routing.RegisterImplicitPageRoute(page);
+						registrations.Add((page, route, previousPage));
+					}
+
+					return ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				}
+				finally
+				{
+					// Restore only temporary entries before Navigating can cancel or defer.
+					// Reverse order also restores routes shared by more than one stack entry.
+					for (int i = registrations.Count - 1; i >= 0; i--)
+					{
+						var registration = registrations[i];
+						Routing.UnregisterImplicitPageRoute(registration.Page, registration.Route, registration.PreviousPage);
+					}
+				}
+			}
 
 			// A relative pop ("..") resolves to an absolute target based on the stack as it
 			// is right now; the awaits below can let a concurrent navigation pop that stack
@@ -94,8 +123,7 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem != relativePopOrigin)
 					return;
 
-				Routing.RegisterImplicitPageRoutes(_shell);
-				navigationRequest = ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				navigationRequest = ResolveRelativePopRequest();
 				source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
 			}
 
