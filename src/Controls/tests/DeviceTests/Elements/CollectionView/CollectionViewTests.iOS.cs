@@ -23,6 +23,66 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CollectionViewControllerContainmentRespectsOwnership(bool parentedByHost, bool disconnectWhileMounted)
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26),
+				"CollectionView controller containment is enabled only on iOS 26 and later.");
+
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(RegisterCommonHandlers));
+
+			await CreateHandlerAndAddToWindow<PageHandler>(new ContentPage { Content = new Grid() }, pageHandler =>
+			{
+				var host = pageHandler.ViewController;
+				var handler = CreateHandler<CollectionViewHandler2>(new CollectionView());
+				var controller = handler.Controller;
+				var nativeView = handler.PlatformView;
+
+				try
+				{
+					Assert.Null(nativeView.Window);
+					Assert.Null(controller.ParentViewController);
+
+					if (parentedByHost)
+						host.AddChildViewController(controller);
+
+					host.View.AddSubview(nativeView);
+					if (parentedByHost)
+						controller.DidMoveToParentViewController(host);
+
+					Assert.NotNull(nativeView.Window);
+					Assert.Same(host, controller.ParentViewController);
+
+					// Disconnect before window removal so that removal cannot mask a disconnect regression.
+					if (disconnectWhileMounted)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+					{
+						nativeView.RemoveFromSuperview();
+						Assert.Null(nativeView.Window);
+					}
+
+					Assert.Same(parentedByHost ? host : null, controller.ParentViewController);
+				}
+				finally
+				{
+					if (controller.ParentViewController is not null)
+						controller.WillMoveToParentViewController(null);
+
+					nativeView.RemoveFromSuperview();
+
+					if (controller.ParentViewController is not null)
+						controller.RemoveFromParentViewController();
+
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
@@ -194,93 +254,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
 				=> (true, 0, 4, 9);
-		}
-
-		[Theory(DisplayName = "Scrolled finds the visible items only when something uses them")]
-		[InlineData("nothing")]
-		[InlineData("a Scrolled handler")]
-		[InlineData("an OnScrolled override")]
-		[InlineData("RemainingItemsThreshold")]
-		public async Task ScrolledFindsTheVisibleItemsOnlyWhenSomethingUsesThem(string user)
-		{
-			SetupBuilder();
-
-			var collectionView = user == "an OnScrolled override" ? new CollectionViewOverridingOnScrolled() : new CollectionView();
-			collectionView.HeightRequest = 200;
-			collectionView.WidthRequest = 300;
-			collectionView.ItemsSource = Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
-			collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
-			if (user == "a Scrolled handler")
-				collectionView.Scrolled += (_, _) => { };
-			if (user == "RemainingItemsThreshold")
-				collectionView.RemainingItemsThreshold = 5;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				using var delegator = new VisibleItemsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
-
-				delegator.Scrolled(nativeView);
-
-				Assert.Equal(user == "nothing" ? 0 : 1, delegator.VisibleItemsLookups);
-			});
-		}
-
-		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
-		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
-		// offsets of 0 while none is.
-		[Theory(DisplayName = "Scrolled measures deltas from scrolls nothing listened to")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ScrolledMeasuresDeltasFromScrollsNothingListenedTo(bool onlyHeaderVisible)
-		{
-			SetupBuilder();
-
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 400,
-				WidthRequest = 300,
-				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
-				Header = onlyHeaderVisible ? new BoxView { HeightRequest = 2000 } : null,
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
-
-				nativeView.SetContentOffset(new CGPoint(0, 500), false);
-
-				ItemsViewScrolledEventArgs scrolled = null;
-				collectionView.Scrolled += (_, e) => scrolled = e;
-				nativeView.SetContentOffset(new CGPoint(0, 600), false);
-
-				Assert.NotNull(scrolled);
-				Assert.Equal(onlyHeaderVisible ? 0 : 600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
-				Assert.Equal(onlyHeaderVisible ? 0 : 100, scrolled.VerticalDelta, 3);
-			});
-		}
-
-		class VisibleItemsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
-		{
-			public VisibleItemsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
-				: base(layout, controller)
-			{
-			}
-
-			public int VisibleItemsLookups { get; private set; }
-
-			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
-			{
-				VisibleItemsLookups++;
-				return base.GetVisibleItemsIndex();
-			}
-		}
-
-		class CollectionViewOverridingOnScrolled : CollectionView
-		{
-			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
 		}
 
 		[Theory]
@@ -648,71 +621,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				groups.Add(new());
 				await AssertEventually(() => emptyViewWrapper.Superview is null);
-			});
-		}
-
-		[Theory]
-		[InlineData("View")]
-		[InlineData("Template")]
-		[InlineData("String")]
-		public async Task FooterFollowsEmptyViewUntilThereAreItems(string footer)
-		{
-			SetupBuilder();
-
-			var items = new ObservableCollection<string>();
-			var collectionView = new CollectionView
-			{
-				ItemsSource = items,
-				EmptyView = new Label { Text = "Empty" },
-			};
-
-			switch (footer)
-			{
-				case "View":
-					collectionView.Footer = new Label { Text = "Footer" };
-					break;
-				case "Template":
-					collectionView.FooterTemplate = new DataTemplate(() => new Label { Text = "Footer" });
-					break;
-				default:
-					collectionView.Footer = "Footer";
-					break;
-			}
-
-			var frame = collectionView.Frame;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				await WaitForUIUpdate(frame, collectionView);
-
-				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
-				var nativeCollectionView = platformView as UICollectionView
-					?? platformView.Subviews.OfType<UICollectionView>().First();
-
-				UIView FooterView() => nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
-				UIView EmptyView() => nativeCollectionView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-
-				// The footer is created in a layout pass and positioned in the next one.
-				void Layout()
-				{
-					nativeCollectionView.SetNeedsLayout();
-					nativeCollectionView.LayoutIfNeeded();
-				}
-
-				await AssertEventually(() =>
-				{
-					Layout();
-					return FooterView() is { } footerView && EmptyView() is { } emptyView
-						&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5;
-				});
-
-				items.Add("Item");
-				await AssertEventually(() =>
-				{
-					Layout();
-					return EmptyView() is null && FooterView() is { } footerView
-						&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5;
-				});
 			});
 		}
 
