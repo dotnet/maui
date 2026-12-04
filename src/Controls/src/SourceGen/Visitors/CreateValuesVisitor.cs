@@ -74,7 +74,7 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 					n.Accept(visitor, cn);
 			}
 
-			if (!node.Properties.TryGetValue(new XmlName("", "Type"), out var typeNode))
+			if (!KnownMarkups.TryGetMarkupProperty(node, "Type", out var typeNode))
 				throw new XamlParseException("Type argument mandatory for x:Array extension", node);
 			if (!Context.Types.TryGetValue(typeNode, out var arrayType) && typeNode is ValueNode { Value: string typeName } typeValueNode)
 			{
