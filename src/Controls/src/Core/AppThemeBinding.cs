@@ -51,7 +51,15 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
+			=> ApplyToTarget(context, bindObj, targetProperty, fromBindingContextChanged, specificity, setValue: true);
+
+		internal void AttachToExistingValue(Element target, BindableProperty property, SetterSpecificity specificity)
+			=> ApplyToTarget(target.BindingContext, target, property, false, specificity, setValue: false);
+
+		void ApplyToTarget(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity, bool setValue)
 		{
+			// BindableObject always calls Unapply before re-applying, but don't rely on it: a second Apply
+			// without Unapply must not leave a listener on the previous target or register a duplicate one.
 			Unsubscribe();
 			if (bindObj is Element element)
 			{
@@ -63,7 +71,8 @@ namespace Microsoft.Maui.Controls
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
-			ApplyCore(false);
+			if (setValue)
+				ApplyCore(false);
 			Subscribe();
 		}
 
@@ -100,21 +109,46 @@ namespace Microsoft.Maui.Controls
 
 		void OnTargetResourcesChanged(object sender, ResourcesChangedEventArgs e)
 		{
-			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval)
+			if (!TryGetChangedTheme(e, ref _appliedTheme))
 				return;
 
-			// A parent change doesn't list its keys unless asked; building them would allocate the full key set.
-			if (e is ResourceScopeChangedEventArgs scopeChanged ? !scopeChanged.Reaches(AppThemeResource) : !ContainsAppThemeResource(e.Keys))
-				return;
-
-			if (e.Resolver(AppThemeResource) is not AppTheme theme || theme == _appliedTheme)
-				return;
-
-			_appliedTheme = theme;
 			Apply(false);
 		}
 
-		static bool ContainsAppThemeResource(IEnumerable<string> keys)
+		/// <summary>
+		/// Returns true when <paramref name="e"/> reports an app theme different from <paramref name="appliedTheme"/>,
+		/// and updates <paramref name="appliedTheme"/>.
+		/// </summary>
+		internal static bool TryGetChangedTheme(ResourcesChangedEventArgs e, ref AppTheme appliedTheme)
+		{
+			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval)
+				return false;
+
+			// A parent change doesn't list its keys unless asked; building them would allocate the full key set.
+			if (e is ResourceScopeChangedEventArgs scopeChanged ? !scopeChanged.Reaches(AppThemeResource) : !ContainsAppThemeResource(e.Keys))
+				return false;
+
+			return TryUpdateTheme(e.Resolver(AppThemeResource), ref appliedTheme);
+		}
+
+		internal static bool TryUpdateTheme(object resolvedTheme, ref AppTheme appliedTheme)
+		{
+			if (resolvedTheme is not AppTheme theme || theme == appliedTheme)
+				return false;
+
+			appliedTheme = theme;
+			return true;
+		}
+
+		/// <summary>
+		/// True when no theme value needs per-target tracking: none is a <see cref="DynamicResource"/> or a binding.
+		/// </summary>
+		internal bool HasOnlyConstantValues =>
+			IsConstant(Light) && IsConstant(Dark) && IsConstant(Default);
+
+		static bool IsConstant(object value) => value is not DynamicResource and not BindingBase;
+
+		internal static bool ContainsAppThemeResource(IEnumerable<string> keys)
 		{
 			if (keys is null)
 				return false;
@@ -152,23 +186,27 @@ namespace Microsoft.Maui.Controls
 		}
 
 		void SetValue(BindableObject target)
+			=> ApplyValue(target, _targetProperty, specificity);
+
+		/// <summary>Sets the value for the target's current theme on <paramref name="property"/> at <paramref name="specificity"/>.</summary>
+		internal void ApplyValue(BindableObject target, BindableProperty property, SetterSpecificity specificity)
 		{
-			var value = GetValue();
+			var value = GetValue(target);
 			if (value is DynamicResource dynamicResource)
 			{
 				if (dynamicResource.TargetConversion is { } convert)
-					_targetProperty.ResourceConversion ??= convert;
-				target.SetDynamicResource(_targetProperty, dynamicResource.Key, specificity);
+					property.ResourceConversion ??= convert;
+				target.SetDynamicResource(property, dynamicResource.Key, specificity);
 			}
 			else
 			{
-				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
+				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
 					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, null, target, _targetProperty, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+						BindingDiagnostics.SendBindingFailure(this, null, target, property, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
-				target.SetValueCore(_targetProperty, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				target.SetValueCore(property, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 			}
 		}
 
@@ -184,6 +222,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_light = value;
 				_isLightSet = true;
+				Version++;
 			}
 		}
 
@@ -194,22 +233,35 @@ namespace Microsoft.Maui.Controls
 			{
 				_dark = value;
 				_isDarkSet = true;
+				Version++;
 			}
 		}
 
-		public object Default { get; set; }
+		public object Default
+		{
+			get => _default;
+			set
+			{
+				_default = value;
+				Version++;
+			}
+		}
+
+		object _default;
+
+		/// <summary>Incremented whenever a theme value changes, so shared snapshots can detect edits.</summary>
+		internal int Version { get; private set; }
 
 		// Ideally this will get reworked to not use `Application.Current` at all
 		// https://github.com/dotnet/maui/issues/8713
 		// But I'm going with a simple nudge for now so that we can get our 
 		// device tests back to a working state and address issues
 		// of the more crashing variety
-		object GetValue()
+		object GetValue(BindableObject target)
 		{
 			Application app;
 
-			if (TryGetTarget(out var target) &&
-				target is VisualElement ve &&
+			if (target is VisualElement ve &&
 				ve?.Window?.Parent is Application a)
 			{
 				app = a;
