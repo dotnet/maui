@@ -841,64 +841,68 @@ namespace Microsoft.Maui.Controls
 			if (_dynamicResources == null)
 				return;
 
-			string previousKey = null;
+			string[] keys = null;
+			int count = 0;
 			HashSet<string> visited = null;
-			do
+			try
 			{
-				int capacity = 1;
-				foreach (var dynamicResource in _dynamicResources)
-					capacity += dynamicResource.Value.Count;
-
-				var keys = ArrayPool<string>.Shared.Rent(capacity);
-				try
+				while (_dynamicResources != null)
 				{
-					int count = 0;
-					if (previousKey is not null && e.Reaches(previousKey))
-						keys[count++] = previousKey;
+					int capacity = count;
+					foreach (var dynamicResource in _dynamicResources)
+						capacity += dynamicResource.Value.Count;
 
+					if (keys is null || keys.Length < capacity)
+					{
+						var expanded = ArrayPool<string>.Shared.Rent(capacity);
+						if (keys is not null)
+						{
+							Array.Copy(keys, expanded, count);
+							ArrayPool<string>.Shared.Return(keys, clearArray: true);
+						}
+						keys = expanded;
+					}
+
+					int pendingCount = count;
 					foreach (var dynamicResource in _dynamicResources)
 					{
 						var specificities = dynamicResource.Value;
 						for (var i = 0; i < specificities.Count; i++)
 						{
 							var key = specificities.GetValueAt(i);
-							if (key is not null && Array.IndexOf(keys, key, 0, count) < 0 && e.Reaches(key))
+							if (key is not null && visited?.Contains(key) != true &&
+								Array.IndexOf(keys, key, 0, count) < 0 && e.Reaches(key))
 								keys[count++] = key;
 						}
 					}
 
-					e.SortInMergedResourceKeyOrder(keys, count);
+					if (count != pendingCount)
+						e.SortInMergedResourceKeyOrder(keys, count);
 
-					var start = previousKey is null ? 0 : Array.IndexOf(keys, previousKey, 0, count) + 1;
-					previousKey = null;
-					for (var i = start; i < count && _dynamicResources != null; i++)
+					var version = _dynamicResourceRegistrationVersion;
+					var iKey = 0;
+					for (; iKey < count && _dynamicResources != null; iKey++)
 					{
-						if (visited is not null && !visited.Add(keys[i]))
-							continue;
-
-						var version = _dynamicResourceRegistrationVersion;
-						OnResourceKeyChanged(keys[i], e.Keys, e.Resolver);
+						OnResourceKeyChanged(keys[iKey], e.Keys, e.Resolver);
 						if (version != _dynamicResourceRegistrationVersion)
-						{
-							// Rebuild the remaining keys. If a callback removed the cursor from
-							// the scope, restart without delivering keys already visited.
-							if (visited is null)
-							{
-								visited = new HashSet<string>(StringComparer.Ordinal);
-								for (var j = 0; j <= i; j++)
-									visited.Add(keys[j]);
-							}
-							previousKey = keys[i];
 							break;
-						}
 					}
-				}
-				finally
-				{
-					ArrayPool<string>.Shared.Return(keys, clearArray: true);
+
+					if (iKey == count || _dynamicResources is null)
+						break;
+
+					// Restart without relying on the last delivered key's position.
+					visited ??= new HashSet<string>(StringComparer.Ordinal);
+					for (var j = 0; j <= iKey; j++)
+						visited.Add(keys[j]);
+					count = 0;
 				}
 			}
-			while (previousKey is not null && _dynamicResources != null);
+			finally
+			{
+				if (keys is not null)
+					ArrayPool<string>.Shared.Return(keys, clearArray: true);
+			}
 		}
 
 		/// <summary>

@@ -635,6 +635,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("NEW", view.Second);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetRefreshesPendingKeyWhenParentResourcesAreReordered(bool alreadyRegistered)
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "first", "FIRST" }, { "second", "OLD" } }
+			};
+			var view = new DynamicResourceOrderView();
+			view.SetDynamicResource(DynamicResourceOrderView.FirstProperty, "first");
+			if (alreadyRegistered)
+				view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+			view.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(DynamicResourceOrderView.First))
+					return;
+
+				view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+				parent.Resources = new ResourceDictionary { { "second", "NEW" }, { "first", "DO NOT REPLAY" } };
+			};
+
+			view.Parent = parent;
+
+			Assert.Equal("FIRST", view.First);
+			Assert.Equal("NEW", view.Second);
+		}
+
 		[Fact]
 		public void ParentSetAppliesMultipleDynamicResourcesInFullSnapshotOrderWithoutListener()
 		{
