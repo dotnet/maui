@@ -67,6 +67,13 @@ public class Model : INotifyPropertyChanged
 	public ObservableCollection<Model> Items { get; } = new();
 	public ObservableCollection<Group> Groups { get; } = new();
 	public string ParentContext => "item context";
+	public object? RecordedValue { get; private set; }
+	public string ReadName() => Name ?? string.Empty;
+	public string FormatName(string? value) => $"[{value}]";
+	public string FormatCount(int value) => value.ToString();
+	public string? Identity(string? value) => value;
+	public void SetName(string? value) => Name = value;
+	public void RecordValue(object? value) => RecordedValue = value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 public class Group : INotifyPropertyChanged
@@ -521,6 +528,201 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		button.BindingContext = item;
 		Assert.Same(command, button.Command);
 		Assert.Same(item, button.CommandParameter);
+	}
+
+	[Fact]
+	public void BindingElementSourceAndExpressionBindBackCoexistInTemplate()
+	{
+		var page = CreatePage(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <VerticalStackLayout>
+        <Button CommandParameter="{Binding .}">
+          <Button.Command><Binding Path="DeleteCommand" Source="{ParentContext}" /></Button.Command>
+        </Button>
+        <Entry Text="{= Name, BindBack=SetName}" />
+      </VerticalStackLayout>
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var name = modelType.GetProperty("Name")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		var item = Activator.CreateInstance(modelType)!;
+		var command = new Command(() => { });
+		modelType.GetProperty("DeleteCommand")!.SetValue(outer, command);
+		name.SetValue(outer, "outer");
+		name.SetValue(item, "item");
+		page.BindingContext = outer;
+
+		var row = Assert.IsType<VerticalStackLayout>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		row.BindingContext = item;
+		var button = Assert.IsType<Button>(row.Children[0]);
+		var entry = Assert.IsType<Entry>(row.Children[1]);
+		Assert.Same(command, button.Command);
+		Assert.Same(item, button.CommandParameter);
+		Assert.Equal("item", entry.Text);
+		entry.Text = "changed";
+		Assert.Equal("changed", name.GetValue(item));
+		Assert.Equal("outer", name.GetValue(outer));
+	}
+
+	[Theory]
+	[InlineData("FormatName(Name)", "[outer]", "[changed]", "[replacement]")]
+	[InlineData("FormatName(Identity(Name))", "[outer]", "[changed]", "[replacement]")]
+	[InlineData("FormatName(null)", "[]", "[]", "[]")]
+	public void ParentContextMethodArgumentsTrackOuterContext(string path, string initial, string changed, string replaced)
+	{
+		var xaml = Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Label Text="{Binding Path='FormatName(Name)', Source={ParentContext}, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+""").Replace("FormatName(Name)", path, StringComparison.Ordinal);
+		var page = CreatePage(xaml);
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var name = modelType.GetProperty("Name")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		var item = Activator.CreateInstance(modelType)!;
+		name.SetValue(outer, "outer");
+		name.SetValue(item, "item");
+		page.BindingContext = outer;
+
+		var label = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		label.BindingContext = item;
+		Assert.Equal(initial, label.Text);
+		name.SetValue(outer, "changed");
+		Assert.Equal(changed, label.Text);
+
+		var replacement = Activator.CreateInstance(modelType)!;
+		name.SetValue(replacement, "replacement");
+		page.BindingContext = replacement;
+		Assert.Equal(replaced, label.Text);
+		name.SetValue(outer, "old");
+		Assert.Equal(replaced, label.Text);
+		page.BindingContext = null;
+		Assert.Equal("missing", label.Text);
+	}
+
+	[Fact]
+	public void ParentContextMethodArgumentsTrackNestedValueTypeChanges()
+	{
+		var page = CreatePage(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Label Text="{Binding Path='FormatCount(Items.Count)', Source={ParentContext}, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		page.BindingContext = outer;
+		var label = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		Assert.Equal("0", label.Text);
+
+		var items = Assert.IsAssignableFrom<System.Collections.IList>(modelType.GetProperty("Items")!.GetValue(outer));
+		items.Add(Activator.CreateInstance(modelType)!);
+		Assert.Equal("1", label.Text);
+		page.BindingContext = null;
+		Assert.Equal("missing", label.Text);
+	}
+
+	[Fact]
+	public void ParentContextBindBackUpdatesOuterContext()
+	{
+		var page = CreatePage(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Entry Text="{Binding ReadName(), Source={ParentContext}, BindBack=SetName, Mode=TwoWay}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var name = modelType.GetProperty("Name")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		var item = Activator.CreateInstance(modelType)!;
+		name.SetValue(outer, "outer");
+		name.SetValue(item, "item");
+		page.BindingContext = outer;
+
+		var entry = Assert.IsType<Entry>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		entry.BindingContext = item;
+		Assert.Equal("outer", entry.Text);
+		entry.Text = "changed";
+		Assert.Equal("changed", name.GetValue(outer));
+		Assert.Equal("item", name.GetValue(item));
+
+		var replacement = Activator.CreateInstance(modelType)!;
+		name.SetValue(replacement, "replacement");
+		page.BindingContext = replacement;
+		Assert.Equal("replacement", entry.Text);
+		entry.Text = "new";
+		Assert.Equal("new", name.GetValue(replacement));
+		Assert.Equal("changed", name.GetValue(outer));
+		page.BindingContext = null;
+		entry.Text = "ignored";
+		Assert.Equal("new", name.GetValue(replacement));
+		page.BindingContext = new object();
+		entry.Text = "ignored again";
+		Assert.Equal("new", name.GetValue(replacement));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ParentContextMethodAndBindBackGenerateWithHotReload(bool hotReload)
+	{
+		var (_, generated) = Generate(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Entry Text="{Binding Path='FormatName(Name)', Source={ParentContext}, BindBack=SetName, Mode=TwoWay}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""), hotReload: hotReload);
+		Assert.Contains("parentContext.SetName(value)", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("RelativeBindingSource", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ParentContextSelfBindingCanUseBindBackWithoutReplacingContext()
+	{
+		var page = CreatePage(Page(Body.Replace(
+			"{Binding .}", "{Binding ., Source={ParentContext}, BindBack=RecordValue, Mode=TwoWay}", StringComparison.Ordinal)));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		var item = Activator.CreateInstance(modelType)!;
+		page.BindingContext = outer;
+		var collection = Assert.IsType<CollectionView>(page.Content);
+		var button = Assert.IsType<Button>(collection.ItemTemplate.CreateContent());
+		Assert.Same(outer, button.CommandParameter);
+
+		button.CommandParameter = item;
+		Assert.Same(item, modelType.GetProperty("RecordedValue")!.GetValue(outer));
+		Assert.Same(outer, collection.BindingContext);
+	}
+
+	[Fact]
+	public void MissingParentContextBindBackReportsOuterTypeOnce()
+	{
+		var xaml = Page(Body.Replace(
+			"{Binding DeleteCommand, Source={ParentContext}}",
+			"{Binding ReadName(), Source={ParentContext}, BindBack=Missing}", StringComparison.Ordinal));
+		var (result, generated) = Generate(xaml, expectErrors: true);
+		var diagnostic = Assert.Single(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.Equal("MAUIX2029", diagnostic.Id);
+		Assert.Contains("global::Test.Model", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

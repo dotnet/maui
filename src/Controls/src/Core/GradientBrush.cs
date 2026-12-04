@@ -28,21 +28,6 @@ namespace Microsoft.Maui.Controls
 			GradientStops = new GradientStopCollection();
 		}
 
-		~GradientBrush()
-		{
-			_collectionProxy.Unsubscribe();
-
-			if (_stopSubscriptions is null)
-			{
-				return;
-			}
-
-			foreach (var proxy in _stopSubscriptions.Values)
-			{
-				proxy.Unsubscribe();
-			}
-		}
-
 		public event EventHandler InvalidateGradientBrushRequested;
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
@@ -89,6 +74,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			TrackWeakEventProxy(_collectionProxy);
 			_collectionProxy.Subscribe(collection, _collectionChangedHandler);
 
 			foreach (var stop in collection)
@@ -178,7 +164,10 @@ namespace Microsoft.Maui.Controls
 
 			stop.Parent = this;
 			_stopChangedHandler ??= OnGradientStopPropertyChanged;
-			subscriptions[stop] = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
+			// Track only the proxy, never the dictionary: its keys are the stops, whose Parent is this brush.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
+			TrackWeakEventProxy(proxy);
+			subscriptions[stop] = proxy;
 		}
 
 		void UnsubscribeFromGradientStop(GradientStop stop)
@@ -203,6 +192,7 @@ namespace Microsoft.Maui.Controls
 			subscriptions.Remove(stop);
 			stop.Parent = null;
 			proxy.Unsubscribe();
+			UntrackWeakEventProxy(proxy);
 		}
 
 		void UnsubscribeFromAllGradientStops()
@@ -217,6 +207,7 @@ namespace Microsoft.Maui.Controls
 			{
 				subscription.Key.Parent = null;
 				subscription.Value.Unsubscribe();
+				UntrackWeakEventProxy(subscription.Value);
 			}
 
 			subscriptions.Clear();

@@ -17,8 +17,9 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Ellipse() : base()
 		{
-			Aspect = Stretch.Fill;
 		}
+
+		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		// TODO this should move to a remapped mapper
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)

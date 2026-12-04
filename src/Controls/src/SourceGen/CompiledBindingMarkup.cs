@@ -6,6 +6,8 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -223,10 +225,42 @@ internal struct CompiledBindingMarkup
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
 
+	/// <summary>
+	/// Whether <see cref="TryCompileBinding"/> already reported an invalid <c>BindBack</c>.
+	/// </summary>
+	public bool ReportedBindBackError { get; private set; }
+
+	bool TryGetBindBack(ITypeSymbol sourceType, out string? bindBack)
+	{
+		bindBack = null;
+		if (!_node.Properties.TryGetValue("BindBack", out var bindBackNode))
+			return true;
+
+		var name = bindBackNode is ValueNode { Value: string literal } ? literal.Trim() : null;
+		if (name is not null
+			&& SyntaxFacts.IsValidIdentifier(name)
+			&& SetPropertyHelpers.TryGetBindBackMethod(sourceType, name, _context.RootType as INamedTypeSymbol, _context.Compilation, out _))
+		{
+			bindBack = name;
+			return true;
+		}
+
+		ReportedBindBackError = true;
+		_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackMethodNotFound, GetLocation(bindBackNode, "BindBack"), name ?? "BindBack", sourceType.ToFQDisplayString()));
+		return false;
+	}
+
 	public bool TryCompileBinding(ITypeSymbol sourceType, bool isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic)
 	{
 		newBindingExpression = null;
 		propertyNotFoundDiagnostic = null;
+
+		string? bindBack = null;
+		var bindBackSourceType = IsParentContextBinding && ReferencedBindingContextType is { } parentContextType
+			? parentContextType
+			: sourceType;
+		if (!isTemplateBinding && !TryGetBindBack(bindBackSourceType, out bindBack))
+			return false;
 
 		if (!TryParsePath(
 			sourceType,
@@ -320,7 +354,8 @@ internal struct CompiledBindingMarkup
 					_ => true, // unknown mode, be safe and generate the setter
 				};
 
-				ReportIfSourceNotWritable(binding, sourceType, mode);
+				if (bindBack is null)
+					ReportIfSourceNotWritable(binding, sourceType, mode);
 			}
 			else
 			{
@@ -338,14 +373,15 @@ internal struct CompiledBindingMarkup
 			//
 			// Skip generating the binding if the property or field at the end of the path is read-only and a propagating the value from target to source
 			// does not make any sense.
-			generateSetter = binding.SetterOptions.IsWritable;
+			generateSetter = binding.SetterOptions.IsWritable || bindBack is not null;
 			generateShouldUseSetter = false;
 
-			ReportIfSourceNotWritable(binding, sourceType, mode: null);
+			if (bindBack is null)
+				ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
 		// The lowered BindingContext path observes the owner, but "." must not replace its context.
-		if (IsSourceSelfPath)
+		if (IsSourceSelfPath && bindBack is null)
 		{
 			generateSetter = false;
 			generateShouldUseSetter = false;
@@ -363,7 +399,26 @@ internal struct CompiledBindingMarkup
 				code.Write("setter = ");
 			}
 
-			if (binding.SetterOptions.IsWritable)
+			if (bindBack is not null)
+			{
+				if (IsParentContextBinding)
+				{
+					code.WriteLine("static (source, value) =>");
+					code.WriteLine("{");
+					code.Indent++;
+					code.WriteLine($"if (source.BindingContext is {bindBackSourceType.ToFQDisplayString()} parentContext)");
+					code.Indent++;
+					code.WriteLine($"parentContext.{bindBack}(value);");
+					code.Indent--;
+					code.Indent--;
+					code.WriteLine("};");
+				}
+				else
+				{
+					code.WriteLine($"static (source, value) => source.{bindBack}(value);");
+				}
+			}
+			else if (binding.SetterOptions.IsWritable)
 			{
 				AppendSetterLambda(code, binding);
 			}
@@ -560,7 +615,7 @@ internal struct CompiledBindingMarkup
 
 		var isNullable = false;
 		var path = _path.Trim('.', ' ');
-		var parts = path.Split(['.'], StringSplitOptions.RemoveEmptyEntries);
+		var parts = SplitPath(path);
 		var bindingPathParts = new List<IPathPart>();
 
 		var previousPartType = sourceType;
@@ -568,11 +623,11 @@ internal struct CompiledBindingMarkup
 
 		foreach (var part in parts)
 		{
-			var p = part;
+			var p = part.Trim().TrimEnd('?');
 			string? indexArg = null;
 			object? index = null;
 
-			var lbIndex = part.IndexOf('[');
+			var lbIndex = FindTopLevelIndexer(p);
 			if (lbIndex != -1)
 			{
 				var rbIndex = p.IndexOf(']', lbIndex);
@@ -595,7 +650,50 @@ internal struct CompiledBindingMarkup
 				p = p.Trim();
 			}
 
-			if (p.Length > 0)
+			if (p.EndsWith(")", StringComparison.Ordinal))
+			{
+				MethodCall? parsedMethod;
+				ITypeSymbol? resultType;
+				if (p.EndsWith("()", StringComparison.Ordinal) && p.IndexOf('<') < 0)
+				{
+					var methodName = p.Substring(0, p.Length - 2).Trim();
+					var method = FindBindableMethod(previousPartType, methodName);
+					resultType = method?.ReturnType;
+					parsedMethod = resultType is null ? null : new MethodCall(methodName, resultType.CreateTypeDescription(enabledNullable: true));
+				}
+				else
+				{
+					var argumentSourceType = IsParentContextBinding && ReferencedBindingContextType is { } parentType
+						? parentType
+						: sourceType;
+					parsedMethod = ParseMethodWithArguments(p, argumentSourceType, previousPartType, out resultType);
+					if (parsedMethod is not null && IsParentContextBinding)
+						parsedMethod = PrefixParentContextArguments(parsedMethod, bindingPathParts.Take(2).ToArray());
+				}
+				if (parsedMethod is null || resultType is null)
+				{
+					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
+					return false;
+				}
+
+				isNullable |= resultType.IsTypeNullable(enabledNullable: true);
+
+				IPathPart methodCall = parsedMethod;
+				if (previousPartIsNullable)
+				{
+					methodCall = new ConditionalAccess(methodCall);
+					isNullable = true;
+				}
+
+				bindingPathParts.Add(methodCall);
+
+				// A method result cannot be assigned.
+				setterOptions = new SetterOptions(IsWritable: false, AcceptsNullValue: false);
+
+				previousPartType = resultType;
+				previousPartIsNullable = resultType.CanBeNullAtRuntime();
+			}
+			else if (p.Length > 0)
 			{
 				// Try to find property or infer from RelayCommand method or ObservableProperty attribute
 				if (!previousPartType.TryGetProperty(p, _context, out var property, out var currentPropertyType, out var isAssumedWritable)
@@ -653,7 +751,7 @@ internal struct CompiledBindingMarkup
 				if (bindingPathParts.Count == 1
 					&& indexArg is null
 					&& p == "BindingContext"
-					&& parts.Length > 1
+					&& parts.Count > 1
 					&& ReferencedBindingContextType is ITypeSymbol bindingContextType
 					&& currentPropertyType.SpecialType == SpecialType.System_Object)
 				{
@@ -853,6 +951,11 @@ internal struct CompiledBindingMarkup
 		// For self-bindings (empty path), propertyType remains as sourceType
 		propertyType = previousPartType;
 
+		if (setterOptions is { IsWritable: true } && PathParser.SetterMutatesNonVariable(bindingPathParts))
+		{
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+
 		// Apply nullable annotation if any part of the path introduces nullability
 		// For reference types, mark as nullable so the TypedBinding signature is correct
 		// For value types, we don't mark as nullable here because GenerateGetterExpression
@@ -864,6 +967,168 @@ internal struct CompiledBindingMarkup
 
 		bindingPath = new EquatableArray<IPathPart>(bindingPathParts.ToArray());
 		return true;
+	}
+
+	// Dots inside C# arguments, generic type names and literal index keys are not path separators.
+	static List<string> SplitPath(string path)
+	{
+		var parts = new List<string>();
+		var start = 0;
+		var offset = 0;
+		while (offset < path.Length)
+		{
+			var nextOffset = path.Length;
+			foreach (var token in GetTopLevelPathSeparators(path.Substring(offset)))
+			{
+				if (token.IsKind(SyntaxKind.OpenBracketToken))
+				{
+					// Legacy binding indexers consume raw text up to the first ']'. Lex again
+					// after it so even a C# quote or comment opener in the key stays literal.
+					var close = path.IndexOf(']', offset + token.Span.End);
+					if (close >= 0)
+						nextOffset = close + 1;
+					break;
+				}
+				var end = offset + token.SpanStart;
+				if (end > start)
+					parts.Add(path.Substring(start, end - start));
+				start = offset + token.Span.End;
+			}
+			offset = nextOffset;
+		}
+		if (start < path.Length)
+			parts.Add(path.Substring(start));
+		return parts;
+	}
+
+	static int FindTopLevelIndexer(string part)
+	{
+		foreach (var token in GetTopLevelPathSeparators(part))
+			if (token.IsKind(SyntaxKind.OpenBracketToken))
+				return token.SpanStart;
+		return -1;
+	}
+
+	static IEnumerable<SyntaxToken> GetTopLevelPathSeparators(string part)
+	{
+		var parenDepth = 0;
+		var genericDepth = 0;
+		foreach (var token in SyntaxFactory.ParseTokens(part))
+		{
+			switch (token.Kind())
+			{
+				case SyntaxKind.OpenParenToken:
+					parenDepth++;
+					break;
+				case SyntaxKind.CloseParenToken:
+					parenDepth--;
+					break;
+				case SyntaxKind.LessThanToken when parenDepth == 0:
+					genericDepth++;
+					break;
+				case SyntaxKind.GreaterThanToken or SyntaxKind.GreaterThanGreaterThanToken
+					or SyntaxKind.GreaterThanGreaterThanGreaterThanToken when parenDepth == 0:
+					genericDepth -= token.Span.Length;
+					break;
+				case SyntaxKind.DotToken or SyntaxKind.OpenBracketToken when parenDepth == 0 && genericDepth == 0:
+					yield return token;
+					break;
+			}
+		}
+	}
+
+	MethodCall? ParseMethodWithArguments(string text, ITypeSymbol sourceType, ITypeSymbol receiverType, out ITypeSymbol? resultType)
+	{
+		resultType = null;
+		if (SyntaxFactory.ParseExpression(text) is not InvocationExpressionSyntax { Expression: SimpleNameSyntax } invocation)
+			return null;
+
+		var sourceCompilation = _context.Compilation;
+		// Let C# resolve overloads, conversions and closed generic arguments, then reuse the
+		// lambda path parser instead of maintaining different method rules for XAML paths.
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.WithExpression(
+			SyntaxFactory.ParseExpression(ExpressionAnalyzer.TransformRootIdentifiers(argument.Expression.ToString(),
+				"source", sourceType, new HashSet<string>(), sourceCompilation))));
+		var call = $"receiver.{invocation.Expression}{invocation.ArgumentList.WithArguments(SyntaxFactory.SeparatedList(arguments))}";
+		var sourceName = sourceType.ToFQDisplayString();
+		var receiverName = receiverType.ToFQDisplayString();
+		var ns = sourceType.ContainingNamespace.IsGlobalNamespace ? "" : $"namespace {MemberResolver.GetContainingNamespace(sourceType)} {{";
+		var closeNamespace = sourceType.ContainingNamespace.IsGlobalNamespace ? "" : "}";
+		var code = $$"""
+			#nullable enable
+			{{ns}}
+			internal static class __MauiBindingArgumentProbe
+			{
+				static global::System.Func<{{sourceName}}, {{receiverName}}, object?> Getter =
+					static ({{sourceName}} source, {{receiverName}} receiver) => {{call}};
+			}
+			{{closeNamespace}}
+			""";
+		var options = sourceCompilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
+		var tree = CSharpSyntaxTree.ParseText(code, options);
+		var compilation = sourceCompilation.AddSyntaxTrees(tree);
+		var model = compilation.GetSemanticModel(tree);
+		var getter = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>()
+			.SelectMany(static field => field.Declaration.Variables)
+			.FirstOrDefault(static variable => variable.Identifier.ValueText == "Getter");
+		if (getter?.Initializer?.Value is not LambdaExpressionSyntax { ExpressionBody: InvocationExpressionSyntax expression })
+			return null;
+		if (model.GetSymbolInfo(expression).Symbol is not IMethodSymbol method)
+			return null;
+
+		var parsed = PathParser.ParseInvocation(model, expression);
+		if (parsed.HasDiagnostics)
+			return null;
+
+		resultType = method.ReturnType;
+		return parsed.Value;
+	}
+
+	static MethodCall PrefixParentContextArguments(MethodCall method, IReadOnlyList<IPathPart> prefix)
+	{
+		if (method.Arguments.Length == 0)
+			return method;
+
+		var arguments = method.Arguments.Select(argument =>
+		{
+			if (argument.Constant is not null)
+				return argument;
+
+			var path = argument.Path.Select(RewriteNestedMethod).ToArray();
+			if (path.Length > 0 && path[0] is MemberAccess or IndexAccess or MethodCall)
+				path[0] = new ConditionalAccess(path[0]);
+			return argument with { Path = new EquatableArray<IPathPart>(prefix.Concat(path).ToArray()) };
+		}).ToArray();
+
+		return method with { Arguments = new EquatableArray<MethodArgument>(arguments) };
+
+		IPathPart RewriteNestedMethod(IPathPart part) => part switch
+		{
+			MethodCall nested => PrefixParentContextArguments(nested, prefix),
+			ConditionalAccess { Part: MethodCall nested } => new ConditionalAccess(PrefixParentContextArguments(nested, prefix)),
+			_ => part,
+		};
+	}
+
+	// Parameterless non-generic calls do not need a semantic probe.
+	IMethodSymbol? FindBindableMethod(ITypeSymbol type, string name)
+	{
+		var compilation = _context.Compilation;
+		return type.GetAllMethods(name, _context).FirstOrDefault(m =>
+			m is
+			{
+				MethodKind: MethodKind.Ordinary,
+				IsStatic: false,
+				IsGenericMethod: false,
+				Parameters.Length: 0,
+				ReturnsVoid: false,
+				ReturnsByRef: false,
+				ReturnsByRefReadonly: false,
+			}
+			// Interface members are only invocable through a class or struct receiver when implemented implicitly,
+			// in which case the implementation is found on the type itself.
+			&& (m.ContainingType.TypeKind != TypeKind.Interface || type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter)
+			&& compilation.IsSymbolAccessibleWithin(m, compilation.Assembly));
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)
@@ -909,6 +1174,7 @@ internal struct CompiledBindingMarkup
 			{
 				(true, MemberAccess memberAccess) => new ConditionalAccess(memberAccess),
 				(true, IndexAccess indexAccess) => new ConditionalAccess(indexAccess),
+				(true, MethodCall methodCall) => new ConditionalAccess(methodCall),
 				_ => part,
 			};
 	}

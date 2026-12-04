@@ -14,7 +14,7 @@ description: |
   coverage-gap / "missing test" proposals. If a run confirms nothing, it files nothing.
 
   Platform-specific (native peer / GREF / NSObject cycle) leaks are OUT OF SCOPE — those need
-  device tests, which run on the AzDO/Helix pipeline, not gh-aw. This workflow flags only what
+  device tests, which run on the AzDO device-test pipeline, not gh-aw. This workflow flags only what
   a unit test can prove on a standard runner.
 
 # ###############################################################

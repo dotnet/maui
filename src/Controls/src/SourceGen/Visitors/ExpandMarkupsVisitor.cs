@@ -58,6 +58,15 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		if (Skips.Contains(propertyName))
 			return;
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(trimmed, out var withoutBindBack, out var splitBindBack)
+			&& CSharpExpressionHelpers.IsExpression(withoutBindBack, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
+		{
+			trimmed = withoutBindBack;
+			bindBack = splitBindBack;
+		}
+
 		// Check if it's a C# expression
 		if (CSharpExpressionHelpers.IsExpression(trimmed, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
 		{
@@ -77,7 +86,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			if (ReportStandaloneAttachedProperty(node, expressionCode))
 				return;
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-			node.Value = new Expression(expressionCode);
+			node.Value = new Expression(expressionCode, bindBack);
 		}
 	}
 
@@ -113,6 +122,22 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			&& !TryResolveMarkupExtensionType("ParentContext", markupnode.NamespaceResolver)
 			&& (thisType is null || !MemberResolver.HasMember(thisType, "ParentContext", includeMethods: false, Context.Compilation));
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack))
+		{
+			var bindBackClassification = CSharpExpressionHelpers.ClassifyExpression(
+				withoutBindBack,
+				name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
+				name => CanResolveAsProperty(name, thisType, dataType));
+			if (bindBackClassification.IsExpression)
+			{
+				classification = bindBackClassification;
+				markupString = withoutBindBack;
+				bindBack = splitBindBack;
+			}
+		}
+
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
 		{
@@ -141,7 +166,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 				if (ReportStandaloneAttachedProperty(markupnode, expressionCode))
 					return;
 				expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-				node = new ValueNode(new Expression(expressionCode), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
+				node = new ValueNode(new Expression(expressionCode, bindBack), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
 			}
 		}
 

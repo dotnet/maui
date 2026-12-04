@@ -584,6 +584,113 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FrameIsNotStoredAsBindablePropertyValues()
+		{
+			var element = new VisualElement();
+
+			element.Frame = new Rect(1, 2, 3, 4);
+
+			Assert.Null(element.GetContext(VisualElement.XProperty));
+			Assert.Null(element.GetContext(VisualElement.YProperty));
+			Assert.Null(element.GetContext(VisualElement.WidthProperty));
+			Assert.Null(element.GetContext(VisualElement.HeightProperty));
+			Assert.Equal(new Rect(1, 2, 3, 4), new Rect(element.X, element.Y, element.Width, element.Height));
+			Assert.Equal(3d, element.GetValue(VisualElement.WidthProperty));
+		}
+
+		[Fact]
+		public void FrameComponentsChangeOneAtATime()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var log = new List<string>();
+			element.PropertyChanging += (_, e) => log.Add($"{e.PropertyName}: {Bounds(element)}");
+			element.PropertyChanged += (_, e) => log.Add($"{e.PropertyName}! {Bounds(element)}");
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(new[]
+			{
+				"X: 10 20 30 40", "X! 11 20 30 40",
+				"Y: 11 20 30 40", "Y! 11 21 30 40",
+				"Width: 11 21 30 40", "Width! 11 21 31 40",
+				"Height: 11 21 31 40", "Height! 11 21 31 41",
+			}, log);
+
+			static string Bounds(VisualElement e) => $"{e.X} {e.Y} {e.Width} {e.Height}";
+		}
+
+		[Fact]
+		public void BindingToWidthFollowsTheFrame()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+
+			element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+			Assert.Equal("30", source.Text);
+
+			element.Frame = new Rect(0, 0, 50, 40);
+			Assert.Equal("50", source.Text);
+			Assert.Equal(50d, element.Width);
+		}
+
+		[Fact]
+		public void FrameChangedFromANotificationLeavesTheLatestBounds()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var widths = new List<double>();
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X) && element.X == 11)
+					element.Frame = new Rect(12, 22, 32, 42);
+				if (e.PropertyName == nameof(VisualElement.Width))
+					widths.Add(element.Width);
+			};
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(new Rect(12, 22, 32, 42), new Rect(element.X, element.Y, element.Width, element.Height));
+			Assert.Equal(new[] { 32d }, widths);
+		}
+
+		[Fact]
+		public void RefreshingDefaultIsEnabledStoresNothing()
+		{
+			var parent = new StackLayout();
+			var child = new Label();
+
+			parent.Add(child);
+
+			Assert.Null(child.GetContext(VisualElement.IsEnabledProperty));
+			Assert.Null(child.GetContext(VisualElement.InputTransparentProperty));
+
+			parent.IsEnabled = false;
+			Assert.False(child.IsEnabled);
+
+			parent.IsEnabled = true;
+			Assert.True(child.IsEnabled);
+		}
+
+		[Fact]
+		public void NavigationIsCreatedOnFirstReadAndFindsItsParent()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = new StackLayout { label } };
+
+			Assert.Null(label.GetContext(NavigableElement.NavigationProperty));
+			Assert.True(label.IsSet(NavigableElement.NavigationProperty));
+
+			Assert.Same(page.NavigationProxy, label.NavigationProxy.Inner is Internals.NavigationProxy inner ? inner.Inner : null);
+			Assert.Same(label.Navigation, label.Navigation);
+
+			var otherPage = new ContentPage();
+			var otherLayout = new StackLayout();
+			otherPage.Content = otherLayout;
+			((StackLayout)label.Parent).Remove(label);
+			otherLayout.Add(label);
+			Assert.Same(otherLayout.NavigationProxy, label.NavigationProxy.Inner);
+		}
+
+		[Fact]
 		public void FrameChangeBoxesOnlyTheChangedBoundsComponents()
 		{
 			var element = new VisualElement();
@@ -610,6 +717,90 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Only Width changes, so an update boxes at most one double.
 			var boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
 			Assert.True(allocated <= updates * boxedDoubleSize, $"{updates} updates allocated {allocated} bytes.");
+		}
+
+		public static IEnumerable<object[]> BackgroundElements()
+		{
+			yield return new object[] { new Label() };
+			yield return new object[] { new ContentPage() };
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundIsNullWithoutBackgroundOrBackgroundColor(VisualElement element)
+		{
+			Assert.Null(((IView)element).Background);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundUsesBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+
+			element.BackgroundColor = Colors.Transparent;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Transparent, paint.Color);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundPrefersBackgroundOverBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			element.Background = new SolidColorBrush(Colors.Blue);
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Blue, paint.Color);
+
+			// An empty brush falls back to BackgroundColor.
+			element.Background = Brush.Default;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+		}
+
+		[Fact]
+		public void IViewBackgroundReturnsIndependentPaintPerRead()
+		{
+			var view = new Label { BackgroundColor = Colors.Red };
+
+			var first = (SolidPaint)((IView)view).Background;
+			first.Color = Colors.Green;
+
+			var second = (SolidPaint)((IView)view).Background;
+			Assert.NotSame(first, second);
+			Assert.Equal(Colors.Red, second.Color);
+			Assert.Equal(Colors.Red, view.BackgroundColor);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundFromBackgroundColorDoesNotAllocateABrush(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			IView view = element;
+			const int reads = 100;
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < reads; i++)
+					GC.KeepAlive(view.Background);
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// Each read may allocate the returned SolidPaint (object header + three Color references),
+			// but not an intermediate SolidColorBrush, which is a full Element of several hundred bytes.
+			var solidPaintBudget = 8 * IntPtr.Size;
+			Assert.True(allocated <= reads * solidPaintBudget, $"{reads} reads allocated {allocated} bytes.");
 		}
 	}
 }
