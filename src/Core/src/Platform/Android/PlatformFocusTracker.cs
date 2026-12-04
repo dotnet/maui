@@ -70,7 +70,8 @@ namespace Microsoft.Maui.Platform
 			// Kept alive while the window is attached, so that looking the observer up again returns the same peer
 			readonly ViewTreeObserver _observer;
 			readonly AView _root;
-			WeakReference<IViewHandler>? _focused;
+			// Reused across focus changes to avoid allocating a weak GC handle per move
+			readonly WeakReference<IViewHandler?> _focused = new(null);
 
 			public WindowState(ViewTreeObserver observer, AView root)
 			{
@@ -85,7 +86,7 @@ namespace Microsoft.Maui.Platform
 				if (_observer.IsAlive)
 					_observer.GlobalFocusChange -= OnGlobalFocusChange;
 				s_windows.Remove(_observer);
-				_focused = null;
+				_focused.SetTarget(null);
 			}
 
 			public void OnGlobalFocusChange(object? sender, ViewTreeObserver.GlobalFocusChangeEventArgs e)
@@ -95,13 +96,13 @@ namespace Microsoft.Maui.Platform
 				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
 				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
 				// for these cases.
-				if (_focused is not null && _focused.TryGetTarget(out var focused) && !ReferenceEquals(focused, newHandler))
+				if (_focused.TryGetTarget(out var focused) && focused is not null && !ReferenceEquals(focused, newHandler))
 					SetIsFocused(focused, false);
 
 				if (GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
 					SetIsFocused(oldHandler, false);
 
-				_focused = newHandler is null ? null : new WeakReference<IViewHandler>(newHandler);
+				_focused.SetTarget(newHandler);
 
 				if (newHandler is not null)
 					SetIsFocused(newHandler, true);
