@@ -84,7 +84,8 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
-  fix isn't diffed against `main`. A base-fix PR may change `src/` or, for a dependency version conflict,
+  fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
+  branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
   When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
@@ -176,8 +177,9 @@ How the fixes are published:
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
-show that maintainer as the pusher. Only `pre_activation` (to know whether it exists) and `publish_direct` read it;
-the agent job never sees it. Before pushing, `publish_direct` requires that threat detection reviewed the change the
+show that maintainer as the pusher. Only `pre_activation` (to know whether it exists), `publish_direct` and the
+`safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
+it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
 head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
 The push is never forced.
