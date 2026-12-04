@@ -35,7 +35,8 @@ public class Bugzilla43469 : _IssuesUITest
 		while (App.FindElements("AllAlertsCancelled").Count == 0)
 		{
 			Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "Timed out cancelling the concurrent alerts.");
-			var cancel = App.FindElements(CancelBtn).FirstOrDefault();
+			// Android alert buttons expose "Cancel" only as text, not as an id.
+			var cancel = App.FindElements(CancelBtn).FirstOrDefault() ?? App.FindElementsByText(CancelBtn).FirstOrDefault();
 			if (cancel is not null)
 			{
 				try
