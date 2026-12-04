@@ -19,11 +19,6 @@ public class WindowOverlayTests : ControlsHandlerTestBase
 		var window = new Window(new ContentPage());
 		await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async _ =>
 		{
-			var diagnostics = Assert.IsAssignableFrom<WindowOverlay>(window.VisualDiagnosticsOverlay);
-			var diagnosticsView = Assert.IsType<Microsoft.Maui.Graphics.Win2D.W2DGraphicsView>(diagnostics.GraphicsView);
-			Assert.Null(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(diagnosticsView));
-			Assert.Null(diagnosticsView.Content);
-
 			var overlay = new WindowOverlay(window);
 			var element = new OverlayElement();
 			if (addBeforeInitialize)

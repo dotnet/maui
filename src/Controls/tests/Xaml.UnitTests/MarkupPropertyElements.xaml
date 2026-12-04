@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.MarkupPropertyElements">
+    <ContentPage.Resources>
+        <Color x:Key="accent">Green</Color>
+    </ContentPage.Resources>
+    <VerticalStackLayout>
+        <Label x:Name="themed">
+            <Label.Background>
+                <AppThemeBinding Default="{x:Null}">
+                    <AppThemeBinding.Light>
+                        <SolidColorBrush Color="Red" />
+                    </AppThemeBinding.Light>
+                    <AppThemeBinding.Dark>
+                        <SolidColorBrush Color="Blue" />
+                    </AppThemeBinding.Dark>
+                </AppThemeBinding>
+            </Label.Background>
+        </Label>
+        <Label x:Name="staticMember">
+            <Label.TextColor>
+                <x:Static>
+                    <x:Static.Member>Colors.Purple</x:Static.Member>
+                </x:Static>
+            </Label.TextColor>
+        </Label>
+        <Label x:Name="staticResource">
+            <Label.TextColor>
+                <StaticResource>
+                    <StaticResource.Key>accent</StaticResource.Key>
+                </StaticResource>
+            </Label.TextColor>
+        </Label>
+        <Label x:Name="reference">
+            <Label.BindingContext>
+                <x:Reference>
+                    <x:Reference.Name>themed</x:Reference.Name>
+                </x:Reference>
+            </Label.BindingContext>
+        </Label>
+        <CollectionView x:Name="array">
+            <CollectionView.ItemsSource>
+                <x:Array>
+                    <x:Array.Type>
+                        <x:Type>
+                            <x:Type.TypeName>x:String</x:Type.TypeName>
+                        </x:Type>
+                    </x:Array.Type>
+                    <x:String>first</x:String>
+                    <x:String>second</x:String>
+                </x:Array>
+            </CollectionView.ItemsSource>
+        </CollectionView>
+    </VerticalStackLayout>
+</ContentPage>

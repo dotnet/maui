@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -17,7 +18,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var original = PickerHandler.CommandMapper;
 			PickerHandler.CommandMapper = new CommandMapper<IPicker, IPickerHandler>(original);
-			PickerHandler? handler = null;
+			PickerHandler handler = null;
 			try
 			{
 				handler = CreateHandler(new PickerStub { Items = new[] { "One" } });
@@ -27,7 +28,7 @@ namespace Microsoft.Maui.DeviceTests
 			finally
 			{
 				PickerHandler.CommandMapper = original;
-				((IElementHandler?)handler)?.DisconnectHandler();
+				((IElementHandler)handler)?.DisconnectHandler();
 			}
 		});
 
@@ -126,6 +127,8 @@ namespace Microsoft.Maui.DeviceTests
 					SelectedIndex = 1
 				};
 				var handler = CreateHandler(picker);
+				// AttachAndRun lays out the wrapper, not the native menu anchor.
+				handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
 				try
 				{
 					await handler.PlatformView.AttachAndRun(async () =>
@@ -149,9 +152,17 @@ namespace Microsoft.Maui.DeviceTests
 							return;
 						}
 
-						await AssertHelpers.AssertEventually(() => picker.IsOpen && picker.IsFocused);
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						// UIKit can visibly present the menu before its animation completion publishes the Picker state.
+						await AssertHelpers.AssertEventually(() => button.Held && picker.IsOpen && picker.IsFocused,
+							timeout: 5000, message: "The native Picker menu did not finish opening.");
 						handler.Invoke(nameof(IPicker.Unfocus), null);
-						await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+						await AssertHelpers.AssertEventually(() => !picker.IsOpen,
+							message: "The native Picker menu did not close on Unfocus.");
+#if MACCATALYST
+						await AssertHelpers.AssertEventually(() => !button.Held,
+							message: "The native Picker button still holds the menu after Unfocus.");
+#endif
 						Assert.False(picker.IsFocused);
 						Assert.Equal(1, picker.SelectedIndex);
 					});

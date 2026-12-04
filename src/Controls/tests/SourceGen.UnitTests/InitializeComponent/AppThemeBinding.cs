@@ -330,4 +330,55 @@ public partial class TestPage
 		Assert.False(result.Diagnostics.Any());
 		Assert.Equal(expected, generated, ignoreLineEndingDifferences: true);
 	}
+
+	[Fact]
+	public void AppThemeBindingWithPropertyElements()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	x:Class="Test.TestPage">
+	<Label>
+		<Label.Background>
+			<AppThemeBinding>
+				<AppThemeBinding.Light>
+					<SolidColorBrush Color="Red" />
+				</AppThemeBinding.Light>
+				<AppThemeBinding.Dark>
+					<SolidColorBrush Color="Blue" />
+				</AppThemeBinding.Dark>
+				<AppThemeBinding.Default>
+					<SolidColorBrush Color="Green" />
+				</AppThemeBinding.Default>
+			</AppThemeBinding>
+		</Label.Background>
+	</Label>
+</ContentPage>
+""";
+
+		var code =
+"""
+using System;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public TestPage()
+	{
+		InitializeComponent();
+	}
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+		Assert.False(result.Diagnostics.Any());
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Light = solidColorBrush, Dark = solidColorBrush1, Default = solidColorBrush2 }", generated, StringComparison.Ordinal);
+	}
 }
