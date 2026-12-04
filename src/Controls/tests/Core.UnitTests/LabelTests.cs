@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -192,6 +193,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			label.SetValue(Label.FontSizeProperty, 1.0, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
 			Assert.Equal(2.0, label.FontSize);
+		}
+
+		[Fact]
+		public void DefaultFontSizeComesFromNearestAncestorWithMauiContext()
+		{
+			var label = new Label();
+			var layout = new StackLayout { label };
+			var page = new ContentPage { Content = layout };
+
+			Assert.Equal(0d, label.GetDefaultFontSize());
+
+			var handler = new PageHandlerStub();
+			handler.SetMauiContext(new MauiContext(new MockServiceProvider()));
+			page.Handler = handler;
+
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.GetDefaultFontSize());
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.FontSize);
+		}
+
+		class PageHandlerStub : ViewHandler<ContentPage, object>
+		{
+			public PageHandlerStub() : base(new PropertyMapper<IView>())
+			{
+			}
+
+			protected override object CreatePlatformView() => new object();
 		}
 
 		[Fact]

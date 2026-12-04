@@ -23,12 +23,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
-		~Shape()
-		{
-			_fillProxy?.Unsubscribe();
-			_strokeProxy?.Unsubscribe();
-		}
-
 		int IVersionedShape.Version => _version;
 
 		protected override void OnPropertyChanged(string? propertyName = null)
@@ -45,8 +39,8 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		public abstract PathF GetPath();
 
-		double _fallbackWidth;
-		double _fallbackHeight;
+		private protected double _fallbackWidth;
+		private protected double _fallbackHeight;
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
 		public static readonly BindableProperty FillProperty =
@@ -112,7 +106,11 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Aspect"/>.</summary>
 		public static readonly BindableProperty AspectProperty =
-			BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None);
+			((BindableProperty<Stretch>)BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None))
+				.WithInstanceDefault(static bindable => bindable is Shape shape ? shape.DefaultAspect : Stretch.None);
+
+		/// <summary>The <see cref="Aspect"/> of this kind of shape when nothing sets one.</summary>
+		private protected virtual Stretch DefaultAspect => Stretch.None;
 
 		/// <summary>
 		/// Gets or sets the <see cref="Brush"/> used to paint the shape's interior. This is a bindable property.
@@ -263,6 +261,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(fill, BindingContext);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
+				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -298,6 +297,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(stroke, BindingContext);
 				_strokeChanged ??= (sender, e) => OnPropertyChanged(nameof(Stroke));
 				_strokeProxy ??= new();
+				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -361,6 +361,13 @@ namespace Microsoft.Maui.Controls.Shapes
 		internal void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset)
 		{
 #if PLATFORM
+			TransformPathForBounds(path, viewBounds, strokeInset, Aspect);
+#endif
+		}
+
+		internal static void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset, Stretch aspect)
+		{
+#if PLATFORM
 
 			// TODO: not using this.GetPath().Bounds.Size;
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves
@@ -373,7 +380,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			Matrix3x2 transform;
 
-			if (Aspect == Stretch.None)
+			if (aspect == Stretch.None)
 			{
 				float translateX = 0;
 				float translateY = 0;
@@ -419,7 +426,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				float widthScale = float.IsNaN(calculatedWidth) || float.IsInfinity(calculatedWidth) ? 0 : calculatedWidth;
 				float heightScale = float.IsNaN(calculatedHeight) || float.IsInfinity(calculatedHeight) ? 0 : calculatedHeight;
 
-				switch (Aspect)
+				switch (aspect)
 				{
 					case Stretch.None:
 						break;

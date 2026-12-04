@@ -42,9 +42,11 @@ MAUIX2021 | XamlInflation | Error | ExtensionPropertyAmbiguous
 MAUIX2022 | XamlInflation | Error | ExtensionPropertyResolution
 MAUIX2023 | XamlParsing | Error | XCodeRequiresSourceGen
 MAUIX2024 | XamlInflation | Warning | StyleTargetTypeMismatch
-MAUIX2025 | XamlInflation | Error | ObsoleteFontSize
 MAUIX2026 | XamlInflation | Warning | ReadOnlyBindableProperty
 MAUIX2027 | XamlInflation | Warning | RelativeSourceBindingOnNonElement
-MAUIX2028 | XamlInflation | Error | UnsupportedLayoutOptionsExpansion
+MAUIX2025 | XamlInflation | Error | ObsoleteFontSize
+MAUIX2028 | XamlParsing | Error | BindBackRequiresBinding
+MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
+MAUIX2030 | XamlInflation | Error | UnsupportedLayoutOptionsExpansion
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable
