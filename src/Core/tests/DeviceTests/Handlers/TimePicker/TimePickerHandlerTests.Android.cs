@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Android.App;
 using Android.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -13,6 +15,70 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TimePickerHandlerTests
 	{
+		[Fact(DisplayName = "Closing TimePicker Detaches Each Dialog")]
+		public async Task ClosingTimePickerDetachesEachDialog()
+		{
+			var timePicker = new TimePickerStub
+			{
+				Time = TimeSpan.FromHours(8),
+				Width = 200,
+				Height = 44
+			};
+
+			await AttachAndRun<RecordingTimePickerHandler>(timePicker, async handler =>
+			{
+				try
+				{
+					for (var i = 0; i < 5; i++)
+					{
+						timePicker.IsOpen = true;
+						handler.UpdateValue(nameof(ITimePicker.IsOpen));
+						var dialog = handler.Dialogs[^1];
+						await AssertEventually(() => dialog.Window.DecorView.IsAttachedToWindow);
+
+						timePicker.IsOpen = false;
+						handler.UpdateValue(nameof(ITimePicker.IsOpen));
+						await AssertEventually(() => !dialog.Window.DecorView.IsAttachedToWindow);
+						Assert.False(timePicker.IsOpen);
+					}
+
+					timePicker.IsOpen = true;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+					var cancelledDialog = handler.Dialogs[^1];
+					cancelledDialog.Cancel();
+					await AssertEventually(() => !timePicker.IsOpen);
+
+					timePicker.IsOpen = true;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+					var acceptedDialog = handler.Dialogs[^1];
+					acceptedDialog.UpdateTime(9, 30);
+					acceptedDialog.GetButton((int)Android.Content.DialogButtonType.Positive).PerformClick();
+					await AssertEventually(() => !timePicker.IsOpen);
+					Assert.Equal(TimeSpan.FromMinutes(570), timePicker.Time);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					foreach (var dialog in handler.Dialogs)
+					{
+						dialog.Dismiss();
+					}
+				}
+			});
+		}
+
+		public class RecordingTimePickerHandler : TimePickerHandler
+		{
+			public List<TimePickerDialog> Dialogs { get; } = new();
+
+			protected override TimePickerDialog CreateTimePickerDialog(int hour, int minute)
+			{
+				var dialog = base.CreateTimePickerDialog(hour, minute);
+				Dialogs.Add(dialog);
+				return dialog;
+			}
+		}
+
 		[Theory(DisplayName = "IsCustom24HourFormat detects HH patterns correctly")]
 		[InlineData("HH:mm", true)]
 		[InlineData("HH:mm:ss", true)]

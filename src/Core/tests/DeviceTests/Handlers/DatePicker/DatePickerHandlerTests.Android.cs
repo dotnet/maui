@@ -11,6 +11,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class DatePickerHandlerTests
 	{
+		[Fact(DisplayName = "Closing DatePicker Detaches Dialog And Reopening Uses Current Date")]
+		public async Task ClosingDatePickerDetachesDialogAndReopeningUsesCurrentDate()
+		{
+			var datePicker = new DatePickerStub
+			{
+				Date = new DateTime(2020, 1, 1),
+				Width = 200,
+				Height = 44
+			};
+
+			await AttachAndRun<DatePickerHandler>(datePicker, async handler =>
+			{
+				try
+				{
+					datePicker.IsOpen = true;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					var dialog = handler.DatePickerDialog;
+					Assert.NotNull(dialog);
+					await AssertEventually(() => dialog.Window.DecorView.IsAttachedToWindow);
+
+					datePicker.IsOpen = false;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					await AssertEventually(() => !dialog.Window.DecorView.IsAttachedToWindow);
+
+					datePicker.Date = new DateTime(2024, 6, 15);
+					datePicker.IsOpen = true;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					await AssertEventually(() => dialog.IsShowing && dialog.DatePicker.DateTime.Date == datePicker.Date);
+
+					dialog.Cancel();
+					await AssertEventually(() => !datePicker.IsOpen);
+
+					handler.PlatformView.PerformClick();
+					await AssertEventually(() => datePicker.IsOpen && dialog.IsShowing);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Minimum Date Initializes Correctly")]
 		public async Task MinimumDateInitializesCorrectly()
 		{
