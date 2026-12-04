@@ -7,7 +7,6 @@ using Android.Views;
 using AndroidX.CardView.Widget;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
 using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
@@ -421,7 +420,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
-			MauiContextMenu.Remove(this);
 			_viewHandlerWrapper.DisconnectHandler();
 		}
 

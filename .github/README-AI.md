@@ -225,8 +225,6 @@ These provide specialized guidance for specific scenarios used by all agents:
 - **`instructions/templates.instructions.md`** - Template modification rules
 - **`instructions/xaml-unittests.instructions.md`** - XAML unit testing guidelines
 - **`instructions/collectionview-handler-detection.instructions.md`** - CollectionView handler configuration
-- **`instructions/handler-patterns.instructions.md`** - Handler mapper, lifecycle, and native defaults patterns
-- **`instructions/handler-registration.instructions.md`** - Built-in handler declaration (`[ElementHandler]`), resolution precedence, and lazy Controls mapper remaps
 - **`instructions/agents.instructions.md`** - Custom agent authoring guidelines
 - **`instructions/skills.instructions.md`** - Skill development standards
 - **`instructions/helix-device-tests.instructions.md`** - Direct `dotnet test` device infrastructure (retained compatibility filename)
@@ -253,7 +251,7 @@ Reusable skills in `.github/skills/` that agents can invoke:
 - **`try-fix/`** - Proposes and tests independent fix approaches, records results, learns from failures
 - **`verify-tests-fail-without-fix/`** - Verifies UI tests catch bugs (auto-detects mode based on git diff)
 - **`write-ui-tests/`** - Creates UI tests for issues following MAUI conventions
-- **`write-xaml-tests/`** - Creates XAML unit tests for runtime parsing and XAML source-generator compilation
+- **`write-xaml-tests/`** - Creates XAML unit tests for parsing, XamlC, and source generation issues
 - **`azdo-build-investigator/`** - Investigates CI failures for PRs (build errors, Helix test logs, binlog analysis) via dotnet/arcade-skills plugin
 
 ### Recent Improvements (January 2026)

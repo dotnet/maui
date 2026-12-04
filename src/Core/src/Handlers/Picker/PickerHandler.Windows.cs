@@ -62,12 +62,6 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
 
-		// ComboBox already presents an anchored dropdown in both modes.
-		public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
-		{
-			handler.PlatformView.IsDropDownOpen = false;
-		}
-
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateTitle(picker);
