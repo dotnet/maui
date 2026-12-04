@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Controls.Xaml
 		static Type GetConverterType(this TypeConverterAttribute attribute)
 			=> Type.GetType(attribute.ConverterTypeName);
 
-		// Retained for compatibility with existing compiled XAML.
+		//Don't change the name or the signature of this, it's used by XamlC
 		public static object ConvertTo(
 			this object value,
 			Type toType,
