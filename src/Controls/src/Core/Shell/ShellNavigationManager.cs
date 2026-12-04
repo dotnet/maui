@@ -296,8 +296,21 @@ namespace Microsoft.Maui.Controls
 					bool? isAnimated = deferGlobalRouteUntilMoreTabIsSelected && nextActiveSection != currentShellSection
 						? false
 						: animate;
+					var destinationShellItem = shellItem;
+					var destinationSection = nextActiveSection;
 					await _shell.Dispatcher.DispatchAsync(() =>
 					{
+						if (deferGlobalRouteUntilMoreTabIsSelected)
+						{
+							if (!ReferenceEquals(_shell.CurrentItem, destinationShellItem) ||
+								!ReferenceEquals(destinationShellItem.CurrentItem, destinationSection))
+							{
+								return Task.CompletedTask;
+							}
+
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+						}
+
 						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
 					});
 				}

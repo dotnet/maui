@@ -119,9 +119,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		// You've now added vc1 back because the second call to ViewControllers will still return a ViewControllers list with vc1 in it
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The pending view controller snapshot is transient navigation state and is cleared after navigation operations and in Dispose.")]
 		UIViewController[] _pendingViewControllers;
-		[UnconditionalSuppressMessage("Memory", "MA0002", Justification = "The More navigation snapshot is transient and cleared after navigation operations and in Dispose.")]
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The More navigation snapshot is transient and cleared after navigation operations and in Dispose.")]
 		UIViewController[] _pendingMoreViewControllers;
-		[UnconditionalSuppressMessage("Memory", "MA0002", Justification = "The More navigation controller reference is transient and cleared after navigation operations and in Dispose.")]
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The More navigation controller reference is transient and cleared after navigation operations and in Dispose.")]
 		UINavigationController _pendingMoreNavigationController;
 
 		public ShellSectionRenderer(IShellContext context) : base(typeof(MauiNavigationBar), null)
@@ -274,6 +274,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			// If this page is removed from the View Hierarchy we need to resolve any
 			// pending navigation operations
+			CompletePendingNavigationTasks();
+
+			base.ViewDidDisappear(animated);
+		}
+
+		void CompletePendingNavigationTasks()
+		{
 			var sourcesToComplete = new List<TaskCompletionSource<bool>>();
 
 			foreach (var item in _completionTasks.Values)
@@ -290,8 +297,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_popCompletionTask = null;
 
 			_sendPopPending = false;
-
-			base.ViewDidDisappear(animated);
 		}
 
 		public override void ViewWillAppear(bool animated)
@@ -437,11 +442,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			_interactivePopGesturePending = false;
+			_disposed = true;
+			CompletePendingNavigationTasks();
 
 			if (disposing)
 			{
 				this.RemoveFromParentViewController();
-				_disposed = true;
 				_renderer.Dispose();
 				_appearanceTracker.Dispose();
 				(this as IDisconnectable).Disconnect();
@@ -455,7 +461,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 			}
 
-			_disposed = true;
 			_displayedPage = null;
 			_shellSection = null;
 			_appearanceTracker = null;
@@ -593,6 +598,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			await _popCompletionTask.Task;
 
+			if (_disposed)
+			{
+				return;
+			}
+
 			DisposePage(page);
 		}
 
@@ -614,6 +624,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			((IShellSectionController)ShellSection).SendPoppingToRoot(task.Task);
 			await task.Task;
 
+			if (_disposed)
+			{
+				return;
+			}
+
 			for (int i = pages.Count - 1; i >= 1; i--)
 			{
 				var page = pages[i];
@@ -626,22 +641,36 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var animated = e.Animated;
 			var task = new TaskCompletionSource<bool>();
 			var pages = _shellSection.Stack.ToList();
+			var rootViewController = _renderer.ViewController;
 
 			try
 			{
 				_ignorePopCall = true;
-				_completionTasks[_renderer.ViewController] = task;
+				_completionTasks[rootViewController] = task;
 				e.Task = task.Task;
 				if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
 				{
 					var moreNavigationController = tabBarController.MoreNavigationController;
-					var poppedViewControllers = moreNavigationController.PopToViewController(_renderer.ViewController, animated);
+					var poppedViewControllers = moreNavigationController.PopToViewController(rootViewController, animated);
 					var viewControllers = PendingMoreViewControllers(moreNavigationController);
-					var rootIndex = Array.IndexOf(viewControllers, _renderer.ViewController);
+					var rootIndex = Array.IndexOf(viewControllers, rootViewController);
 					if (rootIndex >= 0)
+					{
 						SetPendingMoreViewControllers(moreNavigationController, viewControllers.Take(rootIndex + 1).ToArray());
-					await WaitForNavigationTransitionAsync(moreNavigationController, animated, poppedViewControllers is { Length: > 0 });
-					HandleMoreNavigationCompletionTasks(_renderer.ViewController);
+					}
+
+					var transitionTask = WaitForNavigationTransitionAsync(moreNavigationController, animated, poppedViewControllers is { Length: > 0 });
+					if (await Task.WhenAny(transitionTask, task.Task) == transitionTask)
+					{
+						await transitionTask;
+						if (_completionTasks.TryGetValue(rootViewController, out var pendingTask) &&
+							ReferenceEquals(pendingTask, task))
+						{
+							_completionTasks.Remove(rootViewController);
+						}
+
+						task.TrySetResult(true);
+					}
 				}
 				else
 				{
@@ -655,6 +684,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			await e.Task;
 
+			if (_disposed)
+			{
+				return;
+			}
+
 			for (int i = pages.Count - 1; i >= 1; i--)
 			{
 				var page = pages[i];
@@ -665,11 +699,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		static Task<bool> WaitForNavigationTransitionAsync(UINavigationController navigationController, bool animated, bool hasPoppedViewControllers)
 		{
 			if (!animated || !hasPoppedViewControllers || navigationController.GetTransitionCoordinator() is not { } transitionCoordinator)
+			{
 				return Task.FromResult(true);
+			}
 
 			var completionSource = new TaskCompletionSource<bool>();
 			if (!transitionCoordinator.AnimateAlongsideTransition(_ => { }, _ => completionSource.TrySetResult(true)))
+			{
 				completionSource.TrySetResult(true);
+			}
 
 			return completionSource.Task;
 		}
@@ -870,7 +908,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					var viewControllers = PendingMoreViewControllers(moreNavigationController);
 					if (viewControllers.Contains(viewController))
+					{
 						SetPendingMoreViewControllers(moreNavigationController, viewControllers.Remove(viewController));
+					}
 				}
 				HandleMoreNavigationCompletionTasks(viewController);
 				return viewController;
@@ -923,7 +963,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			if (ReferenceEquals(_pendingMoreNavigationController, navigationController) &&
 				_pendingMoreViewControllers != null)
+			{
 				return _pendingMoreViewControllers;
+			}
 
 			_pendingMoreNavigationController = navigationController;
 			_pendingMoreViewControllers = navigationController.ViewControllers;
@@ -967,13 +1009,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var viewControllers = PendingMoreViewControllers(navigationController);
 				var index = Array.IndexOf(viewControllers, beforeViewController);
 				if (index < 0)
+				{
 					throw new InvalidOperationException("The view controller to insert before is not in the More navigation stack.");
+				}
 
 				var updatedViewControllers = viewControllers.Insert(index, viewController);
 				SetPendingMoreViewControllers(navigationController, updatedViewControllers);
 				navigationController.ViewControllers = updatedViewControllers;
 				if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
+				{
 					SetMoreNavigationBackAction(viewController, tabBarController.MoreNavigationController);
+				}
 
 				return;
 			}
@@ -981,7 +1027,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var activeViewControllers = ActiveViewControllers();
 			var activeIndex = Array.IndexOf(activeViewControllers, beforeViewController);
 			if (activeIndex < 0)
+			{
 				throw new InvalidOperationException("The view controller to insert before is not in the active navigation stack.");
+			}
 
 			_pendingViewControllers = activeViewControllers.Insert(activeIndex, viewController);
 			ViewControllers = _pendingViewControllers;
@@ -991,7 +1039,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+			{
 				viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(moreNavigationController.TopViewController));
+			}
 		}
 
 		void PushPage(Page page, bool animated, TaskCompletionSource<bool> completionSource = null)
