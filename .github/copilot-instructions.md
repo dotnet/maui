@@ -102,6 +102,16 @@ Platform-specific files use naming conventions to control compilation:
 - Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
 - When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
 
+### Runtimes
+
+- The only supported runtimes are CoreCLR and Native AOT. Mono support was removed in .NET 11;
+  .NET 10 was the last release that supported it.
+- Do not introduce Mono-specific code, workarounds, build settings or optimizations (for example
+  `UseMonoRuntime` conditions or `.aotprofile` profiled AOT). Do not plan or ask about Mono
+  scenarios from general background knowledge; check the repository first.
+- Remove old Mono workarounds when you touch the code around them. Older servicing branches
+  (.NET 10 and earlier) still support Mono, so keep it there.
+
 ### Memory Safety and Unsafe Code
 
 - Preserve `MemorySafetyRulesVersion=2`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
@@ -172,11 +182,11 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 ### Investigating CI Failures
 
 For other CI investigations or merge-readiness assessments, **always use the
-`azdo-build-investigator` skill**. Its instructions direct you to invoke the
-`ci-analysis` skill first for the core investigation workflow, then apply
+`azdo-build-investigator` skill**. It reads AzDO build evidence directly and applies
 MAUI-specific corrections (correct pipeline names, XHarness quirks, binlog guidance).
+The `ci-analysis` skill is not available in this repository.
 
-Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` pass/fail counts.
+Do NOT rely solely on `gh pr checks` pass/fail counts.
 
 **When to use it:**
 - "How does CI look?" / "Is CI green?" / "Can we merge?"
@@ -186,7 +196,7 @@ Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` p
 
 **Verifying specific tests:** When asked "did test X pass?" or "did the new test run?", query the **actual AzDO test results** — do NOT infer whether a test ran by inspecting code attributes. Class-level traits, base class categories, and assembly-level attributes can all cause a test to run even when the method itself has no visible category. Check the evidence, not the code.
 
-**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. The skills handle Helix work item details, known issue cross-referencing, and test result aggregation that manual approaches miss.
+**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. Follow the data sources, test-count deduplication and baseline comparison in `.github/docs/maui-ci-facts.md`.
 
 ### Gradle / Maven Dependency Failures (CFSClean)
 
@@ -313,6 +323,21 @@ git commit -m "Fix: Description of the change"
 - Before an A/B comparison, record the experiment contract: baseline and candidate commits, build
   configuration and arguments, SDK, workload, device serial and host load. Build the baseline from
   the baseline commit.
+- Unless the user names another baseline, compare the change against current `main`. "Against the
+  previous version" means the previous released version, built from its release branch, not an
+  older `main` commit.
+- Compare builds that use the same code-generation mode, and record the mode in the contract.
+  Startup profiles (`.mibc`) are recorded from existing code, so they do not cover methods a change
+  adds; with partial ReadyToRun the candidate JIT-compiles those methods while the baseline does not.
+  Use the first of these modes that is possible, for both builds:
+  1. Matched profiles (preferred): record a startup profile on each build and build each with its
+     own profile. By default, profile the startup of the app being benchmarked, usually the
+     `dotnet new maui --sample-content` app.
+  2. Full ReadyToRun: every method precompiled.
+  3. JIT only (last resort): `PublishReadyToRun=false`; framework libraries keep their prebuilt
+     ReadyToRun code. We do not ship or optimise for this mode, so state it next to the results.
+
+  Do not compare partial ReadyToRun builds that share a profile recorded before the change.
 - Compare only runs whose contracts match; otherwise rerun. Measure the population or time window
   the user requested, and ask before substituting another.
 - Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
@@ -473,7 +498,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 11. **dependency-flow** (`.github/skills/dependency-flow/SKILL.md`)
     - **Purpose**: MAUI-specific dependency flow rules, channel conventions, and feed lookup workflows
     - **Trigger phrases**: "feeds for .NET MAUI X.Y.Z", "where is MAUI build", "promote build to public feed", "what channels is MAUI on", "subscription health for MAUI"
-    - **Wraps**: `maestro-cli` skill (from `dotnet-dnceng@dotnet-arcade-skills` plugin) and maestro MCP tools
+    - **Wraps**: `maestro-cli` skill (from `dotnet-codeflow@dotnet-arcade-skills` plugin) and maestro MCP tools
     - **Note**: Provides MAUI-specific guardrails on top of core Maestro/darc operations — channel naming, safety deny-list, input validation, and prompt injection defense
 
 12. **release-readiness** (`.github/skills/release-readiness/SKILL.md`)
