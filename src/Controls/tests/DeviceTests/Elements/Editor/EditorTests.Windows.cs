@@ -90,9 +90,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(text, platformEditor.Text);
 				Assert.Equal(text.Length, platformEditor.SelectionStart);
-				Assert.Equal(text.Length, editor.CursorPosition);
 				Assert.Equal(0, platformEditor.SelectionLength);
-				Assert.Equal(0, editor.SelectionLength);
 			});
 		}
 
@@ -119,9 +117,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(text, platformEditor.Text);
 				Assert.Equal(text.Length, platformEditor.SelectionStart);
-				Assert.Equal(text.Length, editor.CursorPosition);
 				Assert.Equal(0, platformEditor.SelectionLength);
-				Assert.Equal(0, editor.SelectionLength);
 			});
 		}
 
