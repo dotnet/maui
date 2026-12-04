@@ -261,6 +261,9 @@ namespace Microsoft.Maui.Controls
 	{
 		// Created on first mutation: most elements only ever see the empty default list.
 		WatchList<VisualStateGroup> _internalList;
+
+		// Typed access, so that foreach uses the struct enumerator.
+		internal WatchList<VisualStateGroup> Groups => _internalList;
 		internal bool IsDefault { get; private set; }
 
 		// Used to check for duplicate names; we keep it around because it's cheaper to create it once and clear it
@@ -343,9 +346,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			foreach (var state in group.States)
+			foreach (var state in group.StateList)
 			{
-				foreach (var trigger in state.StateTriggers)
+				foreach (var trigger in state.StateTriggerList)
 				{
 					trigger.SendAttached();
 				}
@@ -354,9 +357,9 @@ namespace Microsoft.Maui.Controls
 
 		internal void OnGroupRemoving(VisualStateGroup group)
 		{
-			foreach (var state in group.States)
+			foreach (var state in group.StateList)
 			{
-				foreach (var trigger in state.StateTriggers)
+				foreach (var trigger in state.StateTriggerList)
 				{
 					trigger.SendDetached();
 				}
@@ -567,7 +570,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public VisualStateGroup()
 		{
-			States = new WatchList<VisualState>(OnStatesCollectionChanged, OnStateAdded, OnStateRemoving);
+			_states = new WatchList<VisualState>(OnStatesCollectionChanged, OnStateAdded, OnStateRemoving);
 		}
 
 		/// <summary>
@@ -583,7 +586,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the collection of <see cref="VisualState"/> objects in this group.
 		/// </summary>
-		public IList<VisualState> States { get; }
+		public IList<VisualState> States => _states;
+
+		readonly WatchList<VisualState> _states;
+
+		// Typed access, so that foreach uses the struct enumerator.
+		internal WatchList<VisualState> StateList => _states;
 
 		/// <summary>
 		/// Gets the currently active <see cref="VisualState"/> in this group.
@@ -714,7 +722,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState, VisualElement = VisualElement };
 
-			foreach (VisualState state in States)
+			foreach (VisualState state in _states)
 			{
 				state.VisualStateGroup = clone;
 				clone.States.Add(state.Clone());
@@ -751,9 +759,9 @@ namespace Microsoft.Maui.Controls
 
 		internal event EventHandler StatesChanged;
 
-		void OnStatesCollectionChanged(IList<VisualState> states)
+		void OnStatesCollectionChanged(List<VisualState> states)
 		{
-			if (states.Any(state => string.IsNullOrEmpty(state.Name)))
+			if (states.Exists(state => string.IsNullOrEmpty(state.Name)))
 			{
 				throw new InvalidOperationException("State names may not be null or empty");
 			}
@@ -847,7 +855,7 @@ namespace Microsoft.Maui.Controls
 		public VisualState()
 		{
 			Setters = new ObservableCollection<Setter>();
-			StateTriggers = new WatchList<StateTriggerBase>(OnStateTriggersChanged, onItemRemoving: OnStateTriggerRemoving);
+			_stateTriggers = new WatchList<StateTriggerBase>(OnStateTriggersChanged, onItemRemoving: OnStateTriggerRemoving);
 		}
 
 		/// <summary>
@@ -863,7 +871,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the collection of <see cref="StateTriggerBase"/> objects that activate this state.
 		/// </summary>
-		public IList<StateTriggerBase> StateTriggers { get; }
+		public IList<StateTriggerBase> StateTriggers => _stateTriggers;
+
+		readonly WatchList<StateTriggerBase> _stateTriggers;
+
+		// Typed access, so that foreach uses the struct enumerator.
+		internal WatchList<StateTriggerBase> StateTriggerList => _stateTriggers;
 
 		/// <summary>
 		/// Gets or sets the type that this visual state targets.
@@ -875,12 +888,12 @@ namespace Microsoft.Maui.Controls
 		{
 			var clone = new VisualState { Name = Name, TargetType = TargetType };
 
-			foreach (var setter in Setters)
+			for (var i = 0; i < Setters.Count; i++)
 			{
-				clone.Setters.Add(setter);
+				clone.Setters.Add(Setters[i]);
 			}
 
-			foreach (var stateTrigger in StateTriggers)
+			foreach (var stateTrigger in _stateTriggers)
 			{
 				stateTrigger.VisualState = this;
 				clone.StateTriggers.Add(stateTrigger);
@@ -892,7 +905,7 @@ namespace Microsoft.Maui.Controls
 			return clone;
 		}
 
-		void OnStateTriggersChanged(IList<StateTriggerBase> stateTriggers)
+		void OnStateTriggersChanged(List<StateTriggerBase> stateTriggers)
 		{
 			foreach (var stateTrigger in stateTriggers)
 			{
@@ -1011,7 +1024,12 @@ namespace Microsoft.Maui.Controls
 			_internalList = new List<T>();
 		}
 
-		public IEnumerator<T> GetEnumerator()
+		public List<T>.Enumerator GetEnumerator()
+		{
+			return _internalList.GetEnumerator();
+		}
+
+		IEnumerator<T> IEnumerable<T>.GetEnumerator()
 		{
 			return _internalList.GetEnumerator();
 		}
