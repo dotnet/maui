@@ -401,6 +401,16 @@ internal partial class ElementWrapper : ContentControl
 		Content = null;
 	}
 
+	/// <summary>
+	/// Detaches the native content but keeps <see cref="VirtualView"/> so the wrapper can
+	/// recreate its platform view when an unloaded items view is shown again.
+	/// </summary>
+	internal void DetachContent()
+	{
+		UnwireContentSizeObserver();
+		Content = null;
+	}
+
 	public ElementWrapper(IMauiContext context)
 	{
 		_context = context;

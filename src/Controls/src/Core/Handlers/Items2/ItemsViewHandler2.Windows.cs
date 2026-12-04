@@ -529,7 +529,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
 						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
 					{
-						wrapper.ReleaseContent();
+						// An unloaded items view (e.g. a cached Shell page whose ItemsSource is
+						// reset in OnAppearing) reuses these realized wrappers when it loads again,
+						// so keep their views recreatable there (#40414). While loaded, fully
+						// release them so measurement cannot recreate retired content (#40655).
+						if (wrapper.IsLoaded)
+						{
+							wrapper.ReleaseContent();
+						}
+						else
+						{
+							wrapper.DetachContent();
+						}
+
 						mauiView.DisconnectHandlers();
 						VirtualView.RemoveLogicalChild(mauiView);
 					}
