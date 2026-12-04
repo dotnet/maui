@@ -125,6 +125,23 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Same(detail, await sheet.PopAsync(false));
 				await OnLoadedAsync(root);
+				BottomSheet.SetIsDismissible(sheet, false);
+				// Keep Material able to preview so this checks MAUI's dismissibility guard.
+				dialog.Behavior.Hideable = true;
+				var nonDismissibleBaseline = GetTransform();
+				dispatcher.DispatchOnBackStarted(started);
+				dispatcher.DispatchOnBackProgressed(progressed);
+				var nonDismissibleTransform = GetTransform();
+				dispatcher.DispatchOnBackCancelled();
+				var nonDismissibleCancelledTransform = GetTransform();
+				BottomSheet.SetIsDismissible(sheet, true);
+
+				Assert.Equal(nonDismissibleBaseline, nonDismissibleTransform);
+				Assert.Equal(nonDismissibleBaseline, nonDismissibleCancelledTransform);
+				Assert.True(dialog.IsShowing);
+				Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+				Assert.Same(root, Assert.Single(sheet.Navigation.NavigationStack));
+
 				var rootBaseline = GetTransform();
 				dispatcher.DispatchOnBackStarted(started);
 				dispatcher.DispatchOnBackProgressed(progressed);
