@@ -262,6 +262,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.ViewDidLayoutSubviews();
 
 			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
+
+			// Update the horizontal EmptyView as UIKit resolves supplementary size estimates.
+			if (IsHorizontal
+				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+				&& layout.IsEmptyViewAttached
+				&& layout.ConsumeSupplementaryWidthsChanged())
+			{
+				LayoutEmptyView();
+			}
 		}
 
 		void InvalidateLayoutIfItemsMeasureChanged()
@@ -606,7 +615,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_emptyViewDisplayed)
 			{
-				return _emptyUIView.Frame.Size.ToSize();
+				var size = _emptyUIView.Frame.Size.ToSize();
+				if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
+				{
+					size.Width = Math.Max(size.Width, layout.CollectionViewContentSize.Width);
+				}
+
+				return size;
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -749,6 +764,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
+		internal bool IsEmptyViewAttached => _emptyUIView?.Superview is not null;
+
+		private protected nfloat MeasureEmptyViewWidth(CGSize availableSize) =>
+			_emptyViewFormsElement is IView view
+				? (nfloat)view.Measure(availableSize.Width, availableSize.Height).Width
+				: _emptyUIView?.SizeThatFits(availableSize).Width ?? 0;
+
 		void ShowEmptyView()
 		{
 			if (_emptyViewDisplayed || _emptyUIView == null)
@@ -780,6 +802,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_emptyUIView.RemoveFromSuperview();
 
 			_emptyViewDisplayed = false;
+
+			if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
+			{
+				layout.SetEmptyView(CGRect.Empty, false);
+			}
 		}
 
 		void TearDownEmptyView()
