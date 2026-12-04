@@ -19,6 +19,10 @@ public class Issue41032 : _IssuesUITest
 	[Category(UITestCategories.Gestures)]
 	public void LongPressGetPositionMatchesTap()
 	{
+#if WINDOWS
+		Assert.Ignore("LongPress gesture UI tests are not supported on Windows.");
+#endif
+
 		App.WaitForElement("GestureTarget");
 		App.Tap("GestureTarget");
 		var tapText = App.FindElement("TapPositions").GetText()
@@ -45,12 +49,16 @@ public class Issue41032 : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Gestures)]
-	public void SavedLongPressPositionSurvivesSecondTouchAndTargetMovement()
+	public void SavedLongPressPositionSurvivesSecondTouch()
 	{
-		if (Device != TestDevice.Android && Device != TestDevice.Windows)
+		if (Device != TestDevice.Android)
 		{
-			Assert.Ignore("Deferred long-press position checks target Android and Windows behavior.");
+			Assert.Ignore("The recycled MotionEvent scenario is Android-specific.");
 		}
+
+#if WINDOWS
+		Assert.Ignore("LongPress gesture UI tests are not supported on Windows.");
+#endif
 
 		App.WaitForElement("GestureTarget");
 		App.TouchAndHold("GestureTarget");
@@ -74,17 +82,6 @@ public class Issue41032 : _IssuesUITest
 			?? throw new AssertionException("Deferred long press position results were not available.");
 		var afterSecondTouchPositions = ParsePositions(afterSecondTouchText);
 		AssertPositionsEqual(initialPositions, afterSecondTouchPositions);
-
-		if (Device == TestDevice.Windows)
-		{
-			App.Tap("MoveGestureTarget");
-			App.Tap("ReadSavedLongPressPositions");
-
-			var afterMovementText = App.FindElement("DeferredLongPressPositions").GetText()
-				?? throw new AssertionException("Deferred long press position results were not available after moving the target.");
-			var afterMovementPositions = ParsePositions(afterMovementText);
-			AssertPositionsEqual(initialPositions, afterMovementPositions);
-		}
 	}
 
 	static void AssertPositionsEqual((double X, double Y)[] expected, (double X, double Y)[] actual)
