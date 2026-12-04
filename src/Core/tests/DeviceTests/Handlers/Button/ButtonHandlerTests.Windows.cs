@@ -1,7 +1,9 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -49,6 +51,57 @@ namespace Microsoft.Maui.DeviceTests
 				File.Delete(path);
 			}
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DecodedButtonImageAssignedBeforeAttachmentUsesCurrentSource(bool replaceWithFont) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const int imageWidth = 37;
+				const int imageHeight = 43;
+				using var stream = BaseImageSourceServiceTests.CreateBitmapStream(imageWidth, imageHeight, Colors.Red);
+				using var randomAccessStream = stream.AsRandomAccessStream();
+				var bitmap = new BitmapImage();
+				await bitmap.SetSourceAsync(randomAccessStream);
+				Assert.Equal(imageWidth, bitmap.PixelWidth);
+				Assert.Equal(imageHeight, bitmap.PixelHeight);
+
+				var button = new MauiButton();
+				var image = Assert.IsType<Image>(button.GetContent<Image>());
+				Assert.Null(button.XamlRoot);
+				button.UpdateImageSource(bitmap);
+				Assert.Same(bitmap, image.Source);
+				Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+
+				var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+				using var fontResult = replaceWithFont ? await fontService.GetImageSourceAsync(new FontImageSourceStub
+				{
+					Glyph = "\uE711",
+					Font = Font.OfSize("Segoe MDL2 Assets", 24),
+					Color = Colors.Red
+				}) : null;
+
+				UI.Xaml.Media.ImageSource expectedSource = bitmap;
+				if (replaceWithFont)
+				{
+					var fontImage = Assert.IsType<CanvasImageSource>(fontResult?.Value);
+					button.UpdateImageSource(fontImage);
+					Assert.Same(fontImage, image.Source);
+					expectedSource = fontImage;
+				}
+
+				await AttachAndRun(button, () =>
+				{
+					var xamlRoot = button.XamlRoot;
+					Assert.NotNull(xamlRoot);
+					Assert.Same(expectedSource, image.Source);
+					double expectedHeight = replaceWithFont
+						? double.PositiveInfinity
+						: imageHeight / (float)xamlRoot.RasterizationScale;
+					Assert.Equal(expectedHeight, image.MaxHeight);
+				});
+			});
 
 		[Theory]
 		[InlineData("#00000000", "#B2F9F9F9")]
