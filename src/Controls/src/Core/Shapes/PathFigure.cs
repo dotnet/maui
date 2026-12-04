@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Segments"/>.</summary>
 		public static readonly BindableProperty SegmentsProperty =
-			BindableProperty<PathSegmentCollection>.CreateCompatible(nameof(Segments), typeof(PathFigure), null,
+			BindableProperty.Create(nameof(Segments), typeof(PathSegmentCollection), typeof(PathFigure), null,
 				propertyChanged: OnPathSegmentCollectionChanged);
 
 		static void OnPathSegmentCollectionChanged(BindableObject bindable, object oldValue, object newValue)
@@ -40,23 +40,23 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
 		public static readonly BindableProperty StartPointProperty =
-			BindableProperty<Point>.CreateCompatible(nameof(StartPoint), typeof(PathFigure), new Point(0, 0));
+			BindableProperty.Create(nameof(StartPoint), typeof(Point), typeof(PathFigure), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="IsClosed"/>.</summary>
 		public static readonly BindableProperty IsClosedProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsClosed), typeof(PathFigure), false);
+			BindableProperty.Create(nameof(IsClosed), typeof(bool), typeof(PathFigure), BooleanBoxes.FalseBox);
 
 		/// <summary>Bindable property for <see cref="IsFilled"/>.</summary>
 		public static readonly BindableProperty IsFilledProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsFilled), typeof(PathFigure), true);
+			BindableProperty.Create(nameof(IsFilled), typeof(bool), typeof(PathFigure), BooleanBoxes.TrueBox);
 
 		/// <summary>
 		/// Gets or sets the collection of path segments that define this figure. This is a bindable property.
 		/// </summary>
 		public PathSegmentCollection Segments
 		{
-			set { SetValue((BindableProperty<PathSegmentCollection>)SegmentsProperty, value); }
-			get { return GetValue((BindableProperty<PathSegmentCollection>)SegmentsProperty); }
+			set { SetValue(SegmentsProperty, value); }
+			get { return (PathSegmentCollection)GetValue(SegmentsProperty); }
 		}
 
 		/// <summary>
@@ -64,8 +64,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Point StartPoint
 		{
-			set { SetValue((BindableProperty<Point>)StartPointProperty, value); }
-			get { return GetValue((BindableProperty<Point>)StartPointProperty); }
+			set { SetValue(StartPointProperty, value); }
+			get { return (Point)GetValue(StartPointProperty); }
 		}
 
 		/// <summary>
@@ -73,8 +73,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public bool IsClosed
 		{
-			set { SetValue((BindableProperty<bool>)IsClosedProperty, value); }
-			get { return GetValue((BindableProperty<bool>)IsClosedProperty); }
+			set { SetValue(IsClosedProperty, BooleanBoxes.Box(value)); }
+			get { return (bool)GetValue(IsClosedProperty); }
 		}
 
 		/// <summary>
@@ -82,8 +82,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public bool IsFilled
 		{
-			set { SetValue((BindableProperty<bool>)IsFilledProperty, value); }
-			get { return GetValue((BindableProperty<bool>)IsFilledProperty); }
+			set { SetValue(IsFilledProperty, BooleanBoxes.Box(value)); }
+			get { return (bool)GetValue(IsFilledProperty); }
 		}
 
 		internal event EventHandler InvalidatePathSegmentRequested;
