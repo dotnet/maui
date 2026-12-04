@@ -432,7 +432,14 @@ namespace Microsoft.Maui.DeviceTests
 						try
 						{
 							var popTask = PopAsync();
-							var deferral = await deferred.Task.WaitAsync(TimeSpan.FromSeconds(5));
+							var completedTask = await Task.WhenAny(popTask, deferred.Task).WaitAsync(TimeSpan.FromSeconds(5));
+							if (completedTask == popTask)
+							{
+								await popTask;
+								Assert.True(deferred.Task.IsCompletedSuccessfully, "Pop completed without requesting the expected navigation deferral.");
+							}
+
+							var deferral = await deferred.Task;
 							try
 							{
 								await otherShell.Navigation.PushAsync(otherPage, false);
