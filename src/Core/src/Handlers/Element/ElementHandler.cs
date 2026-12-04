@@ -128,6 +128,18 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			_handlerState = ElementHandlerState.Connected;
+#if __IOS__ || MACCATALYST
+			if (this is IViewHandler contentHandler && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))
+			{
+				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				Platform.SemanticExtensions.RefreshContentSemantics(contentHandler);
+				RefreshAncestorContentRoles();
+			}
+			else
+			{
+				RefreshAncestorContentRoles();
+			}
+#endif
 		}
 
 		public virtual void UpdateValue(string property)
@@ -135,14 +147,70 @@ namespace Microsoft.Maui.Handlers
 			if (VirtualView == null)
 				return;
 
+#if __IOS__ || MACCATALYST
+			if (property == nameof(IView.Semantics) && this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
+			{
+				bool wasAccessibleLeaf = Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
+				_mapper?.UpdateProperty(this, VirtualView, property);
+				// A non-leaf mapper can change accessible descendants without changing this view's flags.
+				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)
+					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView))
+					RefreshAncestorContentRoles();
+				return;
+			}
+
+			if (property == nameof(IView.Opacity) && this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
+			{
+				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
+				_mapper?.UpdateProperty(this, VirtualView, property);
+				if (PlatformView is UIKit.UIView updatedView
+					&& (!ReferenceEquals(opacityView, updatedView)
+						|| wasNonTransparent != Platform.SemanticExtensions.IsNonTransparent(opacityHandler, updatedView)))
+					RefreshAncestorContentRoles();
+				return;
+			}
+
+			if (this is IViewHandler roleHandler && (property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
+				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))))
+			{
+				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
+				if (property == nameof(IView.Visibility))
+					RefreshAncestorContentRoles();
+				else
+					Platform.SemanticExtensions.ContentChanged(roleHandler);
+				return;
+			}
+#endif
 			_mapper?.UpdateProperty(this, VirtualView, property);
+#if __IOS__ || MACCATALYST
+			if (property == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree))
+				RefreshAncestorContentRoles();
+#endif
 		}
+
+#if __IOS__ || MACCATALYST
+		void RefreshAncestorContentRoles()
+		{
+			if (this is IViewHandler && PlatformView is UIKit.UIView platformView)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+		}
+#endif
 
 		public virtual void Invoke(string command, object? args)
 		{
 			if (VirtualView == null)
 				return;
 
+#if __IOS__ || MACCATALYST
+			if (this is LayoutHandler && command is nameof(ILayoutHandler.Add) or nameof(ILayoutHandler.Remove)
+				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
+			{
+				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				_commandMapper?.Invoke(this, VirtualView, command, args);
+				RefreshAncestorContentRoles();
+				return;
+			}
+#endif
 			_commandMapper?.Invoke(this, VirtualView, command, args);
 		}
 

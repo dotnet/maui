@@ -10,6 +10,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class SemanticPropertyUnitTests : BaseTestFixture
 	{
 		[Fact]
+		public void HasAccessibleTapGesture_SecondaryTapDoesNotHideLaterPrimaryTap()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			var primary = new TapGestureRecognizer { Buttons = ButtonsMask.Primary };
+			view.GestureRecognizers.Add(primary);
+
+			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var tap));
+			Assert.Same(primary, tap);
+		}
+
+		[Fact]
+		public void HasAccessibleTapGesture_SecondaryOnlyIsNotAccessible()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			view.GestureRecognizers.Add(new TapGestureRecognizer { NumberOfTapsRequired = 2 });
+
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _));
+		}
+
+		[Fact]
 		public void FakeBindSemanticProperties_PropertiesPropagate()
 		{
 			Grid source = new Grid();

@@ -768,6 +768,7 @@ namespace Microsoft.Maui.Controls.Platform
 			bool dragFound = false;
 			bool dropFound = false;
 
+			bool addedButtonTrait = false;
 			if (PlatformView != null &&
 				_handler.VirtualView is View v &&
 				(v.HasAccessibleTapGesture() || v.HasAccessibleLongPressGesture()) &&
@@ -775,6 +776,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				PlatformView.AccessibilityTraits |= UIAccessibilityTrait.Button;
 				_addedFlags |= UIAccessibilityTrait.Button;
+				addedButtonTrait = true;
 
 				// Ensure container views are marked as accessibility elements so VoiceOver
 				// can announce the Button trait and make the container focusable for VoiceOver.
@@ -801,57 +803,6 @@ namespace Microsoft.Maui.Controls.Platform
 					_setShouldGroupAccessibilityChildren = true;
 				}
 
-				// UIKit's default accessibilityActivate() simulates touch events which are intermittently
-				// unreliable for UITapGestureRecognizer (especially on macOS Catalyst Ctrl+Option+Space).
-				// Bypass that path by directly invoking SendTapped on the MAUI TapGestureRecognizer for
-				// both iOS and Catalyst. VoiceOver activation is a single semantic event — UIKit's
-				// simulated-touch path also does not honor NumberOfTapsRequired > 1 from a VoiceOver
-				// activation, so the direct path does not regress that scenario and makes activation
-				// reliable across both platforms.
-				// This block is decoupled from the grouping block above so it also registers when
-				// SemanticExtensions already promoted the container (layout with Hint + gesture).
-				// Note: Only Microsoft.Maui.Platform.MauiView exposes AccessibilityActivateCallback,
-				// so layouts whose platform view is not a MauiView (e.g. Border, ScrollView, custom
-				// container handlers) fall back to UIKit's default simulated-touch activation path.
-				if (PlatformView is Microsoft.Maui.Platform.MauiView mauiView &&
-					_handler.VirtualView is global::Microsoft.Maui.ILayout)
-				{
-					var weakThis = new WeakReference<GesturePlatformManager>(this);
-
-					mauiView.AccessibilityActivateCallback = () =>
-					{
-						if (!weakThis.TryGetTarget(out var manager))
-						{
-							return false;
-						}
-
-						var view = manager._handler?.VirtualView as View;
-
-						if (view is null)
-						{
-							return false;
-						}
-
-						// Honor the same gates UIKit's touch dispatch would have applied. VoiceOver
-						// activation bypasses UIKit's hit-testing/touch path, so without these
-						// guards a disabled or input-transparent layout would still fire its tap.
-						if (!view.IsEnabled || view.InputTransparent)
-						{
-							return false;
-						}
-
-						if (view.HasAccessibleTapGesture(out var tap))
-						{
-							tap.SendTapped(view);
-							return true;
-						}
-
-						return false;
-					};
-
-					_setAccessibilityActivateCallback = true;
-				}
-
 				if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13)
 #if TVOS
 				|| OperatingSystem.IsTvOSVersionAtLeast(11)
@@ -861,6 +812,17 @@ namespace Microsoft.Maui.Controls.Platform
 					_defaultAccessibilityRespondsToUserInteraction = PlatformView.AccessibilityRespondsToUserInteraction;
 					PlatformView.AccessibilityRespondsToUserInteraction = true;
 				}
+			}
+
+			if (!_setAccessibilityActivateCallback &&
+				PlatformView is Microsoft.Maui.Platform.MauiView mauiView &&
+				_handler.VirtualView is View activatableView &&
+				(activatableView is global::Microsoft.Maui.ILayout
+					? addedButtonTrait
+					: Microsoft.Maui.Platform.SemanticExtensions.UsesContentSemantics(mauiView, activatableView)
+						&& activatableView.HasAccessibleTapGesture()))
+			{
+				ConnectAccessibilityActivateCallback(mauiView);
 			}
 
 			_interactions.Clear();
@@ -1013,13 +975,96 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		void ConnectAccessibilityActivateCallback(Microsoft.Maui.Platform.MauiView mauiView)
+		{
+			// UIKit's simulated-touch activation is unreliable for tap recognizers on Mac Catalyst.
+			var weakThis = new WeakReference<GesturePlatformManager>(this);
+			mauiView.AccessibilityActivateCallback = () =>
+			{
+				if (!weakThis.TryGetTarget(out var manager) ||
+					manager._handler.VirtualView is not View view || !view.IsEnabled || view.InputTransparent ||
+					(view is not global::Microsoft.Maui.ILayout && manager.PlatformView?.IsAccessibilityElement != true) ||
+					!view.HasAccessibleTapGesture(out var tap))
+				{
+					return false;
+				}
+
+				if (view is global::Microsoft.Maui.ILayout)
+				{
+					tap.SendTapped(view);
+					return true;
+				}
+
+				// Snapshot before sending: an action or event can change the recognizer collection.
+				var gestures = view.GestureRecognizers;
+				List<TapGestureRecognizer>? additionalTaps = null;
+				bool foundFirst = false;
+				for (int i = 0; i < gestures.Count; i++)
+				{
+					if (gestures[i] is not TapGestureRecognizer candidate || !candidate.IsAccessibleTapGesture())
+						continue;
+
+					if (foundFirst)
+						(additionalTaps ??= new()).Add(candidate);
+					foundFirst = true;
+				}
+
+				// Direct activation has no touch, but UIKit supplies its activation point in screen coordinates.
+				if (manager.PlatformView is not UIView nativeView)
+					return false;
+
+				var window = nativeView.Window;
+				var screenPoint = nativeView.AccessibilityActivationPoint;
+				var bounds = nativeView.Bounds;
+				var windowPoint = window?.ConvertPointFromWindow(screenPoint, null);
+				var localPoint = windowPoint is { } point
+					? nativeView.ConvertPointFromView(point, window)
+					: new CGPoint(bounds.GetMidX(), bounds.GetMidY());
+				var source = new WeakReference<UIView>(nativeView);
+				var sourceWindow = window is not null ? new WeakReference<UIWindow>(window) : null;
+				Point? GetPosition(IElement? relativeTo)
+				{
+					if (relativeTo is null)
+						return windowPoint is { } position ? new Point(position.X, position.Y) : null;
+
+					if (relativeTo.Handler?.PlatformView is not UIView target)
+						return null;
+					if (source.TryGetTarget(out var native) && ReferenceEquals(native, target))
+						return new Point(localPoint.X, localPoint.Y);
+					if (windowPoint is { } location && sourceWindow?.TryGetTarget(out var nativeWindow) == true
+						&& target.Window == nativeWindow)
+					{
+						var converted = target.ConvertPointFromView(location, nativeWindow);
+						return new Point(converted.X, converted.Y);
+					}
+
+					return null;
+				}
+
+				tap.SendTapped(view, GetPosition);
+				if (additionalTaps is not null)
+				{
+					foreach (var additionalTap in additionalTaps)
+						additionalTap.SendTapped(view, GetPosition);
+				}
+				return true;
+			};
+			_setAccessibilityActivateCallback = true;
+		}
+
 		void OnTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if (e.Is(TapGestureRecognizer.ButtonsProperty))
+			if ((e.Is(TapGestureRecognizer.ButtonsProperty) || e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty))
+				&& Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler))
+			{
+				GestureRecognizersOnCollectionChanged(null, new(NotifyCollectionChangedAction.Reset));
+			}
+			else if (e.Is(TapGestureRecognizer.ButtonsProperty))
 			{
 				LoadRecognizers();
 			}
-			else if (e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty) && sender is TapGestureRecognizer tapGesture)
+
+			if (e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty) && sender is TapGestureRecognizer tapGesture)
 			{
 				UpdateNumberOfTapsRequired(tapGesture);
 			}
@@ -1185,6 +1230,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_addedFlags = UIAccessibilityTrait.None;
 			_defaultAccessibilityRespondsToUserInteraction = null;
+			Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
 			LoadRecognizers();
 		}
 

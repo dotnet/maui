@@ -95,6 +95,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
+			(collectionView as MauiCollectionView)?.InvalidateAccessibilityContent();
 			return view;
 		}
 

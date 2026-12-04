@@ -1,0 +1,1399 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using UIKit;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+
+namespace Microsoft.Maui.DeviceTests;
+
+[Category(TestCategory.Accessibility)]
+[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+public class ContentAccessibilityTests : ControlsHandlerTestBase
+{
+	[Fact]
+	public async Task RadioButtonWithoutSemanticTextKeepsNativeAccessibility()
+	{
+		var radio = new RadioButton { IsChecked = true };
+		var handler = await CreateHandlerAsync<RadioButtonHandler>(radio);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal("1", handler.PlatformView.AccessibilityValue);
+		});
+	}
+
+	[Fact]
+	public async Task AccessibleGesturesChangeContentAccessibilityRole()
+	{
+		var border = new Border { Content = new Button { Text = "Child action" } };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			border.GestureRecognizers.Add(new PanGestureRecognizer());
+			SemanticProperties.SetDescription(border, "More actions");
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			var tap = new TapGestureRecognizer();
+			border.GestureRecognizers.Add(tap);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			tap.NumberOfTapsRequired = 2;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) == 0);
+			tap.NumberOfTapsRequired = 1;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			tap.Buttons = ButtonsMask.Secondary;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.False((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			tap.Buttons = ButtonsMask.Primary;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			border.GestureRecognizers.Remove(tap);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			var longPress = new LongPressGestureRecognizer();
+			border.GestureRecognizers.Add(longPress);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			border.GestureRecognizers.Remove(longPress);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	[Fact]
+	public async Task DecorativeContentKeepsParentDescriptionFocusable()
+	{
+		var view = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(view, "Decorative swatch");
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal("Decorative swatch", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	[Fact]
+	public async Task ReplacingContentRemapsAccessibilityRole()
+	{
+		var border = new Border();
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			border.Content = new Button { Text = "Child action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			border.Content = null;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	[Fact]
+	public async Task ContentRoleUsesFinalMappedContent()
+	{
+		var view = new ContentView { Content = new Button { Text = "Initial action" } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<DecorativeContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			view.Content = new BoxView();
+			view.Content = new Button { Text = "Replaced action" };
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	sealed class DecorativeContentViewHandler : ContentViewHandler
+	{
+		public DecorativeContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, _) =>
+			{
+				foreach (var subview in handler.PlatformView.Subviews)
+					subview.RemoveFromSuperview();
+				handler.PlatformView.AddSubview(new UIView());
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task BorderRoleUsesFinalMappedContent()
+	{
+		var border = new Border { Content = new BoxView() };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<DecorativeBorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			border.Content = new Button { Text = "Replaced action" };
+			Assert.False(Assert.Single(handler.PlatformView.Subviews).IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class DecorativeBorderHandler : BorderHandler
+	{
+		public DecorativeBorderHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IBorderView, IBorderHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IBorderView, IBorderHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IBorderView.Content), (handler, _) =>
+			{
+				foreach (var subview in handler.PlatformView.Subviews)
+					subview.RemoveFromSuperview();
+				handler.PlatformView.AddSubview(new UIView());
+			});
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ScrollViewRoleUsesFinalMappedContent(bool replaceMapping)
+	{
+		var scrollView = new ScrollView
+		{
+			AutomationId = replaceMapping ? "ReplaceContent" : "AppendContent",
+			Content = new Button { AutomationId = "HiddenAction", Text = "Initial action" },
+		};
+		SemanticProperties.SetDescription(scrollView, "Actions");
+		var handler = await CreateHandlerAsync<CustomizedScrollViewHandler>(scrollView);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.GetContentView()?.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			scrollView.Content = new Button { Text = "Visible action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			scrollView.Content = new Button { AutomationId = "HiddenAction", Text = "Replaced action" };
+			Assert.True(handler.PlatformView.GetContentView()?.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+		});
+	}
+
+	sealed class CustomizedScrollViewHandler : ScrollViewHandler
+	{
+		public CustomizedScrollViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IScrollView, IScrollViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IScrollView, IScrollViewHandler>(Mapper);
+			mapper.ModifyMapping(nameof(IScrollView.Content), (handler, scrollView, next) =>
+			{
+				if (scrollView.AutomationId == "ReplaceContent")
+				{
+					handler.PlatformView.GetContentView()?.RemoveFromSuperview();
+					handler.PlatformView.AddSubview(new UIView { Tag = MauiScrollView.ContentTag, IsAccessibilityElement = true });
+				}
+				else
+				{
+					next?.Invoke(handler, scrollView);
+				}
+
+				if (handler.PlatformView.GetContentView() is { } content)
+					content.AccessibilityElementsHidden = scrollView.PresentedContent?.AutomationId == "HiddenAction";
+			});
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task LayoutAddRefreshesAncestorAfterEffectiveCommand(bool replaceMapping)
+	{
+		var layout = new Grid { AutomationId = replaceMapping ? "ReplaceAdd" : "AppendAdd" };
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var layoutHandler = await CreateHandlerAsync<ExcludingLayoutHandler>(layout);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(layoutHandler, layout.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			layout.Add(new Button { Text = "Action" });
+			Assert.Equal(!replaceMapping, Assert.Single(layoutHandler.PlatformView.Subviews).AccessibilityElementsHidden);
+			Assert.Equal(!replaceMapping, handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class ExcludingLayoutHandler : LayoutHandler
+	{
+		public ExcludingLayoutHandler() : base(commandMapper: CreateCommandMapper())
+		{
+		}
+
+		static CommandMapper<ILayout, ILayoutHandler> CreateCommandMapper()
+		{
+			var mapper = new CommandMapper<ILayout, ILayoutHandler>(CommandMapper);
+			mapper.ModifyMapping(nameof(ILayoutHandler.Add), (handler, layout, args, next) =>
+			{
+				if (layout.AutomationId == "ReplaceAdd" && args is LayoutHandlerUpdate replacement)
+				{
+					handler.PlatformView.AddSubview(replacement.View.ToPlatform(handler.MauiContext!));
+					return;
+				}
+
+				next?.Invoke(handler, layout, args);
+				if (args is LayoutHandlerUpdate update && update.View.Handler?.PlatformView is UIView child)
+					child.AccessibilityElementsHidden = true;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task NestedVisibilityAndChildMutationsRemapAccessibilityRole()
+	{
+		var button = new Button { Text = "Child action" };
+		var layout = new VerticalStackLayout { Children = { button } };
+		var border = new Border { Content = layout };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = false;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = true;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 0;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 1;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			layout.Clear();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			layout.Add(button);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	[Fact]
+	public async Task RevealingPopulatedLayoutRefreshesContentHostOnce()
+	{
+		var layout = new Grid();
+		for (int i = 0; i < 16; i++)
+			layout.Add(new BoxView());
+		var inner = new ContentView { Content = new Button { Text = "Action" } };
+		SemanticProperties.SetDescription(inner, "Inner actions");
+		var parent = new Grid { layout, inner };
+		var view = new ContentView { Content = parent };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			parent.IsVisible = false;
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			parent.IsVisible = true;
+			Assert.Equal(count + 2, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(Assert.IsAssignableFrom<UIView>(inner.Handler?.PlatformView).ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task BindableLayoutPopulationRefreshesContentHostOnce()
+	{
+		var layout = new VerticalStackLayout();
+		BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Button { Text = "Action" }));
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			BindableLayout.SetItemsSource(layout, new int[16]);
+			Assert.Equal(16, layout.Children.Count);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task BindableLayoutRangeAddRefreshesContentHostOnce()
+	{
+		var items = new RangeObservableCollection();
+		var layout = new VerticalStackLayout();
+		BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Button { Text = "Action" }));
+		BindableLayout.SetItemsSource(layout, items);
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			items.AddRange(new[] { 1, 2, 3 });
+			Assert.Equal(3, layout.Children.Count);
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class RangeObservableCollection : ObservableCollection<int>
+	{
+		public void AddRange(int[] values)
+		{
+			var index = Count;
+			foreach (var value in values)
+				Items.Add(value);
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, values, index));
+		}
+	}
+
+	[Fact]
+	public async Task ReincludingSubtreeRestoresItsContentRole()
+	{
+		var button = new Button { Text = "Action" };
+		var border = new Border { Content = button };
+		SemanticProperties.SetDescription(border, "Actions");
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetExcludedWithChildren(border, true);
+			button.IsVisible = false;
+			button.IsVisible = true;
+			AutomationProperties.SetExcludedWithChildren(border, false);
+			Assert.False(handler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task UpdatingAccessibleButtonTextDoesNotRemapAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		SemanticProperties.SetDescription(button, "First");
+		var view = new ContentView { Content = new Grid { button } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(button, "Second");
+			Assert.Equal("Second", Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView).AccessibilityLabel);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	[Fact]
+	public async Task UpdatingAccessibleBorderTextDoesNotRemapAncestorRole()
+	{
+		var item = new Border
+		{
+			Content = new Label { Text = "Action" },
+			GestureRecognizers = { new TapGestureRecognizer() },
+		};
+		SemanticProperties.SetDescription(item, "First");
+		var view = new ContentView { Content = new Grid { item } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UIView>(item.Handler?.PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(item, "Second");
+			Assert.Equal("Second", native.AccessibilityLabel);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesFinalMappedCompatibilityOpacity()
+	{
+		var child = new BoxView();
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<MinimumOpacityRenderer>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(renderer, child.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			child.Opacity = 0;
+			Assert.True(renderer.Alpha > 0);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class MinimumOpacityRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public MinimumOpacityRenderer() : base(CreateMapper())
+		{
+		}
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			{
+				if (handler.ContainerView is UIView wrapper && wrapper.Alpha == 0)
+					wrapper.Alpha = 0.1f;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task UpdatingAccessibleCompatibilityTextDoesNotRemapAncestorRole()
+	{
+		var child = new BoxView();
+		SemanticProperties.SetDescription(child, "First");
+		var view = new ContentView { Content = new Grid { child } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<MinimumOpacityRenderer>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.Same(renderer, child.Handler);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			SemanticProperties.SetDescription(child, "Second");
+			Assert.Equal("Second", native.AccessibilityLabel);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesFinalMappedExclusion()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExposesExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetExcludedWithChildren(button, true);
+			Assert.False(buttonHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class ExposesExcludedButtonHandler : ButtonHandler
+	{
+		public ExposesExcludedButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName,
+				(handler, _) => handler.PlatformView.AccessibilityElementsHidden = false);
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task ExplicitVisibilityRemapRefreshesAncestorFromFinalState()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<VisibilityOverrideButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			buttonHandler.HideWhenMapped = true;
+			buttonHandler.UpdateValue(nameof(IView.Visibility));
+			Assert.True(buttonHandler.PlatformView.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class VisibilityOverrideButtonHandler : ButtonHandler
+	{
+		public bool HideWhenMapped { get; set; }
+
+		public VisibilityOverrideButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Visibility),
+				(handler, _) => handler.PlatformView.Hidden = ((VisibilityOverrideButtonHandler)handler).HideWhenMapped);
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesFinalMappedAutomationInclusion()
+	{
+		var button = new Button { Text = "Action" };
+		AutomationProperties.SetIsInAccessibleTree(button, false);
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(button, true);
+			Assert.False(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task ContentRoleDoesNotRefreshAncestorDuringAutomationAppend()
+	{
+		var child = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(child, "Child");
+		AutomationProperties.SetIsInAccessibleTree(child, false);
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var childHandler = await CreateHandlerAsync<AutomationExcludingContentViewHandler>(child);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(childHandler, child.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int count = handler.SemanticsUpdates;
+			childHandler.BeforeExclusion = () => Assert.Equal(count, handler.SemanticsUpdates);
+			AutomationProperties.SetIsInAccessibleTree(child, true);
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class AutomationExcludingContentViewHandler : ContentViewHandler
+	{
+		public Action? BeforeExclusion { get; set; }
+
+		public AutomationExcludingContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, (handler, content) =>
+			{
+				if (content is BindableObject bindable && AutomationProperties.GetIsInAccessibleTree(bindable) == true)
+				{
+					((AutomationExcludingContentViewHandler)handler).BeforeExclusion?.Invoke();
+					handler.PlatformView.IsAccessibilityElement = false;
+				}
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task ExcludingAnAccessibleButtonFromItsSemanticsMapperRefreshesAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		SemanticProperties.SetDescription(button, "First");
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<ExcludedButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.True(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetDescription(button, "Exclude from semantics");
+			Assert.False(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ExcludedButtonHandler : ButtonHandler
+	{
+		public ExcludedButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName,
+				(handler, button) =>
+				{
+					if (button is BindableObject bindable && AutomationProperties.GetIsInAccessibleTree(bindable) == true)
+						handler.PlatformView.IsAccessibilityElement = false;
+				});
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, button) =>
+			{
+				if (button.Semantics?.Description == "Exclude from semantics")
+					handler.PlatformView.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task ContentRoleRechecksDescendantVisibilityChangedByItsMapper()
+	{
+		var button = new Button { Text = "Action", IsVisible = false };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<HidesChildContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(button.IsVisible);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.IsVisible = true;
+			Assert.False(button.IsVisible);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class HidesChildContentViewHandler : ContentViewHandler
+	{
+		public HidesChildContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (_, view) =>
+			{
+				if (view.PresentedContent is Button button)
+					button.IsVisible = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesFinalMappedOpacity()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<MinimumOpacityButtonHandler>(button);
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+			button.Opacity = 0;
+			Assert.True(buttonHandler.PlatformView.Alpha > 0);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(count, handler.SemanticsUpdates);
+		});
+	}
+
+	sealed class MinimumOpacityButtonHandler : ButtonHandler
+	{
+		public MinimumOpacityButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			{
+				if (handler.PlatformView.Alpha == 0)
+					handler.PlatformView.Alpha = 0.1f;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var count = handler.SemanticsUpdates;
+			button.Opacity = 0.5;
+			button.Opacity = 0.25;
+			Assert.Equal(count, handler.SemanticsUpdates);
+			button.Opacity = 0;
+			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 1;
+			Assert.Equal(count + 2, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class CountingContentViewHandler : ContentViewHandler
+	{
+		public int SemanticsUpdates { get; private set; }
+
+		public CountingContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => ((CountingContentViewHandler)handler).SemanticsUpdates++);
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole()
+	{
+		var collection = new CollectionView
+		{
+			ItemTemplate = new DataTemplate(() => new Button { Text = "Child action", HeightRequest = 44 }),
+		};
+		var border = new Border { Content = collection, HeightRequest = 120, WidthRequest = 120 };
+		SemanticProperties.SetDescription(border, "Actions");
+
+		await CreateHandlerAndAddToWindow<CountingBorderHandler>(border, async handler =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			collection.ItemsSource = new[] { "Action" };
+
+			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
+				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
+			var native = Assert.IsAssignableFrom<Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView>(collection.Handler?.PlatformView);
+			native.LayoutSubviews();
+			int count = handler.SemanticsUpdates;
+			native.LayoutSubviews();
+			native.LayoutSubviews();
+			Assert.Equal(count, handler.SemanticsUpdates);
+
+			collection.ItemsSource = Array.Empty<string>();
+			await AssertEventually(() => handler.PlatformView.IsAccessibilityElement &&
+				!handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
+		});
+	}
+
+	sealed class CountingBorderHandler : BorderHandler
+	{
+		public int SemanticsUpdates { get; private set; }
+
+		public CountingBorderHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IBorderView, IBorderHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IBorderView, IBorderHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => ((CountingBorderHandler)handler).SemanticsUpdates++);
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ExplicitAccessibilityRoleSurvivesSemanticsRemapping(bool include)
+	{
+		var view = new ContentView { Content = new Button { Text = "Child action" } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AutomationProperties.SetIsInAccessibleTree(view, include);
+			Assert.Equal(include, handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetHint(view, "Choose an action");
+			Assert.Equal(include, handler.PlatformView.IsAccessibilityElement);
+			view.Content = new BoxView();
+			Assert.Equal(include, handler.PlatformView.IsAccessibilityElement);
+			view.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			view.Content = new Button { Text = "Another child action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task PreconfiguredAccessibilityRoleDoesNotBecomeTheNativeDefault()
+	{
+		var view = new ContentView { Content = new Button { Text = "Child action" } };
+		AutomationProperties.SetIsInAccessibleTree(view, true);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetDescription(view, "Actions");
+			view.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task AccessibilityActivateInvokesBorderTap()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var tap = new TapGestureRecognizer();
+		int taps = 0;
+		tap.Tapped += (sender, _) =>
+		{
+			Assert.Same(border, sender);
+			taps++;
+		};
+		border.GestureRecognizers.Add(tap);
+
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.AccessibilityActivate());
+			Assert.Equal(1, taps);
+		});
+	}
+
+	[Theory]
+	[InlineData("Eligible", true)]
+	[InlineData("Ineligible", false)]
+	[InlineData("Empty", false)]
+	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
+	{
+		var child = new BoxView { AutomationId = mode };
+		var parent = new Border { Content = child };
+		SemanticProperties.SetDescription(parent, "Chart");
+		var childHandler = await CreateHandlerAsync<NativeAccessibilityContainerHandler>(child);
+		var parentHandler = await CreateHandlerAsync<BorderHandler>(parent);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(childHandler, child.Handler);
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(mode == "Empty", childHandler.PlatformView.Subviews.Length != 0);
+			Assert.Equal(!hasAccessibleChild, parentHandler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class NativeAccessibilityContainerHandler : ViewHandler<IView, UIView>
+	{
+		public NativeAccessibilityContainerHandler() : base(ViewMapper)
+		{
+		}
+
+		protected override UIView CreatePlatformView()
+		{
+			var view = new UIView();
+			using var key = new Foundation.NSString("accessibilityElements");
+			using var entry = new UIAccessibilityElement(view)
+			{
+				AccessibilityLabel = "Chart segment",
+				IsAccessibilityElement = VirtualView?.AutomationId == "Eligible",
+			};
+			bool empty = VirtualView?.AutomationId == "Empty";
+			if (empty)
+				view.AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
+			using var elements = empty ? Foundation.NSArray.FromNSObjects(Array.Empty<Foundation.NSObject>())
+				: Foundation.NSArray.FromNSObjects(entry);
+			view.SetValueForKey(elements, key);
+			return view;
+		}
+	}
+
+	[Fact]
+	public async Task AccessibilityActivateUsesNativeActivationPoint()
+	{
+		var tap = new TapGestureRecognizer();
+		var border = new Border
+		{
+			Content = new Label { Text = "Action" },
+			GestureRecognizers = { tap },
+		};
+		var parent = new ContentView { Content = border, Padding = new Thickness(18, 30) };
+		SemanticProperties.SetDescription(border, "Action");
+		TappedEventArgs? tapped = null;
+		tap.Tapped += (_, args) => tapped = args;
+
+		await CreateHandlerAndAddToWindow<ContentViewHandler>(parent, handler =>
+		{
+			var native = Assert.IsAssignableFrom<UIView>(border.Handler?.PlatformView);
+			var window = Assert.IsAssignableFrom<UIWindow>(native.Window);
+			var point = new CoreGraphics.CGPoint(12, 24);
+			var windowPoint = native.ConvertPointToView(point, window);
+			var parentPoint = native.ConvertPointToView(point, handler.PlatformView);
+			Assert.NotEqual(point, parentPoint);
+			native.AccessibilityActivationPoint = window.ConvertPointToWindow(windowPoint, null);
+			Assert.Equal(window.ConvertPointToWindow(windowPoint, null), native.AccessibilityActivationPoint);
+
+			Assert.True(native.AccessibilityActivate());
+			var args = Assert.IsType<TappedEventArgs>(tapped);
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(point.X, point.Y), args.GetPosition(border));
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(parentPoint.X, parentPoint.Y), args.GetPosition(parent));
+			Assert.Equal(new Microsoft.Maui.Graphics.Point(windowPoint.X, windowPoint.Y), args.GetPosition(null));
+		});
+	}
+
+	[Fact]
+	public async Task AccessibilityActivateInvokesAllPrimarySingleTapsOnBorder()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var first = new TapGestureRecognizer();
+		var second = new TapGestureRecognizer { Buttons = ButtonsMask.Primary | ButtonsMask.Secondary };
+		var secondary = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary };
+		var doubleTap = new TapGestureRecognizer { NumberOfTapsRequired = 2 };
+		int firstTaps = 0, secondTaps = 0, otherTaps = 0;
+		first.Tapped += (_, _) =>
+		{
+			firstTaps++;
+			border.GestureRecognizers.Remove(first);
+		};
+		second.Tapped += (_, _) => secondTaps++;
+		secondary.Tapped += (_, _) => otherTaps++;
+		doubleTap.Tapped += (_, _) => otherTaps++;
+		border.GestureRecognizers.Add(first);
+		border.GestureRecognizers.Add(secondary);
+		border.GestureRecognizers.Add(second);
+		border.GestureRecognizers.Add(doubleTap);
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(1, firstTaps);
+			Assert.Equal(1, secondTaps);
+			Assert.Equal(0, otherTaps);
+		});
+	}
+
+	[Fact]
+	public async Task AccessibilityActivateCallbackRespectsBorderExclusion()
+	{
+		var border = new Border { Content = new Label { Text = "Action" } };
+		SemanticProperties.SetDescription(border, "Action");
+		var tap = new TapGestureRecognizer();
+		int taps = 0;
+		tap.Tapped += (_, _) => taps++;
+		border.GestureRecognizers.Add(tap);
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AutomationProperties.SetIsInAccessibleTree(border, false);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(0, taps);
+
+			border.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(Assert.IsType<Func<bool>>(handler.PlatformView.AccessibilityActivateCallback)());
+			Assert.Equal(1, taps);
+		});
+	}
+
+	[Fact]
+	public async Task DescendantChangePreservesAppSemanticsMapperRole()
+	{
+		var button = new Button { Text = "Child action" };
+		var layout = new VerticalStackLayout { Children = { button } };
+		var view = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<CustomRoleContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			button.Opacity = 0;
+			button.Opacity = 1;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesOriginatingSemanticsMapperFinalState()
+	{
+		var inner = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(inner, "Inner");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Outer");
+
+		var innerHandler = await CreateHandlerAsync<ExcludedContentViewHandler>(inner);
+		var outerHandler = await CreateHandlerAsync<ContentViewHandler>(outer);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(innerHandler, inner.Handler);
+			Assert.False(innerHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(outerHandler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetHint(inner, "New hint");
+			Assert.False(innerHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(outerHandler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	[Fact]
+	public async Task AncestorRoleUsesCompatibilityRendererFinalState()
+	{
+		var inner = new ContentView { Content = new BoxView() };
+		SemanticProperties.SetDescription(inner, "Inner");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Outer");
+
+		var renderer = await CreateHandlerAsync<ExcludedContentViewRenderer>(inner);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(outer);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(renderer, inner.Handler);
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			renderer.BeforeExclusion = () => Assert.True(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetHint(inner, "New hint");
+
+			Assert.Equal("New hint", native.AccessibilityHint);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ExcludedContentViewRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<ContentView, UIView>
+	{
+		public Action? BeforeExclusion { get; set; }
+
+		public ExcludedContentViewRenderer() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<ContentView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<ContentView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				((ExcludedContentViewRenderer)handler).BeforeExclusion?.Invoke();
+				if (handler.PlatformView is UIView native)
+					native.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AncestorRoleUsesFinalRendererCallbackState(bool useEvent)
+	{
+		var inner = new BoxView();
+		SemanticProperties.SetDescription(inner, "Show");
+		var outer = new ContentView { Content = inner };
+		SemanticProperties.SetDescription(outer, "Actions");
+		var renderer = await CreateHandlerAsync<CallbackExcludingRenderer>(inner);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(outer);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			if (useEvent)
+				renderer.ElementPropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(IView.Semantics))
+						native.IsAccessibilityElement = false;
+				};
+			else
+				renderer.ExcludeOnSemantics = true;
+
+			SemanticProperties.SetHint(inner, "Hide");
+
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class CallbackExcludingRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public bool ExcludeOnSemantics { get; set; }
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			base.OnElementPropertyChanged(sender, e);
+			if (ExcludeOnSemantics && e.PropertyName == nameof(IView.Semantics))
+				Control!.IsAccessibilityElement = false;
+		}
+	}
+
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+	[Fact]
+	public async Task ReplacingCompatibilityContentRestoresParentFocus()
+	{
+		var frame = new Frame { Content = new Button { Text = "Action" } };
+		var renderer = await CreateHandlerAsync<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			SemanticProperties.SetDescription(frame, "Actions");
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			frame.Content = new BoxView();
+
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Actions", native.AccessibilityLabel);
+		});
+	}
+#pragma warning restore CS0618
+
+	[Fact]
+	public async Task AncestorRoleTracksCompatibilityLeafExclusion()
+	{
+		var child = new BoxView();
+		SemanticProperties.SetDescription(child, "Included");
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetDescription(view, "Actions");
+		var renderer = await CreateHandlerAsync<ConditionalLeafRenderer>(child);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			SemanticProperties.SetDescription(child, "Excluded");
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class ConditionalLeafRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		public ConditionalLeafRenderer() : base(CreateMapper())
+		{
+		}
+
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+
+		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, child) =>
+			{
+				if (handler.PlatformView is UILabel native && SemanticProperties.GetDescription(child) == "Excluded")
+					native.IsAccessibilityElement = false;
+			});
+			return mapper;
+		}
+	}
+
+	sealed class ExcludedContentViewHandler : ContentViewHandler
+	{
+		public ExcludedContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => handler.PlatformView.IsAccessibilityElement = false);
+			return mapper;
+		}
+	}
+
+	sealed class CustomRoleContentViewHandler : ContentViewHandler
+	{
+		public CustomRoleContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				handler.PlatformView.IsAccessibilityElement = true;
+				handler.PlatformView.ShouldGroupAccessibilityChildren = false;
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
+	public async Task ReplacementSemanticsMapperDoesNotSuppressExplicitAccessibilityRole()
+	{
+		var view = new ContentView { Content = new Button { Text = "Child action" } };
+		SemanticProperties.SetDescription(view, "Actions");
+		var handler = await CreateHandlerAsync<TextOnlyContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(view, true);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+			view.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class TextOnlyContentViewHandler : ContentViewHandler
+	{
+		public TextOnlyContentViewHandler() : base(new PropertyMapper<IContentView, IContentViewHandler>(Mapper)
+		{
+			[nameof(IView.Semantics)] = (handler, view) => handler.PlatformView.AccessibilityLabel = view.Semantics?.Description,
+		})
+		{
+		}
+	}
+
+	[Fact]
+	public async Task GroupedContentKeepsItsOwnSemanticText()
+	{
+		var child = new Button { Text = "Child action" };
+		var view = new ContentView { Content = child };
+		SemanticProperties.SetHint(view, "Choose an action");
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var native = handler.PlatformView;
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+			var nativeChild = Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView);
+			Assert.True(nativeChild.IsAccessibilityElement);
+			Assert.Null(native.AccessibilityLabel);
+			Assert.Equal("Choose an action", native.AccessibilityHint);
+
+			SemanticProperties.SetDescription(view, "Actions");
+			Assert.Equal("Actions", native.AccessibilityLabel);
+			view.ClearValue(SemanticProperties.DescriptionProperty);
+			view.ClearValue(SemanticProperties.HintProperty);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Null(native.AccessibilityLabel);
+			Assert.Null(native.AccessibilityHint);
+
+			SemanticProperties.SetHint(view, "Choose again");
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal("Choose again", native.AccessibilityHint);
+		});
+	}
+
+	[Fact]
+	public async Task HeadingRetainsAnAccessibleFocusStop()
+	{
+		var border = new Border { Content = new Button { Text = "Child action" } };
+		SemanticProperties.SetDescription(border, "Actions");
+		SemanticProperties.SetHeadingLevel(border, SemanticHeadingLevel.Level1);
+		var handler = await CreateHandlerAsync<BorderHandler>(border);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+		});
+	}
+}

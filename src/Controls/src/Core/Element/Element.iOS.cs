@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Microsoft.Maui.Handlers;
 using UIKit;
 
 namespace Microsoft.Maui.Controls
@@ -10,6 +11,10 @@ namespace Microsoft.Maui.Controls
 	{
 		public static void MapAutomationPropertiesIsInAccessibleTree(IElementHandler handler, Element element)
 		{
+			if (handler is IViewHandler viewHandler && ReferenceEquals(handler.VirtualView, element)
+				&& Microsoft.Maui.Platform.SemanticExtensions.MapContentAccessibilityRole(viewHandler, AutomationProperties.GetIsInAccessibleTree(element)))
+				return;
+
 			// If the user hasn't set IsInAccessibleTree then just don't do anything
 			if (!element.IsSet(AutomationProperties.IsInAccessibleTreeProperty))
 				return;
@@ -28,6 +33,8 @@ namespace Microsoft.Maui.Controls
 			var _defaultIsAccessibilityElement = Control.IsAccessibilityElement || Control is UIControl;
 
 			Control.IsAccessibilityElement = (bool)((bool?)element.GetValue(AutomationProperties.IsInAccessibleTreeProperty) ?? _defaultIsAccessibilityElement);
+			if (handler is not (ElementHandler or Microsoft.Maui.Platform.IRefreshesContentRolesAfterMapping))
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
 		}
 
 		public static void MapAutomationPropertiesExcludedWithChildren(IElementHandler handler, Element view)
@@ -39,6 +46,14 @@ namespace Microsoft.Maui.Controls
 
 			var _defaultAccessibilityElementsHidden = Control.AccessibilityElementsHidden || Control is UIControl;
 			Control.AccessibilityElementsHidden = (bool)((bool?)view.GetValue(AutomationProperties.ExcludedWithChildrenProperty) ?? _defaultAccessibilityElementsHidden);
+			if (ReferenceEquals(handler.VirtualView, view)
+				&& Microsoft.Maui.Platform.SemanticExtensions.IsMappingContentRole(handler, AutomationProperties.ExcludedWithChildrenProperty.PropertyName))
+				return;
+
+			if (handler is IViewHandler viewHandler && ReferenceEquals(handler.VirtualView, view))
+				Microsoft.Maui.Platform.SemanticExtensions.ContentChanged(viewHandler);
+			else
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
 		}
 
 		static void MapAutomationPropertiesIsInAccessibleTree(IElementHandler handler, IElement element)
