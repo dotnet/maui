@@ -11,6 +11,7 @@ using AndroidX.Activity;
 using AndroidX.Core.View;
 using Google.Android.Material.BottomSheet;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.LifecycleEvents;
 using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
@@ -611,7 +612,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				_themeFillColor ??= shape.FillColor;
 
-				var color = (((IView)page).Background as SolidColorBrush)?.Color;
+				var color = (((IView)page).Background as SolidPaint)?.Color;
 				shape.FillColor = color is null ? _themeFillColor : global::Android.Content.Res.ColorStateList.ValueOf(color.ToPlatform());
 			}
 

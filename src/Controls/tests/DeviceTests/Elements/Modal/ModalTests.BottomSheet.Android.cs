@@ -88,7 +88,6 @@ namespace Microsoft.Maui.DeviceTests
 			var window = new Window(page);
 			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
 			sheet.BackgroundColor = Graphics.Colors.Red;
-			sheet.Background = new SolidColorBrush(Graphics.Colors.Blue);
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
 			{
@@ -96,7 +95,12 @@ namespace Microsoft.Maui.DeviceTests
 				var dialog = RequireSheetDialog(sheet);
 				var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
 				var shape = Assert.IsType<Google.Android.Material.Shape.MaterialShapeDrawable>(surface?.Background);
-				Assert.Equal(Graphics.Colors.Blue.ToPlatform().ToArgb(), shape.FillColor?.DefaultColor);
+				int red = Graphics.Colors.Red.ToPlatform().ToArgb();
+				int blue = Graphics.Colors.Blue.ToPlatform().ToArgb();
+				await AssertEventually(() => shape.FillColor?.DefaultColor == red);
+
+				sheet.Background = new SolidColorBrush(Graphics.Colors.Blue);
+				await AssertEventually(() => shape.FillColor?.DefaultColor == blue);
 
 				await page.Navigation.PopModalAsync(false);
 			});
