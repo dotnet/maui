@@ -164,7 +164,7 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 | Pipeline | Name | Purpose |
 |----------|------|---------|
 | Overall CI | `maui-pr` | Full PR validation build |
-| Device Tests | `maui-pr-devicetests` | Helix-based device tests |
+| Device Tests | `maui-pr-devicetests` | Device tests run directly with `dotnet test` on pipeline agents |
 | UI Tests | `maui-pr-uitests` | Appium-based UI tests |
 
 **⚠️ Old pipeline names** (e.g., `MAUI-UITests-public`, `MAUI-public`) are **outdated** and should NOT be used. Always use the names above.
@@ -174,7 +174,12 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 For other CI investigations or merge-readiness assessments, **always use the
 `azdo-build-investigator` skill**. Its instructions direct you to invoke the
 `ci-analysis` skill first for the core investigation workflow, then apply
-MAUI-specific corrections (correct pipeline names, XHarness quirks, binlog guidance).
+MAUI-specific corrections (correct pipeline names, direct `dotnet test` results, binlog guidance).
+
+MAUI no longer runs tests on Helix or with XHarness (#40661): unit and device tests
+run directly with `dotnet test` in Azure DevOps jobs and publish TRX results there.
+Generic `ci-analysis` guidance about Helix jobs and work items, and the
+`helix-investigation` skill, apply only to historical builds from before the migration.
 
 Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` pass/fail counts.
 
@@ -186,7 +191,7 @@ Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` p
 
 **Verifying specific tests:** When asked "did test X pass?" or "did the new test run?", query the **actual AzDO test results** — do NOT infer whether a test ran by inspecting code attributes. Class-level traits, base class categories, and assembly-level attributes can all cause a test to run even when the method itself has no visible category. Check the evidence, not the code.
 
-**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. The skills handle Helix work item details, known issue cross-referencing, and test result aggregation that manual approaches miss.
+**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. The skills handle failed-leg enumeration, known issue cross-referencing, and test result aggregation that manual approaches miss.
 
 ### Gradle / Maven Dependency Failures (CFSClean)
 
