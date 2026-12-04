@@ -690,6 +690,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task TabSelectedDuringDeferredPlatformDismissalIsKept()
+		{
+			var shell = new TestShell();
+			var first = new Tab { Route = "First", Items = { new ShellContent { Route = "One", Content = new ContentPage() } } };
+			var second = new Tab { Route = "Second", Items = { new ShellContent { Route = "Two", Content = new ContentPage() } } };
+			var tabs = new TabBar { Route = "Tabs", Items = { first, second } };
+			shell.Items.Add(tabs);
+			var window = new TestWindow(shell);
+			var sheet = new BottomSheetTestPage();
+			await shell.Navigation.PushModalAsync(sheet, false);
+			Assert.Same(first, tabs.CurrentItem);
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			tabs.CurrentItem = second;
+			Assert.Same(second, tabs.CurrentItem);
+			var switchedLocation = shell.CurrentState.Location;
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(second, tabs.CurrentItem);
+			Assert.Equal(switchedLocation, shell.CurrentState.Location);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
 		public async Task DeferredPlatformDismissalOfAModalAlreadyPoppedDoesNothing()
 		{
 			Shell shell = new TestShell();

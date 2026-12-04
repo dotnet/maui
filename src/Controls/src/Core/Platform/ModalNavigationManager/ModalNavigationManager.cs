@@ -676,22 +676,27 @@ namespace Microsoft.Maui.Controls.Platform
 				else if (approveBeforeNavigation)
 					_approvedModalPops.Add(request);
 
-				if (!canceled && _window.Page is Shell shell && shell.CurrentItem?.CurrentItem is ShellSection section)
+				if (!canceled && _window.Page is Shell shell &&
+					shell.CurrentItem is ShellItem item && item.CurrentItem is ShellSection section)
 				{
 					// The modal might host a NavigationPage, so popping isn't enough: build the location Shell has once the
 					// modal is removed and navigate there.
+					var content = section.CurrentItem;
 					var modalStack = new List<Page>(section.Navigation.ModalStack);
 					if (modalStack.Count > 0)
 						modalStack.RemoveAt(modalStack.Count - 1);
 
 					var result = ShellNavigationManager.GetNavigationParameters(
-						shell.CurrentItem,
+						item,
 						section,
-						section.CurrentItem,
+						content,
 						section.Stack,
 						modalStack);
 
-					result.DismissalStillApplies = () => IsTopModalRequest(request);
+					// The modal belongs to the window, but replaying its captured route would undo a new Shell selection.
+					result.DismissalStillApplies = () =>
+						IsTopModalRequest(request) && shell.CurrentItem == item &&
+						item.CurrentItem == section && section.CurrentItem == content;
 					await shell.NavigationManager.GoToAsync(result);
 				}
 				else if (!canceled)
