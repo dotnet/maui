@@ -190,48 +190,171 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task CollectionView2ScrollToAfterAddOverridesKeepItemsInView()
+		public async Task CollectionView2AnimatedScrollToItemAfterAppendOverridesKeepItemsInView()
 		{
 			SetupBuilderCollectionView2();
 
-			var items = new ObservableCollection<string>();
-			for (int i = 0; i < 20; i++)
-			{
-				items.Add($"Item {i}");
-			}
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 30).Select(i => $"Item {i}"));
 
+			// Matches the report: default KeepItemsInView and no ItemTemplate.
 			var collectionView = new CollectionView
 			{
 				ItemsSource = items,
-				ItemTemplate = new Controls.DataTemplate(() =>
-				{
-					var label = new Label { HeightRequest = 40 };
-					label.SetBinding(Label.TextProperty, ".");
-					return label;
-				}),
 				HeightRequest = 200
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
-				var scrollViewer = handler.PlatformView.GetChildren<UI.Xaml.Controls.ScrollViewer>().First()!;
+				var scrollViewer = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>()!;
 
-				// An explicit ScrollTo issued after the add must win over the deferred KeepItemsInView scroll.
 				for (int i = 0; i < 3; i++)
 				{
-					items.Add($"Added {i}");
-					collectionView.ScrollTo(items.Count - 1, position: ScrollToPosition.End, animate: false);
-					await Task.Delay(100);
-				}
+					var item = $"Added {i}";
+					await ScrollAndWaitForSettle(handler.PlatformView, scrollViewer, () =>
+					{
+						items.Add(item);
+						collectionView.ScrollTo(item, position: ScrollToPosition.End, animate: true);
+					});
 
-				await AssertEventually(() => scrollViewer.ScrollableHeight > 0 &&
-					scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1);
+					Assert.True(scrollViewer.ScrollableHeight > 0 && scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1,
+						$"Attempt {i}: expected the end, but offset was {scrollViewer.VerticalOffset} of {scrollViewer.ScrollableHeight}.");
+				}
 
 				// Without an explicit ScrollTo, KeepItemsInView still returns to the first item.
 				items.Add("Not scrolled");
 				await AssertEventually(() => scrollViewer.VerticalOffset < 1);
 			});
+		}
+
+		[Fact]
+		public async Task CollectionView2AnimatedScrollToNonLastItemAfterAppendOverridesKeepLastItemInView()
+		{
+			SetupBuilderCollectionView2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 30).Select(i => $"Item {i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView,
+				HeightRequest = 200
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var scrollViewer = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>()!;
+				var repeater = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()!;
+
+				// Targeting a non-last item distinguishes the explicit scroll from KeepLastItemInView.
+				foreach (var targetIndex in new[] { 5, 10, 15 })
+				{
+					await ScrollAndWaitForSettle(handler.PlatformView, scrollViewer, () =>
+					{
+						items.Add($"Added before {targetIndex}");
+						collectionView.ScrollTo(items[targetIndex], position: ScrollToPosition.Start, animate: true);
+					});
+
+					Assert.True(scrollViewer.VerticalOffset < scrollViewer.ScrollableHeight - 1,
+						$"Target {targetIndex}: KeepLastItemInView overrode ScrollTo (offset {scrollViewer.VerticalOffset} of {scrollViewer.ScrollableHeight}).");
+					var target = repeater.TryGetElement(targetIndex);
+					Assert.NotNull(target);
+					var top = target.TransformToVisual(scrollViewer).TransformPoint(new global::Windows.Foundation.Point()).Y;
+					Assert.True(Math.Abs(top) <= 1, $"Target {targetIndex}: expected it at the top, but it was at {top}.");
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
+		public async Task CollectionView2ScrollToFromEarlierLayoutUpdatedOverridesItemsUpdatingScrollMode(ItemsUpdatingScrollMode mode)
+		{
+			SetupBuilderCollectionView2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 30).Select(i => $"Item {i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = mode,
+				HeightRequest = 200
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var scrollViewer = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>()!;
+				var repeater = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()!;
+				const int targetIndex = 15;
+
+				// Subscribed before the add, so this runs ahead of the handler's own LayoutUpdated callback in the
+				// same layout pass; the handler's already-dispatched callback must not override this ScrollTo.
+				void OnLayoutUpdated(object sender, object e)
+				{
+					handler.PlatformView.LayoutUpdated -= OnLayoutUpdated;
+					collectionView.ScrollTo(targetIndex, position: ScrollToPosition.Start, animate: false);
+				}
+
+				await ScrollAndWaitForSettle(handler.PlatformView, scrollViewer, () =>
+				{
+					handler.PlatformView.LayoutUpdated += OnLayoutUpdated;
+					items.Add("Added");
+				});
+
+				var target = repeater.TryGetElement(targetIndex);
+				Assert.NotNull(target);
+				var top = target.TransformToVisual(scrollViewer).TransformPoint(new global::Windows.Foundation.Point()).Y;
+				Assert.True(Math.Abs(top) <= 1, $"Expected item {targetIndex} at the top, but it was at {top}.");
+			});
+		}
+
+		// Runs the action, then waits until a scroll has completed and a full UI-queue and layout pass
+		// starts no further scroll, so a later automatic scroll cannot go unnoticed.
+		static async Task ScrollAndWaitForSettle(UI.Xaml.FrameworkElement platformView, UI.Xaml.Controls.ScrollViewer scrollViewer, Action action)
+		{
+			int viewChanges = 0;
+			bool scrolled = false;
+			void OnViewChanged(object sender, UI.Xaml.Controls.ScrollViewerViewChangedEventArgs e)
+			{
+				viewChanges++;
+				scrolled = !e.IsIntermediate;
+			}
+
+			scrollViewer.ViewChanged += OnViewChanged;
+			try
+			{
+				action();
+				for (int i = 0; i < 100; i++)
+				{
+					var before = viewChanges;
+					await WaitForUIQueueIdle(platformView);
+					platformView.UpdateLayout();
+					await WaitForUIQueueIdle(platformView);
+					if (scrolled && viewChanges == before)
+					{
+						return;
+					}
+
+					await Task.Delay(50);
+				}
+
+				Assert.Fail($"Scrolling did not settle (offset {scrollViewer.VerticalOffset} of {scrollViewer.ScrollableHeight}).");
+			}
+			finally
+			{
+				scrollViewer.ViewChanged -= OnViewChanged;
+			}
+		}
+
+		static Task WaitForUIQueueIdle(UI.Xaml.FrameworkElement element)
+		{
+			var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			if (!element.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()))
+			{
+				throw new InvalidOperationException("Unable to queue work on the UI thread.");
+			}
+
+			return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Theory]

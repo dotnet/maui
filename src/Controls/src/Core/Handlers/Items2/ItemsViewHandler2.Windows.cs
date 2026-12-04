@@ -574,6 +574,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -615,10 +620,17 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
 
-		var generation = _itemsUpdateScrollGeneration;
+		if (generation != _itemsUpdateScrollGeneration || PlatformView is null || VirtualView is null)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
