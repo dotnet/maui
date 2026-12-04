@@ -569,21 +569,33 @@ namespace Microsoft.Maui.DeviceTests
 				nativeCollectionView.SetNeedsLayout();
 				nativeCollectionView.LayoutIfNeeded();
 
-				var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
-				Assert.Equal(240, nativeContent.Bounds.Width, 1);
-				Assert.Equal(120, nativeContent.Bounds.Height, 1);
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					nativeCollectionView.Frame = new CGRect(40, 60, 300, 400);
+					handler.Controller.LayoutEmptyView();
 
-				var headerHeight = hasHeaderAndFooter
-					? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag).Frame.Height
-					: 0;
-				var footerHeight = hasHeaderAndFooter
-					? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag).Frame.Height
-					: 0;
-				Assert.Equal(nativeCollectionView.Bounds.X + (nativeCollectionView.Bounds.Width - 240) / 2,
-					nativeContent.Frame.X, 1);
-				Assert.Equal(nativeCollectionView.Frame.Y + headerHeight +
-					(nativeCollectionView.Frame.Height - headerHeight - footerHeight - 120) / 2,
-					nativeContent.Frame.Y, 1);
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+
+					var headerHeight = hasHeaderAndFooter
+						? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag).Frame.Height
+						: 0;
+					var footerHeight = hasHeaderAndFooter
+						? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag).Frame.Height
+						: 0;
+					Assert.Equal(nativeCollectionView.Bounds.X + nativeCollectionView.Bounds.Width / 2,
+						nativeContent.Center.X, 1);
+					Assert.Equal(headerHeight +
+						(nativeCollectionView.Bounds.Height - headerHeight - footerHeight) / 2,
+						nativeContent.Center.Y, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					handler.Controller.LayoutEmptyView();
+				}
 			});
 		}
 
