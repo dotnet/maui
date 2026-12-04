@@ -10,12 +10,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public class EmptyViewAdapter : RecyclerView.Adapter
 	{
-		double _headerHeight;
+		Size _headerSize;
 		int _headerViewType;
 		object _headerView;
 		DataTemplate _headerViewTemplate;
 
-		double _footerHeight;
+		Size _footerSize;
 		int _footerViewType;
 		object _footerView;
 		DataTemplate _footerViewTemplate;
@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerView = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_headerView, true);
+				UpdateHeaderFooterSize(true);
 			}
 		}
 
@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerViewTemplate = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_headerViewTemplate, true);
+				UpdateHeaderFooterSize(true);
 			}
 		}
 
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerView = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_footerView, false);
+				UpdateHeaderFooterSize(false);
 			}
 		}
 
@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerViewTemplate = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_footerViewTemplate, false);
+				UpdateHeaderFooterSize(false);
 			}
 		}
 
@@ -289,7 +289,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (height <= 0)
 				height = parent.MeasuredHeight;
 
-			var headerFooterHeight = parent.Context.ToPixels(_headerHeight + _footerHeight);
+			// In a horizontal layout the header and footer sit beside the EmptyView, not above/below it,
+			// so their heights must not reduce the EmptyView height.
+			if (!IsVerticalItemsLayout())
+			{
+				return height;
+			}
+
+			var headerFooterHeight = parent.Context.ToPixels(_headerSize.Height + _footerSize.Height);
 			return Math.Abs((int)(height - headerFooterHeight));
 		}
 
@@ -300,15 +307,62 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (width <= 0)
 				width = parent.MeasuredWidth;
 
-			return width;
+			// In a vertical layout the header and footer stack above/below the EmptyView, so the full width is available.
+			if (IsVerticalItemsLayout())
+			{
+				return width;
+			}
+
+			// In a horizontal layout the header, EmptyView and footer are laid out side by side,
+			// so the EmptyView only gets the width that remains. Otherwise the footer is pushed off-screen.
+			var consumed = parent.Context.ToPixels(_headerSize.Width + _footerSize.Width + GetTotalItemSpacing());
+			return Math.Max(0, (int)(width - consumed));
 		}
 
-		void UpdateHeaderFooterHeight(object item, bool isHeader)
+		// Spacing between the header, EmptyView and footer along the scroll axis.
+		// Remove this (and its use in GetWidth) if the item spacing decoration is not applied to this adapter's items.
+		double GetTotalItemSpacing()
 		{
-			if (item == null)
-				return;
+			if (ItemsView is not CollectionView collectionView)
+				return 0;
 
+			double spacing = collectionView.ItemsLayout switch
+			{
+				LinearItemsLayout linearLayout => linearLayout.ItemSpacing,
+				GridItemsLayout gridItemsLayout => gridItemsLayout.HorizontalItemSpacing,
+				_ => 0
+			};
+
+			int gaps = Math.Max(0, ItemCount - 1);
+			return spacing * gaps;
+		}
+
+		void UpdateHeaderFooterSize(bool isHeader)
+		{
+			var item = isHeader
+				? (object)_headerViewTemplate ?? _headerView
+				: (object)_footerViewTemplate ?? _footerView;
+
+			var size = MeasureContent(item);
+
+			// Always store the measured size; the axis that matters is chosen when the size is used
+			// (GetHeight / GetWidth), so changing the ItemsLayout orientation later doesn't leave stale values.
+			if (isHeader)
+			{
+				_headerSize = size;
+			}
+			else
+			{
+				_footerSize = size;
+			}
+		}
+
+		Size MeasureContent(object item)
+		{
 			var size = Size.Zero;
+
+			if (item == null)
+				return size;
 
 			if (item is IView view)
 			{
@@ -339,19 +393,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
 			}
 
-			if (IsVerticalItemsLayout())
-			{
-				var itemHeight = size.Height;
-
-				if (isHeader)
-				{
-					_headerHeight = itemHeight;
-				}
-				else
-				{
-					_footerHeight = itemHeight;
-				}
-			}
+			return size;
 		}
 
 		bool IsVerticalItemsLayout()
