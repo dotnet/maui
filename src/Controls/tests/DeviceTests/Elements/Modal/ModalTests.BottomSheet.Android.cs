@@ -229,6 +229,13 @@ namespace Microsoft.Maui.DeviceTests
 		static bool IsBottomSheetOnScreen(Window window) =>
 			GetShowingSheetDialog(window) is not null;
 
+		static (double Width, double Height) GetNativeBottomSheetSize(Page sheet)
+		{
+			var surface = RequireSheetDialog(sheet).FindViewById(Controls.Resource.Id.design_bottom_sheet);
+			var parent = Assert.IsAssignableFrom<global::Android.Views.View>(surface?.Parent);
+			return (parent.Context.FromPixels(parent.Width), parent.Context.FromPixels(parent.Height - surface!.Top));
+		}
+
 		// Cancelling the dialog is what Material does when the user swipes the sheet away or taps outside it.
 		static Task DismissBottomSheetAsUser(Page sheet)
 		{

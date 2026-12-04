@@ -100,5 +100,13 @@ namespace Microsoft.Maui.DeviceTests
 			wrapper.DidChangeSelectedDetentIdentifier(sheetController);
 			return Task.CompletedTask;
 		}
+
+#if IOS
+		static (double Width, double Height) GetNativeBottomSheetSize(Page sheet)
+		{
+			var size = GetSheetWrapper(sheet).View!.Frame.Size;
+			return (size.Width, size.Height);
+		}
+#endif
 	}
 }

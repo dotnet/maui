@@ -74,6 +74,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS
+		[Fact]
+		public async Task FitContentSheetResizesWhenContentHeightChanges()
+		{
+#if IOS
+			if (!OperatingSystem.IsIOSVersionAtLeast(16))
+				return;
+#endif
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.FitContent);
+			var content = new BoxView { HeightRequest = 100 };
+			sheet.Content = content;
+			BottomSheet.SetHasDragHandle(sheet, false);
+			BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.FitContent);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(content);
+				await AssertEventually(() =>
+				{
+					var size = GetNativeBottomSheetSize(sheet);
+					return size.Width > 0 && size.Height >= 99 && size.Height < 160;
+				});
+				var initial = GetNativeBottomSheetSize(sheet);
+
+				content.HeightRequest = 180;
+				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height - 80) <= 2);
+				Assert.Equal(initial.Width, GetNativeBottomSheetSize(sheet).Width);
+				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
+
+				content.HeightRequest = 100;
+				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height) <= 2);
+				Assert.Equal(initial.Width, GetNativeBottomSheetSize(sheet).Width);
+				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
+
+				await page.Navigation.PopModalAsync(false);
+			});
+		}
+#endif
+
 		[Fact]
 		public async Task UserDismissalOfBottomSheetPopsItAndNextSheetPresents()
 		{
