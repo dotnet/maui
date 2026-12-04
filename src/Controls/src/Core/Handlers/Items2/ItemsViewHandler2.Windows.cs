@@ -74,6 +74,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	SnapPointsAlignment _snapPointsAlignment;
 	bool _isSnapping; // guard against re-entrant snap from our own ChangeView
 	int _pendingScrollToIndex = -1;
+	int _itemsUpdateScrollGeneration;
 	RoutedEventHandler? _pendingLoadedHandler;
 	protected TItemsView ItemsView => VirtualView;
 	protected TItemsView Element => VirtualView;
@@ -573,6 +574,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -614,8 +620,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
+
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
@@ -624,7 +641,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// Use dispatcher to ensure the scroll happens after layout is fully complete
 			VirtualView.Dispatcher.Dispatch(() =>
 			{
-				if (PlatformView is null || !PlatformView.IsLoaded)
+				if (PlatformView is null || !PlatformView.IsLoaded || generation != _itemsUpdateScrollGeneration)
 				{
 					return;
 				}
@@ -651,6 +668,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
 					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
@@ -1718,6 +1740,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		CancelPendingItemsUpdateScroll();
+
 		double offset = double.NaN;
 		switch (args.ScrollToPosition)
 		{
@@ -1748,6 +1772,25 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			platformView.Loaded += OnPlatformViewLoaded;
 		}
 
+	}
+
+	// ItemsUpdatingScrollMode scrolls are deferred until after layout, so they would otherwise run
+	// after a ScrollTo issued in the same turn as the collection change and override it. Other
+	// handlers apply the mode synchronously, letting the later explicit ScrollTo win.
+	void CancelPendingItemsUpdateScroll()
+	{
+		if (_scrollUpdatePending)
+		{
+			_scrollUpdatePending = false;
+			if (PlatformView is not null)
+			{
+				PlatformView.LayoutUpdated -= OnLayoutUpdated;
+			}
+		}
+
+		_itemsUpdateScrollGeneration++;
+		_pendingScrollToIndex = -1;
+		_isScrollingForItemsUpdate = false;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
