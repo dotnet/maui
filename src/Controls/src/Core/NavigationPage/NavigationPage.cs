@@ -763,7 +763,13 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
+#if WINDOWS
+					// WinUI completes navigation inside Loaded; avoid running window closure or
+					// another navigation inline in that native callback.
+					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+#else
 					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
+#endif
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)
