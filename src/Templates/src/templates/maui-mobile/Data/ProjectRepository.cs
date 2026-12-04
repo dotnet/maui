@@ -9,15 +9,6 @@ namespace MauiApp._1.Data;
 /// </summary>
 public class ProjectRepository
 {
-	private const string CreateTableSql = @"
-            CREATE TABLE IF NOT EXISTS Project (
-                ID INTEGER PRIMARY KEY AUTOINCREMENT,
-                Name TEXT NOT NULL,
-                Description TEXT NOT NULL,
-                Icon TEXT NOT NULL,
-                CategoryID INTEGER NOT NULL
-            );";
-
 	private bool _hasBeenInitialized = false;
 	private readonly ILogger _logger;
 	private readonly TaskRepository _taskRepository;
@@ -50,7 +41,14 @@ public class ProjectRepository
 		try
 		{
 			var createTableCmd = connection.CreateCommand();
-			createTableCmd.CommandText = CreateTableSql;
+			createTableCmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS Project (
+                ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                Name TEXT NOT NULL,
+                Description TEXT NOT NULL,
+                Icon TEXT NOT NULL,
+                CategoryID INTEGER NOT NULL
+            );";
 			await createTableCmd.ExecuteNonQueryAsync();
 		}
 		catch (Exception e)
@@ -145,20 +143,7 @@ public class ProjectRepository
 		await using var connection = new SqliteConnection(Constants.DatabasePath);
 		await connection.OpenAsync();
 
-		return await SaveItemAsync(item, connection, null);
-	}
-
-	/// <summary>
-	/// Saves a project using an open connection and an optional transaction.
-	/// </summary>
-	/// <param name="item">The project to save.</param>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in, if any.</param>
-	/// <returns>The ID of the saved project.</returns>
-	public async Task<int> SaveItemAsync(Project item, SqliteConnection connection, SqliteTransaction? transaction)
-	{
 		var saveCmd = connection.CreateCommand();
-		saveCmd.Transaction = transaction;
 		if (item.ID == 0)
 		{
 			saveCmd.CommandText = @"
@@ -223,18 +208,5 @@ public class ProjectRepository
 		await _taskRepository.DropTableAsync();
 		await _tagRepository.DropTableAsync();
 		_hasBeenInitialized = false;
-	}
-
-	/// <summary>
-	/// Drops and recreates the Project table using an open connection and transaction.
-	/// </summary>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in.</param>
-	public async Task ResetTableAsync(SqliteConnection connection, SqliteTransaction transaction)
-	{
-		var resetCmd = connection.CreateCommand();
-		resetCmd.Transaction = transaction;
-		resetCmd.CommandText = "DROP TABLE IF EXISTS Project;" + CreateTableSql;
-		await resetCmd.ExecuteNonQueryAsync();
 	}
 }
