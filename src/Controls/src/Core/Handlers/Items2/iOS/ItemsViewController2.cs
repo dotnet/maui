@@ -809,10 +809,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var isWrapped = _emptyUIView is GeneralWrapperView;
 			var nativeFrame = frame;
 
-			// A direct template is arranged and clipped in the collection's horizontal
-			// coordinate space, where the handler mirrors around the bounds midpoint in RTL.
+			// Direct templates use collection-local coordinates, retaining the header offset.
 			if (!isWrapped && _emptyViewFormsElement != null)
+			{
 				nativeFrame.X = CollectionView.Bounds.X;
+				nativeFrame.Y -= CollectionView.Frame.Y;
+			}
 
 			// Frame is only defined without the RTL transform; AlignEmptyView restores it below.
 			_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
