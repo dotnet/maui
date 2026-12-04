@@ -8,7 +8,8 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that resolves a resource from a <see cref="ResourceDictionary"/>.
 	/// </summary>
 	[ContentProperty(nameof(Key))]
-	[RequireService([typeof(XamlLineInfo), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
+	[RequireService([typeof(IXmlLineInfoProvider), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
+	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.StaticResourceExtension")]
 	public sealed class StaticResourceExtension : IMarkupExtension
 	{
 		/// <summary>
@@ -41,8 +42,8 @@ namespace Microsoft.Maui.Controls.Xaml
 					return null;
 				}
 
-				var xamlLineInfo = XamlLineInfo.FromServiceProvider(serviceProvider);
-				var ex = new XamlParseException($"StaticResource not found for key {Key}", xamlLineInfo);
+				var xmlLineInfo = serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider xmlLineInfoProvider ? xmlLineInfoProvider.XmlLineInfo : null;
+				var ex = new XamlParseException($"StaticResource not found for key {Key}", xmlLineInfo);
 				if (Controls.Internals.ResourceLoader.ExceptionHandler2 is var ehandler && ehandler != null)
 				{
 					var rootObjectProvider = (IRootObjectProvider)serviceProvider.GetService(typeof(IRootObjectProvider));
