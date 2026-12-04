@@ -113,6 +113,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor StrokeShapeConversionFailed = new DiagnosticDescriptor(
+			id: "MAUIG1010",
+			title: new LocalizableResourceString(nameof(MauiGResources.ConversionFailedTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.StrokeShapeConversionFailed), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlParsing",
+			defaultSeverity: DiagnosticSeverity.Error,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor ColumnDefinitionCollectionConversionFailed = new DiagnosticDescriptor(
 			id: "MAUIG1010",
 			title: new LocalizableResourceString(nameof(MauiGResources.ConversionFailedTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
@@ -231,22 +239,6 @@ namespace Microsoft.Maui.Controls.SourceGen
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.BindingPropertyNotFound), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor BindingSourceNotWritable = new DiagnosticDescriptor(
-			id: "MAUIG2046",
-			title: new LocalizableResourceString(nameof(MauiGResources.BindingCompilationWarning), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.BindingSourceNotWritable), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor TemplateDataTypeMismatch = new DiagnosticDescriptor(
-			id: "MAUIG2047",
-			title: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatchTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatch), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
 		// Binding warnings (MAUIG2024 matching XC0024)
@@ -398,60 +390,12 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
 
-		public static DiagnosticDescriptor StyleTargetTypeMismatch = new DiagnosticDescriptor(
-			id: "MAUIX2024",
-			title: new LocalizableResourceString(nameof(MauiGResources.StyleTargetTypeMismatchTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.StyleTargetTypeMismatchMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
 		public static DiagnosticDescriptor DuplicatePropertyAssignment = new DiagnosticDescriptor(
 			id: "MAUIX2017",
 			title: new LocalizableResourceString(nameof(MauiGResources.DuplicatePropertyAssignmentTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.DuplicatePropertyAssignmentMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor ObsoleteFontSize = new DiagnosticDescriptor(
-			id: "MAUIX2025",
-			title: new LocalizableResourceString(nameof(MauiGResources.ObsoleteFontSizeTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ObsoleteFontSizeMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor ReadOnlyBindableProperty = new DiagnosticDescriptor(
-			id: "MAUIX2026",
-			title: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor RelativeSourceBindingOnNonElement = new DiagnosticDescriptor(
-			id: "MAUIX2027",
-			title: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor QueryPropertyConflictsWithIQueryAttributable = new DiagnosticDescriptor(
-			id: "MAUI1201",
-			title: "Use a single query parameter handling mechanism",
-			messageFormat: "'{0}' implements IQueryAttributable and uses [QueryProperty] attributes. The source generator skips this type; handle the properties manually or remove the interface implementation.",
-			category: "QueryProperty",
-			defaultSeverity: DiagnosticSeverity.Warning,
-			isEnabledByDefault: true);
-
-		public static DiagnosticDescriptor QueryPropertyRequiresReflection = new DiagnosticDescriptor(
-			id: "MAUI1200",
-			title: "QueryProperty attributes cannot be source generated",
-			messageFormat: "The [QueryProperty] attributes of '{0}' can't be source generated ({1}). Make the type partial or replace the attributes with an IQueryAttributable implementation.",
-			category: "QueryProperty",
-			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
 
 		// public static BuildExceptionCode TypeResolution = new BuildExceptionCode("XC", 0000, nameof(TypeResolution), "");
