@@ -1736,9 +1736,8 @@ namespace Microsoft.Maui.Controls
 
 		void PropagateBindingContextToStateTriggers()
 		{
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
-
-			if (groups.Count == 0)
+			// Don't create the default (empty) list just to find out there are no triggers.
+			if (GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> { Count: > 0 } groups)
 				return;
 
 			foreach (var group in groups)

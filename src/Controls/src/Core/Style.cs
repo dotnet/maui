@@ -437,7 +437,7 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			var mergedStyle = GetMergedStyle(bindable);
+			var mergedStyle = MergedStyle.Get(bindable);
 			if (mergedStyle?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
 				return;
 
@@ -546,7 +546,7 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var (target, specificity) in targets)
 			{
-				var mergedStyle = GetMergedStyle(target);
+				var mergedStyle = MergedStyle.Get(target);
 				if (mergedStyle != null && mergedStyle.ContainsStyle(this))
 					mergedStyle.Reapply();
 				else
@@ -554,15 +554,6 @@ namespace Microsoft.Maui.Controls
 						setter.Apply(target, specificity);
 			}
 		}
-
-		static MergedStyle GetMergedStyle(BindableObject target) => target switch
-		{
-			StyleableElement element => element._mergedStyle,
-			Span span => span._mergedStyle,
-			ImageSource imageSource => imageSource._mergedStyle,
-			Shadow shadow => shadow._mergedStyle,
-			_ => null
-		};
 
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
