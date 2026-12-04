@@ -301,10 +301,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					newPage == _shell.GetCurrentShellPage())
 				{
 					shellToolbar.ApplyChanges();
-
-					// The page can become current without any properties on the shared toolbar changing.
-					if (_toolbar is Toolbar toolbar)
-						ApplyToolbarChanges(shellToolbar, toolbar);
 				}
 			}
 		}

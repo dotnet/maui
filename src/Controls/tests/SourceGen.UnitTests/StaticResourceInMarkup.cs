@@ -91,6 +91,8 @@ namespace TestApp;
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -119,13 +121,13 @@ public partial class TestPage
 		}
 
 		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var myExtension = new global::TestApp.MyExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(myExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(myExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 3);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 3);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -138,7 +140,7 @@ public partial class TestPage
 		__root.Resources.AddFactory("MyColor", () =>
 		{
 			var color = new global::Microsoft.Maui.Graphics.Color(0f, 1f, 0f, 1f) /* #00FF00 */;
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 4);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 4);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 			global::Microsoft.Maui.Controls.Internals.INameScope iNameScope1 = new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -149,7 +151,7 @@ public partial class TestPage
 #line default
 		var color1 = (global::Microsoft.Maui.Graphics.Color)__root.Resources["MyColor"];
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color1!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color1!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 #line 11 "{{testXamlFilePath}}"
 		myExtension.Source = (global::Microsoft.Maui.Graphics.Color)color1;
 #line default
@@ -178,7 +180,7 @@ public partial class TestPage
 		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo), new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo(11, 9));
 		var color2 = (global::Microsoft.Maui.Graphics.Color)((global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::Microsoft.Maui.Graphics.Color>)myExtension).ProvideValue(xamlServiceProvider);
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color2!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color2!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color2!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 #line 11 "{{testXamlFilePath}}"
 		label.SetValue(global::Microsoft.Maui.Controls.Label.TextColorProperty, color2);
 #line default
