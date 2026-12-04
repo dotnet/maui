@@ -177,13 +177,13 @@ namespace Microsoft.Maui.Controls
 		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2111:ReflectionToDynamicallyAccessedMembers",
 			Justification = "Same as RouteProperty — BindableProperty only needs Get* methods, not RegisterRoute.")]
 		private static BindableProperty CreateResolvedRouteProperty()
-			=> BindableProperty<string>.CreateCompatible("ResolvedRoute", typeof(Routing), null);
+			=> BindableProperty.CreateAttached("ResolvedRoute", typeof(string), typeof(Routing), null);
 
 		internal static string GetResolvedRoute(BindableObject obj)
-			=> obj.GetValue((BindableProperty<string>)ResolvedRouteProperty);
+			=> (string)obj.GetValue(ResolvedRouteProperty);
 
 		internal static void SetResolvedRoute(Element obj, string value)
-			=> obj.SetValue((BindableProperty<string>)ResolvedRouteProperty, value);
+			=> obj.SetValue(ResolvedRouteProperty, value);
 
 		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2111:ReflectionToDynamicallyAccessedMembers",
 			Justification = "The CreateAttached method has a DynamicallyAccessedMembers annotation for all public methods"
@@ -191,10 +191,10 @@ namespace Microsoft.Maui.Controls
 			+ "DynamicallyAccessedMembers annotation and the trimmer can't guarantee the availability of the requirements"
 			+ "of the method. `BindableProperty` only needs methods starting with `Get`, so `RegisterRoute` is never accessed via reflection.")]
 		private static BindableProperty CreateRouteProperty()
-			=> BindableProperty<string>.CreateCompatible("Route", typeof(Routing), null,
+			=> BindableProperty.CreateAttached("Route", typeof(string), typeof(Routing), null,
 				defaultValueCreator: CreateDefaultRoute);
 
-		static string CreateDefaultRoute(BindableObject bindable)
+		static object CreateDefaultRoute(BindableObject bindable)
 		{
 			return $"{DefaultPrefix}{bindable.GetType().Name}{++s_routeCount}";
 		}
@@ -244,7 +244,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The route string associated with the object.</returns>
 		public static string GetRoute(BindableObject obj)
 		{
-			return obj.GetValue((BindableProperty<string>)RouteProperty);
+			return (string)obj.GetValue(RouteProperty);
 		}
 
 		internal static string GetRoutePathIfNotImplicit(Element obj)
@@ -327,7 +327,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The route string to set.</param>
 		public static void SetRoute(Element obj, string value)
 		{
-			obj.SetValue((BindableProperty<string>)RouteProperty, value);
+			obj.SetValue(RouteProperty, value);
 		}
 
 		internal static void ValidateForDuplicates(Element element, string route)
