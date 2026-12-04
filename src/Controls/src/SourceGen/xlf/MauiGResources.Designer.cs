@@ -270,10 +270,7 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string BindingIndexerEmpty => ResourceManager.GetString("BindingIndexerEmpty", resourceCulture);
 		internal static string BindingIndexerTypeUnsupported => ResourceManager.GetString("BindingIndexerTypeUnsupported", resourceCulture);
 		internal static string BindingPropertyNotFound => ResourceManager.GetString("BindingPropertyNotFound", resourceCulture);
-		internal static string BindingSourceNotWritable => ResourceManager.GetString("BindingSourceNotWritable", resourceCulture);
 		internal static string BindingWithXDataTypeFromOuterScope => ResourceManager.GetString("BindingWithXDataTypeFromOuterScope", resourceCulture);
-		internal static string TemplateDataTypeMismatchTitle => ResourceManager.GetString("TemplateDataTypeMismatchTitle", resourceCulture);
-		internal static string TemplateDataTypeMismatch => ResourceManager.GetString("TemplateDataTypeMismatch", resourceCulture);
 
 		// Namescope diagnostics
 		internal static string NamescopeError => ResourceManager.GetString("NamescopeError", resourceCulture);
@@ -283,13 +280,5 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		internal static string MissingEventHandler => ResourceManager.GetString("MissingEventHandler", resourceCulture);
 		internal static string DuplicatePropertyAssignmentTitle => ResourceManager.GetString("DuplicatePropertyAssignmentTitle", resourceCulture);
 		internal static string DuplicatePropertyAssignmentMessage => ResourceManager.GetString("DuplicatePropertyAssignmentMessage", resourceCulture);
-		internal static string StyleTargetTypeMismatchTitle => ResourceManager.GetString("StyleTargetTypeMismatchTitle", resourceCulture);
-		internal static string StyleTargetTypeMismatchMessage => ResourceManager.GetString("StyleTargetTypeMismatchMessage", resourceCulture);
-		internal static string ObsoleteFontSizeTitle => ResourceManager.GetString("ObsoleteFontSizeTitle", resourceCulture);
-		internal static string ObsoleteFontSizeMessage => ResourceManager.GetString("ObsoleteFontSizeMessage", resourceCulture);
-		internal static string ReadOnlyBindablePropertyTitle => ResourceManager.GetString("ReadOnlyBindablePropertyTitle", resourceCulture);
-		internal static string ReadOnlyBindablePropertyMessage => ResourceManager.GetString("ReadOnlyBindablePropertyMessage", resourceCulture);
-		internal static string RelativeSourceBindingOnNonElementTitle => ResourceManager.GetString("RelativeSourceBindingOnNonElementTitle", resourceCulture);
-		internal static string RelativeSourceBindingOnNonElementMessage => ResourceManager.GetString("RelativeSourceBindingOnNonElementMessage", resourceCulture);
 	}
 }

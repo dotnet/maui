@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -61,60 +60,42 @@ namespace Microsoft.Maui
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? target) || target.Count == 0)
-				return;
+			var toRaise = new List<(object? subscriber, MethodInfo handler)>();
+			var toRemove = new List<Subscription>();
 
-			int count = target.Count;
-
-			// Snapshot the live handlers before invoking any of them, so that handlers
-			// added or removed while the event is being raised don't affect this raise.
-			var toRaise = ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Rent(count);
-			int raiseCount = 0;
-
-			try
+			if (_eventHandlers.TryGetValue(eventName, out List<Subscription>? target))
 			{
-				int write = 0;
-				for (int i = 0; i < count; i++)
+				for (int i = 0; i < target.Count; i++)
 				{
 					Subscription subscription = target[i];
-
-					if (subscription.Subscriber is null)
+					bool isStatic = subscription.Subscriber == null;
+					if (isStatic)
 					{
 						// For a static method, we'll just pass null as the first parameter of MethodInfo.Invoke
-						toRaise[raiseCount++] = (null, subscription.Handler);
-					}
-					else if (subscription.Subscriber.Target is object subscriber)
-					{
-						toRaise[raiseCount++] = (subscriber, subscription.Handler);
-					}
-					else
-					{
-						// The subscriber was collected, so there's no need to keep this subscription around
+						toRaise.Add((null, subscription.Handler));
 						continue;
 					}
 
-					if (write != i)
-						target[write] = subscription;
-					write++;
+					object? subscriber = subscription.Subscriber?.Target;
+
+					if (subscriber == null)
+						// The subscriber was collected, so there's no need to keep this subscription around
+						toRemove.Add(subscription);
+					else
+						toRaise.Add((subscriber, subscription.Handler));
 				}
 
-				if (write < count)
-					target.RemoveRange(write, count - write);
-
-				var parameters = new object?[2];
-				for (int i = 0; i < raiseCount; i++)
+				for (int i = 0; i < toRemove.Count; i++)
 				{
-					(var subscriber, var handler) = toRaise[i];
-					parameters[0] = sender;
-					parameters[1] = args;
-					handler.Invoke(subscriber, parameters);
+					Subscription subscription = toRemove[i];
+					target.Remove(subscription);
 				}
 			}
-			finally
+
+			for (int i = 0; i < toRaise.Count; i++)
 			{
-				// Clear the snapshot so the pool doesn't keep the subscribers alive
-				toRaise.AsSpan(0, raiseCount).Clear();
-				ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Return(toRaise);
+				(var subscriber, var handler) = toRaise[i];
+				handler.Invoke(subscriber, new[] { sender, args });
 			}
 		}
 

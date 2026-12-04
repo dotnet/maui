@@ -53,7 +53,7 @@ namespace Microsoft.Maui.UnitTests.LifecycleEvents
 			var eventFired = 0;
 
 			var mauiApp = MauiApp.CreateBuilder()
-				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => { eventFired++; }))
+				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => eventFired++))
 				.Build();
 
 			var service = mauiApp.Services.GetRequiredService<ILifecycleEventService>();
@@ -69,7 +69,7 @@ namespace Microsoft.Maui.UnitTests.LifecycleEvents
 			var eventFired = 0;
 
 			var mauiApp = MauiApp.CreateBuilder()
-				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => { eventFired++; }))
+				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => eventFired++))
 				.Build();
 
 			var service = mauiApp.Services.GetRequiredService<ILifecycleEventService>();
@@ -127,8 +127,8 @@ namespace Microsoft.Maui.UnitTests.LifecycleEvents
 			var event2Fired = 0;
 
 			var mauiApp = MauiApp.CreateBuilder()
-				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => { event1Fired++; }))
-				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => { event2Fired++; }))
+				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => event1Fired++))
+				.ConfigureLifecycleEvents(builder => builder.AddEvent("TestEvent", () => event2Fired++))
 				.Build();
 
 			var service = mauiApp.Services.GetRequiredService<ILifecycleEventService>();
@@ -148,8 +148,8 @@ namespace Microsoft.Maui.UnitTests.LifecycleEvents
 			var mauiApp = MauiApp.CreateBuilder()
 				.ConfigureLifecycleEvents(builder =>
 				{
-					builder.AddEvent("TestEvent", () => { event1Fired++; });
-					builder.AddEvent("TestEvent", () => { event2Fired++; });
+					builder.AddEvent("TestEvent", () => event1Fired++);
+					builder.AddEvent("TestEvent", () => event2Fired++);
 				})
 				.Build();
 

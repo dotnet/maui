@@ -7,7 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 #if WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 #elif ANDROID
@@ -329,19 +328,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
-#if ANDROID
-			if (((IElementHandler)this).PlatformView is PlatformView androidView)
-				MauiContextMenu.Remove(androidView);
-#elif IOS
-			if ((OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)) &&
-				Handle != IntPtr.Zero)
-			{
-				// A bare renderer may report the menu's anchor button as its first subview.
-				MauiContextFlyoutPopover.Remove(this);
-				if (((IElementHandler)this).PlatformView is PlatformView appleView && !ReferenceEquals(appleView, this))
-					MauiContextFlyoutPopover.Remove(appleView);
-			}
-#endif
 			DisconnectHandlerCore();
 			if (Element is IElement element && element.Handler == (IPlatformViewHandler)this)
 				element.Handler = null;
