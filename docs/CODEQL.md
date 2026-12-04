@@ -71,8 +71,9 @@ The stage `CodeQLNoBuild` has one Linux job for each language, `CodeQL csharp
 Linux (no build)` and `CodeQL java Linux (no build)`. Each job checks out the
 repo and runs `CodeQL Initialize` and `CodeQL Finalize` with build mode `none`
 (`BuildIdentifier` `CodeQL_nobuild_<language>_Linux`). The stage has no
-dependencies. The pool is the `LinuxPool` parameter of `ci-official.yml`
-(`NetCore1ESPool-Internal`, image `1es-ubuntu-2204`).
+dependencies. The pool is the `CodeQLLinuxPool` parameter of `ci-official.yml`
+(`NetCore1ESPool-Internal`, image `1es-ubuntu-2204`). It is not the `LinuxPool`
+parameter, which is the pool of the `DevSkim` stage.
 
 - In build mode `none`, `CodeQL Initialize` reads the source files and makes the
   database (this is where the time goes), and `CodeQL Finalize` uploads it. The
@@ -110,10 +111,14 @@ dependencies. The pool is the `LinuxPool` parameter of `ci-official.yml`
 4. **The Windows scan needs `Pack macOS` and a `main` that compiles.** It
    downloads the artifacts of `Pack macOS`, and it compiles the product for
    every platform. When `Pack macOS` fails, for example when `main` doesn't
-   compile for iOS, it can't scan. That happened in the nightly builds of
-   2026-12-02 and 2026-12-03. The Linux scan only reads the source files, so it
-   scans whatever the state of `main` is, with less complete databases
-   ([#41155]).
+   compile for iOS, it can't scan. From 2026-12-01 to 2026-12-03, `Pack macOS`
+   failed in 24 official builds of `main` in a row, and the nightly builds of
+   2026-12-02 and 2026-12-03 didn't scan. The first Windows scan ran in the
+   nightly build of 2026-12-04, once `main` compiled again. Between 2026-09-01
+   and 2026-12-04, `Pack macOS` succeeded in 89 of the 95 nightly builds, and it
+   was never red for more than 2 nights in a row. The Linux scan only reads the
+   source files, so it scans whatever the state of `main` is, with less complete
+   databases ([#41155]).
 5. **Each language of the Linux scan has its own job.** See
    [CodeQL Linux](#codeql-linux-c-and-java-without-a-build).
 
@@ -126,8 +131,8 @@ been seen so far. If it happens, decide which of the two to keep:
 
 - To remove the Windows scan, delete the `CodeQL` stage and the
   `BuildPackageProjects` condition in `eng/Build.props`.
-- To remove the Linux scan, delete the `CodeQLNoBuild` stage and the `LinuxPool`
-  parameter.
+- To remove the Linux scan, delete the `CodeQLNoBuild` stage and the
+  `CodeQLLinuxPool` parameter.
 
 ## What is not scanned
 
