@@ -182,11 +182,11 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 ### Investigating CI Failures
 
 For other CI investigations or merge-readiness assessments, **always use the
-`azdo-build-investigator` skill**. Its instructions direct you to invoke the
-`ci-analysis` skill first for the core investigation workflow, then apply
+`azdo-build-investigator` skill**. It reads AzDO build evidence directly and applies
 MAUI-specific corrections (correct pipeline names, XHarness quirks, binlog guidance).
+The `ci-analysis` skill is not available in this repository.
 
-Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` pass/fail counts.
+Do NOT rely solely on `gh pr checks` pass/fail counts.
 
 **When to use it:**
 - "How does CI look?" / "Is CI green?" / "Can we merge?"
@@ -196,7 +196,7 @@ Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` p
 
 **Verifying specific tests:** When asked "did test X pass?" or "did the new test run?", query the **actual AzDO test results** — do NOT infer whether a test ran by inspecting code attributes. Class-level traits, base class categories, and assembly-level attributes can all cause a test to run even when the method itself has no visible category. Check the evidence, not the code.
 
-**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. The skills handle Helix work item details, known issue cross-referencing, and test result aggregation that manual approaches miss.
+**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. Follow the data sources, test-count deduplication and baseline comparison in `.github/docs/maui-ci-facts.md`.
 
 ### Gradle / Maven Dependency Failures (CFSClean)
 

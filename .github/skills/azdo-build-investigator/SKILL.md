@@ -9,13 +9,12 @@ metadata:
 # dotnet/maui CI Investigation Context
 
 This skill provides MAUI-specific context for **interactive** CI investigation —
-answering "why is CI red?" and "is this PR ready to merge?". Use it together with the
-`ci-analysis` skill (loaded from the `dotnet-helix@dotnet-arcade-skills` plugin via
-`.github/copilot/settings.json`).
+answering "why is CI red?" and "is this PR ready to merge?".
 
-> **First**: invoke the `ci-analysis` skill — it handles the core investigation workflow
-> using `Get-CIStatus.ps1` and `gh` CLI (with MCP tools as optional enhancements if
-> available). This skill provides MAUI-specific corrections and context on top of that.
+MAUI no longer submits tests to Helix, so this repository does not enable the
+`dotnet-helix` plugin or its `ci-analysis` and `helix-investigation` skills. Do not
+try to invoke them or guess other skill names; investigate directly with the
+anonymous AzDO REST APIs in `.github/docs/maui-ci-facts.md`.
 
 The standalone `/review tests` command is retired. Use this skill for CI failure
 investigations; test verification integrated into the full `/review` is unchanged.
@@ -41,34 +40,19 @@ All MAUI-specific facts live in **`.github/docs/maui-ci-facts.md`** — read it.
 
 Do not restate those facts from memory; change them in the canonical doc only.
 
-## Script location
-
-The `ci-analysis` and `helix-investigation` skills and the `Get-CIStatus.ps1` script are
-loaded automatically from the `dotnet-helix` plugin in `dotnet/arcade-skills`
-(configured in `.github/copilot/settings.json` via `enabledPlugins`). The CLI caches
-scripts to `~/.copilot/installed-plugins/dotnet-arcade-skills/`. No manual download is
-needed.
-
-**If `ci-analysis` is not available,** do not retry it or guess other skill names. Say
-which skill is missing (the user may need to reload plugins), then investigate with the
-anonymous AzDO REST APIs described in `.github/docs/maui-ci-facts.md`. If those cannot
-provide the evidence either, report `Insufficient data`; a `gh pr checks` pass/fail
-count is not a CI investigation.
-
-> ⚠️ The `ci-analysis` skill's reference doc lists `maui-public` as the MAUI pipeline —
-> **this is outdated**. Use the pipeline names in `.github/docs/maui-ci-facts.md`.
-
 ## Using this skill
 
-1. Invoke `ci-analysis` to gather build/test status for the PR.
+1. Find the PR's builds and read their timelines, logs and test results with the
+   anonymous AzDO REST APIs in `.github/docs/maui-ci-facts.md`. If those cannot
+   provide the evidence, report `Insufficient data`; a `gh pr checks` pass/fail count
+   is not a CI investigation.
 2. Apply the MAUI corrections from `.github/docs/maui-ci-facts.md` — especially the
    correct pipeline names, the XHarness exit-0 cross-check on `maui-pr-devicetests`, and
    test-count deduplication.
 3. When asked whether a PR is ready to merge, compare failures against the base branch
    and apply the merge-readiness criteria from the canonical doc.
-4. **Escalation:** for deep Helix log analysis (recurring failures, machine-specific
-   issues, comparing passing vs. failing runs), escalate to the `helix-investigation`
-   skill.
+4. For historical Helix logs from before Helix submission was retired, use the log
+   readers described in `.github/skills/run-helix-tests/SKILL.md`.
 
 **When CI hasn't run:** community PRs require a maintainer to trigger builds — see the
 canonical doc.
