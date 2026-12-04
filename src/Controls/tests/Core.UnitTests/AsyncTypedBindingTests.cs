@@ -18,6 +18,7 @@ public class AsyncTypedBindingTests : IDisposable
 	readonly IDispatcherProvider _previousDispatcher = DispatcherProvider.Current;
 	readonly QueueDispatcher _dispatcher = new();
 	static readonly BindableProperty ValueProperty = BindableProperty.Create("Value", typeof(string), typeof(BindableObject), "default", BindingMode.TwoWay);
+	static readonly BindableProperty<string> TypedValueProperty = BindableProperty<string>.Create("Value", typeof(BindableObject), "default", BindingMode.TwoWay);
 
 	public AsyncTypedBindingTests() => DispatcherProvider.SetCurrent(_dispatcher);
 	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
@@ -568,27 +569,65 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.Equal(1, writes);
 	}
 
-	[Fact]
-	public void TargetEditFromGetterDeliveryStillStartsAnAsyncSetter()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TargetEditFromGetterDeliveryStillStartsAnAsyncSetter(bool typed)
 	{
 		var completion = new TaskCompletionSource();
 		var writes = new List<string>();
 		var model = new Model { Name = "initial" };
+		BindableProperty property = typed ? TypedValueProperty : ValueProperty;
 		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 1,
 			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)),
 			(source, value, token) => { writes.Add(value); return completion.Task; });
 		var target = new MockBindable { BindingContext = model };
-		target.SetBinding(ValueProperty, binding);
+		target.SetBinding(property, binding);
 		target.PropertyChanged += (_, args) =>
 		{
-			if (args.PropertyName == ValueProperty.PropertyName && Equals(target.GetValue(ValueProperty), "source"))
-				target.SetValue(ValueProperty, "edited");
+			if (args.PropertyName == property.PropertyName && Equals(target.GetValue(property), "source"))
+				target.SetValue(property, "edited");
 		};
 		model.Name = "source";
 		model.Raise(nameof(Model.Name));
 		_dispatcher.Drain();
 		Assert.Equal("edited", Assert.Single(writes));
-		target.RemoveBinding(ValueProperty);
+		target.RemoveBinding(property);
+		completion.SetResult();
+	}
+
+	[Fact]
+	public void SyncGetterWithAsyncSetterDoesNotWriteBackTypedTargetRefresh()
+	{
+		var writes = new List<string>();
+		var completion = new TaskCompletionSource();
+		CancellationToken writeToken = default;
+		var model = new Model { Name = "initial" };
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 1,
+			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)),
+			(source, value, token) => { writes.Add(value); writeToken = token; return completion.Task; });
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(TypedValueProperty, binding);
+		Assert.Equal("initial", target.GetValue(TypedValueProperty));
+		Assert.Empty(writes);
+
+		model.Name = "refreshed";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("refreshed", target.GetValue(TypedValueProperty));
+		Assert.Empty(writes);
+
+		target.SetValue(TypedValueProperty, "edited");
+		Assert.Equal("edited", Assert.Single(writes));
+		Assert.True(writeToken.CanBeCanceled);
+		model.Name = "server";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("server", target.GetValue(TypedValueProperty));
+		Assert.Single(writes);
+		Assert.False(writeToken.IsCancellationRequested);
+		target.RemoveBinding(TypedValueProperty);
+		Assert.True(writeToken.IsCancellationRequested);
 		completion.SetResult();
 	}
 

@@ -564,6 +564,64 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DeeplyNestedSetsUpdateEachHandlerPropertyOnce()
+		{
+			var log = new List<string>();
+			var button = new Button { Handler = new RecordingHandler() };
+			((RecordingHandler)button.Handler).Log = log;
+			button.PropertyChanged += (s, e) =>
+			{
+				switch (e.PropertyName)
+				{
+					case nameof(View.Opacity):
+						log.Add("changed:Opacity");
+						if (button.Opacity == 0.5)
+							button.Rotation = 20;
+						break;
+					case nameof(View.Rotation):
+						log.Add("changed:Rotation");
+						button.Scale = 2;
+						break;
+					case nameof(View.Scale):
+						log.Add("changed:Scale");
+						button.RotationX = 30;
+						break;
+					case nameof(View.RotationX):
+						log.Add("changed:RotationX");
+						button.Opacity = 0.25;
+						break;
+				}
+			};
+
+			button.Opacity = 0.5;
+
+			Assert.Equal(new[]
+			{
+				"changed:Opacity", "changed:Rotation", "changed:Scale", "changed:RotationX",
+				"handler:RotationX", "handler:Scale", "handler:Rotation", "handler:Opacity",
+				"changed:Opacity", "handler:Opacity",
+			}, log);
+			Assert.Equal(0.25, button.Opacity);
+		}
+
+		[Fact]
+		public void NestedSetDoesNotKeepTrackingStateAfterItCompletes()
+		{
+			var (button, log) = ButtonWithRecordingHandler();
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(View.Opacity))
+					button.IsVisible = !button.IsVisible;
+			};
+
+			button.Opacity = 0.5;
+
+			var outerNames = typeof(BindableObject).GetField("_outerPropertySetNotificationNames", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+			Assert.NotNull(outerNames);
+			Assert.Null(outerNames.GetValue(button));
+		}
+
+		[Fact]
 		public void TypedCallbackRunsAfterPropertyChangedEvent()
 		{
 			var target = new Target();

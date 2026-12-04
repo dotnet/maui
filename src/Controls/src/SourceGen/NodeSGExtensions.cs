@@ -803,12 +803,17 @@ static class NodeSGExtensions
 		return true;
 	}
 
+	internal const string SourceInfoUriFieldName = "__xamlSourceInfoUri";
+
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
 		if (!context.ProjectItem.EnableDiagnostics)
 			return;
 
 		if (!context.Variables.TryGetValue(node, out var variable))
+			return;
+
+		if (variable.Type?.IsValueType == true)
 			return;
 
 		var assembly = context.Compilation.Assembly.Name;
@@ -822,7 +827,8 @@ static class NodeSGExtensions
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
 		// filePath = new UriBuilder() { Path = filePath }.Path; // ensure the file use the right separator
-		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
+		// The Uri is shared by every object of this XAML file (and every instance of the page).
+		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, {SourceInfoUriFieldName} ??= new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
 	}

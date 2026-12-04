@@ -257,7 +257,7 @@ namespace Microsoft.Maui.Controls
 
 		void CheckPointerOver() =>
 			PointerGestureRecognizer
-				.SetupForPointerOverVSM(this, (result) => SetPointerOver(result), ref _recognizerForPointerOverState);
+				.SetupForPointerOverVSM(this, static (view, result) => ((View)view).SetPointerOver(result), ref _recognizerForPointerOverState);
 
 		/// <summary>
 		/// Gets the child elements that are visually beneath the specified <paramref name="point" />.

@@ -44,11 +44,6 @@ namespace Microsoft.Maui.Controls
 			AddLogicalChild(BottomItems);
 		}
 
-		~SwipeView()
-		{
-			_contentPropertyChangedProxy?.Unsubscribe();
-		}
-
 		/// <summary>Bindable property for <see cref="Threshold"/>.</summary>
 		public static readonly BindableProperty ThresholdProperty =
 			BindableProperty<double>.CreateCompatible(nameof(Threshold), typeof(SwipeView), default(double));
@@ -294,6 +289,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_contentPropertyChanged ??= OnPropertyChanged;
 				_contentPropertyChangedProxy ??= new();
+				TrackWeakEventProxy(_contentPropertyChangedProxy);
 				_contentPropertyChangedProxy.Subscribe(child, _contentPropertyChanged);
 			}
 		}

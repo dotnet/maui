@@ -28,6 +28,14 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
+				// With nothing stored, a value that coerces to the default changes nothing (the set would raise no
+				// notification and reach no handler): don't create a context just to hold it. Elements refresh IsEnabled
+				// and InputTransparent on every parent change, so this keeps two contexts off most elements.
+				if (ctx is null && property.DefaultValueCreator is null && !property.HasInstanceDefault
+					&& (property.ValidateValue is null || property.ValidateValue(self, value))
+					&& Equals(property.CoerceValue is null ? value : property.CoerceValue(self, value), property.DefaultValue))
+					return;
+
 				// support normal/code properties
 				self.SetValue(property, value, SetterSpecificity.FromHandler);
 			}

@@ -215,7 +215,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 			if (context is null)
-				return property.DefaultValue;
+				return property.GetDefaultValue(this);
 
 			return context.Values.GetSpecificity() == SetterSpecificity.Animation
 				? context.Values.GetClearedValue()

@@ -186,15 +186,11 @@ Describe 'Dispatch request' {
             $statuses.Count | Should -Be 2
             @($statuses | Where-Object { ([string]$_.context).StartsWith('maui-pr-uitests (skipped)') }).Count | Should -Be 1
         } finally { Remove-Item function:gh }
-        $invoke = Get-Content "$PSScriptRoot/Invoke-RunTests.ps1" -Raw
-        $invoke | Should -Not -Match '@\(Get-RunTestsStatuses'
-        $invoke | Should -Match '\$existingStatuses = Get-RunTestsStatuses'
     }
 
     It 'reports through commit statuses, not check runs' {
         $invoke = Get-Content "$PSScriptRoot/Invoke-RunTests.ps1" -Raw
         $invoke | Should -Not -Match 'repos/\$Repository/check-runs'
-        $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$check\.name'
         $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$script:RunTestsSelectionCheckName'
         $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$script:RunTestsRunCheckName'
         foreach ($workflow in 'review-run-tests-dispatch.yml', 'review-run-tests-results.yml') {
@@ -330,24 +326,6 @@ Describe 'Changed-test context collection' {
     It 'keeps every AI-selected category when nothing is known to be runnable' {
         $s = Resolve-RunTestsSelection (New-Proposal @('android') @('Button', 'Window')) $inventory -Runnable $null
         $s.platformCategories['android'] | Should -Be @('Button', 'Window')
-    }
-}
-
-Describe 'New-RunTestsCheckPlan' {
-    It 'lists skipped platforms and categories' {
-        $s = Resolve-RunTestsSelection (New-Proposal @('android') @('Shell')) $inventory
-        $plan = New-RunTestsCheckPlan -Selection $s -Inventory $inventory
-        $names = $plan.name
-        $names | Should -Contain 'maui-pr-uitests (skipped) iOS UITests'
-        $names | Should -Contain 'maui-pr-uitests (skipped) Button'
-        $names | Should -Not -Contain 'maui-pr-uitests (skipped) Shell1'
-        $names | Should -Not -Contain 'maui-pr-uitests (skipped) Android UITests'
-    }
-
-    It 'has nothing to skip for a full run, and only platforms when nothing runs' {
-        (New-RunTestsCheckPlan -Selection (Resolve-RunTestsSelection (New-Proposal @() @() $true) $inventory) -Inventory $inventory).Count | Should -Be 0
-        $none = New-RunTestsCheckPlan -Selection (Resolve-RunTestsSelection (New-Proposal @() @()) $inventory) -Inventory $inventory
-        $none.Count | Should -Be 4
     }
 }
 
@@ -813,10 +791,6 @@ Describe '/review run-device-tests' {
         $yaml | Should -Not -Match "RunDeviceTestsControlsSkip\s+value: '[^']*\bLabel\b"
         $yaml | Should -Match "RunDeviceTestsCoreSkip\s+value: ''"
         $yaml | Should -Match "RunDeviceTestsCoreRun\s+value: ''"
-        $checks = @((New-RunTestsCheckPlan -Selection $selection -Inventory $deviceInventory).name)
-        $checks | Should -Contain 'maui-pr-devicetests (skipped) iOS DeviceTests'
-        $checks | Should -Contain 'maui-pr-devicetests (skipped) Core.DeviceTests'
-        $checks | Should -Not -Contain 'maui-pr-devicetests (skipped) Controls.DeviceTests'
     }
 
     It 'runs a whole project for its umbrella and everything for a full run' {

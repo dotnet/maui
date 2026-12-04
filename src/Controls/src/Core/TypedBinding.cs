@@ -929,8 +929,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (needsGetter)
 			{
 				// A BindableProperty<TProperty> target with nothing to convert or format takes the value unboxed.
-				// Async bindings take the object path, which applies the pending value and starts the async getter.
-				if (isTSource && !asyncValue && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
+				// Async getters need the object path to start work; async setters need its target-update guard.
+				if (isTSource && !asyncValue && _asyncSetter == null && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
 					&& property is BindableProperty<TProperty> typedProperty)
 				{
 					ApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, pathException);
