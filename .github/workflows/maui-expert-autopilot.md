@@ -543,7 +543,9 @@ jobs:
     # when a reply or resolution failed: whether the head moved decides if the loop continues.
     needs: [pre_activation, activation, agent, safe_outputs, publish_direct]
     if: always() && !cancelled() && needs.agent.result != 'skipped'
-    runs-on: ubuntu-slim
+    # Not ubuntu-slim: it ends every job at 15 minutes, which cancels the 15-minute rate-limit and ghcr.io waits
+    # before they dispatch the next round, leaving the loop stuck.
+    runs-on: ubuntu-latest
     permissions:
       actions: write
       # Required for GITHUB_TOKEN to resolve review threads.
