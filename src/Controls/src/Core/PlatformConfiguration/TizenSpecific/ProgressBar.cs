@@ -9,14 +9,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	{
 		/// <summary>Bindable property for attached property <c>ProgressBarPulsingStatus</c>.</summary>
 		public static readonly BindableProperty ProgressBarPulsingStatusProperty =
-			BindableProperty<bool>.CreateCompatible("ProgressBarPulsingStatus", typeof(FormsElement), false);
+			BindableProperty.Create("ProgressBarPulsingStatus", typeof(bool),
+			typeof(FormsElement), false);
 
 		/// <summary>Gets the pulsing status for the progress bar.</summary>
 		/// <param name="element">The progress bar element whose pulsing status to get.</param>
 		/// <returns><see langword="true"/> if the progress bar is pulsing; otherwise, <see langword="false"/>.</returns>
 		public static bool GetPulsingStatus(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)ProgressBarPulsingStatusProperty);
+			return (bool)element.GetValue(ProgressBarPulsingStatusProperty);
 		}
 
 		/// <summary>Sets the pulsing status for the progress bar. Only applies when style is <see cref="ProgressBarStyle.Pending"/>.</summary>
@@ -27,7 +28,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 			string style = VisualElement.GetStyle(element);
 			if (style == ProgressBarStyle.Pending)
 			{
-				element.SetValue((BindableProperty<bool>)ProgressBarPulsingStatusProperty, isPulsing);
+				element.SetValue(ProgressBarPulsingStatusProperty, isPulsing);
 			}
 		}
 
