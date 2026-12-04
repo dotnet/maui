@@ -137,8 +137,9 @@ stages:
           HelixProjectPath: eng/helix_devicetests.proj
           HelixProjectArguments: >-
             /p:HelixDeviceTestPayload=$(Pipeline.Workspace)/helix_payload_${{ platform }}
-            /p:HelixTargetQueues=${{ parameters.helixQueue }}
             /p:TestRunNamePrefix=HelixDeviceTests_${{ platform }}_
+          # Passed as an environment variable; HelixProjectArguments is expanded unquoted into the script.
+          HelixTargetQueues: ${{ parameters.helixQueue }}
           HelixConfiguration: $(_BuildConfig)
           Creator: maui
           DisplayNamePrefix: Run ${{ platform }} device tests on Helix
