@@ -541,7 +541,8 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay);")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay));")]
-	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), bindBack: Person.Write, mode: BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.Name, static (vm, name) => vm.SetName(name));")]
 	public void BindBackGeneratesDelegateSetter(string call)
 	{
@@ -562,9 +563,9 @@ public class MethodCallTests
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.NotNull(result.Binding);
 		Assert.True(result.Binding.HasBindBack);
-		var code = result.GeneratedFiles.Values.Single(file => file.Contains("bindBack", StringComparison.Ordinal));
-		Assert.Contains("global::System.Action<global::Person, string> bindBack,", code, StringComparison.Ordinal);
-		Assert.Contains("setter = bindBack;", code, StringComparison.Ordinal);
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains("ThrowIfNull(setter)", StringComparison.Ordinal));
+		Assert.Contains("global::System.Action<global::Person, string> setter,", code, StringComparison.Ordinal);
+		Assert.Contains("bindingSetter = setter;", code, StringComparison.Ordinal);
 		Assert.DoesNotContain("Cannot set value on the source object.", code, StringComparison.Ordinal);
 		Assert.DoesNotContain("source.Name = value", code, StringComparison.Ordinal);
 	}
@@ -590,12 +591,14 @@ public class MethodCallTests
 		Assert.NotNull(result.Binding);
 		Assert.False(result.Binding.HasBindBack);
 		var code = result.GeneratedFiles.Values.Single(file => file.Contains("Cannot set value", StringComparison.Ordinal));
-		Assert.DoesNotContain("bindBack", code, StringComparison.Ordinal);
+		Assert.DoesNotContain("ThrowIfNull(setter)", code, StringComparison.Ordinal);
 	}
 
 	[Theory]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0});")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0}));")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), setter: static (p, name) => p.SetName(name), mode: BindingMode.{0});")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), setter: static (p, name) => p.SetName(name), mode: BindingMode.{0}));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0});")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0}));")]
 	public void BindBackWritesTargetValuesThroughSetter(string call)
@@ -640,10 +643,12 @@ public class MethodCallTests
 		Assert.Equal(["Initial", "Edited", "FromSource", "Pushed"], values);
 	}
 
-	[Fact]
-	public void BindBackRejectsNullDelegate()
+	[Theory]
+	[InlineData("Binding.Create(static (Person p) => p.GetName(), setter: (System.Action<Person, string>)null!);")]
+	[InlineData("new Label().SetBinding(Label.TextProperty, static (Person p) => p.GetName(), setter: (System.Action<Person, string>)null!);")]
+	public void BindBackRejectsNullDelegate(string call)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			using Microsoft.Maui.Controls;
 
 			public class Person
@@ -656,7 +661,7 @@ public class MethodCallTests
 				{
 					try
 					{
-						Binding.Create(static (Person p) => p.GetName(), (System.Action<Person, string>)null!);
+						{{call}}
 						return new string?[] { "no exception" };
 					}
 					catch (System.ArgumentNullException e)
@@ -666,7 +671,7 @@ public class MethodCallTests
 				}
 			}
 			""");
-		Assert.Equal(["bindBack"], values);
+		Assert.Equal(["setter"], values);
 	}
 
 	static string?[] RunScenario(string source)

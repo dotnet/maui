@@ -2331,9 +2331,10 @@ public class IntegrationTests
 
 	[Theory]
 	[InlineData("static (Slider s, object value) => s.Value = (double)value")]
-	[InlineData("bindBack: (static (Slider s, object value) => s.Value = (double)value)")]
+	[InlineData("setter: (static (Slider s, object value) => s.Value = (double)value)")]
 	[InlineData("write")]
-	public void GenerateSetBindingWithWiderBindBackOnXamlGeneratedReceiver(string bindBack)
+	[InlineData("setter: write")]
+	public void GenerateSetBindingWithWiderBindBackOnXamlGeneratedReceiver(string setter)
 	{
 		var source = $$"""
 			using Microsoft.Maui.Controls;
@@ -2344,8 +2345,8 @@ public class IntegrationTests
 				{
 					public void CreateBinding()
 					{
-						{{(bindBack == "write" ? "System.Action<Slider, object> write = static (s, value) => s.Value = (double)value;" : "")}}
-						slider.SetBinding(Slider.ValueProperty, static (Slider s) => s.Value, {{bindBack}});
+						{{(setter is "write" or "setter: write" ? "System.Action<Slider, object> write = static (s, value) => s.Value = (double)value;" : "")}}
+						slider.SetBinding(Slider.ValueProperty, static (Slider s) => s.Value, {{setter}});
 					}
 				}
 			}

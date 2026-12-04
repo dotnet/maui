@@ -355,7 +355,7 @@ Like [WinUI x:Bind `BindBack`](https://learn.microsoft.com/windows/apps/develop/
 <Entry Text="{Binding GetName(), Mode=TwoWay, BindBack=SetName}" />
 ```
 
-The method must be an accessible, non-generic instance method of the `x:DataType` with exactly one by-value parameter that accepts the bound value. It is called for `TwoWay` and `OneWayToSource` bindings. Compiled `SetBinding`/`Binding.Create` lambdas accept the same setter as a `bindBack` delegate, e.g. `label.SetBinding(Entry.TextProperty, static (Person p) => p.GetName(), static (p, value) => p.SetName(value), BindingMode.TwoWay)`.
+The method must be an accessible, non-generic instance method of the `x:DataType` with exactly one by-value parameter that accepts the bound value. It is called for `TwoWay` and `OneWayToSource` bindings. Compiled `SetBinding`/`Binding.Create` lambdas accept the same setter as a `setter` delegate, e.g. `entry.SetBinding(Entry.TextProperty, static (Person p) => p.GetName(), setter: static (p, value) => p.SetName(value), mode: BindingMode.TwoWay)`.
 
 `{Binding ..., BindBack=...}` requires a compiled binding (`x:DataType`); a runtime binding reports MAUIX2026 and throws when the XAML is inflated at runtime.
 

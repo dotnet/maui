@@ -73,7 +73,7 @@ internal class InvocationParser
 				|| methodSymbol.Name != "SetBinding"
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
-				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && methodSymbol.Parameters[2].Name == BindBackParameterName))
+				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && methodSymbol.Parameters[2].Name == SetterParameterName))
 				|| methodSymbol.ContainingType?.Name != "BindableObjectExtensions"
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -109,20 +109,20 @@ internal class InvocationParser
 		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
 	}
 
-	internal const string BindBackParameterName = "bindBack";
+	internal const string SetterParameterName = "setter";
 
 	/// <summary>
-	/// Whether the invocation calls the overload with a <c>bindBack</c> setter delegate after the getter.
+	/// Whether the invocation calls the overload with a <c>setter</c> delegate after the getter.
 	/// </summary>
 	internal bool HasBindBack(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
 	{
 		if (_context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol methodSymbol)
 		{
-			return methodSymbol.Parameters.Any(p => p.Name == BindBackParameterName);
+			return methodSymbol.Parameters.Any(p => p.Name == SetterParameterName);
 		}
 
 		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
-		// named bindBack argument, or an expression in the position right after the getter that selects the delegate
+		// named setter argument, or an expression in the position right after the getter that selects the delegate
 		// overload rather than the BindingMode overload.
 		var argument = GetBindBackArgument(invocation, methodType);
 		return argument is not null && (argument.NameColon is not null || IsBindBackDelegate(argument.Expression, t));
@@ -169,13 +169,13 @@ internal class InvocationParser
 		var arguments = invocation.ArgumentList.Arguments;
 		foreach (var argument in arguments)
 		{
-			if (argument.NameColon?.Name.Identifier.ValueText == BindBackParameterName)
+			if (argument.NameColon?.Name.Identifier.ValueText == SetterParameterName)
 				return argument;
 		}
 
-		var bindBackIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
-		return arguments.Count > bindBackIndex && arguments[bindBackIndex].NameColon is null
-			? arguments[bindBackIndex]
+		var setterIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
+		return arguments.Count > setterIndex && arguments[setterIndex].NameColon is null
+			? arguments[setterIndex]
 			: null;
 	}
 

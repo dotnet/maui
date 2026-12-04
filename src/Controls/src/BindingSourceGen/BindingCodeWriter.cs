@@ -377,7 +377,7 @@ public static class BindingCodeWriter
 
 			if (binding.HasBindBack)
 			{
-				AppendLine("global::System.ArgumentNullException.ThrowIfNull(bindBack);");
+				AppendLine("global::System.ArgumentNullException.ThrowIfNull(setter);");
 				AppendBlankLine();
 			}
 
@@ -396,8 +396,9 @@ public static class BindingCodeWriter
 			}
 
 			// Initialize setter
+			var setterVariable = binding.HasBindBack ? "bindingSetter" : "setter";
 			AppendLines($$"""
-				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
+				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? {{setterVariable}} = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
@@ -405,10 +406,10 @@ public static class BindingCodeWriter
 			Indent();
 			Indent();
 
-			Append("setter = ");
+			Append($"{setterVariable} = ");
 			if (binding.HasBindBack)
 			{
-				AppendLine("bindBack;");
+				AppendLine("setter;");
 			}
 			else if (binding.SetterOptions.IsWritable)
 			{
@@ -434,7 +435,7 @@ public static class BindingCodeWriter
 			AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
 					getter: source => (getter(source), true),
-					setter,
+					{{setterVariable}},
 				""");
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
@@ -488,7 +489,7 @@ public static class BindingCodeWriter
 			AppendLine($"global::System.Func<{binding.SourceType}, {binding.PropertyType}> getter,");
 			if (binding.HasBindBack)
 			{
-				AppendLine($"global::System.Action<{binding.SourceType}, {binding.PropertyType}> bindBack,");
+				AppendLine($"global::System.Action<{binding.SourceType}, {binding.PropertyType}> setter,");
 			}
 
 			AppendLines($$"""

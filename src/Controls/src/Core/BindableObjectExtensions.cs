@@ -131,7 +131,7 @@ namespace Microsoft.Maui.Controls
 		///   (for example <c>OnPropertyChanged(nameof(GetAddress))</c>), null, or empty refreshes its result. Methods may be evaluated multiple times while subscribing, reading, or writing the path,
 		///   so they should be side-effect-free and return stable objects. TwoWay bindings can write a writable
 		///   property on a returned reference object, but cannot assign a method result or modify a returned
-		///   value-type copy; use the overload with a <c>bindBack</c> parameter to write a method-based value back.
+		///   value-type copy; use the overload with a <c>setter</c> parameter to write a method-based value back.
 		///   Arguments may be constants or accessible binding paths rooted at the lambda parameter.
 		///   Each argument path is observed independently, so changing an argument or replacing an intermediate object
 		///   re-evaluates the method. Named arguments, omitted optional arguments, params parameters,
@@ -178,10 +178,10 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Creates a binding between a property on the source object and a property on the target object, and writes
-		/// target values back to the source through <paramref name="bindBack"/>.
+		/// target values back to the source through <paramref name="setter"/>.
 		/// </summary>
 		/// <remarks>
-		///   <para>Like the <c>BindBack</c> function of WinUI <c>x:Bind</c> function bindings, <paramref name="bindBack"/> makes
+		///   <para>Like the <c>BindBack</c> function of WinUI <c>x:Bind</c> function bindings, <paramref name="setter"/> makes
 		///   a <see cref="BindingMode.TwoWay"/> or <see cref="BindingMode.OneWayToSource"/> binding possible when the getter
 		///   path ends in a method call, whose result cannot be assigned:</para>
 		///   <example>
@@ -198,12 +198,12 @@ namespace Microsoft.Maui.Controls
 		///          // ...
 		///      }
 		///
-		///      entry.SetBinding(Entry.TextProperty, static (PersonViewModel vm) => vm.GetName(), static (vm, name) => vm.SetName(name));
+		///      entry.SetBinding(Entry.TextProperty, static (PersonViewModel vm) => vm.GetName(), setter: static (vm, name) => vm.SetName(name));
 		///  ]]></code>
 		///   </example>
 		///   <para>The getter supports the same expressions as <see cref="SetBinding{TSource, TProperty}(BindableObject, BindableProperty, Func{TSource, TProperty}, BindingMode, IValueConverter?, object?, string?, object?, object?, object?)"/>
 		///   and is observed the same way. The binding never assigns the getter's path: whenever it writes a value to the
-		///   source, it calls <paramref name="bindBack"/> with the source object and the target value (after
+		///   source, it calls <paramref name="setter"/> with the source object and the target value (after
 		///   <see cref="IValueConverter.ConvertBack"/>), even if the path ends in a writable property.</para>
 		/// </remarks>
 		/// <typeparam name="TSource">The source type.</typeparam>
@@ -211,7 +211,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="self">The <see cref="Microsoft.Maui.Controls.BindableObject"/>.</param>
 		/// <param name="targetProperty">The <see cref="Microsoft.Maui.Controls.BindableProperty"/> on which to set a binding.</param>
 		/// <param name="getter">An getter method used to retrieve the source property.</param>
-		/// <param name="bindBack">A method that writes a target value back to the source object.</param>
+		/// <param name="setter">A method that writes a target value back to the source object.</param>
 		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="Microsoft.Maui.Controls.BindingMode.Default"/>.</param>
 		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
@@ -219,13 +219,13 @@ namespace Microsoft.Maui.Controls
 		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
 		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
-		/// <exception cref="ArgumentNullException"><paramref name="bindBack"/> is <see langword="null"/>.</exception>
+		/// <exception cref="ArgumentNullException"><paramref name="setter"/> is <see langword="null"/>.</exception>
 		[OverloadResolutionPriority(-1)] // Keep positional default literals bound to the existing BindingMode overload.
 		public static void SetBinding<TSource, TProperty>(
 			this BindableObject self,
 			BindableProperty targetProperty,
 			Func<TSource, TProperty> getter,
-			Action<TSource, TProperty> bindBack,
+			Action<TSource, TProperty> setter,
 			BindingMode mode = BindingMode.Default,
 			IValueConverter? converter = null,
 			object? converterParameter = null,

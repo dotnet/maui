@@ -240,11 +240,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
-		var bindBackValueType = hasBindBack
+		var setterValueType = hasBindBack
 			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
 			: null;
-		var lambdaReturnTypeResult = bindBackValueType is not null
-			? Result<ITypeSymbol>.Success(bindBackValueType)
+		var lambdaReturnTypeResult = setterValueType is not null
+			? Result<ITypeSymbol>.Success(setterValueType)
 			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
@@ -261,7 +261,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
 		if (hasBindBack)
 		{
-			// The bindBack delegate writes the value; the getter's path is never assigned.
+			// The setter delegate writes the value; the getter's path is never assigned.
 			setterOptions = setterOptions with { IsWritable = false };
 		}
 		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
