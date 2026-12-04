@@ -898,8 +898,9 @@ namespace Microsoft.Maui.Controls
 					return Background;
 				if (!ImageSource.IsNullOrEmpty(BackgroundImageSource))
 					return new ImageSourcePaint(BackgroundImageSource);
-				if (BackgroundColor.IsNotDefault())
-					return new SolidColorBrush(BackgroundColor);
+				var backgroundColor = BackgroundColor;
+				if (backgroundColor.IsNotDefault())
+					return new SolidPaint(backgroundColor);
 
 				return null;
 			}

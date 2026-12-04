@@ -326,9 +326,10 @@ namespace Microsoft.Maui.Controls
 			handler?.Invoke(sender, new PointerEventArgs(getPosition, platformArgs, button));
 		}
 
+		// Runs on every visual state change, so nothing is allocated unless the recognizer is created.
 		internal static void SetupForPointerOverVSM(
 			VisualElement element,
-			Action<bool> updatePointerState,
+			Action<VisualElement, bool> updatePointerState,
 			ref PointerGestureRecognizer? recognizer)
 		{
 			bool hasPointerOverVSM =
@@ -336,18 +337,7 @@ namespace Microsoft.Maui.Controls
 
 			if (hasPointerOverVSM && recognizer == null)
 			{
-				recognizer = new PointerGestureRecognizer();
-
-				recognizer.PointerEntered += (s, e) =>
-				{
-					updatePointerState.Invoke(true);
-				};
-
-				recognizer.PointerExited += (s, e) =>
-				{
-					updatePointerState.Invoke(false);
-				};
-
+				recognizer = CreateForPointerOverVSM(element, updatePointerState);
 				((IGestureController)element).CompositeGestureRecognizers.Add(recognizer);
 			}
 			else if (!hasPointerOverVSM && recognizer != null)
@@ -355,6 +345,14 @@ namespace Microsoft.Maui.Controls
 				((IGestureController)element).CompositeGestureRecognizers.Remove(recognizer);
 				recognizer = null;
 			}
+		}
+
+		static PointerGestureRecognizer CreateForPointerOverVSM(VisualElement element, Action<VisualElement, bool> updatePointerState)
+		{
+			var recognizer = new PointerGestureRecognizer();
+			recognizer.PointerEntered += (s, e) => updatePointerState(element, true);
+			recognizer.PointerExited += (s, e) => updatePointerState(element, false);
+			return recognizer;
 		}
 	}
 }

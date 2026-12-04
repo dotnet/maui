@@ -30,6 +30,10 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyCollectionChangedProxy? _strokeDashArrayProxy;
 		NotifyCollectionChangedEventHandler? _strokeDashArrayChanged;
 
+		// Set once a zero StrokeThickness applies to the default stroke shape before that shape exists, so the
+		// shape matches the one UpdateStrokeShape would have changed when it's created.
+		bool _defaultStrokeShapeHasNoStrokeThickness;
+
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
 		public static readonly BindableProperty ContentProperty = BindableProperty<View?>.CreateCompatible(nameof(Content), typeof(Border), null, propertyChanged: (bindable, oldValue, newValue) => ContentChanged(bindable, oldValue!, newValue!));
 
@@ -76,7 +80,9 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="StrokeShape"/>.</summary>
 		public static readonly BindableProperty StrokeShapeProperty =
 			BindableProperty<IShape?>.CreateCompatible(nameof(StrokeShape), typeof(Border),
-				defaultValueCreator: static _ => new Rectangle(),
+				defaultValueCreator: static bindable => (bindable as Border)?._defaultStrokeShapeHasNoStrokeThickness == true
+					? new Rectangle { StrokeThickness = 0 }
+					: new Rectangle(),
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue is not null)
@@ -311,7 +317,13 @@ namespace Microsoft.Maui.Controls
 			get { return GetValue((BindableProperty<double>)StrokeMiterLimitProperty); }
 		}
 
-		IShape? IBorderStroke.Shape => StrokeShape;
+		IShape? IBorderStroke.Shape => IsDefaultStrokeShapeUncreated
+			? DefaultStrokeShape.Get(_defaultStrokeShapeHasNoStrokeThickness)
+			: StrokeShape;
+
+		// Nothing has read or set StrokeShape, so it would return a new default Rectangle. Drawing only needs that
+		// Rectangle's geometry, so the border uses a shared description of it until something needs the Rectangle itself.
+		bool IsDefaultStrokeShapeUncreated => !HasContext(StrokeShapeProperty);
 
 		Paint? IStroke.Stroke => Stroke;
 
@@ -478,7 +490,16 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateStrokeShape()
 		{
-			if (StrokeShape is Shape strokeShape && StrokeThickness == 0)
+			if (StrokeThickness != 0)
+			{
+				return;
+			}
+
+			if (IsDefaultStrokeShapeUncreated)
+			{
+				_defaultStrokeShapeHasNoStrokeThickness = true;
+			}
+			else if (StrokeShape is Shape strokeShape)
 			{
 				strokeShape.StrokeThickness = StrokeThickness;
 			}
