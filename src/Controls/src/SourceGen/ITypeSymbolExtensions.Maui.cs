@@ -163,8 +163,7 @@ static partial class ITypeSymbolExtensions
 		var owner = fieldSymbol.ContainingType;
 		var propertyName = fieldSymbol.Name.Substring(0, fieldSymbol.Name.Length - 8);
 		var property = owner.GetAllProperties(propertyName, context).OfType<IPropertySymbol>().FirstOrDefault();
-		var getter = property?.GetMethod
-				  ?? owner.GetAllMethods($"Get{propertyName}", context).FirstOrDefault(m => m.IsStatic && m.IsPublic() && m.Parameters.Length == 1);
+		var getter = property?.GetMethod ?? FindAttachedGetter();
 		if (getter == null)
 			return null;
 		// throw new BuildException(BuildExceptionCode.BPName, iXmlLineInfo, null, bpName, bpRef.DeclaringType);
@@ -180,6 +179,26 @@ static partial class ITypeSymbolExtensions
 
 		var typeConverter = attributes.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
 		return (getter.ReturnType, typeConverter);
+
+		IMethodSymbol? FindAttachedGetter()
+		{
+			IMethodSymbol? fallback = null;
+			foreach (var method in owner.GetAllMethods($"Get{propertyName}", context))
+			{
+				if (!method.IsStatic || !method.IsPublic() || method.Parameters.Length != 1)
+					continue;
+
+				// Prefer a contracted getter only for its own host. Otherwise keep the legacy ordering.
+				if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, owner))
+					return fallback ?? method;
+				if (GeneratedBindablePropertyDeclarations.IsStub(method, context.SourceProductionContext.CancellationToken))
+					return method;
+
+				fallback ??= method;
+			}
+
+			return fallback;
+		}
 	}
 
 	public static bool IsValueProvider(this ITypeSymbol variableType, SourceGenContext context,
