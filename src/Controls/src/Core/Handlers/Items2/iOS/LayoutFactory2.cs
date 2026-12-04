@@ -816,7 +816,9 @@ internal static class LayoutFactory2
 					continue;
 				}
 
-				using var indexPath = NSIndexPath.FromItemSection(0, section);
+				// Don't dispose: UIKit can return an existing NSIndexPath whose managed wrapper is
+				// shared with index paths that the items controller still holds (e.g. during ReconfigureItems).
+				var indexPath = NSIndexPath.FromItemSection(0, section);
 				var viewport = new CGRect(offset, bounds.Size);
 				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || frame.IsEmpty)
 				{
