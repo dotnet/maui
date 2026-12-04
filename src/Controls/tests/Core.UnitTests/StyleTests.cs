@@ -2810,5 +2810,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		#endregion
+
+		[Fact]
+		public void ElementWithoutStylesDoesNotCreateMergedStyle()
+		{
+			var label = new Label { Text = "unstyled" };
+			var layout = new StackLayout { Children = { label } };
+
+			Assert.Null(label._mergedStyle);
+			Assert.Null(layout._mergedStyle);
+			Assert.Null(label.StyleClass);
+			label.InvalidateStyle();
+			label.StyleClass = null;
+			Assert.Null(label._mergedStyle);
+		}
+
+		[Fact]
+		public void ImplicitStylesFallBackThroughTheTypeHierarchyOnEveryInstance()
+		{
+			var layoutStyle = new Style(typeof(Layout)) { ApplyToDerivedTypes = true, Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.25 } } };
+			var stackStyle = new Style(typeof(StackLayout)) { Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } } };
+			var first = new StackLayout();
+			var second = new StackLayout();
+			var page = new ContentPage { Content = new Grid { Children = { first, second } } };
+			Assert.Null(first._mergedStyle);
+
+			page.Resources.Add(layoutStyle);
+			page.Resources.Add(stackStyle);
+
+			Assert.NotNull(first._mergedStyle);
+			Assert.Equal(0.5, first.Opacity);
+			Assert.Equal(0.5, second.Opacity);
+
+			page.Resources.Remove(typeof(StackLayout).FullName);
+
+			Assert.Equal(0.25, first.Opacity);
+			Assert.Equal(0.25, second.Opacity);
+
+			page.Resources.Remove(typeof(Layout).FullName);
+
+			Assert.Equal(1, first.Opacity);
+			Assert.Equal(1, second.Opacity);
+		}
 	}
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using NUnit.Framework;
 using UITest.Appium;
@@ -116,14 +117,34 @@ public class Issue33402 : _IssuesUITest
 #if ANDROID
 			const string more = "//*[@content-desc='More options']";
 			App.WaitForElement(AppiumQuery.ByXPath($"//*[@text='Entry item'] | {more}"));
-#else
-			const string more = "//*[@name='Next Page' or @name='Forward']";
-			App.WaitForElement(AppiumQuery.ByXPath($"//*[@name='Entry item' or @label='Entry item'] | {more}"));
-#endif
 			if (App.FindElements(MenuItem("Entry item")).Count == 0)
 				App.WaitForElement(AppiumQuery.ByXPath(more)).Tap();
 
 			TapMenuItem("Entry item");
+#else
+			const string entryItem = "//*[@name='Entry item' or @label='Entry item']";
+			const string more = "//*[@visible='true' and (@name='Next Page' or @name='Forward')]";
+			var entryItemQuery = AppiumQuery.ByXPath(entryItem);
+			var visibleEntryItemQuery = AppiumQuery.ByXPath($"{entryItem}[@visible='true']");
+			var moreQuery = AppiumQuery.ByXPath(more);
+			var pageQuery = AppiumQuery.ByXPath($"{entryItem} | {more}");
+
+			for (var advances = 0; advances < 5; advances++)
+			{
+				App.WaitForElement(pageQuery, "The edit menu did not show Entry item or a forward button.");
+				if (App.FindElements(visibleEntryItemQuery).Count > 0)
+					break;
+
+				var forward = App.FindElements(moreQuery).FirstOrDefault();
+				if (forward is null)
+					break;
+
+				forward.Tap();
+			}
+
+			// In the scrollable edit menu, Appium scrolls the item into view when tapping it.
+			App.WaitForElement(entryItemQuery, "Entry item was not found in the edit menu.").Tap();
+#endif
 			Assert.That(App.WaitForElement("StatusLabel").GetText(), Is.EqualTo("entry-item"));
 #if ANDROID
 		}

@@ -836,6 +836,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("inner", inInnerTemplate.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RelativeSourceBindingOnRowDefinitionThrowsWithWorkaroundHint(bool typed)
+		{
+			var row = new RowDefinition();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+
+			var ex = Assert.Throws<InvalidOperationException>(() =>
+			{
+				if (typed)
+					row.SetBinding(RowDefinition.HeightProperty, static (ContentPage page) => page.BindingContext, source: source);
+				else
+					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(ContentPage.BindingContext), source: source));
+			});
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
+		}
+
 		internal class PersonViewModel
 		{
 			public string Name { get; set; }
@@ -882,27 +900,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				new Binding(
 					nameof(CustomControl.CustomText),
 					source: RelativeBindingSource.TemplatedParent));
-		}
-
-		[Fact]
-		public void RelativeSourceBindingOnBehaviorThrowsWithWorkaroundHint()
-		{
-			var behavior = new CommandBehavior();
-			_ = new ContentPage { Content = new Label { Behaviors = { behavior } } };
-
-			var ex = Assert.Throws<InvalidOperationException>(() => behavior.SetBinding(CommandBehavior.CommandProperty,
-				new Binding("BindingContext", source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage)))));
-			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
-
-			ex = Assert.Throws<InvalidOperationException>(() => behavior.SetBinding(CommandBehavior.CommandProperty,
-				static (ContentPage p) => p.BindingContext, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage))));
-			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
-		}
-
-		class CommandBehavior : Behavior<View>
-		{
-			public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(object), typeof(CommandBehavior));
-			public object Command { get => GetValue(CommandProperty); set => SetValue(CommandProperty, value); }
 		}
 	}
 }

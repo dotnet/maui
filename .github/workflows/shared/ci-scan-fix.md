@@ -209,7 +209,7 @@ into shell commands. Use files and fixed-string matching for error patterns.
 
 Read `/tmp/gh-aw/agent/trusted/expected-builds.json`. The trusted pre-agent
 collector has frozen the latest completed build for each of the three pipelines,
-including failed leaf logs and Helix failures hidden behind green device jobs.
+including failed leaf logs and published test results.
 Use those build IDs throughout this run, not a newer build that finishes later.
 Read every `required_log_ids` evidence file under
 `/tmp/gh-aw/agent/trusted/evidence/<pipeline>/<build_id>-<log_id>.log`.
@@ -264,7 +264,7 @@ body/fingerprint and head before any action. Prioritize existing owned PRs over
 new candidates, including PRs whose original failure no longer appears on base.
 
 Wait when checks are absent, pending, approval-gated, or incomplete. Investigate
-settled failures using the exact PR head's AzDO build and Helix/test evidence.
+settled failures using the exact PR head's AzDO build and test-result evidence.
 Do not infer that a particular test ran or passed from a category/check result.
 Match builds by PR merge ref AND `triggerInfo` source SHA, not `sourceVersion`.
 Advance only if the red is caused by the fix; unrelated flakes do not burn an

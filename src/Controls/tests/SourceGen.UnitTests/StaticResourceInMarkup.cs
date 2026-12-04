@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
@@ -567,6 +568,35 @@ namespace TestApp
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
 		Assert.Contains("appThemeBindingExtension.Light = ", generated, StringComparison.Ordinal);
 		Assert.Contains("[appThemeBindingExtension, label, __root]", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExternalStaticResourceCompilesInStyleSettersAndThemeBindingsWithNullableWarningsAsErrors()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+			    <ContentPage.Resources>
+			        <Style TargetType="Label">
+			            <Setter Property="TextColor" Value="{StaticResource AppColor}" />
+			            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource LightColor}, Dark={StaticResource DarkColor}}" />
+			        </Style>
+			    </ContentPage.Resources>
+			</ContentPage>
+			""";
+		var compilation = (CSharpCompilation)CreateMauiCompilation();
+		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
+				ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("CS8600", ReportDiagnostic.Error)))
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppResourcePageCode, cancellationToken: TestContext.Current.CancellationToken));
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml);
+
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+
+		Assert.Empty(result.Diagnostics);
+		var generated = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal)).ToString();
+		foreach (var key in new[] { "AppColor", "LightColor", "DarkColor" })
+			Assert.Contains($"StaticResourceResolver.Resolve(\"{key}\"", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

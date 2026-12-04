@@ -1662,60 +1662,20 @@ namespace Microsoft.Maui.Controls
 				OnResourcesChanged(changedResources);
 		}
 
-		internal override void OnParentResourcesChangedKeys(IEnumerable<string> keys)
+		internal override void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			if (keys == null)
-				return;
-
-			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.Count == 0)
+			// Our own resources take precedence over the new ancestors' for this subtree.
+			if (!e.IsMergedStyleClassPhase && ((IResourcesProvider)this).IsResourcesCreated && Resources.Count != 0)
 			{
-				base.OnParentResourcesChangedKeys(keys);
-				return;
+				var resources = Resources;
+				var merged = e.TakeMergedStyleClasses(resources, out var mergedKeys);
+				e = e.ShadowedBy(resources, mergedKeys);
+				// Deliver merged classes to the entire subtree before any ordinary resource updates.
+				if (merged is not null)
+					base.OnParentResourceScopeChanged(merged);
 			}
 
-			// Build a set of keys we already have in our resources (child takes precedence).
-			// Iterate keys only to avoid resolving lazy resources (issue #35500).
-			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
-			foreach (string key in Resources.Keys)
-				innerKeys.Add(key);
-
-			// Filter parent keys - only include keys we don't have, except style classes which get merged
-			var filteredKeys = new List<string>();
-			var mergedStyleClasses = new List<KeyValuePair<string, object>>();
-
-			foreach (string key in keys)
-			{
-				if (innerKeys.Add(key))
-				{
-					// Key doesn't exist in our resources, include it
-					filteredKeys.Add(key);
-				}
-				else if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
-				{
-					// Style classes need to be merged - child's styles combined with parent's styles
-					// For the keys-only path, we need to look up the parent's styles
-					var childStyles = Resources[key] as List<Style>;
-					if (childStyles != null && this.TryGetResource(key, out var parentValue) && parentValue is List<Style> parentStyles)
-					{
-						// Only merge if parent actually has different styles
-						// The parent's styles come from the merged resources lookup
-						var mergedClassStyles = new List<Style>(childStyles);
-						// Get styles from parent chain (excluding our own resources)
-						var parent = ((IElementDefinition)this).Parent;
-						if (parent?.TryGetResource(key, out var pValue) == true && pValue is List<Style> pStyles)
-						{
-							mergedClassStyles.AddRange(pStyles);
-							mergedStyleClasses.Add(new KeyValuePair<string, object>(key, mergedClassStyles));
-						}
-					}
-				}
-			}
-
-			if (mergedStyleClasses.Count > 0)
-				OnResourcesChanged(mergedStyleClasses);
-
-			if (filteredKeys.Count != 0)
-				OnResourcesChangedKeys(filteredKeys);
+			base.OnParentResourceScopeChanged(e);
 		}
 
 		internal override void OnParentResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver)
@@ -1776,9 +1736,8 @@ namespace Microsoft.Maui.Controls
 
 		void PropagateBindingContextToStateTriggers()
 		{
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
-
-			if (groups.Count == 0)
+			// Don't create the default (empty) list just to find out there are no triggers.
+			if (GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> { Count: > 0 } groups)
 				return;
 
 			foreach (var group in groups)
