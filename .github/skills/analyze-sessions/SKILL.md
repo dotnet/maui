@@ -131,9 +131,14 @@ pwsh -NoProfile -File .github/skills/analyze-sessions/scripts/Get-SessionAnalysi
 > override remains under the caller's version control.
 
 **Scoring (transparent, in the core's `$Weights`):** higher = more pain/cost.
-`2·tool_failures + 1.5·retries + 5·(errors+aborts) + 3·truncations +
-4·subagent_failures + tokens/50k + tool_calls/50 + min(duration,7200)/600`.
-Wall-clock is capped because resumed sessions report multi-day calendar spans.
+`2·tool_failures + 0.5·command_failures + 1.5·retries + 5·(errors+aborts) +
+3·truncations + 4·subagent_failures + tokens/50k + tool_calls/50 +
+min(duration,7200)/600`. `command_failures` counts nonzero shell exits whose
+tool call still reported `success: true` (`shellExecution.exitCode`, or a
+background `shell_completed` notification). It is weighted low because some
+nonzero exits are expected, such as `grep` without a match or a deliberately
+failing regression test. Wall-clock is capped because resumed sessions report
+multi-day calendar spans.
 
 ### Phase 2 — Surface the worst
 
@@ -166,6 +171,16 @@ turn index / tool call** the core surfaced:
 
 Cite evidence as `session <shortId> · turn <n> · <tool>` so every tag is
 falsifiable against the digest.
+
+Classify evidence before tagging:
+
+- A nonzero exit is a failure only if it was unexpected. An intentionally
+  failing regression test or an empty `grep` is evidence, not waste.
+- A clean diff, a quiet coordinator, or repeated idle notifications do not prove
+  a stall. Check for later events from the session or its children before
+  tagging `inefficient-path` or `goal-miss`.
+- Timestamps in replayed or Fusion histories can record batched events, not
+  execution time. Do not derive durations from them without corroboration.
 
 ### Phase 4 — Cluster
 

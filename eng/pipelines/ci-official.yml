@@ -64,6 +64,14 @@ parameters:
 - name: LinuxPool
   type: object
   default:
+    name: MAUI-DNCENG
+    demands:
+      - ImageOverride -equals 1ESPT-Ubuntu22.04
+    os: linux
+# Pool of the CodeQL (no build) jobs. They need a JDK and a .NET SDK on the agent, and this image has both.
+- name: CodeQLLinuxPool
+  type: object
+  default:
     name: NetCore1ESPool-Internal
     demands:
       - ImageOverride -equals 1es-ubuntu-2204
@@ -132,6 +140,15 @@ extends:
               Write-Host "##vso[task.setvariable variable=shouldBuild;isOutput=true]$shouldBuild"
             name: Resolve
             displayName: Resolve active nightly from canonical release state
+
+    - template: /eng/pipelines/arcade/stage-devskim.yml@self
+      parameters:
+        ${{ if and(eq(variables['Build.Reason'], 'Schedule'), or(startsWith(variables['Build.SourceBranch'], 'refs/heads/inflight/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/candidate/'))) }}:
+          dependsOn:
+          - SelectInflightNightly
+          condition: and(succeeded(), eq(dependencies.SelectInflightNightly.outputs['Select.Resolve.shouldBuild'], 'true'))
+        pool: ${{ parameters.LinuxPool }}
+        is1ESPipeline: true
 
     - template: /eng/pipelines/arcade/stage-pack.yml@self
       parameters:
@@ -273,7 +290,7 @@ extends:
         - ${{ each language in split('csharp,java', ',') }}:
           - job: nobuild_${{ language }}_Linux
             displayName: CodeQL ${{ language }} Linux (no build)
-            pool: ${{ parameters.LinuxPool }}
+            pool: ${{ parameters.CodeQLLinuxPool }}
             timeoutInMinutes: 120
             steps:
             - checkout: self

@@ -432,22 +432,24 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				AssertFileNotExists("drawable/loginbg.webp");
 			}
 
-			[Fact]
-			public void LosslessWebPHasSamePixelsAsPng()
+			[Theory]
+			[InlineData("camera_color", "drawable-xhdpi")]
+			[InlineData("dotnet_bot", "drawable-xxxhdpi")]
+			public void LosslessWebPHasSamePixelsAsPng(string image, string density)
 			{
 				var items = new[]
 				{
-					new TaskItem("images/camera_color.svg"),
+					new TaskItem($"images/{image}.svg"),
 				};
 
 				var pngTask = GetNewTask(items);
 				Assert.True(pngTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				var pngPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.png");
+				var pngPixels = ReadUnpremultipliedPixels($"{density}/{image}.png");
 
 				var webpTask = GetNewTask(items);
 				webpTask.UseLosslessWebP = true;
 				Assert.True(webpTask.Execute(), LogErrorEvents.FirstOrDefault()?.Message);
-				var webpPixels = ReadUnpremultipliedPixels("drawable-xhdpi/camera_color.webp");
+				var webpPixels = ReadUnpremultipliedPixels($"{density}/{image}.webp");
 
 				Assert.Equal(pngPixels, webpPixels);
 			}

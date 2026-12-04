@@ -69,6 +69,7 @@ Set-StrictMode -Version Latest
 # Composite cost/pain weights (transparent + documented in design-rationale.md).
 $script:Weights = [ordered]@{
     tool_failure     = 2.0    # per failed tool call
+    command_failure  = 0.5    # per nonzero shell exit (some are expected, e.g. grep no-match)
     retry            = 1.5    # per repeated identical bash/edit invocation
     error_or_abort   = 5.0    # per session.error / abort
     truncation       = 3.0    # per session.truncation / compaction_start
@@ -199,7 +200,7 @@ function Get-RawScan {
 
     $r = [ordered]@{
         repository = $null; branch = $null; model = $null
-        tool_calls = 0; tool_failures = 0
+        tool_calls = 0; tool_failures = 0; command_failures = 0
         output_tokens = 0; truncations = 0; errors = 0; aborts = 0
         subagent_failures = 0; retries = 0
         user_turns = 0; assistant_turns = 0
@@ -278,6 +279,29 @@ function Get-RawScan {
                     $detail = Get-FailureSummary $d
                     $r.failed_tool_events.Add([ordered]@{ turn = $turn; tool = $nm; detail = $detail })
                 }
+                else {
+                    # The tool transport can succeed while the shell command itself fails.
+                    $exitCode = Get-Prop (Get-Prop $d 'shellExecution') 'exitCode'
+                    if ($null -ne $exitCode -and [int]$exitCode -ne 0) {
+                        $r.command_failures++
+                        $tcid = Get-Prop $d 'toolCallId'
+                        $nm = if ($tcid -and $callNames.ContainsKey([string]$tcid)) { $callNames[[string]$tcid] } else { '<tool>' }
+                        $fallback = if ($tcid -and $callTurns.ContainsKey([string]$tcid)) { $callTurns[[string]$tcid] } else { [string]$r.assistant_turns }
+                        $turn = Get-TurnReference -Event $e -Data $d -Fallback $fallback
+                        $r.failed_tool_events.Add([ordered]@{ turn = $turn; tool = $nm; detail = "exit code $exitCode" })
+                    }
+                }
+            }
+            'system.notification' {
+                # Background/async shell commands report their exit code only here.
+                $kind = Get-Prop $d 'kind'
+                if ((Get-Prop $kind 'type') -eq 'shell_completed') {
+                    $exitCode = Get-Prop $kind 'exitCode'
+                    if ($null -ne $exitCode -and [int]$exitCode -ne 0) {
+                        $r.command_failures++
+                        $r.failed_tool_events.Add([ordered]@{ turn = [string]$r.assistant_turns; tool = 'bash (background)'; detail = "exit code $exitCode" })
+                    }
+                }
             }
             'skill.invoked' {
                 $skn = Get-Prop $d 'skillName'
@@ -334,6 +358,7 @@ function Measure-Session {
         tool_calls        = $toolCalls
         tool_failures     = [int]$raw.tool_failures
         tool_failure_rate = if ($raw.tool_calls -gt 0) { [math]::Round($raw.tool_failures / $raw.tool_calls, 3) } else { 0 }
+        command_failures  = [int]$raw.command_failures
         retries           = [int]$raw.retries
         errors            = [int]$raw.errors
         aborts            = [int]$raw.aborts
@@ -355,6 +380,7 @@ function Measure-Session {
     # the true duration is still reported in duration_seconds.
     $durForScore = [math]::Min([double]$m.duration_seconds, 7200.0)
     $score = ($m.tool_failures * $w.tool_failure) +
+             ($m.command_failures * $w.command_failure) +
              ($m.retries * $w.retry) +
              (($m.errors + $m.aborts) * $w.error_or_abort) +
              ($m.truncations * $w.truncation) +
@@ -434,6 +460,7 @@ function New-Digest {
     [void]$sb.AppendLine("| turns (user/assistant) | $($M.user_turns) / $($M.assistant_turns) |")
     [void]$sb.AppendLine("| tool calls | $($M.tool_calls) |")
     [void]$sb.AppendLine("| tool failures (rate) | $($M.tool_failures) ($([math]::Round($M.tool_failure_rate*100,1))%) |")
+    [void]$sb.AppendLine("| command failures (nonzero exit) | $($M.command_failures) |")
     [void]$sb.AppendLine("| retries (repeated bash/edit) | $($M.retries) |")
     [void]$sb.AppendLine("| errors / aborts | $($M.errors) / $($M.aborts) |")
     [void]$sb.AppendLine("| truncations / compactions | $($M.truncations) |")
@@ -478,7 +505,7 @@ function New-Digest {
     }
 
     if ($M.failed_tool_events -and @($M.failed_tool_events).Count -gt 0) {
-        [void]$sb.AppendLine("**Failed tool calls (first 15):**")
+        [void]$sb.AppendLine("**Failed tool calls and nonzero command exits (first 15):**")
         foreach ($fe in (@($M.failed_tool_events) | Select-Object -First 15)) {
             $detail = Get-Prop $fe 'detail'
             $suffix = if ($detail) { " — ``$((Protect-Text ([string]$detail)).Replace('`', '\`'))``" } else { '' }
@@ -520,6 +547,7 @@ $jsonSessions = foreach ($m in $ranked) {
         tool_calls        = $m.tool_calls
         tool_failures     = $m.tool_failures
         tool_failure_rate = $m.tool_failure_rate
+        command_failures  = $m.command_failures
         retries           = $m.retries
         errors            = $m.errors
         aborts            = $m.aborts
@@ -549,13 +577,13 @@ $md = [System.Text.StringBuilder]::new()
 [void]$md.AppendLine()
 [void]$md.AppendLine('## Ranking (worst / most expensive first)')
 [void]$md.AppendLine()
-[void]$md.AppendLine('| # | session | score | fails | retries | err/abort | trunc | tokens | tools | turns | dur(s) |')
-[void]$md.AppendLine('|---|---|---|---|---|---|---|---|---|---|---|')
+[void]$md.AppendLine('| # | session | score | fails | exit≠0 | retries | err/abort | trunc | tokens | tools | turns | dur(s) |')
+[void]$md.AppendLine('|---|---|---|---|---|---|---|---|---|---|---|---|')
 $rank = 0
 foreach ($m in $ranked) {
     $rank++
     $shortId = if ($m.id) { (Protect-Text ([string]($m.id -split '-')[0])) } else { 'unknown' }
-    [void]$md.AppendLine("| $rank | ``$shortId`` | $($m.score) | $($m.tool_failures) | $($m.retries) | $($m.errors)/$($m.aborts) | $($m.truncations) | $($m.output_tokens) | $($m.tool_calls) | $($m.assistant_turns) | $($m.duration_seconds) |")
+    [void]$md.AppendLine("| $rank | ``$shortId`` | $($m.score) | $($m.tool_failures) | $($m.command_failures) | $($m.retries) | $($m.errors)/$($m.aborts) | $($m.truncations) | $($m.output_tokens) | $($m.tool_calls) | $($m.assistant_turns) | $($m.duration_seconds) |")
 }
 [void]$md.AppendLine()
 [void]$md.AppendLine("## Worst $([math]::Min($Top, $ranked.Count)) sessions — digests for LLM-judge")
