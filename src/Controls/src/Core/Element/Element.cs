@@ -1478,10 +1478,18 @@ namespace Microsoft.Maui.Controls
 			if (oldParent == newParent)
 				return;
 
+			var parentChanging = ParentChanging;
+			if (parentChanging is null && !MayOverrideOnParentChanging())
+				return;
+
 			var args = new ParentChangingEventArgs(oldParent, newParent);
-			ParentChanging?.Invoke(this, args);
+			parentChanging?.Invoke(this, args);
 			OnParentChanging(args);
 		}
+
+		// No type in this assembly overrides OnParentChanging (ParentLifeCycleTests guards this), so its
+		// event args are only needed for subscribers or for types declared elsewhere.
+		bool MayOverrideOnParentChanging() => GetType().Assembly != typeof(Element).Assembly;
 
 		IElementHandler _handler;
 		EffectsFactory _effectsFactory;

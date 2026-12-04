@@ -36,6 +36,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BindingContextReachesTriggersOfReimplementedGroupList()
+		{
+			var trigger = new StateTrigger();
+			var state = new VisualState { Name = GreenStateName };
+			state.StateTriggers.Add(trigger);
+			var group = new VisualStateGroup();
+			group.States.Add(state);
+
+			var groups = new ReimplementedGroupList();
+			((System.Collections.Generic.IList<VisualStateGroup>)groups).Add(group);
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+
+			var context = new object();
+			label.BindingContext = context;
+
+			Assert.Same(context, trigger.BindingContext);
+		}
+
+		// Keeps its groups in its own storage, invisible to the base VisualStateGroupList.
+		class ReimplementedGroupList : VisualStateGroupList, System.Collections.Generic.IList<VisualStateGroup>
+		{
+			readonly System.Collections.Generic.List<VisualStateGroup> _groups = new();
+
+			VisualStateGroup System.Collections.Generic.IList<VisualStateGroup>.this[int index] { get => _groups[index]; set => _groups[index] = value; }
+			int System.Collections.Generic.ICollection<VisualStateGroup>.Count => _groups.Count;
+			bool System.Collections.Generic.ICollection<VisualStateGroup>.IsReadOnly => false;
+			void System.Collections.Generic.ICollection<VisualStateGroup>.Add(VisualStateGroup item) => _groups.Add(item);
+			void System.Collections.Generic.ICollection<VisualStateGroup>.Clear() => _groups.Clear();
+			bool System.Collections.Generic.ICollection<VisualStateGroup>.Contains(VisualStateGroup item) => _groups.Contains(item);
+			void System.Collections.Generic.ICollection<VisualStateGroup>.CopyTo(VisualStateGroup[] array, int arrayIndex) => _groups.CopyTo(array, arrayIndex);
+			System.Collections.Generic.IEnumerator<VisualStateGroup> System.Collections.Generic.IEnumerable<VisualStateGroup>.GetEnumerator() => _groups.GetEnumerator();
+			int System.Collections.Generic.IList<VisualStateGroup>.IndexOf(VisualStateGroup item) => _groups.IndexOf(item);
+			void System.Collections.Generic.IList<VisualStateGroup>.Insert(int index, VisualStateGroup item) => _groups.Insert(index, item);
+			bool System.Collections.Generic.ICollection<VisualStateGroup>.Remove(VisualStateGroup item) => _groups.Remove(item);
+			void System.Collections.Generic.IList<VisualStateGroup>.RemoveAt(int index) => _groups.RemoveAt(index);
+		}
+
+		[Fact]
 		public void InitialStateIsNormalIfAvailable()
 		{
 			var label1 = new Label();

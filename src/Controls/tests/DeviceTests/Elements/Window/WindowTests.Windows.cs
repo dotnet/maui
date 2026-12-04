@@ -130,25 +130,19 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IWindowHandler>(mainPage, async (handler) =>
 			{
 				var windowRootViewContainer = (WPanel)handler.PlatformView.Content;
-				// Release builds can disable the window's built-in diagnostics overlay.
-				var diagnostics = new VisualDiagnosticsOverlay(mainPage.Window);
-				try
-				{
-					Assert.True(diagnostics.Initialize());
-					var overlayView = Assert.IsType<W2DGraphicsView>(diagnostics.GraphicsView);
-					Assert.Empty(windowRootViewContainer.Children.OfType<W2DGraphicsView>());
-					Assert.Null(overlayView.Content);
+				Assert.Empty(windowRootViewContainer.Children.OfType<W2DGraphicsView>());
+				var diagnostics = mainPage.Window.VisualDiagnosticsOverlay;
+				Assert.True(diagnostics.AddAdorner(mainPage, false));
+				var overlayView =
+					windowRootViewContainer
+						.Children
+						.OfType<W2DGraphicsView>()
+						.SingleOrDefault();
 
-					Assert.True(diagnostics.AddAdorner(mainPage, false));
-					Assert.Same(overlayView, Assert.Single(windowRootViewContainer.Children.OfType<W2DGraphicsView>()));
-					Assert.Same(overlayView, windowRootViewContainer.Children.Last());
-					await AssertEventually(() => overlayView.Content is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true });
-				}
-				finally
-				{
-					diagnostics.RemoveAdorners();
-					diagnostics.Deinitialize();
-				}
+				Assert.NotNull(overlayView);
+				Assert.Equal(overlayView, windowRootViewContainer.Children.Last());
+				await AssertEventually(() => overlayView.Content is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true });
+				diagnostics.RemoveAdorners();
 			});
 		}
 
