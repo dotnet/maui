@@ -119,7 +119,7 @@ static class InitializeComponentCodeWriter
 
 				using (newblock())
 				{
-					if (xamlItem.ProjectItem.EnableDiagnostics && !xamlItem.ProjectItem.EnableIncrementalHotReload)
+					if (xamlItem.ProjectItem.EnableLegacyHotReload)
 					{
 						codeWriter.WriteLine(
 $$"""
@@ -144,7 +144,7 @@ $$"""
 
 		if (rlr?.ResourceContent != null)
 		{
-			this.InitializeComponentRuntime();{{(nodeIds != null ? "\n\t\t\tglobal::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Unregister(this);" : "")}}
+			this.InitializeComponentRuntime();
 			return;
 		}
 

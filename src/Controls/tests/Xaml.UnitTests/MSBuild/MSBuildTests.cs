@@ -569,6 +569,78 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
+		[InlineData(null, null, "SourceGen")]
+		[InlineData("SourceGen", null, "SourceGen")]
+		[InlineData("XamlC", null, "Legacy")]
+		[InlineData("Runtime", null, "Legacy")]
+		[InlineData("SourceGen,XamlC", null, "Legacy")]
+		[InlineData("SourceGen,Runtime", null, "Legacy")]
+		[InlineData("XamlC", "SourceGen", "SourceGen")]
+		public void MauiXamlHotReloadDefaultsToLegacyForNonSourceGenInflators(string inflator, string explicitHotReload, string expected)
+		{
+			SetUp();
+			var project = NewElement("Project");
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("Configuration").WithValue("Debug"));
+			if (inflator is not null)
+				propertyGroup.Add(NewElement("MauiXamlInflator").WithValue(inflator));
+			if (explicitHotReload is not null)
+				propertyGroup.Add(NewElement("MauiXamlHotReload").WithValue(explicitHotReload));
+			project.Add(propertyGroup);
+
+			AddControlsTargetsImport(project);
+
+			var target = NewElement("Target").WithAttribute("Name", "ReportMauiXamlHotReload");
+			target.Add(NewElement("Message").WithAttribute("Importance", "High").WithAttribute("Text", "MauiXamlHotReload=$(MauiXamlHotReload);"));
+			project.Add(target);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.proj");
+			project.Save(projectFile);
+			var log = Build(projectFile, target: "ReportMauiXamlHotReload", command: "msbuild");
+
+			Assert.Contains($"MauiXamlHotReload={expected};", log, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData("Runtime", null, true, false, true)]
+		[InlineData("Runtime", null, false, false, true)]
+		[InlineData("Runtime", null, true, true, true)]
+		[InlineData("Runtime", "SourceGen", true, false, false)]
+		[InlineData("SourceGen", null, true, false, false)]
+		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool enableDiagnostics, bool enablePerFileIncremental, bool useLegacy)
+		{
+			SetUp();
+			var project = NewProject();
+			project.Add(AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage));
+			var itemGroup = NewElement("ItemGroup");
+			var page = NewElement("MauiXaml").WithAttribute("Update", "MainPage.xaml").WithAttribute("Inflator", "SourceGen");
+			if (enablePerFileIncremental)
+				page.WithAttribute("EnableIncrementalHotReload", "true");
+			itemGroup.Add(page);
+			project.Add(itemGroup);
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+
+			var hotReloadOverride = explicitHotReload is null ? "" : $" -p:MauiXamlHotReload={explicitHotReload}";
+			Build(projectFile, additionalArgs: $"-c Debug -p:MauiXamlInflator={projectInflator} -p:EnableMauiXamlDiagnostics={enableDiagnostics} -p:WarningsNotAsErrors=MAUI1001 -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated{hotReloadOverride}");
+
+			var generatorDirectory = IOPath.Combine(tempDirectory, "Generated", "Microsoft.Maui.Controls.SourceGen", "Microsoft.Maui.Controls.SourceGen.XamlGenerator");
+			var generated = File.ReadAllText(IOPath.Combine(generatorDirectory, "MainPage.xaml.xsg.cs"));
+			if (useLegacy)
+			{
+				Assert.Contains("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.DoesNotContain("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+				if (!enableDiagnostics)
+					Assert.DoesNotContain("VisualDiagnostics.RegisterSourceInfo", generated, StringComparison.Ordinal);
+			}
+			else
+			{
+				Assert.DoesNotContain("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.Contains("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+		}
+
+		[Theory]
 		[InlineData(true, null, "false")]
 		[InlineData(false, null, "true")]
 		[InlineData(true, "true", "true")]
