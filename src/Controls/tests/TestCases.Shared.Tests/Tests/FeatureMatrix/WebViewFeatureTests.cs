@@ -44,9 +44,10 @@ public class WebViewFeatureTests : _GalleryUITest
 	}
 
 	// Android's native WebView does not expose its AutomationId to UIAutomator.
-	// AppiumQuery WebViewQuery => Device == TestDevice.Android
-	// 	? AppiumQuery.ByClass("android.webkit.WebView")
-	// 	: AppiumQuery.ById(WebViewControl);
+	IUIElement? FindVisibleWebView() =>
+		(Device == TestDevice.Android
+			? App.FindElements(AppiumQuery.ByClass("android.webkit.WebView"))
+			: App.FindElements(WebViewControl)).FirstOrDefault(element => element.IsDisplayed());
 
 	void WaitForText(string automationId, string expected)
 	{
@@ -430,28 +431,30 @@ public class WebViewFeatureTests : _GalleryUITest
 	public void WebView_SetIsVisibleFalse_VerifyWebViewHidden()
 	{
 		App.WaitForElement(Options);
-		//App.WaitForElement(WebViewQuery);
+		App.WaitForElement(FindVisibleWebView);
 		App.Tap(Options);
 		App.WaitForElement(GithubUrlButton);
 		App.Tap(GithubUrlButton);
 		App.WaitForElement("IsVisibleFalse");
 		App.Tap("IsVisibleFalse");
 		TapApplyAndWaitForMainPage(waitForNavigation: false);
-		//App.WaitForNoElement(WebViewQuery);
+		App.WaitForElement(CanGoBackLabel);
+		App.WaitForNoElement(FindVisibleWebView);
 	}
 
 	[Test, Order(17)]
 	public void WebView_CombineShadowAndIsVisibleFalse_VerifyWebViewHiddenRegardlessOfShadow()
 	{
 		App.WaitForElement(Options);
-		//App.WaitForElement(WebViewQuery);
+		App.WaitForElement(FindVisibleWebView);
 		App.Tap(Options);
 		App.WaitForElement("ShadowTrue");
 		App.Tap("ShadowTrue");
 		App.WaitForElement("IsVisibleFalse");
 		App.Tap("IsVisibleFalse");
 		TapApplyAndWaitForMainPage(waitForNavigation: false);
-		//App.WaitForNoElement(WebViewQuery);
+		App.WaitForElement(CanGoBackLabel);
+		App.WaitForNoElement(FindVisibleWebView);
 	}
 
 	[Test, Order(18)]
