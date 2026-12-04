@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Handlers
 		TextBox? _queryTextBox;
 		long _queryTemplateCallback;
 		long _searchTemplateCallback;
+		bool _isPlatformTextEmpty = true;
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
@@ -179,7 +180,10 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-			var showCancelButton = searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.Text);
+			var isPlatformTextEmpty = handler is SearchBarHandler searchBarHandler
+				? searchBarHandler._isPlatformTextEmpty
+				: string.IsNullOrEmpty(platformView.Text);
+			var showCancelButton = searchBar.AllowsCancelButton() && !isPlatformTextEmpty;
 			if (showCancelButton != wasEnabled)
 			{
 				if (!s_deleteButtonStates.TryGetValue(platformView, out _))
@@ -253,6 +257,9 @@ namespace Microsoft.Maui.Handlers
 
 		void RefreshClearButtonVisibility()
 		{
+			if (PlatformView is { IsLoaded: true } loadedPlatformView)
+				_isPlatformTextEmpty = string.IsNullOrEmpty(loadedPlatformView.Text);
+
 			// New template parts have not received an already-false attached value.
 			if (((IViewHandler)this).VirtualView is ISearchBarClearButtonVisibility &&
 				PlatformView is { IsLoaded: true } platformView &&
@@ -338,13 +345,19 @@ namespace Microsoft.Maui.Handlers
 			if (sender == null)
 				return;
 
+			var text = sender.Text;
+			_isPlatformTextEmpty = string.IsNullOrEmpty(text);
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 
 			if (e.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange)
 				return;
 
 			if (((IViewHandler)this).VirtualView is ISearchBar searchBar)
-				searchBar.Text = sender.Text;
+			{
+				text = sender.Text;
+				_isPlatformTextEmpty = string.IsNullOrEmpty(text);
+				searchBar.Text = text;
+			}
 		}
 
 		void OnGotFocus(object sender, UI.Xaml.RoutedEventArgs e)

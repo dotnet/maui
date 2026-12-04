@@ -340,6 +340,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CancelButtonVisibilityUsesNativeTextWhenItDiffersFromVirtualText()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "virtual", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				var editor = Assert.IsAssignableFrom<TextBox>(platformView.GetFirstDescendant<TextBox>());
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+
+				platformView.Text = string.Empty;
+				await AssertEventually(() => !deleteButton.IsEnabled);
+				Assert.Equal("virtual", searchBar.Text);
+
+				platformView.Text = "native";
+				await AssertEventually(() => deleteButton.IsEnabled);
+				Assert.Equal("virtual", searchBar.Text);
+			});
+		}
+
 		// Regression tests for https://github.com/dotnet/maui/issues/30779
 		// SearchBar.CursorPosition and SelectionLength were not updated when the user typed
 
