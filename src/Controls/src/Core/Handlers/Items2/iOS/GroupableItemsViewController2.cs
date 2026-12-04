@@ -354,9 +354,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			base.ScrollingToEdge(animationEnded);
 			SetScrollAnimationEndedCallback(animationEnded);
-			var callback = _scrollAnimationEndedCallback;
-			_scrollAnimationEndedCallback = null;
-			callback?.Invoke();
 		}
 
 
