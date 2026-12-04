@@ -20,53 +20,17 @@ namespace Microsoft.Maui.Storage
 		Resource = "@xml/microsoft_maui_essentials_fileprovider_file_paths")]
 	public class FileProvider : ContentFileProvider
 	{
-		internal static bool AlwaysFailExternalMediaAccess { get; set; } = false;
-
 		/// <summary>
-		/// Gets or sets where temporary copies of shared and picked files are stored.
-		/// The default value is <see cref="FileProviderLocation.Internal"/>.
+		/// Gets or sets where temporary copies of shared files are stored.
 		/// </summary>
 		/// <remarks>
-		/// On older Android versions, other apps can access external storage.
-		/// Use <see cref="FileProviderLocation.Internal"/> for files that contain private data.
-		/// To keep temporary copies from the file and media pickers in internal cache without
-		/// changing outgoing sharing, call
-		/// <c>AppContext.SetSwitch("Microsoft.Maui.Essentials.Android.UseInternalPickerCache", true)</c>
-		/// before using the pickers.
+		/// This property no longer has any effect. Temporary copies made by .NET MAUI, for example
+		/// when sharing or launching a private file, or when a picked file cannot be read directly,
+		/// are always stored in the app's internal cache.
 		/// </remarks>
 		public static FileProviderLocation TemporaryLocation { get; set; } = FileProviderLocation.Internal;
 
 		internal static string Authority => Application.Context.PackageName + ".fileProvider";
-
-		internal static Java.IO.File GetTemporaryRootDirectory()
-		{
-			// If we specifically want the internal storage, no extra checks are needed, we have permission
-			if (TemporaryLocation == FileProviderLocation.Internal)
-				return Application.Context.CacheDir;
-
-			// If we explicitly want only external locations we need to do some permissions checking
-			var externalOnly = TemporaryLocation == FileProviderLocation.External;
-
-			// make sure the external storage is available
-			var hasExternalMedia = Application.Context.ExternalCacheDir != null && IsMediaMounted(Application.Context.ExternalCacheDir);
-
-			// undo all the work if we have requested a fail (mainly for testing)
-			if (AlwaysFailExternalMediaAccess)
-				hasExternalMedia = false;
-
-			// fail if we need the external storage, but there is none
-			if (externalOnly && !hasExternalMedia)
-				throw new InvalidOperationException("Unable to access the external storage, the media is not mounted.");
-
-			// based on permssions, return the correct directory
-			// if permission were required, then it would have already thrown
-			return hasExternalMedia
-				? Application.Context.ExternalCacheDir
-				: Application.Context.CacheDir;
-		}
-
-		static bool IsMediaMounted(Java.IO.File location) =>
-			AndroidEnvironment.GetExternalStorageState(location) == AndroidEnvironment.MediaMounted;
 
 		internal static bool IsFileInPublicLocation(string filename)
 		{

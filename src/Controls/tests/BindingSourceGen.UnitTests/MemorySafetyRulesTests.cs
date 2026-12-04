@@ -83,6 +83,7 @@ public class MemorySafetyRulesTests
 	[InlineData("private string Value { get; unsafe set; } = \"\";", "sc.Value")]
 	[InlineData("public unsafe string this[int index] { get => \"\"; set { } }", "sc[0]")]
 	[InlineData("public MySourceClass? Child; public unsafe string Value = \"\";", "sc.Child?.Value")]
+	[InlineData("public unsafe MySourceClass ReadChild() => this; public string Value = \"\";", "sc.ReadChild().Value")]
 	public void UpdatedRulesRejectMembersThatRequireUnsafeContext(string member, string path)
 	{
 		var result = SourceGenHelpers.RunWithMemorySafetyRules(CreateUnsafeMemberSource(member, path), updatedMemorySafetyRules: true, allowUnsafe: true);
@@ -100,6 +101,7 @@ public class MemorySafetyRulesTests
 	[InlineData("private unsafe string Value => \"\";", "sc.Value")]
 	[InlineData("public unsafe string this[int index] => \"\";", "sc[0]")]
 	[InlineData("public MySourceClass? Child; public string Value { unsafe get; set; } = \"\";", "sc.Child?.Value")]
+	[InlineData("public unsafe string ReadValue() => \"\";", "sc.ReadValue()")]
 	public void UpdatedRulesAllowUnsafeFinalGetterNotUsedByGeneratedBinding(string member, string path)
 	{
 		var result = SourceGenHelpers.RunWithMemorySafetyRules(CreateUnsafeMemberSource(member, path), updatedMemorySafetyRules: true, allowUnsafe: true);
@@ -214,6 +216,7 @@ public class MemorySafetyRulesTests
 	[InlineData("public class ChildData { public string Name { get; set; } = \"\"; } public unsafe ChildData? Child = new();", "unsafe(sc.Child)?.Name", "BindingMode.TwoWay")]
 	[InlineData("public class ChildData { public unsafe string Name = \"\"; } public unsafe ChildData Child = new();", "unsafe(unsafe(sc.Child).Name)", "BindingMode.TwoWay")]
 	[InlineData("public class ChildData { public unsafe string Name = \"\"; } public unsafe ChildData Child = new();", "(object)unsafe(sc.Child.Name)", "BindingMode.OneWay")]
+	[InlineData("public unsafe MySourceClass ReadChild() => this; public string Value = \"\";", "unsafe(sc.ReadChild().Value)", "BindingMode.TwoWay")]
 	public void UnsafeExpressionAcceptsObligationsForGeneratedBinding(string member, string path, string mode)
 	{
 		foreach (var method in new[] { "SetBinding", "BindingBase.Create" })

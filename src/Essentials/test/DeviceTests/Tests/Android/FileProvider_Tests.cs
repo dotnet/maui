@@ -39,53 +39,35 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Theory]
-		[InlineData(true, FileProviderLocation.Internal)]
-		[InlineData(true, FileProviderLocation.PreferExternal)]
-		[InlineData(false, FileProviderLocation.Internal)]
-		[InlineData(false, FileProviderLocation.PreferExternal)]
+		[InlineData(FileProviderLocation.Internal)]
+		[InlineData(FileProviderLocation.PreferExternal)]
+		[InlineData(FileProviderLocation.External)]
 		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void Get_Shareable_Uri(bool failAccess, FileProviderLocation location)
+		public void Get_Shareable_Uri_Always_Uses_Internal_Cache(FileProviderLocation location)
 		{
-			// Always fail to simulate unmounted media
-			FileProvider.AlwaysFailExternalMediaAccess = failAccess;
+			// Save a local cache data directory file
+			var file = CreateFile(FileSystem.AppDataDirectory);
 
-			try
-			{
-				// Save a local cache data directory file
-				var file = CreateFile(FileSystem.AppDataDirectory);
+			// Make sure it is where we expect it to be
+			Assert.False(FileProvider.IsFileInPublicLocation(file));
 
-				// Make sure it is where we expect it to be
-				Assert.False(FileProvider.IsFileInPublicLocation(file));
+			// Actually get a safe shareable file uri
+			var shareableUri = GetShareableUri(file, location);
 
-				// Actually get a safe shareable file uri
-				var shareableUri = GetShareableUri(file, location);
+			// Make sure the uri is what we expected
+			Assert.NotNull(shareableUri);
+			Assert.Equal("content", shareableUri.Scheme);
+			Assert.Equal("com.microsoft.maui.essentials.devicetests.fileProvider", shareableUri.Authority);
+			Assert.Equal(4, shareableUri.PathSegments.Count);
+			Assert.Equal("internal_cache", shareableUri.PathSegments[0]);
+			Assert.Equal("2203693cc04e0be7f4f024d5f9499e13", shareableUri.PathSegments[1]);
+			Assert.True(Guid.TryParseExact(shareableUri.PathSegments[2], "N", out var guid));
+			Assert.Equal(Path.GetFileName(file), shareableUri.PathSegments[3]);
 
-				// Determine where the file should be found
-				var isInternal = failAccess || location == FileProviderLocation.Internal;
-				var expectedCache = isInternal ? "internal_cache" : "external_cache";
-				var expectedCacheDir = isInternal
-					? Platform.AppContext.CacheDir.AbsolutePath
-					: Platform.AppContext.ExternalCacheDir.AbsolutePath;
-
-				// Make sure the uri is what we expected
-				Assert.NotNull(shareableUri);
-				Assert.Equal("content", shareableUri.Scheme);
-				Assert.Equal("com.microsoft.maui.essentials.devicetests.fileProvider", shareableUri.Authority);
-				Assert.Equal(4, shareableUri.PathSegments.Count);
-				Assert.Equal(expectedCache, shareableUri.PathSegments[0]);
-				Assert.Equal("2203693cc04e0be7f4f024d5f9499e13", shareableUri.PathSegments[1]);
-				Assert.True(Guid.TryParseExact(shareableUri.PathSegments[2], "N", out var guid));
-				Assert.Equal(Path.GetFileName(file), shareableUri.PathSegments[3]);
-
-				// Make sure the underlying file exists
-				var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
-					.Replace(expectedCache, expectedCacheDir, StringComparison.Ordinal);
-				Assert.True(File.Exists(realPath));
-			}
-			finally
-			{
-				FileProvider.AlwaysFailExternalMediaAccess = false;
-			}
+			// Make sure the underlying file exists
+			var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
+				.Replace("internal_cache", Platform.AppContext.CacheDir.AbsolutePath, StringComparison.Ordinal);
+			Assert.True(File.Exists(realPath));
 		}
 
 		[Fact]
@@ -108,36 +90,29 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Theory]
-		[InlineData(null, false, false)]
-		[InlineData(FileProviderLocation.Internal, false, false)]
-		[InlineData(FileProviderLocation.Internal, true, false)]
-		[InlineData(FileProviderLocation.External, false, true)]
-		[InlineData(FileProviderLocation.PreferExternal, false, true)]
-		[InlineData(FileProviderLocation.PreferExternal, true, false)]
-		[InlineData(FileProviderLocation.External, true, null)]
+		[InlineData(null)]
+		[InlineData(FileProviderLocation.Internal)]
+		[InlineData(FileProviderLocation.External)]
+		[InlineData(FileProviderLocation.PreferExternal)]
 		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void EnsurePhysicalPath_Caches_Content_Using_TemporaryLocation(
-			FileProviderLocation? location, bool failAccess, bool? expectExternal)
+		public void EnsurePhysicalPath_Always_Caches_Content_In_Internal_Cache(FileProviderLocation? location)
 		{
 			var previousLocation = FileProvider.TemporaryLocation;
-			var previousFailAccess = FileProvider.AlwaysFailExternalMediaAccess;
 
 			try
 			{
 				if (location is { } configuredLocation)
 					FileProvider.TemporaryLocation = configuredLocation;
 
-				FileProvider.AlwaysFailExternalMediaAccess = failAccess;
-				AssertPickerContentCopy(expectExternal);
+				AssertPickerContentCopiedToInternalCache();
 			}
 			finally
 			{
 				FileProvider.TemporaryLocation = previousLocation;
-				FileProvider.AlwaysFailExternalMediaAccess = previousFailAccess;
 			}
 		}
 
-		static void AssertPickerContentCopy(bool? expectExternal)
+		static void AssertPickerContentCopiedToInternalCache()
 		{
 			var bytes = new byte[] { 0x00, 0x23, 0x80, 0xff };
 			var sourcePath = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.bin");
@@ -149,15 +124,10 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 				using var uri = FileProvider.GetUriForFile(source);
 				Assert.Equal("content", uri.Scheme);
 
-				// FileProvider exposes a stream and display name but does not publish a _data path.
-				if (expectExternal is null)
-				{
-					Assert.Throws<InvalidOperationException>(() => cachedPath = FileSystemUtils.EnsurePhysicalPath(uri));
-					return;
-				}
-
+				// FileProvider exposes a stream and display name but does not publish a _data path,
+				// so the picker helper has to copy the content.
 				cachedPath = FileSystemUtils.EnsurePhysicalPath(uri);
-				var root = expectExternal.Value ? Platform.AppContext.ExternalCacheDir : Platform.AppContext.CacheDir;
+				var root = Platform.AppContext.CacheDir;
 				Assert.NotNull(root);
 				Assert.NotEqual(source.CanonicalPath, cachedPath);
 				Assert.StartsWith(Path.Combine(root.CanonicalPath, FileSystemUtils.EssentialsFolderHash) + Path.DirectorySeparatorChar,
@@ -171,105 +141,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 				File.Delete(sourcePath);
 			}
-		}
-
-		[Fact]
-		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void No_Media_Fails_Get_External_Cache_Shareable_Uri()
-		{
-			// Always fail to simulate unmounted media
-			FileProvider.AlwaysFailExternalMediaAccess = true;
-
-			try
-			{
-				// Save a local cache data directory file
-				var file = CreateFile(FileSystem.AppDataDirectory);
-
-				// Make sure it is where we expect it to be
-				Assert.False(FileProvider.IsFileInPublicLocation(file));
-
-				// try get a uri, but fail as there is no external storage
-				Assert.Throws<InvalidOperationException>(() => GetShareableUri(file, FileProviderLocation.External));
-			}
-			finally
-			{
-				FileProvider.AlwaysFailExternalMediaAccess = false;
-			}
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void Internal_Picker_Cache_Override_Does_Not_Change_External_Only_Sharing(bool failAccess)
-		{
-			const string switchName = "Microsoft.Maui.Essentials.Android.UseInternalPickerCache";
-			AppContext.TryGetSwitch(switchName, out var previousSwitch);
-			var previousLocation = FileProvider.TemporaryLocation;
-			var previousFailAccess = FileProvider.AlwaysFailExternalMediaAccess;
-			var privateFile = Path.Combine(FileSystem.AppDataDirectory, $"{Guid.NewGuid():N}.txt");
-			string sharedPath = null;
-
-			try
-			{
-				AppContext.SetSwitch(switchName, true);
-				FileProvider.TemporaryLocation = FileProviderLocation.External;
-				FileProvider.AlwaysFailExternalMediaAccess = failAccess;
-
-				AssertPickerContentCopy(expectExternal: false);
-
-				File.WriteAllText(privateFile, "Share fixture");
-				var fileToShare = new ReadOnlyFile(privateFile);
-				if (failAccess)
-				{
-					Assert.Throws<InvalidOperationException>(() => FileSystemUtils.GetShareableFileUri(fileToShare));
-				}
-				else
-				{
-					using var shareableUri = FileSystemUtils.GetShareableFileUri(fileToShare);
-					Assert.Equal("external_cache", shareableUri.PathSegments[0]);
-					sharedPath = Path.Combine(Platform.AppContext.ExternalCacheDir.CanonicalPath,
-						Path.Combine(shareableUri.PathSegments.Skip(1).ToArray()));
-				}
-			}
-			finally
-			{
-				FileProvider.TemporaryLocation = previousLocation;
-				FileProvider.AlwaysFailExternalMediaAccess = previousFailAccess;
-				AppContext.SetSwitch(switchName, previousSwitch);
-				if (FileSystemUtils.IsMauiOwnedTemporaryFile(sharedPath))
-					File.Delete(sharedPath);
-				File.Delete(privateFile);
-			}
-		}
-
-		[Fact]
-		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void Get_External_Cache_Shareable_Uri()
-		{
-			// Save a local cache data directory file
-			var file = CreateFile(FileSystem.AppDataDirectory);
-
-			// Make sure it is where we expect it to be
-			Assert.False(FileProvider.IsFileInPublicLocation(file));
-
-			// Actually get a safe shareable file uri
-			var shareableUri = GetShareableUri(file, FileProviderLocation.External);
-
-			// Make sure the uri is what we expected
-			Assert.NotNull(shareableUri);
-			Assert.Equal("content", shareableUri.Scheme);
-			Assert.Equal("com.microsoft.maui.essentials.devicetests.fileProvider", shareableUri.Authority);
-			Assert.Equal(4, shareableUri.PathSegments.Count);
-			Assert.Equal("external_cache", shareableUri.PathSegments[0]);
-			Assert.Equal("2203693cc04e0be7f4f024d5f9499e13", shareableUri.PathSegments[1]);
-			Assert.True(Guid.TryParseExact(shareableUri.PathSegments[2], "N", out var guid));
-			Assert.Equal(Path.GetFileName(file), shareableUri.PathSegments[3]);
-
-			// Make sure the underlying file exists
-			var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
-				.Replace("external_cache", Platform.AppContext.ExternalCacheDir.AbsolutePath, StringComparison.Ordinal);
-			Assert.True(File.Exists(realPath));
 		}
 
 		[Theory]
