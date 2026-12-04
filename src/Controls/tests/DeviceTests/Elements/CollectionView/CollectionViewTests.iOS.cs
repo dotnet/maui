@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Shapes;
@@ -24,6 +25,130 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task EmptyViewIsVisibleAfterResettingHeaderFooterAndLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 }
+			};
+			var collectionPage = new ContentPage
+			{
+				Content = new Grid { Children = { collectionView } }
+			};
+			var shell = await InvokeOnMainThreadAsync(() => new Shell
+			{
+				Items = { new ShellContent { Content = collectionPage } }
+			});
+			const string optionsRoute = "Issue41055Options";
+			Routing.RegisterRoute(optionsRoute, typeof(ContentPage));
+
+			try
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async _ =>
+				{
+					await OnLoadedAsync(collectionPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0,
+						message: "The CollectionView should be displayed before opening the options page.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = "CollectionView Header(String)";
+					await Task.Yield();
+					collectionView.Footer = "CollectionView Footer(String)";
+					await Task.Yield();
+					var initialEmptyView = new Grid
+					{
+						Background = Colors.LightGray,
+						Padding = 10,
+						Children = { new Label { Text = "No Items Available(Grid View)", TextColor = Colors.Blue, VerticalOptions = LayoutOptions.Center } }
+					};
+					collectionView.EmptyView = initialEmptyView;
+					await Task.Yield();
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = 12 };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0 &&
+						initialEmptyView.Handler?.PlatformView is UIView { Window: not null },
+						message: "The initial EmptyView should be attached before resetting the CollectionView.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = null;
+					collectionView.Footer = null;
+					collectionView.EmptyView = null;
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 };
+					await Task.Yield();
+
+					var emptyLabel = new Label
+					{
+						Text = "No Items Available(Grid View)",
+						TextColor = Colors.Blue,
+						VerticalOptions = LayoutOptions.Center
+					};
+					collectionView.EmptyView = new Grid { Background = Colors.LightGray, Padding = 10, Children = { emptyLabel } };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+					{
+						if (collectionView.Handler is not CollectionViewHandler2 handler ||
+							emptyLabel.Handler?.PlatformView is not UIView nativeLabel)
+							return false;
+
+						var nativeCollection = handler.Controller.CollectionView;
+						if (nativeCollection.Window is null || nativeLabel.Window != nativeCollection.Window ||
+							nativeLabel.Bounds.Width <= 0 || nativeLabel.Bounds.Height <= 0)
+							return false;
+
+						var labelCenter = new CGPoint(
+							nativeLabel.Bounds.X + nativeLabel.Bounds.Width / 2,
+							nativeLabel.Bounds.Y + nativeLabel.Bounds.Height / 2);
+						var inCollection = false;
+						for (UIView ancestor = nativeLabel; ancestor is not null; ancestor = ancestor.Superview)
+						{
+							if (ancestor.Hidden || ancestor.Alpha <= 0)
+								return false;
+							if (ancestor == nativeCollection)
+								inCollection = true;
+							if (ancestor.ClipsToBounds)
+							{
+								var point = nativeLabel.ConvertPointToView(labelCenter, ancestor);
+								var clip = ancestor.Bounds;
+								if (point.X < clip.X || point.X >= clip.X + clip.Width ||
+									point.Y < clip.Y || point.Y >= clip.Y + clip.Height)
+									return false;
+							}
+						}
+
+						var center = nativeLabel.ConvertPointToView(labelCenter, nativeCollection);
+						var bounds = nativeCollection.Bounds;
+						return inCollection &&
+							center.X >= bounds.X && center.X < bounds.X + bounds.Width &&
+							center.Y >= bounds.Y && center.Y < bounds.Y + bounds.Height;
+					}, timeout: 3000, message: "The reassigned EmptyView should be visible inside the CollectionView.");
+				});
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(optionsRoute);
+			}
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{

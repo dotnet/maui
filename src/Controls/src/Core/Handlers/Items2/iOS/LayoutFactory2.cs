@@ -784,7 +784,7 @@ internal static class LayoutFactory2
 				return offset;
 			}
 
-			_pendingFirstItemUpdate = null;
+			// UIKit may not apply this proposed offset, so leave the pending completion to verify it.
 			return target;
 		}
 

@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
-			CleanUpCollectionViewSource(platformView, preserveHeaderAndFooter: false);
+			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
 		}
@@ -214,10 +214,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void CleanUpCollectionViewSource()
 		{
-			CleanUpCollectionViewSource(ListViewBase, preserveHeaderAndFooter: true);
+			CleanUpCollectionViewSource(ListViewBase, disconnecting: false);
 		}
 
-		private void CleanUpCollectionViewSource(ListViewBase platformView, bool preserveHeaderAndFooter)
+		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
 			if (CollectionViewSource is not null)
 			{
@@ -235,14 +235,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CollectionViewSource = null;
 			}
 
-			// Remove all children inside the ItemsSource
+			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
 			if (VirtualView is not null)
 			{
 				foreach (var item in platformView.GetChildren<ItemContentControl>())
 				{
-					// The collection header and footer use the same template as rows but outlive the source.
-					if (preserveHeaderAndFooter && item.DataContext is ItemTemplateContext context &&
-						(ReferenceEquals(context, platformView.Header) || ReferenceEquals(context, platformView.Footer)))
+					if (!disconnecting && item.IsHeaderOrFooter)
 					{
 						continue;
 					}

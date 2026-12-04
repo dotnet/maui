@@ -40,7 +40,7 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 		}
 
 		[Fact]
-		public void SupersededResultIsReleasedWhenTheNextLoadBegins()
+		public void SupersededResultIsDisposedWithoutWaitingForTheNextLoad()
 		{
 			var manager = new ImageSourceServiceResultManager();
 			var staleResult = new DisposableResult();
@@ -50,15 +50,31 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 			var tokenB = manager.BeginLoad();
 
 			manager.CompleteLoad(staleResult, tokenA);
-			Assert.False(staleResult.IsDisposed);
+			Assert.True(staleResult.IsDisposed);
 
 			manager.CompleteLoad(currentResult, tokenB);
 			Assert.False(manager.IsLoading);
+			Assert.False(currentResult.IsDisposed);
 
 			manager.BeginLoad();
 
-			Assert.True(staleResult.IsDisposed);
 			Assert.True(currentResult.IsDisposed);
+		}
+
+		[Fact]
+		public void ResultCompletingAfterResetIsDisposedWithoutAnotherReset()
+		{
+			var manager = new ImageSourceServiceResultManager();
+			var token = manager.BeginLoad();
+
+			manager.Reset();
+			Assert.True(token.IsCancellationRequested);
+
+			var lateResult = new DisposableResult();
+			manager.CompleteLoad(lateResult, token);
+
+			Assert.True(lateResult.IsDisposed);
+			Assert.False(manager.IsLoading);
 		}
 
 		[Fact]

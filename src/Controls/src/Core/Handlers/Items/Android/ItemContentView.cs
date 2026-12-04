@@ -3,11 +3,13 @@ using System;
 using Android.Content;
 using Android.Views;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Primitives;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup
+	public class ItemContentView : ViewGroup, IConstrainedWidthLayoutHost
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
@@ -182,12 +184,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// If the platform childs measure has been invalidated, it's going to still want to
 				// participate in the measure lifecycle in order to update its internal
 				// book keeping.
-				_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
-						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Width, MeasureSpecMode.Exactly),
-						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Height, MeasureSpecMode.Exactly)
-					);
+				int cachedPixelWidth = (int)_pixelSize.Value.Width;
+				int cachedPixelHeight = (int)_pixelSize.Value.Height;
+				var cachedWidth = this.FromPixels(cachedPixelWidth);
+				var gridMeasureWidth = cachedPixelWidth > 0 ? ConstrainGridMeasureWidth(View, cachedWidth) : cachedWidth;
+				if (gridMeasureWidth != cachedWidth)
+				{
+					View.Measure(gridMeasureWidth, this.FromPixels(cachedPixelHeight));
+				}
+				else
+				{
+					_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
+						MeasureSpec.MakeMeasureSpec(cachedPixelWidth, MeasureSpecMode.Exactly),
+						MeasureSpec.MakeMeasureSpec(cachedPixelHeight, MeasureSpecMode.Exactly));
+				}
 
-				SetMeasuredDimension((int)_pixelSize.Value.Width, (int)_pixelSize.Value.Height);
+				SetMeasuredDimension(cachedPixelWidth, cachedPixelHeight);
 				return;
 			}
 
@@ -199,7 +211,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				? double.PositiveInfinity
 				: this.FromPixels(pixelHeight);
 
-			var measure = View.Measure(width, height);
+			var measure = View.Measure(pixelWidth > 0 ? ConstrainGridMeasureWidth(View, width) : width, height);
 
 			if (pixelWidth == 0)
 			{
@@ -214,6 +226,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ReportMeasure?.Invoke(new Size(pixelWidth, pixelHeight));
 
 			SetMeasuredDimension(pixelWidth, pixelHeight);
+		}
+
+		static double ConstrainGridMeasureWidth(IView view, double itemWidth)
+		{
+			// ComputeFrame caps the outer width before subtracting margins. Do the same here
+			// so Grid allocates its star columns at the width it will actually arrange.
+			if (double.IsFinite(itemWidth) &&
+				view is IGridLayout { HorizontalLayoutAlignment: Primitives.LayoutAlignment.Fill } grid &&
+				!Dimension.IsExplicitSet(grid.Width))
+			{
+				double maximumWidth = grid.MaximumWidth;
+				double margin = grid.Margin.HorizontalThickness;
+				if (maximumWidth < itemWidth && margin > 0)
+				{
+					return Math.Max(maximumWidth, margin);
+				}
+			}
+
+			return itemWidth;
 		}
 
 		void ElementMeasureInvalidated(object sender, EventArgs e)

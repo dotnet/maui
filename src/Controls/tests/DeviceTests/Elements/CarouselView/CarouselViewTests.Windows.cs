@@ -343,7 +343,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectedPosition, carouselView.Position);
 				Assert.Same(items[expectedPosition], carouselView.CurrentItem);
 				Assert.Equal(0, scrollToRequests);
-				Assert.InRange(GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1), 0, 1);
+
+				// Position is updated before the handler issues its recenter ChangeView, whose
+				// ViewChanged can arrive after the settle window has already completed.
+				await AssertEventually(
+					() =>
+					{
+						handler.PlatformView.UpdateLayout();
+						return GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1) <= 1;
+					},
+					timeout: 3000,
+					message: "Looped CarouselView did not settle centered after the native scroll.");
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Equal(0, scrollToRequests);
 			});
 		}
 

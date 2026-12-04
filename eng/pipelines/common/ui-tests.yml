@@ -432,10 +432,7 @@ stages:
                     parameters:
                       platform: ios
                       requireExecutedTests: ${{ eq(parameters.selectedRun, true) }}
-                      ${{ if eq(version, 'latest') }}:
-                        version: 18.5
-                      ${{ if ne(version, 'latest') }}:
-                        version: ${{ version }}
+                      version: ${{ version }}
                       path: ${{ project.ios }}
                       app: ${{ project.app }}
                       ${{ if and(eq(version, 'latest'), true) }}:
@@ -491,10 +488,7 @@ stages:
                       parameters:
                         platform: ios
                         requireExecutedTests: ${{ eq(parameters.selectedRun, true) }}
-                        ${{ if eq(version, 'latest') }}:
-                          version: ${{ parameters.defaultiOSVersion }}
-                        ${{ if ne(version, 'latest') }}:
-                          version: ${{ version }}
+                        version: ${{ version }}
                         path: ${{ project.ios }}
                         app: ${{ project.app }}
                         ${{ if eq(version, 'latest') }}:

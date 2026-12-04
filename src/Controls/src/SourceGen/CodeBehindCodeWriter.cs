@@ -193,14 +193,14 @@ static class CodeBehindCodeWriter
 			else if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
 			{
 				InitComp("InitializeComponent", partialsignature: true);
-				//generate InitCompRuntime for HotReload fallback
-				if (projItem.EnableDiagnostics)
+				if (projItem.EnableLegacyHotReload)
 					InitComp("InitializeComponentRuntime");
 			}
 		}
 		else
 		{
-			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime || projItem.EnableDiagnostics)
+			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime
+				|| ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen && projItem.EnableLegacyHotReload))
 				InitComp("InitializeComponentRuntime");
 			if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
 				InitComp("InitializeComponentXamlC", empty: true);
