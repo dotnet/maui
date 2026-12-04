@@ -187,14 +187,6 @@ namespace Microsoft.Maui.Controls.SourceGen {
 			}
 		}
 
-		internal static string StrokeShapeConversionFailed
-		{
-			get
-			{
-				return ResourceManager.GetString("StrokeShapeConversionFailed", resourceCulture);
-			}
-		}
-
 		internal static string ColumnDefinitionCollectionConversionFailed
 		{
 			get

@@ -232,7 +232,7 @@ $"""
 
 		Assert.Contains("TypedBinding<global::Test.Item, string?>(", generated, System.StringComparison.Ordinal);
 		Assert.Contains("getter: source => (global::System.String.Format(\"#{0:N0}\", (object?)(source.Count)), true),", generated, System.StringComparison.Ordinal);
-		Assert.DoesNotContain("StringFormat = extension.StringFormat", generated, System.StringComparison.Ordinal);
+		Assert.DoesNotContain("StringFormat = stringFormat", generated, System.StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -248,7 +248,7 @@ $"""
 		var generated = Generate(body);
 
 		Assert.DoesNotContain("String.Format", generated, System.StringComparison.Ordinal);
-		Assert.Contains("StringFormat = extension.StringFormat", generated, System.StringComparison.Ordinal);
+		Assert.Contains("StringFormat = stringFormat", generated, System.StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -21,6 +21,10 @@ static class SetPropertyHelpers
 	{
 		getNodeValue ??= (node, toType) => context.Variables[node];
 
+		// The values of an inlined binding extension are read when the binding is provided.
+		if (parentVar is InlinedBindingExtensionValue)
+			return;
+
 		if (propertyName.Equals(XmlName._CreateContent))
 			return; //already handled
 
@@ -969,7 +973,7 @@ static class SetPropertyHelpers
 		return true;
 	}
 
-	static bool HasDoubleImplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, out IMethodSymbol? op)
+	internal static bool HasDoubleImplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, out IMethodSymbol? op)
 	{
 		op = null;
 		if (fromType == null || toType == null)
