@@ -56,7 +56,7 @@ namespace Microsoft.Maui
 		{
 			_fontLookupCache.TryRemove(filename, out _);
 			if (!string.IsNullOrWhiteSpace(alias))
-				_fontLookupCache.TryRemove(alias, out _);
+				_fontLookupCache.TryRemove(alias!, out _);
 		}
 
 		/// <inheritdoc/>

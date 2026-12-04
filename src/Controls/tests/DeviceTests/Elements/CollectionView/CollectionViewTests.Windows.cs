@@ -1327,14 +1327,22 @@ namespace Microsoft.Maui.DeviceTests
 				var repeater = Assert.IsType<UI.Xaml.Controls.ItemsRepeater>(mauiItemsView.ItemsRepeaterControl);
 				var container = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
 				var platformButton = button.ToPlatform();
+				// Programmatic Focus() is not keyboard input, so it doesn't trigger the GettingFocus
+				// redirect; queue the container focus directly. An uncancelled request must land.
 				Assert.True(platformButton.Focus(FocusState.Keyboard));
-				mauiItemsView.Focus(FocusState.Keyboard);
+				mauiItemsView.QueueAccessibilityFocus(container);
 				await AssertEventually(() =>
 					ReferenceEquals(container, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot)));
 
 				Assert.True(platformButton.Focus(FocusState.Keyboard));
+				// ItemsRepeater tracks its last focused child from the async LostFocus event and, if that
+				// child is cleared by a source reset, moves focus to a neighbouring container. Let that
+				// event run so the reset below can only observe our queued request.
+				await DrainDispatcherAsync(mauiItemsView);
+				Assert.Same(platformButton, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot));
+
 				// Invalidate the queued focus request before yielding to the dispatcher.
-				mauiItemsView.Focus(FocusState.Keyboard);
+				mauiItemsView.QueueAccessibilityFocus(container);
 				if (disconnectHandler)
 				{
 					((IElementHandler)collectionViewHandler).DisconnectHandler();
@@ -1344,14 +1352,19 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.ItemsSource = new[] { "Replacement" };
 				}
 
-				var drained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-				Assert.True(mauiItemsView.DispatcherQueue.TryEnqueue(
-					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-					() => drained.TrySetResult(true)));
-				await drained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+				await DrainDispatcherAsync(mauiItemsView);
 
 				Assert.Same(platformButton, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot));
 			});
+
+			static async Task DrainDispatcherAsync(MauiItemsView view)
+			{
+				var drained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				Assert.True(view.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+					() => drained.TrySetResult(true)));
+				await drained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+			}
 		}
 
 		[Fact(DisplayName = "CollectionView2 restores focus to CollectionView")]

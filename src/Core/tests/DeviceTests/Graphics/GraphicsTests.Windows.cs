@@ -4,6 +4,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Hosting;
 using Xunit;
+using FontExtensions = Microsoft.Maui.Graphics.Platform.FontExtensions;
 using GraphicsFont = Microsoft.Maui.Graphics.Font;
 using W2DCanvas = Microsoft.Maui.Graphics.Win2D.W2DCanvas;
 

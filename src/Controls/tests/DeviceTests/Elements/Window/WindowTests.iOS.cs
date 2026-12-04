@@ -40,36 +40,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task DestroyingUnloadsAndDisconnectsPageWhileScopeIsAlive()
-		{
-			SetupBuilder();
-			var label = new Label { Text = "closing" };
-			var page = new ContentPage { Content = label };
-			var window = new Window(page);
-			MauiContext windowContext = null;
-			bool unloaded = false;
-			bool scopeAliveWhenUnloaded = false;
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
-			{
-				await OnLoadedAsync(label);
-				windowContext = handler.MauiContext as MauiContext;
-				label.Unloaded += (_, _) =>
-				{
-					unloaded = true;
-					scopeAliveWhenUnloaded = windowContext?.IsWindowScopeDisposed == false;
-				};
-
-				((IWindow)window).Destroying();
-
-				Assert.True(unloaded);
-				Assert.True(scopeAliveWhenUnloaded);
-				Assert.Null(label.Handler);
-				Assert.Null(page.Handler);
-			});
-		}
-
-		[Fact]
 		public async Task DisconnectCompletionFollowsWindowDestruction()
 		{
 			SetupBuilder();

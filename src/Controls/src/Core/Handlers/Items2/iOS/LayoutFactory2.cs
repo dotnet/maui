@@ -21,7 +21,29 @@ internal static class LayoutFactory2
 		if (collectionView.CollectionViewLayout is CustomUICollectionViewCompositionalLayout { KeepsFirstItemInView: true } layout &&
 			collectionView.Window is not null)
 		{
-			collectionView.PerformBatchUpdates(() => update(collectionView), layout.BeginFirstItemUpdate());
+			var mauiCollectionView = collectionView as MauiCollectionView;
+			var wasPerformingItemsUpdate = mauiCollectionView?.IsPerformingItemsUpdate ?? false;
+			if (mauiCollectionView is not null)
+			{
+				mauiCollectionView.IsPerformingItemsUpdate = true;
+			}
+
+			try
+			{
+				collectionView.PerformBatchUpdates(() => update(collectionView), layout.BeginFirstItemUpdate());
+			}
+			finally
+			{
+				if (mauiCollectionView is not null)
+				{
+					mauiCollectionView.IsPerformingItemsUpdate = wasPerformingItemsUpdate;
+					if (!wasPerformingItemsUpdate && mauiCollectionView.NeedsCellLayout)
+					{
+						// Run the cell reconfiguration skipped during the batch update.
+						mauiCollectionView.SetNeedsLayout();
+					}
+				}
+			}
 		}
 		else
 		{
@@ -794,7 +816,9 @@ internal static class LayoutFactory2
 					continue;
 				}
 
-				using var indexPath = NSIndexPath.FromItemSection(0, section);
+				// Don't dispose: UIKit can return an existing NSIndexPath whose managed wrapper is
+				// shared with index paths that the items controller still holds (e.g. during ReconfigureItems).
+				var indexPath = NSIndexPath.FromItemSection(0, section);
 				var viewport = new CGRect(offset, bounds.Size);
 				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || frame.IsEmpty)
 				{
