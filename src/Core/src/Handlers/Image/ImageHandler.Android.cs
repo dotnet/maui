@@ -101,8 +101,8 @@ namespace Microsoft.Maui.Handlers
 			// Glide will automatically clear out the image if the Fragment or Activity is destroyed
 			// So we want to reload the image here if it's supposed to have an image
 			if (imageHandler.SourceLoader.CheckForImageLoadedOnAttached &&
-				imageHandler.PlatformView.Drawable is null &&
-				imageHandler.VirtualView.Source is not null && !imageHandler.SourceLoader.SourceManager.IsLoading)
+				imageHandler.VirtualView.Source is not null && !imageHandler.SourceLoader.SourceManager.IsLoading &&
+				!PlatformInterop.HasImageViewDrawable(imageHandler.PlatformView))
 			{
 				imageHandler.SourceLoader.CheckForImageLoadedOnAttached = false;
 				imageHandler.UpdateValue(nameof(IImage.Source));

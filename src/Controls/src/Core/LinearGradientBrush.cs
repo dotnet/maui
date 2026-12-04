@@ -33,25 +33,25 @@ namespace Microsoft.Maui.Controls
 		public override bool IsEmpty => base.IsEmpty;
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
-		public static readonly BindableProperty StartPointProperty = BindableProperty.Create(
-			nameof(StartPoint), typeof(Point), typeof(LinearGradientBrush), new Point(0, 0));
+		public static readonly BindableProperty StartPointProperty = BindableProperty<Point>.CreateCompatible(
+			nameof(StartPoint), typeof(LinearGradientBrush), new Point(0, 0));
 
 		/// <summary>Gets or sets the starting point of the gradient. This is a bindable property.</summary>
 		public Point StartPoint
 		{
-			get => (Point)GetValue(StartPointProperty);
-			set => SetValue(StartPointProperty, value);
+			get => GetValue((BindableProperty<Point>)StartPointProperty);
+			set => SetValue((BindableProperty<Point>)StartPointProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="EndPoint"/>.</summary>
-		public static readonly BindableProperty EndPointProperty = BindableProperty.Create(
-			nameof(EndPoint), typeof(Point), typeof(LinearGradientBrush), new Point(1, 1));
+		public static readonly BindableProperty EndPointProperty = BindableProperty<Point>.CreateCompatible(
+			nameof(EndPoint), typeof(LinearGradientBrush), new Point(1, 1));
 
 		/// <summary>Gets or sets the ending point of the gradient. This is a bindable property.</summary>
 		public Point EndPoint
 		{
-			get => (Point)GetValue(EndPointProperty);
-			set => SetValue(EndPointProperty, value);
+			get => GetValue((BindableProperty<Point>)EndPointProperty);
+			set => SetValue((BindableProperty<Point>)EndPointProperty, value);
 		}
 	}
 }

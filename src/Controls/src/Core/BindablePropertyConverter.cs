@@ -65,7 +65,7 @@ public sealed class BindablePropertyConverter : TypeConverter, IExtendedTypeConv
 	{
 		var name = propertyName + "Property";
 		FieldInfo bpinfo = GetPropertyField(type, name);
-		if (bpinfo == null || bpinfo.FieldType != typeof(BindableProperty))
+		if (bpinfo == null || !typeof(BindableProperty).IsAssignableFrom(bpinfo.FieldType))
 		{
 			throw new XamlParseException($"Can't resolve {name} on {type.Name}", lineinfo);
 		}

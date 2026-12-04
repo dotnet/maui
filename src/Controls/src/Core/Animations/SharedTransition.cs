@@ -23,27 +23,27 @@ namespace Microsoft.Maui.Controls.Animations
 	{
 		/// <summary>Bindable property for the attached <c>Name</c> property.</summary>
 		public static readonly BindableProperty NameProperty =
-			BindableProperty.CreateAttached("Name", typeof(string), typeof(SharedTransition), null);
+			BindableProperty<string?>.CreateCompatible("Name", typeof(SharedTransition), null);
 
 		/// <summary>Bindable property for the attached <c>Group</c> property, set on an element or a page.</summary>
 		public static readonly BindableProperty GroupProperty =
-			BindableProperty.CreateAttached("Group", typeof(string), typeof(SharedTransition), null);
+			BindableProperty<string?>.CreateCompatible("Group", typeof(SharedTransition), null);
 
 		/// <summary>Gets the shared-element name of <paramref name="bindable"/>.</summary>
 		public static string? GetName(BindableObject bindable)
-			=> (string?)(bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue(NameProperty);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue((BindableProperty<string?>)NameProperty);
 
 		/// <summary>Sets the shared-element name of <paramref name="bindable"/>.</summary>
 		public static void SetName(BindableObject bindable, string? value)
-			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue(NameProperty, value);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue((BindableProperty<string?>)NameProperty, value);
 
 		/// <summary>Gets the shared-element group of <paramref name="bindable"/>.</summary>
 		public static string? GetGroup(BindableObject bindable)
-			=> (string?)(bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue(GroupProperty);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue((BindableProperty<string?>)GroupProperty);
 
 		/// <summary>Sets the shared-element group of <paramref name="bindable"/>.</summary>
 		public static void SetGroup(BindableObject bindable, string? value)
-			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue(GroupProperty, value);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue((BindableProperty<string?>)GroupProperty, value);
 
 		/// <summary>
 		/// The pairs of elements that morph between <paramref name="from"/> and <paramref name="to"/>, by the rules above.

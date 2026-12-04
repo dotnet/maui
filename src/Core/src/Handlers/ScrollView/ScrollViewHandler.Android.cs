@@ -321,9 +321,11 @@ namespace Microsoft.Maui.Handlers
 			The methods below exist to support inserting/updating the extra padding/margin layer.
 		*/
 
+		// Tracked by the scroll view: FindViewWithTag would search the whole content tree, and create a
+		// java.lang.String peer for the tag, on every measure invalidation.
 		static ContentViewGroup? FindInsetPanel(IScrollViewHandler handler)
 		{
-			return handler.PlatformView.FindViewWithTag(InsetPanelTag) as ContentViewGroup;
+			return handler.PlatformView.InsetPanel;
 		}
 
 		static void UpdateInsetView(IScrollView scrollView, IScrollViewHandler handler, ICrossPlatformLayout crossPlatformLayout)
@@ -372,16 +374,20 @@ namespace Microsoft.Maui.Handlers
 
 			var paddingShim = new ContentViewGroup(handler.MauiContext.Context)
 			{
-				CrossPlatformLayout = crossPlatformLayout,
-				Tag = InsetPanelTag
+				CrossPlatformLayout = crossPlatformLayout
 			};
+
+			using (var tag = new Java.Lang.String(InsetPanelTag))
+			{
+				paddingShim.Tag = tag;
+			}
 
 			UpdateClipForShadow(paddingShim, handler.PlatformView, scrollView.PresentedContent);
 
 			handler.PlatformView.RemoveAllViews();
 			nativeContent.RemoveFromParent();
 			paddingShim.AddView(nativeContent);
-			handler.PlatformView.SetContent(paddingShim);
+			handler.PlatformView.SetInsetPanel(paddingShim);
 		}
 
 		static void UpdateClipForShadow(ContentViewGroup paddingShim, MauiScrollView scrollView, IView? content)

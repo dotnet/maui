@@ -8,6 +8,16 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class CSharpExpressionInterpolationTests
 {
 	[Theory]
+	[InlineData("""{Name ?? @"say ""hi"", C:\", BindBack=SetName}""", """{Name ?? @"say ""hi"", C:\"}""")]
+	[InlineData("""{Name ?? @"\, BindBack=NotASetter", BindBack=SetName}""", """{Name ?? @"\, BindBack=NotASetter"}""")]
+	public void BindBackClause_AfterVerbatimString_IsSplit(string markup, string expected)
+	{
+		Assert.True(CSharpExpressionHelpers.TrySplitBindBack(markup, out var expression, out var bindBack));
+		Assert.Equal(expected, expression);
+		Assert.Equal("SetName", bindBack);
+	}
+
+	[Theory]
 	// Issue #36155 repro: ternary directly inside an interpolation hole must be parenthesized.
 	[InlineData(
 		"{$'You clicked {Count} {Count == 1 ? 'time' : 'times'}.'}",

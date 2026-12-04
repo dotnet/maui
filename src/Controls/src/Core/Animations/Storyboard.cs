@@ -27,117 +27,117 @@ namespace Microsoft.Maui.Controls.Animations
 	{
 		/// <summary>Bindable property for <see cref="Duration"/>.</summary>
 		public static readonly BindableProperty DurationProperty =
-			BindableProperty.Create(nameof(Duration), typeof(TimeSpan), typeof(Storyboard), TimeSpan.Zero,
-				validateValue: (_, value) => (TimeSpan)value >= TimeSpan.Zero);
+			BindableProperty<TimeSpan>.CreateCompatible(nameof(Duration), typeof(Storyboard), TimeSpan.Zero,
+				validateValue: (_, value) => value >= TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="TargetName"/>.</summary>
 		public static readonly BindableProperty TargetNameProperty =
-			BindableProperty.Create(nameof(TargetName), typeof(string), typeof(Storyboard), null);
+			BindableProperty<string?>.CreateCompatible(nameof(TargetName), typeof(Storyboard), null);
 
 		/// <summary>Bindable property for <see cref="BeginTime"/>.</summary>
 		public static readonly BindableProperty BeginTimeProperty =
-			BindableProperty.Create(nameof(BeginTime), typeof(TimeSpan), typeof(Storyboard), TimeSpan.Zero);
+			BindableProperty<TimeSpan>.CreateCompatible(nameof(BeginTime), typeof(Storyboard), TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="RepeatBehavior"/>.</summary>
 		public static readonly BindableProperty RepeatBehaviorProperty =
-			BindableProperty.Create(nameof(RepeatBehavior), typeof(RepeatBehavior), typeof(Storyboard), default(RepeatBehavior));
+			BindableProperty<RepeatBehavior>.CreateCompatible(nameof(RepeatBehavior), typeof(Storyboard), default(RepeatBehavior));
 
 		/// <summary>Bindable property for <see cref="IterationDelay"/>.</summary>
 		public static readonly BindableProperty IterationDelayProperty =
-			BindableProperty.Create(nameof(IterationDelay), typeof(TimeSpan), typeof(Storyboard), TimeSpan.Zero,
-				validateValue: (_, value) => (TimeSpan)value >= TimeSpan.Zero);
+			BindableProperty<TimeSpan>.CreateCompatible(nameof(IterationDelay), typeof(Storyboard), TimeSpan.Zero,
+				validateValue: (_, value) => value >= TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="Direction"/>.</summary>
 		public static readonly BindableProperty DirectionProperty =
-			BindableProperty.Create(nameof(Direction), typeof(AnimationDirection), typeof(Storyboard), AnimationDirection.Normal);
+			BindableProperty<AnimationDirection>.CreateCompatible(nameof(Direction), typeof(Storyboard), AnimationDirection.Normal);
 
 		/// <summary>Bindable property for <see cref="FillMode"/>.</summary>
 		public static readonly BindableProperty FillModeProperty =
-			BindableProperty.Create(nameof(FillMode), typeof(AnimationFillMode), typeof(Storyboard), AnimationFillMode.Forward);
+			BindableProperty<AnimationFillMode>.CreateCompatible(nameof(FillMode), typeof(Storyboard), AnimationFillMode.Forward);
 
 		/// <summary>Bindable property for <see cref="SpeedRatio"/>.</summary>
 		public static readonly BindableProperty SpeedRatioProperty =
-			BindableProperty.Create(nameof(SpeedRatio), typeof(double), typeof(Storyboard), 1.0,
-				validateValue: (_, value) => (double)value > 0 && !double.IsInfinity((double)value));
+			BindableProperty<double>.CreateCompatible(nameof(SpeedRatio), typeof(Storyboard), 1.0,
+				validateValue: (_, value) => value > 0 && !double.IsInfinity(value));
 
 		/// <summary>Bindable property for <see cref="Easing"/>.</summary>
 		public static readonly BindableProperty EasingProperty =
-			BindableProperty.Create(nameof(Easing), typeof(Easing), typeof(Storyboard), null);
+			BindableProperty<Easing?>.CreateCompatible(nameof(Easing), typeof(Storyboard), null);
 
 		/// <summary>Bindable property for <see cref="ReducedMotion"/>.</summary>
 		public static readonly BindableProperty ReducedMotionProperty =
-			BindableProperty.Create(nameof(ReducedMotion), typeof(ReducedMotionBehavior), typeof(Storyboard), ReducedMotionBehavior.SkipToEnd);
+			BindableProperty<ReducedMotionBehavior>.CreateCompatible(nameof(ReducedMotion), typeof(Storyboard), ReducedMotionBehavior.SkipToEnd);
 
 		/// <summary>The length of one iteration. Required when the storyboard has keyframes; a storyboard with only
 		/// <see cref="Children"/> may leave it unset, and lasts until its last child ends.</summary>
 		public TimeSpan Duration
 		{
-			get => (TimeSpan)GetValue(DurationProperty);
-			set => SetValue(DurationProperty, value);
+			get => GetValue((BindableProperty<TimeSpan>)DurationProperty);
+			set => SetValue((BindableProperty<TimeSpan>)DurationProperty, value);
 		}
 
 		/// <summary>The default target of the keyframes' setters, resolved in the play target's name scope.
 		/// When unset, setters without a <see cref="Setter.TargetName"/> animate the play target itself.</summary>
 		public string? TargetName
 		{
-			get => (string?)GetValue(TargetNameProperty);
-			set => SetValue(TargetNameProperty, value);
+			get => GetValue((BindableProperty<string?>)TargetNameProperty);
+			set => SetValue((BindableProperty<string?>)TargetNameProperty, value);
 		}
 
 		/// <summary>The delay before the storyboard starts, in its parent's time.</summary>
 		public TimeSpan BeginTime
 		{
-			get => (TimeSpan)GetValue(BeginTimeProperty);
-			set => SetValue(BeginTimeProperty, value);
+			get => GetValue((BindableProperty<TimeSpan>)BeginTimeProperty);
+			set => SetValue((BindableProperty<TimeSpan>)BeginTimeProperty, value);
 		}
 
 		/// <summary>How many times, or for how long, the storyboard repeats. Defaults to once.</summary>
 		public RepeatBehavior RepeatBehavior
 		{
-			get => (RepeatBehavior)GetValue(RepeatBehaviorProperty);
-			set => SetValue(RepeatBehaviorProperty, value);
+			get => GetValue((BindableProperty<RepeatBehavior>)RepeatBehaviorProperty);
+			set => SetValue((BindableProperty<RepeatBehavior>)RepeatBehaviorProperty, value);
 		}
 
 		/// <summary>A pause between iterations, holding the end value of the iteration that just ended.</summary>
 		public TimeSpan IterationDelay
 		{
-			get => (TimeSpan)GetValue(IterationDelayProperty);
-			set => SetValue(IterationDelayProperty, value);
+			get => GetValue((BindableProperty<TimeSpan>)IterationDelayProperty);
+			set => SetValue((BindableProperty<TimeSpan>)IterationDelayProperty, value);
 		}
 
 		/// <summary>Which way each iteration runs.</summary>
 		public AnimationDirection Direction
 		{
-			get => (AnimationDirection)GetValue(DirectionProperty);
-			set => SetValue(DirectionProperty, value);
+			get => GetValue((BindableProperty<AnimationDirection>)DirectionProperty);
+			set => SetValue((BindableProperty<AnimationDirection>)DirectionProperty, value);
 		}
 
 		/// <summary>What the storyboard shows before it starts and after it ends. Defaults to <see cref="AnimationFillMode.Forward"/>.</summary>
 		public AnimationFillMode FillMode
 		{
-			get => (AnimationFillMode)GetValue(FillModeProperty);
-			set => SetValue(FillModeProperty, value);
+			get => GetValue((BindableProperty<AnimationFillMode>)FillModeProperty);
+			set => SetValue((BindableProperty<AnimationFillMode>)FillModeProperty, value);
 		}
 
 		/// <summary>How fast the storyboard plays relative to its parent. Must be positive.</summary>
 		public double SpeedRatio
 		{
-			get => (double)GetValue(SpeedRatioProperty);
-			set => SetValue(SpeedRatioProperty, value);
+			get => GetValue((BindableProperty<double>)SpeedRatioProperty);
+			set => SetValue((BindableProperty<double>)SpeedRatioProperty, value);
 		}
 
 		/// <summary>The curve of every segment whose keyframe leaves <see cref="KeyFrame.Easing"/> unset.</summary>
 		public Easing? Easing
 		{
-			get => (Easing?)GetValue(EasingProperty);
-			set => SetValue(EasingProperty, value);
+			get => GetValue((BindableProperty<Easing?>)EasingProperty);
+			set => SetValue((BindableProperty<Easing?>)EasingProperty, value);
 		}
 
 		/// <summary>What a run does when the system asks for reduced motion. Defaults to settling at the end state.</summary>
 		public ReducedMotionBehavior ReducedMotion
 		{
-			get => (ReducedMotionBehavior)GetValue(ReducedMotionProperty);
-			set => SetValue(ReducedMotionProperty, value);
+			get => GetValue((BindableProperty<ReducedMotionBehavior>)ReducedMotionProperty);
+			set => SetValue((BindableProperty<ReducedMotionBehavior>)ReducedMotionProperty, value);
 		}
 
 		/// <summary>The keyframes.</summary>

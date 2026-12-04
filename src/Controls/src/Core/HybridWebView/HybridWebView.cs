@@ -25,22 +25,22 @@ namespace Microsoft.Maui.Controls
 		[UnconditionalSuppressMessage("Trimming", "IL3050:RequiresDynamicCode", Justification = "BindableProperty.Create preserves public methods on the declaring type; it does not call the annotated legacy SetInvokeJavaScriptTarget overload.")]
 		static HybridWebView()
 		{
-			DefaultFileProperty = BindableProperty.Create(nameof(DefaultFile), typeof(string), typeof(HybridWebView), defaultValue: "index.html");
-			HybridRootProperty = BindableProperty.Create(nameof(HybridRoot), typeof(string), typeof(HybridWebView), defaultValue: "wwwroot");
+			DefaultFileProperty = BindableProperty<string>.CreateCompatible(nameof(DefaultFile), typeof(HybridWebView), defaultValue: "index.html");
+			HybridRootProperty = BindableProperty<string>.CreateCompatible(nameof(HybridRoot), typeof(HybridWebView), defaultValue: "wwwroot");
 		}
 
 		/// <inheritdoc/>
 		public string? DefaultFile
 		{
-			get { return (string)GetValue(DefaultFileProperty); }
-			set { SetValue(DefaultFileProperty, value); }
+			get { return GetValue((BindableProperty<string>)DefaultFileProperty); }
+			set { SetValue((BindableProperty<string?>)DefaultFileProperty, value); }
 		}
 
 		/// <inheritdoc/>
 		public string? HybridRoot
 		{
-			get { return (string)GetValue(HybridRootProperty); }
-			set { SetValue(HybridRootProperty, value); }
+			get { return GetValue((BindableProperty<string>)HybridRootProperty); }
+			set { SetValue((BindableProperty<string?>)HybridRootProperty, value); }
 		}
 
 		HybridWebViewInvoker? _invoker;

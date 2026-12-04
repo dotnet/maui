@@ -7,8 +7,13 @@ namespace Microsoft.Maui.Controls
 {
 	public class DefinitionCollection<T> : IList<T>, ICollection<T> where T : IDefinition
 	{
-		readonly WeakEventManager _weakEventManager = new WeakEventManager();
 		readonly List<T> _internalList;
+		WeakEventManager _weakEventManager;
+
+		// The grid that owns this collection, notified directly instead of through ItemSizeChanged. Subscribing
+		// through WeakEventManager costs a dictionary, a list and a reflected MethodInfo per grid, while nearly
+		// every collection belongs to exactly one grid. Grids sharing a collection fall back to the event.
+		WeakReference<Grid> _owner;
 
 		internal DefinitionCollection() => _internalList = new List<T>();
 
@@ -113,13 +118,59 @@ namespace Microsoft.Maui.Controls
 
 		public event EventHandler ItemSizeChanged
 		{
-			add => _weakEventManager.AddEventHandler(value);
-			remove => _weakEventManager.RemoveEventHandler(value);
+			add => (_weakEventManager ??= new WeakEventManager()).AddEventHandler(value);
+			remove => _weakEventManager?.RemoveEventHandler(value);
+		}
+
+		/// <summary>Makes <paramref name="grid"/> the owner notified of changes, unless another live grid already is.</summary>
+		/// <returns><see langword="true"/> if <paramref name="grid"/> is now the owner; otherwise it must subscribe to <see cref="ItemSizeChanged"/>.</returns>
+		internal bool TryAttachOwner(Grid grid)
+		{
+			if (_owner is not null && _owner.TryGetTarget(out var owner))
+			{
+				return ReferenceEquals(owner, grid);
+			}
+
+			// The owner is notified before ItemSizeChanged subscribers. Once anyone has subscribed, a new grid
+			// subscribes too, so that it is notified in the order it attached, as it would have been before.
+			if (_weakEventManager is not null)
+			{
+				return false;
+			}
+
+			if (_owner is null)
+			{
+				_owner = new WeakReference<Grid>(grid);
+			}
+			else
+			{
+				_owner.SetTarget(grid);
+			}
+
+			return true;
+		}
+
+		/// <summary>Stops notifying <paramref name="grid"/> if it is the owner.</summary>
+		/// <returns><see langword="true"/> if <paramref name="grid"/> was the owner; otherwise it must unsubscribe from <see cref="ItemSizeChanged"/>.</returns>
+		internal bool DetachOwner(Grid grid)
+		{
+			if (_owner is not null && _owner.TryGetTarget(out var owner) && ReferenceEquals(owner, grid))
+			{
+				_owner = null;
+				return true;
+			}
+
+			return false;
 		}
 
 		void OnItemSizeChanged(object sender, EventArgs e)
 		{
-			_weakEventManager.HandleEvent(this, e, nameof(ItemSizeChanged));
+			if (_owner is not null && _owner.TryGetTarget(out var owner))
+			{
+				owner.DefinitionsChanged(this, e);
+			}
+
+			_weakEventManager?.HandleEvent(this, e, nameof(ItemSizeChanged));
 		}
 	}
 }
