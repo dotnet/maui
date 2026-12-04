@@ -260,6 +260,16 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptEvaluationAfterSourceChange("FailJsButton");
 	}
 
+	[Test, Order(28)]
+	public void WebView_JavaScriptThrowsOnCurrentSource_VerifyErrorDisplayed()
+	{
+		StartHeldJavaScriptEvaluation();
+
+		App.WaitForElement("FailJsButton");
+		App.Tap("FailJsButton");
+		WaitForText(JSResultLabel, "JS Error: Simulated JavaScript failure");
+	}
+
 	[Test, Order(27)]
 	public void WebView_SourceChangeWhileLoading_VerifyEvaluateJavaScriptDisabledUntilNavigated()
 	{
@@ -286,21 +296,21 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptTitle("Default WebView Page");
 	}
 
-	void VerifyJavaScriptEvaluationAfterSourceChange(string finishButton)
+	void StartHeldJavaScriptEvaluation()
 	{
 		App.WaitForElement(Options);
 		App.Tap(Options);
-		App.WaitForElement("ShowDiagnosticsButton");
-		App.Tap("ShowDiagnosticsButton");
-		App.WaitForElement(Apply);
-		App.Tap(Apply);
-		App.WaitForElementTillPageNavigationSettled(Options);
+		TapApplyAndWaitForMainPage(waitForNavigation: false);
 		WaitForText(NavigatedStatusLabel, "Navigated: Success");
 		App.WaitForElement("HoldJsButton");
 		App.Tap("HoldJsButton");
 		App.WaitForElement(EvaluateJSButton);
 		App.Tap(EvaluateJSButton);
+	}
 
+	void VerifyJavaScriptEvaluationAfterSourceChange(string finishButton)
+	{
+		StartHeldJavaScriptEvaluation();
 		App.Tap(Options);
 		App.WaitForElement("LoadPage1Button");
 		App.Tap("LoadPage1Button");
