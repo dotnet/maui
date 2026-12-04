@@ -1,11 +1,9 @@
 #nullable disable
 using System;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
-	[ElementHandler(typeof(GraphicsViewHandler))]
 	public class GraphicsView : View, IGraphicsView
 	{
 		public event EventHandler<TouchEventArgs> StartHoverInteraction;
@@ -18,12 +16,12 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Drawable"/>.</summary>
 		public static readonly BindableProperty DrawableProperty =
-			BindableProperty<IDrawable>.CreateCompatible(nameof(Drawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
+			BindableProperty.Create(nameof(Drawable), typeof(IDrawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
 
 		public IDrawable Drawable
 		{
-			set { SetValue((BindableProperty<IDrawable>)DrawableProperty, value); }
-			get { return GetValue((BindableProperty<IDrawable>)DrawableProperty); }
+			set { SetValue(DrawableProperty, value); }
+			get { return (IDrawable)GetValue(DrawableProperty); }
 		}
 
 		public void Invalidate()

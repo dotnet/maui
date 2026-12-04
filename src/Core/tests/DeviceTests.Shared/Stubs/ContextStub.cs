@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,22 +55,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				return _windowManager ??= new NavigationRootManager(this);
 #elif IOS || MACCATALYST
 			if (serviceType == typeof(UIKit.UIWindow))
-#if MACCATALYST
-			{
-				// A destroyed scene can still contribute a key window with no root controller.
-				return UIKit.UIApplication.SharedApplication.ConnectedScenes
-					.OfType<UIKit.UIWindowScene>()
-					.Where(scene => scene.ActivationState == UIKit.UISceneActivationState.ForegroundActive ||
-						scene.ActivationState == UIKit.UISceneActivationState.ForegroundInactive)
-					.SelectMany(scene => scene.Windows)
-					.Where(window => !window.Hidden && window.RootViewController is not null)
-					.OrderByDescending(window => window.IsKeyWindow)
-					.FirstOrDefault()
-					?? throw new InvalidOperationException("No live foreground window is available for the device-test fixture.");
-			}
-#else
 				return UIKit.UIApplication.SharedApplication.GetKeyWindow();
-#endif
 #elif WINDOWS
 			if (serviceType == typeof(NavigationRootManager))
 				return _windowManager ??= new NavigationRootManager((UI.Xaml.Window)this.GetService(typeof(UI.Xaml.Window)));

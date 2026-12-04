@@ -16,7 +16,7 @@ using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 using BasePlatformType = WinRT.IWinRTObject;
 using PlatformWindow = Microsoft.UI.Xaml.Window;
 using PlatformApplication = Microsoft.UI.Xaml.Application;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 using BasePlatformType = System.Object;
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
@@ -28,6 +28,27 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class ElementExtensions
 	{
+		static HashSet<Type> handlersWithConstructors = new HashSet<Type>();
+
+		static IElementHandler? CreateTypeWithInjection(this Type viewType, IMauiContext mauiContext)
+		{
+			var handlerType = mauiContext.Handlers.GetHandlerType(viewType);
+
+			if (handlerType == null)
+				return null;
+
+#if ANDROID
+			if(mauiContext.Context != null)
+			{
+				return (IElementHandler)Extensions.DependencyInjection.
+					ActivatorUtilities.CreateInstance(mauiContext.Services, handlerType, mauiContext.Context);
+			}
+#endif
+
+			return (IElementHandler)Extensions.DependencyInjection.
+				ActivatorUtilities.CreateInstance(mauiContext.Services, handlerType);
+		}
+
 		public static IElementHandler ToHandler(this IElement view, IMauiContext context)
 		{
 			_ = view ?? throw new ArgumentNullException(nameof(view));
@@ -43,9 +64,24 @@ namespace Microsoft.Maui.Platform
 				handler = null;
 
 
+			// TODO Clean up this handler create. Handlers should probably create through the 
+			// DI.Ext Service provider. We just register them all as transient? possibly?
 			if (handler == null)
 			{
-				handler = context.Handlers.GetHandlerWithInjection(view.GetType(), context);
+				var viewType = view.GetType();
+				try
+				{
+					if (handlersWithConstructors.Contains(viewType))
+						handler = viewType.CreateTypeWithInjection(context);
+					else
+						handler = context.Handlers.GetHandler(viewType, context);
+				}
+				catch (MissingMethodException)
+				{
+					handler = viewType.CreateTypeWithInjection(context);
+					if (handler != null)
+						handlersWithConstructors.Add(view.GetType());
+				}
 			}
 
 			if (handler == null)

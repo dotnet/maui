@@ -1,4 +1,5 @@
 ﻿using System;
+using Microsoft.Maui.Media;
 using static AndroidX.Activity.Result.Contract.ActivityResultContracts;
 using AndroidUri = Android.Net.Uri;
 
@@ -11,8 +12,8 @@ internal class PickVisualMediaForResult : ActivityForResultRequest<PickVisualMed
 	public static PickVisualMediaForResult Instance => LazyInstance.Value;
 
 	protected override void OnActivityResultForActiveLaunch(AndroidUri result)
-		=> MediaPickerActivityResults.SinglePickResult(result, isOrphaned: false);
+		=> MediaPickerRecoveryManager.RecordSinglePickCallbackResult(result);
 
 	protected override void OnActivityResultForOrphanedLaunch(AndroidUri result)
-		=> MediaPickerActivityResults.SinglePickResult(result, isOrphaned: true);
+		=> MediaPickerRecoveryManager.RecoverOrphanedSinglePickResult(result);
 }
