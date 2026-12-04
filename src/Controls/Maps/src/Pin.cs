@@ -31,9 +31,25 @@ namespace Microsoft.Maui.Controls.Maps
 		public static readonly BindableProperty ClusteringIdentifierProperty = BindableProperty.Create(nameof(ClusteringIdentifier), typeof(string), typeof(Pin), DefaultClusteringIdentifier);
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(Pin), default(ImageSource));
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(Pin), default(ImageSource),
+			propertyChanging: (b, o, n) => ((Pin)b).OnImageSourceChanging((ImageSource?)o),
+			propertyChanged: (b, o, n) => ((Pin)b).OnImageSourceChanged((ImageSource?)n));
 
 		private object? _markerId;
+		object? _lastImageSourceBindingContext;
+
+		protected override void OnBindingContextChanged()
+		{
+			if (ImageSource is not null &&
+				ReferenceEquals(ImageSource.Parent, this) &&
+				ReferenceEquals(ImageSource.BindingContext, _lastImageSourceBindingContext))
+			{
+				_lastImageSourceBindingContext = BindingContext;
+				SetInheritedBindingContext(ImageSource, BindingContext);
+			}
+
+			base.OnBindingContextChanged();
+		}
 
 		/// <inheritdoc />
 		public string Address
@@ -98,6 +114,55 @@ namespace Microsoft.Maui.Controls.Maps
 		{
 			get { return (ImageSource?)GetValue(ImageSourceProperty); }
 			set { SetValue(ImageSourceProperty, value); }
+		}
+
+		void OnImageSourceChanging(ImageSource? oldSource)
+		{
+			if (oldSource is null)
+			{
+				return;
+			}
+
+			oldSource.SourceChanged -= OnImageSourceSourceChanged;
+
+			if (ReferenceEquals(oldSource.Parent, this))
+			{
+				var inheritedContext = oldSource.BindingContext;
+				bool contextWasReplaced = !ReferenceEquals(inheritedContext, _lastImageSourceBindingContext);
+				oldSource.Parent = null;
+				SetInheritedBindingContext(oldSource, contextWasReplaced ? inheritedContext : null);
+			}
+
+			_lastImageSourceBindingContext = null;
+		}
+
+		void OnImageSourceChanged(ImageSource? newSource)
+		{
+			_lastImageSourceBindingContext = null;
+
+			if (newSource is null)
+			{
+				return;
+			}
+
+			newSource.SourceChanged += OnImageSourceSourceChanged;
+
+			// Some consumers (such as ImageCell) supply a binding context without setting Parent.
+			if (newSource.Parent is null && newSource.BindingContext is null)
+			{
+				newSource.Parent = this;
+			}
+
+			if (ReferenceEquals(newSource.Parent, this))
+			{
+				_lastImageSourceBindingContext = BindingContext;
+				SetInheritedBindingContext(newSource, BindingContext);
+			}
+		}
+
+		void OnImageSourceSourceChanged(object? sender, EventArgs e)
+		{
+			OnPropertyChanged(nameof(ImageSource));
 		}
 
 		/// <summary>
