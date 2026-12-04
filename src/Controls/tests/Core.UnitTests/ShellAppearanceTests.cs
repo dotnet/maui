@@ -23,6 +23,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Purple, result.DisabledColor);
 		}
 
+		[Fact]
+		public void IngestDoesNotAllocate()
+		{
+			var testShell = new TestShell(CreateShellItem<FlyoutItem>());
+			var item = testShell.Items[0];
+			item.SetValue(Shell.TitleColorProperty, Colors.Purple);
+			item.SetValue(Shell.FlyoutBackdropProperty, new SolidColorBrush(Colors.Red));
+			item.SetValue(Shell.FlyoutWidthProperty, 100d);
+			var warmup = new ShellAppearance();
+			warmup.Ingest(item);
+			var appearance = new ShellAppearance();
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			appearance.Ingest(item);
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal(Colors.Purple, appearance.TitleColor);
+			Assert.Equal(100d, appearance.FlyoutWidth);
+		}
+
 		ShellAppearance IngestAppearance(Action<BindableObject> setValues)
 		{
 			var testShell = new TestShell(CreateShellItem<FlyoutItem>());

@@ -514,6 +514,15 @@ namespace Microsoft.Maui.Controls
 		private protected virtual object CoerceTypedValue(BindableObject bindable, object value) => value;
 		private protected virtual object CreateTypedDefaultValue(BindableObject bindable) => null;
 
+		// Set for properties whose value an object holds itself until something stores one (see
+		// BindableProperty{T}.InstanceDefault): the default value then depends on the object.
+		internal bool HasInstanceDefault { get; private protected set; }
+
+		private protected virtual object GetInstanceDefault(BindableObject bindable) => DefaultValue;
+
+		// Whether BindableObject.IsSet reports the value an object holds itself as set, as it did when it was stored.
+		internal virtual bool IsInstanceDefaultSet(BindableObject bindable) => false;
+
 		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
 
 		/// <summary>
@@ -550,7 +559,7 @@ namespace Microsoft.Maui.Controls
 			if (DefaultValueCreator != null)
 				return DefaultValueCreator(bindable);
 
-			return DefaultValue;
+			return HasInstanceDefault ? GetInstanceDefault(bindable) : DefaultValue;
 		}
 
 		internal bool TryConvert(ref object value)

@@ -240,7 +240,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaParamTypeResult.Diagnostics);
 		}
 
-		var lambdaReturnTypeResult = GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
+		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
+		var setterValueType = hasBindBack
+			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
+			: null;
+		var lambdaReturnTypeResult = setterValueType is not null
+			? Result<ITypeSymbol>.Success(setterValueType)
+			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
@@ -254,7 +260,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesReadOnlyField(pathParseResult.Value))
+		if (hasBindBack)
+		{
+			// The setter delegate writes the value; the getter's path is never assigned.
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -271,8 +282,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
 			TargetConversion: interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
-				? GetTargetConversion(invocation, lambdaReturnTypeResult.Value, setterOptions.IsWritable, context.SemanticModel, t)
-				: null);
+				? GetTargetConversion(invocation, lambdaReturnTypeResult.Value, setterOptions.IsWritable, hasBindBack, context.SemanticModel, t)
+				: null,
+			HasBindBack: hasBindBack);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -291,7 +303,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 	// getter that converts the value to the type of the target property, and a setter that converts it back the way the
 	// runtime would. Values only known at runtime, such as the results of a converter, are converted by a generated
 	// conversion attached to the binding.
-	private static TargetConversionDescription? GetTargetConversion(InvocationExpressionSyntax invocation, ITypeSymbol valueType, bool isWritable, SemanticModel semanticModel, CancellationToken t)
+	private static TargetConversionDescription? GetTargetConversion(InvocationExpressionSyntax invocation, ITypeSymbol valueType, bool isWritable, bool hasBindBack, SemanticModel semanticModel, CancellationToken t)
 	{
 		if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true } field)
 			return null;
@@ -302,7 +314,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 
 		var arguments = GetCallArguments(invocation, semanticModel, t);
 		var compilation = semanticModel.Compilation;
-		var bindingConversion = arguments.ReadsSourceValue ? null : TargetTypeConversion.TryCreateBindingConversion("getter(source)", valueType, targetType, compilation);
+		// A BindBack setter takes the value in the type of the source: the binding keeps that type.
+		var bindingConversion = arguments.ReadsSourceValue || hasBindBack ? null : TargetTypeConversion.TryCreateBindingConversion("getter(source)", valueType, targetType, compilation);
 
 		// The default mode belongs to the property passed here, so it is the mode at runtime when it is known.
 		var mode = arguments.Mode;

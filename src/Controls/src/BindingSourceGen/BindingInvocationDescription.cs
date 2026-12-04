@@ -16,7 +16,8 @@ public sealed record BindingInvocationDescription(
 	bool RequiresAllUnsafeGetters = false,
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
 	bool AcceptsUnsafeContextObligations = false,
-	TargetConversionDescription? TargetConversion = null);
+	TargetConversionDescription? TargetConversion = null,
+	bool HasBindBack = false);
 
 /// <summary>
 /// How a <c>SetBinding</c> call converts values to the type of its target property, when the property is a static field
