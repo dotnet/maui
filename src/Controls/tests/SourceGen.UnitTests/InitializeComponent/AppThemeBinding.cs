@@ -7,6 +7,43 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class AppThemeBinding : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void LiteralAppThemeBinding_CreatesTheExtensionOnlyWithIncrementalHotReload(bool enableIncrementalHotReload)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage"
+			             BackgroundColor="{AppThemeBinding Light=White, Dark=Black}" />
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace Test;
+
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0",
+			enableIncrementalHotReload: enableIncrementalHotReload);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		const string extensionConstruction = "new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()";
+		if (enableIncrementalHotReload)
+		{
+			Assert.Contains(extensionConstruction, generated, StringComparison.Ordinal);
+			Assert.Contains("appThemeBindingExtension.Light = \"White\";", generated, StringComparison.Ordinal);
+			Assert.Contains("appThemeBindingExtension.Dark = \"Black\";", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.DoesNotContain(extensionConstruction, generated, StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public void AppThemeBindingWithLightAndDark()
 	{
