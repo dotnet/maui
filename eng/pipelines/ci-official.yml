@@ -68,6 +68,14 @@ parameters:
     demands:
       - ImageOverride -equals 1ESPT-Ubuntu22.04
     os: linux
+# Pool of the CodeQL (no build) jobs. They need a JDK and a .NET SDK on the agent, and this image has both.
+- name: CodeQLLinuxPool
+  type: object
+  default:
+    name: NetCore1ESPool-Internal
+    demands:
+      - ImageOverride -equals 1es-ubuntu-2204
+    os: linux
 
 resources:
   repositories:
@@ -181,6 +189,7 @@ extends:
           dependsOnStage: Pack
 
     # CodeQL for the compiled languages (C# and Java), in the scheduled and manual builds of main.
+    # See docs/CODEQL.md for an overview of the CodeQL scans of this pipeline and why there are several.
     # CodeQL scans a language at most every 72 hours for each branch and BuildIdentifier, and a failed scan still blocks
     # the next one for 72 hours. The 1ES template starts CodeQL right after the checkout, and CodeQL fails its scan when
     # the job fails later, in the provisioning for example. Here CodeQL starts after the provisioning, and the build is
@@ -188,6 +197,14 @@ extends:
     # job is only a build.
     # This is a separate stage, so that it cannot hold up the publishing. It runs after Pack because it needs the
     # runtime manifest packages that Pack macOS publishes.
+    # It runs whatever the result of Pack is, so that a failure in a step it doesn't need (the workload signing in
+    # Pack Windows, for example) doesn't stop it. When Pack macOS fails, the job fails at the download below, before
+    # CodeQL starts, so no 72 hour window is used.
+    # Both compiled-language stages are kept on purpose. This one has the more complete databases, because it builds
+    # the code, but it can't scan when Pack macOS fails (for example when main doesn't compile for iOS). The
+    # CodeQLNoBuild stage below doesn't depend on Pack. The two use different BuildIdentifiers, so CodeQL could report
+    # the same finding twice. That has not been seen so far. If it happens, decide which of the two stages to keep.
+    # If this one goes, also remove the BuildPackageProjects condition in eng/Build.props.
     - ${{ if and(in(variables['Build.Reason'], 'Schedule', 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
       - stage: CodeQL
         displayName: CodeQL
@@ -255,6 +272,43 @@ extends:
               - task: CodeQL3000Finalize@0
                 displayName: CodeQL Finalize
                 condition: always()
+
+    # CodeQL for the compiled languages (C# and Java) without a build, in the same builds as the CodeQL stage above.
+    # In build mode none CodeQL only reads the source files. There is nothing to provision or compile, so this stage
+    # does not depend on any other stage, and a failed Pack stage cannot stop it.
+    # Each language has its own job. When one database fails to finalize, CodeQL uploads none of the databases of
+    # that job, so a Java problem must not stop the C# scan.
+    # The databases are less complete than the ones from a build: there is no generated code (for example the output
+    # of the XAML source generator), and the types that come from NuGet packages and the platform workloads are
+    # unresolved.
+    # Both stages are kept on purpose, see the comment on the CodeQL stage above.
+    - ${{ if and(in(variables['Build.Reason'], 'Schedule', 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
+      - stage: CodeQLNoBuild
+        displayName: CodeQL (no build)
+        dependsOn: []
+        jobs:
+        - ${{ each language in split('csharp,java', ',') }}:
+          - job: nobuild_${{ language }}_Linux
+            displayName: CodeQL ${{ language }} Linux (no build)
+            pool: ${{ parameters.CodeQLLinuxPool }}
+            timeoutInMinutes: 120
+            steps:
+            - checkout: self
+              fetchDepth: 1
+              clean: true
+
+            # Enabled is needed because variables.yml sets Codeql.Enabled to false. In build mode none, Initialize
+            # creates the database and Finalize uploads it, so nothing runs between the two.
+            - task: CodeQL3000Init@0
+              displayName: CodeQL Initialize
+              inputs:
+                Enabled: true
+                BuildIdentifier: CodeQL_nobuild_${{ language }}_Linux
+                BuildMode: none
+                Language: ${{ language }}
+
+            - task: CodeQL3000Finalize@0
+              displayName: CodeQL Finalize
 
     # Localization with OneLocBuild. Only run on official builds for handoff branches.
     - ${{ if ne(variables['Build.Reason'], 'PullRequest') }}:
