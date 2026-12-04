@@ -1,11 +1,14 @@
 #nullable disable
 
 // This fixed-capacity (max 64) LRU building block relies on [InlineArray] and
-// Vector<T> span APIs.
+// Vector<T> span APIs that are only available on .NET 8+. It is intentionally
+// excluded from the netstandard2.0/2.1 targets of Controls.Core.
+#if !NETSTANDARD
 
 using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.Internals;
@@ -119,7 +122,8 @@ internal struct Lru64ColorVector<TValue, TLinks>
 			return Lru64Constants.None;
 		}
 
-		ReadOnlySpan<uint> keys = ((ReadOnlySpan<uint>)_keys).Slice(0, count);
+		ref var first = ref _keys[0];
+		var keys = MemoryMarshal.CreateReadOnlySpan(ref first, count);
 		var target = new Vector<uint>(key);
 		var vectorWidth = Vector<uint>.Count;
 		var index = 0;
@@ -292,3 +296,4 @@ internal static class Lru64InvariantHelpers
 	}
 }
 
+#endif
