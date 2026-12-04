@@ -37,12 +37,422 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler<Button, ButtonHandler>();
 					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
 					handlers.AddHandler<HorizontalStackLayout, LayoutHandler>();
 					handlers.AddHandler<AbsoluteLayout, LayoutHandler>();
 					handlers.AddHandler<FlexLayout, LayoutHandler>();
 					handlers.AddHandler<StackLayout, LayoutHandler>();
 				});
+			});
+		}
+
+		[Fact]
+		public async Task CustomStackRetainsOverlapUnlessClippingIsRequested()
+		{
+			SetupLayoutBuilder();
+
+			var first = new Grid { HeightRequest = 120, VerticalOptions = LayoutOptions.Start };
+			var second = new Grid { HeightRequest = 20 };
+			var stack = new CustomVerticalStack
+			{
+				HeightRequest = 80,
+				Spacing = -60,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var size = new global::Windows.Foundation.Size(80, 80);
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(size);
+				panel.Arrange(slot);
+
+				Assert.True(first.Frame.Bottom > panel.ActualHeight);
+				Assert.Equal(80d, second.Frame.Bottom);
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				panel.Measure(size);
+				panel.Arrange(slot);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		sealed class CustomVerticalStack : StackBase
+		{
+			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.VerticalStackLayoutManager(this);
+		}
+
+		[Fact]
+		public async Task BuiltInStackSubclassWithCustomManagerRetainsOverlapUnlessClippingIsRequested()
+		{
+			SetupLayoutBuilder();
+
+			var first = new Grid { WidthRequest = 120, HorizontalOptions = LayoutOptions.Start };
+			var second = new Grid { WidthRequest = 20, HorizontalOptions = LayoutOptions.Start };
+			var stack = new VerticalStackWithHorizontalManager
+			{
+				WidthRequest = 80,
+				Spacing = -60,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var size = new global::Windows.Foundation.Size(80, 80);
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(size);
+				panel.Arrange(slot);
+
+				Assert.True(first.Frame.Right > panel.ActualWidth);
+				Assert.Equal(60d, second.Frame.Left);
+				Assert.Equal(80d, second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				panel.Measure(size);
+				panel.Arrange(slot);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		sealed class VerticalStackWithHorizontalManager : VerticalStackLayout
+		{
+			protected override Layouts.ILayoutManager CreateLayoutManager() => new Layouts.HorizontalStackLayoutManager(this);
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task StackClipsOverflowOnlyWithSizeRequest(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var child = new Grid
+			{
+				HeightRequest = vertical ? 120 : 40,
+				WidthRequest = vertical ? 40 : 120
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				IsClippedToBounds = false,
+				Children = { child }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+					Assert.True(vertical ? child.Frame.Bottom > panel.ActualHeight : child.Frame.Right > panel.ActualWidth);
+				}
+
+				Arrange();
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					stack.HeightRequest = 80;
+				else
+					stack.WidthRequest = 80;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackPreservesNegativeSpacingOverlapWhenContentFits(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var first = new Grid
+			{
+				HeightRequest = vertical ? 120 : 40,
+				WidthRequest = vertical ? 40 : 120,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var second = new Grid { HeightRequest = 20, WidthRequest = 20 };
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = 80,
+				WidthRequest = 80,
+				Spacing = -60,
+				IsClippedToBounds = false,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				stack.Spacing = -50;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+
+				stack.Spacing = -60;
+				if (vertical)
+					first.WidthRequest = 120;
+				else
+					first.HeightRequest = 120;
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Right : first.Frame.Bottom);
+				Assert.NotNull(panel.Clip);
+
+				if (vertical)
+					first.WidthRequest = 40;
+				else
+					first.HeightRequest = 40;
+
+				stack.Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0);
+				Arrange();
+				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				stack.Padding = new Thickness(0);
+				stack.IsClippedToBounds = true;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80
+			};
+			var label = new Label
+			{
+				Text = "Stack child",
+				HeightRequest = vertical ? 120 : -1,
+				WidthRequest = vertical ? -1 : 120
+			};
+			stack.Add(label);
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 160 : 80, vertical ? 80 : 160);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(80d, vertical ? clip.Rect.Height : clip.Rect.Width);
+
+				if (vertical)
+					label.HeightRequest = 40;
+				else
+					label.WidthRequest = 40;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Null(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackDoesNotClipNegativeMarginOverlap(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var child = new Grid
+			{
+				HeightRequest = 40,
+				WidthRequest = 40,
+				VerticalOptions = LayoutOptions.Start,
+				HorizontalOptions = LayoutOptions.Start,
+				Margin = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0)
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80,
+				IsClippedToBounds = false,
+				Children = { child }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Equal(-10d, vertical ? child.Frame.Top : child.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					child.HeightRequest = 120;
+				else
+					child.WidthRequest = 120;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.True((vertical ? child.Frame.Bottom : child.Frame.Right) > 80);
+				Assert.NotNull(panel.Clip);
+
+				if (vertical)
+					child.HeightRequest = 40;
+				else
+					child.WidthRequest = 40;
+				stack.IsClippedToBounds = true;
+
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				Assert.Equal(30d, vertical ? child.Frame.Bottom : child.Frame.Right);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExplicitlySizedStackDoesNotClipNegativePaddingOrInheritedMargin(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var first = new Grid
+			{
+				HeightRequest = 20,
+				WidthRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var second = new Grid
+			{
+				HeightRequest = 40,
+				WidthRequest = 40,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80,
+				Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0),
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				stack.Padding = new Thickness(0);
+				first.Margin = vertical ? new Thickness(0, 0, 0, -40) : new Thickness(0, 0, -40, 0);
+				Arrange();
+				Assert.Equal(-20d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					second.HeightRequest = 120;
+				else
+					second.WidthRequest = 120;
+				Arrange();
+				Assert.Equal(100d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.NotNull(panel.Clip);
+
+				first.Margin = new Thickness(0);
+				stack.Spacing = -60;
+				stack.Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0);
+				Arrange();
+				Assert.Equal(-40d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Fact]
+		public async Task WrappedLabelDoesNotRenderOverStackSibling()
+		{
+			SetupLayoutBuilder();
+
+			var label = new Label
+			{
+				Text = "MAUI controls can be displayed as the root view or added dynamically at runtime. " +
+					"This text wraps across several lines and needs more space than the stack provides.",
+				TextColor = Colors.Red,
+				FontSize = 24,
+				LineBreakMode = LineBreakMode.WordWrap
+			};
+			var stack = new StackLayout
+			{
+				HeightRequest = 80,
+				IsClippedToBounds = false,
+				BackgroundColor = Colors.LightPink,
+				// Keep the sibling's background from hiding leaked text.
+				ZIndex = 1,
+				Children = { label }
+			};
+			var sibling = new Grid { HeightRequest = 80, BackgroundColor = Colors.White };
+			var root = new VerticalStackLayout
+			{
+				WidthRequest = 200,
+				HeightRequest = 160,
+				Children = { stack, sibling }
+			};
+
+			await AttachAndRun(root, async (LayoutHandler handler) =>
+			{
+				using var bitmap = await handler.PlatformView.ToBitmap(MauiContext);
+				Assert.True(label.Height > stack.Height);
+				await bitmap.AssertContainsColor(Colors.Red,
+					rect => new RectF(0, 0, rect.Width, rect.Height / 2));
+				await bitmap.AssertDoesNotContainColor(Colors.Red,
+					rect => new RectF(0, rect.Height / 2 + 1, rect.Width, rect.Height / 2 - 1));
 			});
 		}
 
