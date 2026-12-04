@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
 		public static readonly BindableProperty ChildrenProperty =
-			BindableProperty<TransformCollection>.CreateCompatible(nameof(Children), typeof(TransformGroup), null, propertyChanged: OnChildrenChanged);
+			BindableProperty.Create(nameof(Children), typeof(TransformCollection), typeof(TransformGroup), null, propertyChanged: OnChildrenChanged);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="TransformGroup"/> class.
@@ -39,8 +39,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public TransformCollection Children
 		{
-			set { SetValue((BindableProperty<TransformCollection>)ChildrenProperty, value); }
-			get { return GetValue((BindableProperty<TransformCollection>)ChildrenProperty); }
+			set { SetValue(ChildrenProperty, value); }
+			get { return (TransformCollection)GetValue(ChildrenProperty); }
 		}
 
 		static void OnChildrenChanged(BindableObject bindable, object oldValue, object newValue)

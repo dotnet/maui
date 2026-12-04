@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Microsoft.Maui.Controls.StyleSheets;
 
@@ -44,40 +45,38 @@ namespace Microsoft.Maui.Controls
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets()
 		{
-			List<StyleSheet> sheets = null;
+			var sheets = new List<StyleSheet>();
 			Element parent = this;
 			while (parent != null)
 			{
-				var vpSheets = (parent as IResourcesProvider)?.GetStyleSheets();
+				var resourceProvider = parent as IResourcesProvider;
+				var vpSheets = resourceProvider?.GetStyleSheets();
 				if (vpSheets != null)
-					(sheets ??= new List<StyleSheet>(vpSheets.Count)).AddRange(vpSheets);
+					sheets.AddRange(vpSheets);
 				parent = parent.Parent;
 			}
 
 			ApplyStyleSheets(sheets, this);
 		}
 
-		// sheets may be null when no ancestor declares any stylesheet
 		void ApplyStyleSheets(List<StyleSheet> sheets, IVisualTreeElement element)
 		{
-			if (sheets is not null && element is BindableObject bo)
+			for (var i = (sheets?.Count ?? 0) - 1; i >= 0; i--)
 			{
-				for (var i = sheets.Count - 1; i >= 0; i--)
+				if (element is BindableObject bo)
 					//FIXME: is it ok to ignore specificty here ?
 					((IStyle)sheets[i]).Apply(bo, new SetterSpecificity());
 			}
 
-			var children = element.GetVisualChildren();
-			for (var i = 0; i < children.Count; i++)
+			foreach (var child in element.GetVisualChildren())
 			{
-				var child = children[i];
 				var mergedSheets = sheets;
-				var childSheets = (child as IResourcesProvider)?.GetStyleSheets();
-				if (childSheets != null)
+				var resourceProvider = child as IResourcesProvider;
+				var childSheets = resourceProvider?.GetStyleSheets();
+				if (childSheets?.Any() ?? false)
 				{
 					mergedSheets = new List<StyleSheet>(childSheets);
-					if (sheets != null)
-						mergedSheets.AddRange(sheets);
+					mergedSheets.AddRange(sheets);
 				}
 				ApplyStyleSheets(mergedSheets, child);
 			}
