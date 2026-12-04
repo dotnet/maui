@@ -103,6 +103,53 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
+		[Fact]
+		public Task StaleButtonBitmapImageOpenedDoesNotCapFontImage() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var button = new MauiButton();
+				await AttachAndRun(button, async () =>
+				{
+					var image = Assert.IsType<Image>(button.GetContent<Image>());
+					var bitmap = new BitmapImage();
+					Assert.Equal(0, bitmap.PixelHeight);
+					button.UpdateImageSource(bitmap);
+					Assert.Same(bitmap, image.Source);
+
+					var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+					using var fontResult = await fontService.GetImageSourceAsync(new FontImageSourceStub
+					{
+						Glyph = "\uE711",
+						Font = Font.OfSize("Segoe MDL2 Assets", 24),
+						Color = Colors.Red
+					});
+					var fontImage = Assert.IsType<CanvasImageSource>(fontResult?.Value);
+					button.UpdateImageSource(fontImage);
+					Assert.Same(fontImage, image.Source);
+					Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+
+					var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnOpened(object sender, UI.Xaml.RoutedEventArgs args) => opened.TrySetResult();
+					bitmap.ImageOpened += OnOpened;
+					try
+					{
+						using var stream = BaseImageSourceServiceTests.CreateBitmapStream(37, 43, Colors.Red);
+						using var randomAccessStream = stream.AsRandomAccessStream();
+						var timeout = TimeSpan.FromSeconds(10);
+						await bitmap.SetSourceAsync(randomAccessStream).AsTask().WaitAsync(timeout);
+						await opened.Task.WaitAsync(timeout);
+
+						Assert.Equal(43, bitmap.PixelHeight);
+						Assert.Same(fontImage, image.Source);
+						Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+					}
+					finally
+					{
+						bitmap.ImageOpened -= OnOpened;
+					}
+				});
+			});
+
 		[Theory]
 		[InlineData("#00000000", "#B2F9F9F9")]
 		[InlineData("#00000000", "#B21A7F37")]
