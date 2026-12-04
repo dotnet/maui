@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Controls
 		List<(BindableObject Target, SetterSpecificity Specificity)> _targetsAppliedDuringInitialization;
 		bool _isInitialized;
 		bool _settersReplacedBeforeInitialization;
+		readonly List<Setter> _setters;
 		Type _targetType;
 
 		/// <summary>
@@ -65,7 +66,7 @@ namespace Microsoft.Maui.Controls
 
 		Style()
 		{
-			Setters = new List<Setter>();
+			_setters = new List<Setter>();
 			// Bound to this instance so implicit and class styles, not only an element's explicit
 			// Style, refresh when the resource behind BaseResourceKey changes. The property
 			// context can outlive the style, so don't retain the owner from the callback.
@@ -175,7 +176,7 @@ namespace Microsoft.Maui.Controls
 		/// then, this collection only contains items added from code. Such a style is never applied to
 		/// elements that are not instances of <see cref="TargetType"/>; a warning is logged instead.
 		/// </remarks>
-		public IList<Setter> Setters { get; }
+		public IList<Setter> Setters => _setters;
 
 		/// <summary>
 		/// Gets the collection of <see cref="TriggerBase"/> objects attached to this style.
@@ -441,7 +442,7 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			var mergedStyle = GetMergedStyle(bindable);
+			var mergedStyle = MergedStyle.Get(bindable);
 			if (mergedStyle?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
 				return;
 
@@ -463,7 +464,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				// Don't promote this style's triggers above the outer implicit style.
-				foreach (var setter in Setters)
+				foreach (var setter in _setters)
 					setter.UnApply(bindable, specificity);
 				oldValue?.UnApply(bindable, null, null, mergedStyle.ContainsStyle);
 				if (newValue is not null && !keepReplacement)
@@ -471,7 +472,7 @@ namespace Microsoft.Maui.Controls
 					((IStyle)newValue).UnApply(bindable);
 					((IStyle)newValue).Apply(bindable, baseSpecificity);
 				}
-				foreach (var setter in Setters)
+				foreach (var setter in _setters)
 					setter.Apply(bindable, specificity);
 			}
 
@@ -510,7 +511,7 @@ namespace Microsoft.Maui.Controls
 				((IStyle)basedOn).Apply(bindable, specificity.AsBaseStyle());
 			}
 
-			foreach (Setter setter in Setters)
+			foreach (Setter setter in _setters)
 				setter.Apply(bindable, specificity);
 
 			// Behavior callbacks can mutate Triggers before its attachment phase begins.
@@ -541,7 +542,7 @@ namespace Microsoft.Maui.Controls
 				target.BehaviorsAttached = false;
 			}
 
-			foreach (Setter setter in Setters)
+			foreach (Setter setter in _setters)
 				setter.UnApply(bindable, target.Specificity);
 
 			basedOn?.UnApply(bindable, changedOwner, oldBase, isRetained);
@@ -564,7 +565,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			foreach (var (target, specificity) in targets)
-				foreach (Setter setter in Setters)
+				foreach (Setter setter in _setters)
 					setter.UnApply(target, specificity);
 
 			Setters.Clear();
@@ -582,23 +583,14 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var (target, specificity) in targets)
 			{
-				var mergedStyle = GetMergedStyle(target);
+				var mergedStyle = MergedStyle.Get(target);
 				if (mergedStyle != null && mergedStyle.ContainsStyle(this))
 					mergedStyle.Reapply();
 				else
-					foreach (Setter setter in Setters)
+					foreach (Setter setter in _setters)
 						setter.Apply(target, specificity);
 			}
 		}
-
-		static MergedStyle GetMergedStyle(BindableObject target) => target switch
-		{
-			StyleableElement element => element._mergedStyle,
-			Span span => span._mergedStyle,
-			ImageSource imageSource => imageSource._mergedStyle,
-			Shadow shadow => shadow._mergedStyle,
-			_ => null
-		};
 
 		internal bool ContainsStyle(Style style, BindableObject target)
 			=> ReferenceEquals(this, style) || (BasedOn ?? GetBasedOnResource(target))?.ContainsStyle(style, target) == true;
@@ -610,7 +602,7 @@ namespace Microsoft.Maui.Controls
 			if (usesHigherLayer(this) || !_targets.TryGetValue(target, out var applied))
 				return;
 
-			foreach (var setter in Setters)
+			foreach (var setter in _setters)
 				setter.UnApply(target, applied.Specificity);
 			GetEffectiveBase(target)?.RestoreImplicitSetterChain(target, usesHigherLayer);
 
@@ -622,7 +614,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				applied.Specificity = specificity;
 			}
-			foreach (var setter in Setters)
+			foreach (var setter in _setters)
 				setter.Apply(target, specificity);
 		}
 
@@ -642,13 +634,13 @@ namespace Microsoft.Maui.Controls
 			// them last without reattaching their triggers or behaviors.
 			SetterSpecificity? specificity = _targets.TryGetValue(target, out var applied) ? applied.Specificity : null;
 			if (specificity is { } previous)
-				foreach (var setter in Setters)
+				foreach (var setter in _setters)
 					setter.UnApply(target, previous);
 
 			var refreshed = baseStyle.RefreshSettersAbove(target, owner, refreshOwner);
 
 			if (specificity is { } restored && _targets.TryGetValue(target, out _))
-				foreach (var setter in Setters)
+				foreach (var setter in _setters)
 					setter.Apply(target, restored);
 			return refreshed;
 		}
@@ -669,7 +661,7 @@ namespace Microsoft.Maui.Controls
 				specificity = applied.Specificity;
 			}
 
-			foreach (var setter in Setters)
+			foreach (var setter in _setters)
 				setter.UnApply(target, specificity);
 
 			if (this == owner)
@@ -701,7 +693,7 @@ namespace Microsoft.Maui.Controls
 			else
 				(BasedOn ?? GetBasedOnResource(target))?.ApplyClassSetters(target, owner, newBase);
 
-			foreach (var setter in Setters)
+			foreach (var setter in _setters)
 				setter.Apply(target, specificity);
 		}
 

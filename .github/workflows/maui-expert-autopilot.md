@@ -347,6 +347,9 @@ on:
           core.setOutput('pr_title', pr.title);
           core.setOutput('pr_author', pr.user.login);
           core.setOutput('base_ref', pr.base.ref);
+          // create_pull_request diffs against its configured base branch, not the call's base, so it must be the
+          // branch Autopilot's PRs target: net11 for .NET 11 servicing bases, otherwise main.
+          core.setOutput('pr_base', /^(net11$|candidate\/11\.|inflight\/11\.|release\/11\.)/.test(pr.base.ref) ? 'net11' : 'main');
           core.setOutput('head_sha', head);
           core.setOutput('is_fork', String(isFork));
 
@@ -361,6 +364,7 @@ jobs:
       autopilot_pr: ${{ steps.state.outputs.pr_number }}
       autopilot_head_ref: ${{ steps.state.outputs.head_ref }}
       autopilot_base_ref: ${{ steps.state.outputs.base_ref }}
+      autopilot_pr_base: ${{ steps.state.outputs.pr_base }}
       autopilot_head_sha: ${{ steps.state.outputs.head_sha }}
       autopilot_is_fork: ${{ steps.state.outputs.is_fork }}
       autopilot_push_repo: ${{ steps.state.outputs.push_repo }}
@@ -418,6 +422,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       pr_number: ${{ needs.pre_activation.outputs.autopilot_pr }}
+      pr_base: ${{ needs.pre_activation.outputs.autopilot_pr_base }}
     steps:
       - run: echo "Autopilot publishes only to the PR it is driving."
   publish_direct:
@@ -538,7 +543,9 @@ jobs:
     # when a reply or resolution failed: whether the head moved decides if the loop continues.
     needs: [pre_activation, activation, agent, safe_outputs, publish_direct]
     if: always() && !cancelled() && needs.agent.result != 'skipped'
-    runs-on: ubuntu-slim
+    # Not ubuntu-slim: it ends every job at 15 minutes, which cancels the 15-minute rate-limit and ghcr.io waits
+    # before they dispatch the next round, leaving the loop stuck.
+    runs-on: ubuntu-latest
     permissions:
       actions: write
       # Required for GITHUB_TOKEN to resolve review threads.
@@ -620,8 +627,12 @@ jobs:
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
               const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
               const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
-              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
-              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // Wrap long error lines so the block doesn't scroll sideways.
+              const wrapped = (errors?.text || '').split('\n').map(l => l.length > 100 ? l.replace(/(.{1,100})(?:\s+|$)/g, '$1\n').trimEnd() : l).join('\n');
+              const details = wrapped ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${wrapped}\n\`\`\`\n\n</details>` : '';
+              // The Run link goes on the headline: after a <details> block GitHub shows it as raw markdown.
+              const [headline, ...more] = message.split('\n\n');
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
@@ -658,7 +669,8 @@ jobs:
                 ? '❌ The failing tests could not be fixed automatically (they may be unrelated to this PR). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
-              await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
+              // An incomplete round's error is the same text as Why; don't repeat it.
+              await reportError(number, 'Stopped', summary + why, requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
             // A PR closed or merged during the round ends the loop: nothing to retry or continue.
@@ -688,8 +700,15 @@ jobs:
             const baseBroken = /\bMAUI_AUTOPILOT_BASE_BROKEN\b/.test(noop);
             const incompleteRound = async () => {
               if (baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
-              if (/\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i.test(noop))
-                return noop.slice(0, 300);
+              const blocked = /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i;
+              if (blocked.test(noop)) return noop.slice(0, 300);
+              // Without a noop, the round's own comment is its explanation: an incomplete attempt still gets the retry.
+              if (!noop) {
+                const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+                const note = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
+                const text = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim();
+                if (/\bincomplete\b/i.test(text) || blocked.test(text)) return text.slice(0, 300);
+              }
               return (await readLog('agent')).match(/Failed to get response from the AI model; retried[^\n"]{0,200}/)?.[0] || '';
             };
             const incomplete = await incompleteRound();
@@ -972,7 +991,10 @@ steps:
         git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --force-remove --
         printf '%s\n' "${MERGED_INDEX}" | grep -v '^$' | git update-index --index-info
       fi
-      git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --skip-worktree
+      # Unmerged entries (a base conflict under .github/) can't be marked; they block the commit and the agent reports them.
+      git ls-files -s -z -- .github AGENTS.md | while IFS= read -r -d '' ENTRY; do
+        if [ "$(printf '%s' "${ENTRY%%$'\t'*}" | cut -d' ' -f3)" = 0 ]; then printf '%s\0' "${ENTRY#*$'\t'}"; fi
+      done | xargs -0 -r git update-index --skip-worktree
       printf '/.github/\n/AGENTS.md\n' >> .git/info/exclude
 
       git config user.name "github-actions[bot]"
@@ -1059,7 +1081,12 @@ steps:
           "- \(.type) **\(.name)**: \([.issues[]?.message] | join(" / ") | .[0:400])"' <<< "${TIMELINE}" >> "${OUT}"
         for LOG in $(jq -r '.records[] | select(.result == "failed" and .type == "Task" and .log.id != null) | .log.id' <<< "${TIMELINE}" | sed -n 1,8p); do
           printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
-          curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.' | sed -E 's/^[0-9T:.Z-]+ //' | sort -u | sed -n 1,40p >> "${OUT}"
+          # The agent can't fetch logs itself, so keep the lines that explain the failure: compiler and test errors,
+          # the task's own ##[error] lines, and test-run summaries (a filter that matched nothing reports "Zero tests
+          # ran", not a test failure). If none match, keep the log's tail instead of an empty excerpt.
+          LOG_TEXT="$(curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | sed -E 's/^[0-9T:.Z-]+ //')"
+          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
+          if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
       done
@@ -1173,6 +1200,8 @@ safe-outputs:
     max: 1
     if-no-changes: "ignore"
     fallback-as-pull-request: false
+    # A PR merged during the round deletes its branch; next_round then ends the loop, so that's not a failure.
+    ignore-missing-branch-failure: true
     # Plain git push keeps the agent's commit SHAs, so thread replies can name the commit.
     signed-commits: false
     protected-files: blocked
@@ -1183,7 +1212,9 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
-    base-branch: "main"
+    # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
+    # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
+    base-branch: "${{ needs.publication_context.outputs.pr_base || needs.pre_activation.outputs.autopilot_pr_base || 'main' }}"
     allowed-base-branches: ["main", "net11"]
     allowed-branches: ["autopilot/**"]
     # next_round finds the follow-up PR by its exact branch, autopilot/pr-<n>.

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+		xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+		x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.BindingExtensionValues"
+		x:DataType="local:BindingExtensionValuesViewModel"
+		x:Name="page"
+		Title="page title">
+	<ContentPage.Resources>
+		<local:BindingExtensionValuesConverter x:Key="converter" />
+		<ControlTemplate x:Key="template">
+			<Label x:Name="templateLabel" Text="{TemplateBinding CardTitle, StringFormat='[{0}]', x:DataType=local:TemplateBindingCompilerTestCardView}" />
+		</ControlTemplate>
+	</ContentPage.Resources>
+	<VerticalStackLayout>
+		<Label x:Name="converterLabel" Text="{Binding Name, Converter={StaticResource converter}, ConverterParameter=suffix, StringFormat='{0}!'}" />
+		<Label x:Name="nullLabel" Text="{Binding Missing, TargetNullValue=empty, Mode=OneWay}" />
+		<Label x:Name="referenceLabel" Text="{Binding Title, Source={x:Reference page}}" />
+		<Label x:Name="ancestorLabel" Text="{Binding Title, Source={RelativeSource AncestorType={x:Type local:BindingExtensionValues}}}" />
+		<Label x:Name="stringPathLabel" x:DataType="{x:Null}" Text="{Binding Title, Source={x:Reference page}, FallbackValue=fallback}" />
+		<Entry x:Name="staticModeEntry" Text="{Binding Name, Mode={x:Static BindingMode.TwoWay}}" />
+		<Label x:Name="elementConverterLabel">
+			<Label.Text>
+				<Binding Path="Name" ConverterParameter="element">
+					<Binding.Converter>
+						<local:BindingExtensionValuesConverter />
+					</Binding.Converter>
+				</Binding>
+			</Label.Text>
+		</Label>
+		<Label x:Name="markupConverterLabel" Text="{Binding Name, Converter={local:BindingExtensionValuesMarkupConverter}, ConverterParameter=markup}" />
+		<local:TemplateBindingCompilerTestCardView x:Name="card" CardTitle="card" ControlTemplate="{StaticResource template}" />
+	</VerticalStackLayout>
+</ContentPage>

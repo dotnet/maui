@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -17,18 +18,17 @@ namespace Microsoft.Maui.DeviceTests
 				Items = new[] { "One", "Two" },
 				SelectedIndex = 1
 			};
-			await AttachAndRun(picker, handler =>
+			await AttachAndRun(picker, async handler =>
 			{
 				handler.PlatformView.IsDropDownOpen = true;
-				Assert.True(picker.IsOpen);
+				await AssertEventually(() => picker.IsOpen, message: "Picker should report the ComboBox opening.");
 
 				picker.PresentationMode = PickerPresentationMode.Default;
 				handler.UpdateValue(nameof(IPicker.PresentationMode));
 				Assert.False(handler.PlatformView.IsDropDownOpen);
-				Assert.False(picker.IsOpen);
+				await AssertEventually(() => !picker.IsOpen, message: "Picker should report the ComboBox closing.");
 				Assert.Equal(1, handler.PlatformView.SelectedIndex);
 				Assert.Equal(1, picker.SelectedIndex);
-				return Task.CompletedTask;
 			});
 		}
 

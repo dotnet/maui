@@ -76,10 +76,32 @@ static class NodeSGExtensions
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.TypeTypeConverter")!, (CreateLazyConverter<TypeTypeConverter>(), context.Compilation.GetTypeByMetadataName("System.Type")!) },
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.ConstraintTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.Compatibility.Constraint"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.Constraint")!) },
 		// TODO: PathFigureCollectionConverter (used for PathGeometry and StrokeShape) is very complex, skipping for now, apart from that one all other shapes work though.
-		// Add StrokeShapeConverter's numeric RoundRectangle fallback before registering it here.
+		// StrokeShapeTypeConverter, BrushTypeConverter and VisibilityConverter values are compiled by GetKnownSGTryTypeConverters when possible.
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PathGeometryConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Geometry"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Geometry")!) },
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Shape"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Shape")!) },
 		};
+
+	/// <summary>
+	/// Converters that compile only the values they can convert exactly like the runtime type converter.
+	/// Other values keep using the runtime type converter. They are not used for <c>OnIdiom</c> type inference.
+	/// </summary>
+	public static Dictionary<ITypeSymbol, ISGTryTypeConverter> GetKnownSGTryTypeConverters(SourceGenContext context)
+	{
+		if (context.knownSGTryTypeConverters is { } converters)
+			return converters;
+
+		converters = new(SymbolEqualityComparer.Default);
+		Add("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter", new StrokeShapeLiteralConverter());
+		Add("Microsoft.Maui.Controls.BrushTypeConverter", new BrushConverter());
+		Add("Microsoft.Maui.Controls.VisualElement+VisibilityConverter", new VisibilityConverter());
+		return context.knownSGTryTypeConverters = converters;
+
+		void Add(string converterTypeName, ISGTryTypeConverter converter)
+		{
+			if (context.Compilation.GetTypeByMetadataName(converterTypeName) is { } converterType)
+				converters[converterType] = converter;
+		}
+	}
 
 	public static Dictionary<ITypeSymbol, IKnownMarkupValueProvider> GetKnownValueProviders(SourceGenContext context)
 		=> context.knownSGValueProviders ??= new(SymbolEqualityComparer.Default)
@@ -455,6 +477,11 @@ static class NodeSGExtensions
 			return converterAndReturnType.converter.Invoke(valueString, valueNode, toType, writer, context, parentVar);
 		}
 
+		if (typeConverter is not null
+			&& GetKnownSGTryTypeConverters(context).TryGetValue(typeConverter, out var tryConverter)
+			&& tryConverter.TryConvert(valueString, toType, context, out var convertedValue))
+			return convertedValue;
+
 		if (typeConverter is not null)
 			return serviceProviderNode is not null
 				? serviceProviderNode.ConvertWithConverter(SymbolDisplay.FormatLiteral(valueString, true), typeConverter, toType, writer, context)
@@ -776,12 +803,17 @@ static class NodeSGExtensions
 		return true;
 	}
 
+	internal const string SourceInfoUriFieldName = "__xamlSourceInfoUri";
+
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
 		if (!context.ProjectItem.EnableDiagnostics)
 			return;
 
 		if (!context.Variables.TryGetValue(node, out var variable))
+			return;
+
+		if (variable.Type?.IsValueType == true)
 			return;
 
 		var assembly = context.Compilation.Assembly.Name;
@@ -795,7 +827,8 @@ static class NodeSGExtensions
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
 		// filePath = new UriBuilder() { Path = filePath }.Path; // ensure the file use the right separator
-		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
+		// The Uri is shared by every object of this XAML file (and every instance of the page).
+		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, {SourceInfoUriFieldName} ??= new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
 	}

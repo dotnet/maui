@@ -150,6 +150,7 @@ public static class SourceGeneratorDriver
 			MetadataReference.CreateFromFile(typeof(Button).Assembly.Location),						//Controls
 			MetadataReference.CreateFromFile(typeof(BindingExtension).Assembly.Location),			//Xaml
 			MetadataReference.CreateFromFile(typeof(Thickness).Assembly.Location),					//Core
+			MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Devices.DeviceInfo).Assembly.Location),	//Essentials
 			MetadataReference.CreateFromFile(typeof(Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebView).Assembly.Location), //Xaml.dll
 			MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Private.Xml").Location),
 			MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Xml.ReaderWriter").Location),

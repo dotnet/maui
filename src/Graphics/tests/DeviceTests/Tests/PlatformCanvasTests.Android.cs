@@ -12,6 +12,10 @@ public class PlatformCanvasTests
 	const int Red = unchecked((int)0xFFFF0000);
 	const int Blue = unchecked((int)0xFF0000FF);
 	const int White = unchecked((int)0xFFFFFFFF);
+	const int Black = unchecked((int)0xFF000000);
+
+	// A new state's font paint keeps TextPaint's default size until a font size is set.
+	static readonly float DefaultTextSize = new global::Android.Text.TextPaint().TextSize;
 
 	[Fact]
 	public void SavingRestoringAndResettingStatesReusesThem()
@@ -157,6 +161,208 @@ public class PlatformCanvasTests
 
 		Assert.Equal(new PointF(2, 0), platformCanvas.FilledPath[0]);
 		Assert.Equal(new PointF(4, 2), platformCanvas.FilledPath[2]);
+	}
+
+	[Fact]
+	public void StatesCreateOnlyThePaintsTheyUse()
+	{
+		using var bitmap = Bitmap.CreateBitmap(2, 1, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new StateExposingCanvas { Canvas = androidCanvas };
+
+		canvas.FontSize = 20;
+		canvas.StrokeSize = 3;
+		canvas.FillColor = Colors.Red;
+		Assert.Equal((false, false, false), canvas.State.HasPaints);
+
+		canvas.FillRectangle(0, 0, 1, 1);
+		Assert.Equal((true, false, false), canvas.State.HasPaints);
+
+		// A saved state copies only the paints that its prototype created.
+		canvas.SaveState();
+		Assert.Equal((true, false, false), canvas.State.HasPaints);
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(1, 0, 1, 1);
+		canvas.RestoreState();
+
+		Assert.Equal(Red, bitmap.GetPixel(0, 0));
+		Assert.Equal(Blue, bitmap.GetPixel(1, 0));
+	}
+
+	[Fact]
+	public void PaintsCreatedLaterHaveTheValuesSetBefore()
+	{
+		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new StateExposingCanvas { Canvas = androidCanvas };
+		canvas.Scale(2, 2);
+		canvas.StrokeSize = 3;
+		canvas.FontSize = 10;
+		canvas.FontColor = Colors.Blue;
+		canvas.Font = Font.DefaultBold;
+		canvas.SetShadow(new SizeF(1, 1), 2, Colors.Black);
+		canvas.SetBlur(4);
+
+		// The values are copied to a saved state, which creates the paints.
+		canvas.SaveState();
+		var saved = canvas.State;
+		AssertPaints(saved);
+		canvas.RestoreState();
+
+		AssertPaints(canvas.State);
+
+		static void AssertPaints(PlatformCanvasState state)
+		{
+			var stroke = state.StrokePaintWithAlpha;
+			Assert.Equal(6, stroke.StrokeWidth);
+			Assert.NotNull(stroke.MaskFilter);
+			if (OperatingSystem.IsAndroidVersionAtLeast(29))
+				Assert.True(stroke.ShadowLayerRadius > 0);
+
+			var font = state.FontPaint;
+			Assert.Equal(20, font.TextSize);
+			Assert.Equal(Blue, font.Color.ToArgb());
+			Assert.True(font.Typeface.IsBold);
+			Assert.NotNull(font.MaskFilter);
+			if (OperatingSystem.IsAndroidVersionAtLeast(29))
+				Assert.True(font.ShadowLayerRadius > 0);
+		}
+	}
+
+	[Fact]
+	public void ReusedStatesDoNotKeepTheirPaintsValues()
+	{
+		using var service = new PlatformCanvasStateService();
+		var state = service.CreateNew(null);
+		state.PlatformStrokeSize = 5;
+		state.FontSize = 30;
+		state.FontColor = Colors.Red;
+		state.Font = Font.DefaultBold;
+		state.SetBlur(2);
+		_ = state.StrokePaintWithAlpha;
+		_ = state.FontPaint;
+		service.ReleaseState(state);
+
+		var reused = service.CreateNew(null);
+		Assert.Same(state, reused);
+		Assert.Equal((false, false, false), reused.HasPaints);
+		Assert.Equal(1, reused.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Null(reused.StrokePaintWithAlpha.MaskFilter);
+		Assert.Equal(DefaultTextSize, reused.FontPaint.TextSize);
+		Assert.Equal(Black, reused.FontPaint.Color.ToArgb());
+		Assert.False(reused.FontPaint.Typeface?.IsBold ?? false);
+	}
+
+	[Fact]
+	public void ImagesAreDrawnWithTheStateAlpha()
+	{
+		using var image = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
+		image.EraseColor(Red);
+		var platformImage = new PlatformImage(image);
+		using var bitmap = Bitmap.CreateBitmap(2, 1, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+
+		canvas.DrawImage(platformImage, 0, 0, 1, 1);
+		canvas.Alpha = 0.5f;
+		canvas.DrawImage(platformImage, 1, 0, 1, 1);
+		canvas.Alpha = 1;
+		canvas.DrawImage(platformImage, 0, 0, 1, 1);
+
+		Assert.Equal(Red, bitmap.GetPixel(0, 0));
+		var alpha = (bitmap.GetPixel(1, 0) >> 24) & 0xFF;
+		Assert.InRange(alpha, 120, 135);
+	}
+
+	[Fact]
+	public void MeasuringStringsDoesNotKeepTheFont()
+	{
+		var service = new PlatformStringSizeService();
+
+		var regular = service.GetStringSize("Measure me", null, 20);
+		var bold = service.GetStringSize("Measure me", Font.DefaultBold, 40);
+		var regularAgain = service.GetStringSize("Measure me", null, 20);
+
+		Assert.True(bold.Width > regular.Width);
+		Assert.Equal(regular, regularAgain);
+	}
+
+	[Fact]
+	public void FontPaintsUseTheCurrentLocale()
+	{
+		var originalLocale = Java.Util.Locale.Default;
+		try
+		{
+			// Creates the shared default paints and a pooled font paint with the original locale.
+			using (var warmUp = new StateExposingCanvas())
+			{
+				_ = warmUp.State.FontPaint;
+				warmUp.ResetState();
+			}
+
+			Java.Util.Locale.Default = Java.Util.Locale.Japan;
+			using var canvas = new StateExposingCanvas();
+			Assert.Equal("ja_JP", canvas.State.FontPaint.TextLocale.ToString());
+
+			var service = new PlatformCanvasStateService();
+			var state = service.CreateNew(null);
+			_ = state.FontPaint;
+			service.ReleaseState(state);
+			Java.Util.Locale.Default = Java.Util.Locale.Korea;
+			var reused = service.CreateNew(null);
+			Assert.Same(state, reused);
+			Assert.Equal("ko_KR", reused.FontPaint.TextLocale.ToString());
+		}
+		finally
+		{
+			Java.Util.Locale.Default = originalLocale;
+		}
+	}
+
+	[Fact]
+	public void ClearedPaintsAreCreatedAgainWithTheDefaults()
+	{
+		using var canvas = new StateExposingCanvas();
+		canvas.StrokeSize = 8;
+		canvas.FontSize = 30;
+		canvas.SetBlur(2);
+
+		canvas.State.StrokePaint = null;
+		canvas.State.FontPaint = null;
+
+		Assert.Equal(1, canvas.State.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Null(canvas.State.StrokePaintWithAlpha.MaskFilter);
+		Assert.Equal(DefaultTextSize, canvas.State.FontPaint.TextSize);
+		Assert.Null(canvas.State.FontPaint.MaskFilter);
+	}
+
+	[Fact]
+	public void RoundedShapesAndArcsAreDrawnInTheirBounds()
+	{
+		using var bitmap = Bitmap.CreateBitmap(40, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+		canvas.FillColor = Colors.Red;
+		canvas.StrokeColor = Colors.Blue;
+		canvas.StrokeSize = 2;
+
+		canvas.FillEllipse(0, 0, 10, 10);
+		canvas.FillRoundedRectangle(10, 0, 10, 10, 2);
+		canvas.FillArc(20, 0, 10, 10, 0, 360, false);
+		canvas.DrawEllipse(31, 1, 8, 8);
+
+		Assert.Equal(Red, bitmap.GetPixel(5, 5));
+		Assert.Equal(Transparent, bitmap.GetPixel(0, 0));
+		Assert.Equal(Red, bitmap.GetPixel(15, 5));
+		Assert.Equal(Red, bitmap.GetPixel(25, 5));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 0));
+		Assert.Equal(Blue, bitmap.GetPixel(31, 5));
+		Assert.Equal(Transparent, bitmap.GetPixel(35, 5));
+	}
+
+	class StateExposingCanvas : PlatformCanvas
+	{
+		public PlatformCanvasState State => CurrentState;
 	}
 
 	class PathRecordingCanvas : PlatformCanvas

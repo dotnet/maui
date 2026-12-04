@@ -10,7 +10,6 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.Maui.Graphics;
-using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using AViewCompat = AndroidX.Core.View.ViewCompat;
 
@@ -880,7 +879,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.LayoutStarting();
 			var jumps = _scrollHelper?.Jumps ?? 0;
 			base.OnLayout(changed, l, t, r, b);
-			ClipBounds = new ARect(0, 0, Width, Height);
+			PlatformInterop.SetClipBounds(this, 0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
 			// to align the target item; if an adjustment is pending, execute it here.
 			// (Deliberately checking the private member here rather than the property accessor; the accessor will
