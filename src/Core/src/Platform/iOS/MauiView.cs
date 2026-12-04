@@ -178,6 +178,10 @@ namespace Microsoft.Maui.Platform
 		// to ancestors during this main loop.
 		bool _measureInvalidatedPropagated;
 
+		// Indicates whether the last layout pass arranged children without a valid measure of this view,
+		// so the next measure must schedule another layout pass to arrange them with the new sizes.
+		bool _arrangedWithoutMeasure;
+
 		// Tracks whether this MauiView changed IsFocused, so we only clear focus we own.
 		// We intentionally do not rely on PreviouslyFocusedView here because composite
 		// controls can mirror a focused child Entry to the parent IsFocused state while
@@ -692,10 +696,12 @@ namespace Microsoft.Maui.Platform
 				return crossPlatformSize.ToCGSize();
 			}
 
-			if (!HasBeenMeasured())
+			if (_arrangedWithoutMeasure && !HasBeenMeasured())
 			{
-				// Our last layout pass may have arranged children with stale sizes (e.g. a size request set in SizeChanged
+				// Our last layout pass arranged children with stale sizes (e.g. a size request set in SizeChanged
 				// during an ancestor's arrange), and an unchanged frame won't trigger another one.
+				// Only do this when that actually happened: scheduling it on every first measure adds layout passes.
+				_arrangedWithoutMeasure = false;
 				SetNeedsLayout();
 			}
 
@@ -766,6 +772,8 @@ namespace Microsoft.Maui.Platform
 				var crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);
 				CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
 			}
+
+			_arrangedWithoutMeasure = !HasBeenMeasured();
 
 			CrossPlatformArrange(bounds);
 		}
