@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls.SourceGen
 	/// different extension blocks, with different receivers and even different value types, and merging those
 	/// into a single property shape would produce a shape no accessor actually has.
 	/// Reading an extension property (to add items to the collection it returns, for instance) is not supported
-	/// either, so neither supported inflator accepts that markup. Generic extension blocks
+	/// either, so that the three inflators keep accepting exactly the same markup. Generic extension blocks
 	/// (<c>extension&lt;T&gt;(ICollection&lt;T&gt;)</c>) and static extension properties have no applicable
 	/// <c>set_Name(TReceiver, TValue)</c> method and are reported, not silently ignored.
 	/// </para>
@@ -78,7 +78,7 @@ namespace Microsoft.Maui.Controls.SourceGen
 	/// type of the target element or the extension container.
 	/// </para>
 	/// <para>
-	/// The runtime inflator does not resolve extension properties. It would have to discover the
+	/// Neither XamlC nor the runtime inflator resolve extension properties. Both would have to discover the
 	/// containers a xmlns brings in scope by enumerating the types of the mapped assemblies, which the source
 	/// generator gets for free from the namespace symbols of the compilation. XAML using an extension property
 	/// therefore has to be inflated by the source generator, and fails to resolve the member otherwise.

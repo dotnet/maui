@@ -56,13 +56,17 @@ public sealed record Setter(
 				// ("cannot modify the return value ... because it is not a variable"). Capture it into a
 				// local first. If the next part is itself a conditional access, it introduces its own
 				// local, so no extra capture is needed.
-				if (RequiresCopyBack(parts, i))
+				if (!isLastPart
+					&& parts[i + 1] is not ConditionalAccess
+					&& NeedsValueTypeCapture(innerPart))
 				{
 					AddPatternMatchingExpression("{}");
 					copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, innerPart, accessAccumulator));
 				}
 			}
-			else if (RequiresCopyBack(parts, i))
+			else if (!isLastPart
+				&& parts[i + 1] is not ConditionalAccess
+				&& NeedsValueTypeCapture(part))
 			{
 				var copyBackTarget = accessAccumulator;
 				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
@@ -82,18 +86,11 @@ public sealed record Setter(
 			patternMatchingExpressions.ToArray(),
 			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
 			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
-	}
 
-	// Fields and array elements are variables; value-type properties and indexers return a copy.
-	internal static bool RequiresCopyBack(IReadOnlyList<IPathPart> parts, int index)
-	{
-		if (index == parts.Count - 1 || parts[index + 1] is ConditionalAccess)
-		{
-			return false;
-		}
-
-		var part = parts[index] is ConditionalAccess conditional ? conditional.Part : parts[index];
-		return part switch
+		// Whether the value produced by this part is an rvalue that has to be captured into a local
+		// before a member of it can be assigned. Fields and array elements are variables (lvalues),
+		// so they can be assigned through directly; properties and indexers return a copy.
+		static bool NeedsValueTypeCapture(IPathPart part) => part switch
 		{
 			MemberAccess { IsValueType: true, Kind: not AccessorKind.Field } => true,
 			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
