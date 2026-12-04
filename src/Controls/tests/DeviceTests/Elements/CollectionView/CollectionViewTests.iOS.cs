@@ -622,6 +622,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Non-grouped GridItemsLayout with GroupHeaderTemplate uses CollectionView Header and Footer")]
+		public async Task NonGroupedGridLayoutWithGroupHeaderTemplateUsesHeaderAndFooter()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				IsGrouped = false,
+				ItemsSource = null,
+				GroupHeaderTemplate = new DataTemplate(() => new Label { Text = "Group Header" }),
+				Header = new Label { Text = "Header" },
+				Footer = new Label { Text = "Footer" },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+				var nativeCollectionView = handler.Controller.CollectionView;
+				nativeCollectionView.SetNeedsLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				Assert.Equal(1, (int)nativeCollectionView.NumberOfSections());
+				Assert.Contains(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Header),
+					view => view.Tag == StructuredItemsViewController2<ReorderableItemsView>.HeaderTag);
+				Assert.Contains(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Footer),
+					view => view.Tag == StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+			});
+		}
+
 		[Fact(DisplayName = "Removing a grouped CollectionView section does not crash")]
 		public async Task RemovingGroupedCollectionViewSectionDoesNotCrash()
 		{
