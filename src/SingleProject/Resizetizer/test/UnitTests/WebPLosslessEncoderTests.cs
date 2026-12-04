@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using SkiaSharp;
 using Xunit;
 
@@ -60,16 +59,9 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.Equal(new SKSizeI(width, height), codec.Info.Size);
 
 			var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+			Assert.Equal(SKCodecResult.Success, codec.GetPixels(info, out byte[] bytes));
 			var pixels = new uint[width * height];
-			var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-			try
-			{
-				Assert.Equal(SKCodecResult.Success, codec.GetPixels(info, handle.AddrOfPinnedObject()));
-			}
-			finally
-			{
-				handle.Free();
-			}
+			Buffer.BlockCopy(bytes, 0, pixels, 0, bytes.Length);
 			return pixels;
 		}
 	}

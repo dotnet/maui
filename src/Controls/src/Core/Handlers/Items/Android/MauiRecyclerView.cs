@@ -388,9 +388,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.AdapterReplaced();
 		}
 
+		// Whether a long press on the view (an item or one of its children) starts dragging the item
+		bool CanStartReorderAt(AView pressed)
+		{
+			if (_itemTouchHelperCallback is null)
+				return false;
+
+			var itemView = pressed;
+			while (itemView is not null && itemView.Parent != this)
+				itemView = itemView.Parent as AView;
+
+			return itemView is not null && GetChildViewHolder(itemView) is { } holder &&
+				_itemTouchHelperCallback.GetMovementFlags(this, holder) != 0;
+		}
+
 		public virtual void UpdateCanReorderItems()
 		{
 			var canReorderItems = (ItemsView as ReorderableItemsView)?.CanReorderItems == true;
+
+			// Reordering starts with a long press, which keeps priority over context flyouts on the items that can be
+			// dragged; headers and footers can't, so their context flyouts still open
+			ContextFlyoutManager.SetInterceptsLongPress(this, canReorderItems ? CanStartReorderAt : null);
 
 			if (canReorderItems)
 			{

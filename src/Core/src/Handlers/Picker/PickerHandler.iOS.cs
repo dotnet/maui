@@ -473,10 +473,10 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingChanged -= OnEditing;
 			}
 
-			public void AttachMenuEditingGuard(MauiPicker platformView) =>
+			public static void AttachMenuEditingGuard(MauiPicker platformView) =>
 				platformView.ShouldBeginEditing += RejectMenuFieldEditing;
 
-			public void DetachMenuEditingGuard(MauiPicker platformView) =>
+			public static void DetachMenuEditingGuard(MauiPicker platformView) =>
 				platformView.ShouldBeginEditing -= RejectMenuFieldEditing;
 
 			static bool RejectMenuFieldEditing(UITextField textField) => false;

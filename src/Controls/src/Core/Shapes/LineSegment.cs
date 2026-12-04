@@ -27,15 +27,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Point"/>.</summary>
 		public static readonly BindableProperty PointProperty =
-			BindableProperty.Create(nameof(Point), typeof(Point), typeof(LineSegment), new Point(0, 0));
+			BindableProperty<Point>.CreateCompatible(nameof(Point), typeof(LineSegment), new Point(0, 0));
 
 		/// <summary>
 		/// Gets or sets the endpoint of the line segment. This is a bindable property.
 		/// </summary>
 		public Point Point
 		{
-			set { SetValue(PointProperty, value); }
-			get { return (Point)GetValue(PointProperty); }
+			set { SetValue((BindableProperty<Point>)PointProperty, value); }
+			get { return GetValue((BindableProperty<Point>)PointProperty); }
 		}
 	}
 }

@@ -228,7 +228,7 @@ namespace Microsoft.Maui.Platform
 			var clampedPos = Math.Min(entry.CursorPosition, textBox.Text.Length);
 
 			// Only write back the clamped value when it actually differs. An unconditional write
-			// would re-enter InputView.OnBindablePropertySet → Handler.UpdateValue in an infinite loop
+			// would re-enter InputView.OnBindablePropertySetCompleted → Handler.UpdateValue in an infinite loop
 			// because that override now forces handler updates even when the value hasn't changed.
 			if (entry.CursorPosition != clampedPos)
 				entry.CursorPosition = clampedPos;

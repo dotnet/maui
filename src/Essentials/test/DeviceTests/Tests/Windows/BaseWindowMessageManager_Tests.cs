@@ -20,8 +20,11 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		{
 			var handle = window.GetWindowHandle();
 
-			// SAFETY: posts an application-defined message with no pointer payloads to a live window handle.
-			_ = unsafe(PostMessage(handle, TEST_MESSAGE, IntPtr.Zero, IntPtr.Zero));
+			unsafe
+			{
+				// SAFETY: posts an application-defined message with no pointer payloads to a live window handle.
+				_ = PostMessage(handle, TEST_MESSAGE, IntPtr.Zero, IntPtr.Zero);
+			}
 
 			await Task.Delay(100);
 		}

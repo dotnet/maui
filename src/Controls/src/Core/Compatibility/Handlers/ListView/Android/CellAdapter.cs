@@ -99,7 +99,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				if (_contextView != null)
 				{
-					var isSelected = (bool)ActionModeContext.GetValue(ListViewAdapter.IsSelectedProperty);
+					var isSelected = ActionModeContext.GetValue((BindableProperty<bool>)ListViewAdapter.IsSelectedProperty);
 					if (isSelected)
 						SetSelectedBackground(_contextView);
 					else

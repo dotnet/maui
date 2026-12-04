@@ -52,8 +52,8 @@ The `.buildtasks/` directory at the repo root contains a local copy of the Resiz
 ```
 
 **⚠️ CRITICAL**: `_ResizetizerIntermediateOutputPath` defaults to `$(IntermediateOutputPath)`, which **differs between outer and inner builds** in multi-targeting scenarios:
-- Outer build: `obj/Release/net10.0-android/`
-- Inner build (arm64): `obj/Release/net10.0-android/android-arm64/`
+- Outer build: `obj/Release/net12.0-android/`
+- Inner build (arm64): `obj/Release/net12.0-android/android-arm64/`
 
 This means stamp/manifest files, input tracking files, and intermediate outputs are at **different paths** in outer vs inner builds.
 
@@ -296,12 +296,12 @@ cp src/SingleProject/Resizetizer/src/nuget/buildTransitive/Microsoft.Maui.Resize
    .buildtasks/Microsoft.Maui.Resizetizer.After.targets
 
 # 2. Clean build test
-rm -rf artifacts/obj/Maui.Controls.Sample.Sandbox/Release/net10.0-android/
+rm -rf artifacts/obj/Maui.Controls.Sample.Sandbox/Release/net12.0-android/
 dotnet build src/Controls/samples/Controls.Sample.Sandbox/Maui.Controls.Sample.Sandbox.csproj \
-  -f:net10.0-android -c:Release --no-restore
+  -f:net12.0-android -c:Release --no-restore
 
 # 3. Verify fonts exist
-find artifacts/obj/Maui.Controls.Sample.Sandbox/Release/net10.0-android/ -path "*/assets/*.ttf" | wc -l
+find artifacts/obj/Maui.Controls.Sample.Sandbox/Release/net12.0-android/ -path "*/assets/*.ttf" | wc -l
 
 # 4. Incremental build test (no changes)
 dotnet build ... (same command)

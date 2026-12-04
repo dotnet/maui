@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
@@ -93,6 +94,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ThemeBindingSetBeforeAttachFollowsThemeOnAttach()
+		{
+			var label = new Label();
+			label.SetAppThemeColor(Label.TextColorProperty, Colors.Green, Colors.Red);
+
+			app.UserAppTheme = AppTheme.Dark;
+			app.LoadPage(new ContentPage { Content = label });
+
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void StyleThemeBindingStopsFollowingThemeWhenStyleIsRemoved()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = new AppThemeBinding { Light = Colors.Green, Dark = Colors.Red } } }
+			};
+			var label = new Label { Style = style };
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			label.Style = null;
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Null(label.TextColor);
+
+			label.Style = style;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void ThemeBindingWithDynamicResourceValuesFollowsThemeAndResource()
+		{
+			var page = new ContentPage();
+			page.Resources["LightColor"] = Colors.Green;
+			page.Resources["DarkColor"] = Colors.Red;
+			var label = new Label();
+			label.SetBinding(Label.TextColorProperty, new AppThemeBinding { Light = new DynamicResource("LightColor"), Dark = new DynamicResource("DarkColor") });
+			page.Content = label;
+			app.LoadPage(page);
+
+			Assert.Equal(Colors.Green, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			page.Resources["DarkColor"] = Colors.Blue;
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
 		public void ThemeChangeUsingUserAppTheme()
 		{
 			var label = new Label
@@ -107,6 +172,66 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			app.UserAppTheme = AppTheme.Dark;
 
 			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void SpanClassStylesRespondIndependentlyToThemeChanges()
+		{
+			var accent = new Span { StyleClass = new[] { "accent" } };
+			var warning = new Span { StyleClass = new[] { "warning" } };
+			var label = new Label { FormattedText = new FormattedString { Spans = { accent, warning } } };
+			var page = new ContentPage
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Span))
+					{
+						Class = "accent",
+						Setters =
+						{
+							new Setter
+							{
+								Property = Span.TextColorProperty,
+								Value = new AppThemeBinding { Light = Colors.Blue, Dark = Colors.LightBlue }
+							}
+						}
+					},
+					new Style(typeof(Span))
+					{
+						Class = "warning",
+						Setters =
+						{
+							new Setter
+							{
+								Property = Span.TextColorProperty,
+								Value = new AppThemeBinding { Light = Colors.Red, Dark = Colors.Pink }
+							}
+						}
+					}
+				},
+				Content = label
+			};
+			app.LoadPage(page);
+
+			Assert.Equal(Colors.Blue, accent.TextColor);
+			Assert.Equal(Colors.Red, warning.TextColor);
+			SetAppTheme(AppTheme.Dark);
+			Assert.Equal(Colors.LightBlue, accent.TextColor);
+			Assert.Equal(Colors.Pink, warning.TextColor);
+			SetAppTheme(AppTheme.Light);
+			Assert.Equal(Colors.Blue, accent.TextColor);
+			Assert.Equal(Colors.Red, warning.TextColor);
+
+			accent.StyleClass = new[] { "warning" };
+			Assert.Equal(Colors.Red, accent.TextColor);
+			SetAppTheme(AppTheme.Dark);
+			Assert.Equal(Colors.Pink, accent.TextColor);
+
+			accent.StyleClass = null;
+			Assert.Null(accent.TextColor);
+			SetAppTheme(AppTheme.Light);
+			Assert.Null(accent.TextColor);
+			Assert.Equal(Colors.Red, warning.TextColor);
 		}
 
 		[Fact]

@@ -199,7 +199,7 @@ public partial class TestPage : ContentPage
 	[Theory]
 	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
 	[InlineData("{= (string)LastName, BindBack=SetText}", "SetText", true)]
-	[InlineData("{= Names[0], BindBack=SetText}", "SetText", true)]
+	[InlineData("{= Names[0], BindBack=SetText}", "SetText", false, "string")]
 	[InlineData("{= IsActive switch { true => GetText(), _ => 'Unknown' }, BindBack=SetText}", "SetText", true)]
 	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
 	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]

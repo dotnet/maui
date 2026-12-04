@@ -94,17 +94,17 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Mode"/>.</summary>
-		public static readonly BindableProperty ModeProperty = BindableProperty.Create(nameof(Mode), typeof(SwipeMode), typeof(SwipeItems), SwipeMode.Reveal);
+		public static readonly BindableProperty ModeProperty = BindableProperty<SwipeMode>.CreateCompatible(nameof(Mode), typeof(SwipeItems), SwipeMode.Reveal);
 		/// <summary>Bindable property for <see cref="SwipeBehaviorOnInvoked"/>.</summary>
-		public static readonly BindableProperty SwipeBehaviorOnInvokedProperty = BindableProperty.Create(nameof(SwipeBehaviorOnInvoked), typeof(SwipeBehaviorOnInvoked), typeof(SwipeItems), SwipeBehaviorOnInvoked.Auto);
+		public static readonly BindableProperty SwipeBehaviorOnInvokedProperty = BindableProperty<SwipeBehaviorOnInvoked>.CreateCompatible(nameof(SwipeBehaviorOnInvoked), typeof(SwipeItems), SwipeBehaviorOnInvoked.Auto);
 
 		/// <summary>
 		/// Gets or sets a value that indicates how the swipe items are displayed. This is a bindable property.
 		/// </summary>
 		public SwipeMode Mode
 		{
-			get { return (SwipeMode)GetValue(ModeProperty); }
-			set { SetValue(ModeProperty, value); }
+			get { return GetValue((BindableProperty<SwipeMode>)ModeProperty); }
+			set { SetValue((BindableProperty<SwipeMode>)ModeProperty, value); }
 		}
 
 		/// <summary>
@@ -112,8 +112,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeBehaviorOnInvoked SwipeBehaviorOnInvoked
 		{
-			get { return (SwipeBehaviorOnInvoked)GetValue(SwipeBehaviorOnInvokedProperty); }
-			set { SetValue(SwipeBehaviorOnInvokedProperty, value); }
+			get { return GetValue((BindableProperty<SwipeBehaviorOnInvoked>)SwipeBehaviorOnInvokedProperty); }
+			set { SetValue((BindableProperty<SwipeBehaviorOnInvoked>)SwipeBehaviorOnInvokedProperty, value); }
 		}
 
 		public event NotifyCollectionChangedEventHandler CollectionChanged;

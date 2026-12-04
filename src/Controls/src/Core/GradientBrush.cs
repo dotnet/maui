@@ -47,14 +47,14 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
 		public static readonly BindableProperty GradientStopsProperty =
-			BindableProperty.Create(nameof(GradientStops), typeof(GradientStopCollection), typeof(GradientBrush), null,
+			BindableProperty<GradientStopCollection>.CreateCompatible(nameof(GradientStops), typeof(GradientBrush), null,
 				propertyChanged: OnGradientStopsChanged);
 
 		/// <summary>Gets or sets the collection of <see cref="GradientStop"/> objects that define the gradient colors. This is a bindable property.</summary>
 		public GradientStopCollection GradientStops
 		{
-			get => (GradientStopCollection)GetValue(GradientStopsProperty);
-			set => SetValue(GradientStopsProperty, value);
+			get => GetValue((BindableProperty<GradientStopCollection>)GradientStopsProperty);
+			set => SetValue((BindableProperty<GradientStopCollection>)GradientStopsProperty, value);
 		}
 
 		public override bool IsEmpty =>

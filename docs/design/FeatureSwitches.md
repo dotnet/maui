@@ -16,6 +16,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MauiNamescopesSupported | Microsoft.Maui.RuntimeFeature.AreNamescopesSupported | Enable support for Namescopes, FindByName if the application uses it, or to keep supporting runtime XAML inflation |
 | EnableDiagnostics | Microsoft.Maui.RuntimeFeature.EnableDiagnostics | Enables diagnostics for the running app |
 | EnableMauiDiagnostics | Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics | Enables visual-tree, binding, and native element diagnostics. Enabled by default in unoptimized builds; honors EnableDiagnostics when set |
+| MauiEnableMobileContextFlyouts | Microsoft.Maui.RuntimeFeature.AreMobileContextFlyoutsEnabled | When disabled, `FlyoutBase.ContextFlyout` works like in earlier versions: context menus only on Windows and Mac Catalyst, and text inputs don't add the items to their text menus. Enabled by default. See [MauiEnableMobileContextFlyouts](#mauienablemobilecontextflyouts). |
 | _EnableMauiAspire | Microsoft.Maui.RuntimeFeature.EnableMauiAspire | When enabled, MAUI Aspire integration features are available. **Warning**: Using Aspire outside of Debug configuration may introduce performance and security risks in production. |
 | MauiEnableHotReload | Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled | Enables Hot Reload handler/view tracking and XAML Hot Reload hooks. Defaults to `false` for Release, optimized builds (`Optimize=true`), NativeAOT, and full trimming; otherwise `true`. |
 | UseMaterial3 | Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled | Enables Android Material 3 handlers. Defaults to `false`; NativeAOT and full-trim builds fix the default at build time so inactive handlers can be removed. |
@@ -274,6 +275,20 @@ To keep diagnostics available in an optimized build, explicitly enable them in t
 ```
 
 `ENABLE_XAML_DIAGNOSTICS_SOURCE_INFO=1` no longer overrides this switch. Enable diagnostics in the project before publishing; setting an environment variable cannot restore code that has been trimmed.
+
+## MauiEnableMobileContextFlyouts
+
+Controls whether `FlyoutBase.ContextFlyout` shows context menus on iOS and Android, and whether the items of a context flyout are added to the system's text menus of `Entry`, `Editor` and `SearchBar` (on iOS 16+, Mac Catalyst 16+ and Android).
+
+**Default Value**: `true`
+
+Elements without a context flyout aren't affected either way. Disable it to keep the behavior of earlier versions, for example when an app sets context flyouts for Windows and Mac Catalyst in XAML that's shared with iOS and Android:
+
+```xml
+<PropertyGroup>
+  <MauiEnableMobileContextFlyouts>false</MauiEnableMobileContextFlyouts>
+</PropertyGroup>
+```
 
 ## _EnableMauiAspire
 

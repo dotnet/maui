@@ -170,7 +170,7 @@ internal static class XDataTypeResolver
 		return true;
 	}
 
-	static XDataTypeScope GetScope(ElementNode node, SourceGenContext context)
+	internal static XDataTypeScope GetScope(ElementNode node, SourceGenContext context)
 	{
 		if (!context.TryGetXDataTypeScope(node, out var scope))
 		{
@@ -180,10 +180,14 @@ internal static class XDataTypeResolver
 
 		if (!node.Properties.ContainsKey(XmlName.xDataType) && IsBindingContextBinding(node))
 		{
+			if (scope.Kind == XDataTypeScopeKind.ExplicitNull)
+				return scope;
 			if (DoesNotInheritDataType(node, context))
 				return default;
 
 			var target = GetParent(node);
+			if (target is not null && DoesNotInheritDataType(target, context))
+				return default;
 			var outer = target is null ? null : GetParent(target);
 			if (outer is null || !context.TryGetXDataTypeScope(outer, out scope))
 				return default;
@@ -198,7 +202,11 @@ internal static class XDataTypeResolver
 			return scope;
 
 		if (node.Properties.TryGetValue(XmlName.xDataType, out var dataTypeNode))
-			return ResolveDataTypeNode(dataTypeNode, node, context);
+		{
+			var explicitScope = ResolveDataTypeNode(dataTypeNode, node, context);
+			ReportTemplateDataTypeMismatch(node, dataTypeNode, explicitScope, context);
+			return explicitScope;
+		}
 
 		var parent = GetParent(node);
 		if (parent is null)
@@ -207,18 +215,443 @@ internal static class XDataTypeResolver
 		}
 
 		var parentScope = GetOrComputeScope(parent, context);
-		if (parentScope.Kind == XDataTypeScopeKind.None
-			|| DoesNotInheritDataType(node, context))
+		if (parentScope.Kind == XDataTypeScopeKind.ExplicitNull)
+			return parentScope;
+		if (DoesNotInheritDataType(node, context))
 		{
-			return default;
+			// The node still gets a typed scope from its own BindingContext, if that is provable.
+			parentScope = default;
+		}
+		if (parentScope.Kind is XDataTypeScopeKind.None or XDataTypeScopeKind.Resolved
+			&& TryGetBindingContext(node, out var bindingContext))
+		{
+			if (TryInferBindingContextType(bindingContext!, parentScope, context, out var contextType)
+				&& !contextType!.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context))
+			{
+				return new(
+					XDataTypeScopeKind.Resolved,
+					contextType,
+					node,
+					bindingContext,
+					contextType!.ToFQDisplayString(),
+					XDataTypeResolutionError.None,
+					CrossedTemplateBoundary: false,
+					IsInferred: true);
+			}
+
+			return parentScope with { Kind = XDataTypeScopeKind.None, Type = null };
+		}
+		if (parentScope.Kind == XDataTypeScopeKind.None)
+			return parentScope;
+
+		var isDataTemplate = node.RepresentsType(XamlParser.MauiUri, "DataTemplate");
+		if (isDataTemplate
+			&& context.ProjectItem.InferDataTemplateDataType
+			&& DataTemplateDataTypeInference.TryInfer(node, parent, parentScope, context, out var inferredType))
+		{
+			return new(
+				XDataTypeScopeKind.Resolved,
+				inferredType,
+				Declaration: node,
+				DeclarationValue: null,
+				TypeName: inferredType!.ToFQDisplayString(),
+				XDataTypeResolutionError.None,
+				CrossedTemplateBoundary: false,
+				IsInferred: true);
+		}
+
+		if (isDataTemplate && parentScope.Kind == XDataTypeScopeKind.Resolved
+			&& context.ProjectItem.InferDataTemplateDataType
+			&& DataTemplateDataTypeInference.IsItemsControlTemplate(node, parent, context))
+		{
+			return parentScope with { Kind = XDataTypeScopeKind.None, Type = null, CrossedTemplateBoundary = true };
 		}
 
 		return parentScope with
 		{
-			CrossedTemplateBoundary = parentScope.CrossedTemplateBoundary
-				|| node.RepresentsType(XamlParser.MauiUri, "DataTemplate"),
+			CrossedTemplateBoundary = parentScope.CrossedTemplateBoundary || isDataTemplate,
 		};
 	}
+
+	static void ReportTemplateDataTypeMismatch(ElementNode node, INode dataTypeNode, XDataTypeScope explicitScope, SourceGenContext context)
+	{
+		if (!context.ProjectItem.InferDataTemplateDataType
+			|| explicitScope.Kind != XDataTypeScopeKind.Resolved
+			|| !node.RepresentsType(XamlParser.MauiUri, "DataTemplate")
+			|| TryGetBindingContext(node, out _)
+			|| GetParent(node) is not ElementNode owner
+			|| !DataTemplateDataTypeInference.TryInfer(node, owner, GetOrComputeScope(owner, context), context, out var inferredType)
+			|| SymbolEqualityComparer.Default.Equals(explicitScope.Type, inferredType)
+			|| !node.TryGetPropertyName(owner, out var propertyName))
+		{
+			return;
+		}
+
+		context.ReportDiagnostic(Diagnostic.Create(
+			Descriptors.TemplateDataTypeMismatch,
+			LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, dataTypeNode as IXmlLineInfo ?? node, "x:DataType"),
+			explicitScope.Type!.ToFQDisplayString(),
+			inferredType!.ToFQDisplayString(),
+			$"{owner.XmlType.Name}.{propertyName.LocalName}"));
+	}
+
+	static bool TryGetBindingContext(ElementNode node, out INode? value)
+		=> node.Properties.TryGetValue(new XmlName("", "BindingContext"), out value)
+			|| node.Properties.TryGetValue(new XmlName(null, "BindingContext"), out value)
+			|| node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "BindingContext"), out value);
+
+	static bool TryInferBindingContextType(INode value, XDataTypeScope parentScope, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		if (parentScope.Kind == XDataTypeScopeKind.Resolved && !parentScope.CrossedTemplateBoundary
+			&& parentScope.Type is not null
+			&& DataTemplateDataTypeInference.TryGetItemsSourcePath(value, context, out var path)
+			&& DataTemplateDataTypeInference.TryResolvePathType(parentScope.Type, path!, context, out type)
+			&& IsUseful(type))
+			return true;
+
+		if (TryInferSourcedBindingContextType(value, context, out type))
+			return true;
+
+		if (value is MarkupNode markup
+			&& MarkupExpressionParser.MatchMarkup(out var match, markup.MarkupString, out _)
+			&& match is not null)
+		{
+			var expression = markup.MarkupString;
+			value = new ExpandMarkupsVisitor(context).ParseExpression(ref expression, markup.NamespaceResolver, markup, markup, markup.Parent!) ?? value;
+			if (value is ElementNode parsed)
+				parsed.Parent = markup.Parent;
+		}
+
+		if (value is not ElementNode element)
+			return false;
+
+		if (TryInferConditionalValueType(element, context, out type, out var isConditional))
+			return true;
+		if (isConditional)
+			return false;
+
+		if (TryGetStaticResourceType(element, context, out type))
+			return true;
+
+		if (element.XmlType.NamespaceUri is XamlParser.X2006Uri or XamlParser.X2009Uri
+			&& element.XmlType.Name is "Reference" or "ReferenceExtension"
+			&& TryGetMarkupArgument(element, "Name", out var referenceName)
+			&& element.Parent is ElementNode owner
+			&& SetPropertyHelpers.FindNamedElementInEnclosingScopes(owner, referenceName!) is ElementNode referenced
+			&& referenced.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var referenceType)
+			&& referenceType is not null)
+		{
+			if (referenced.Properties.ContainsKey(XmlName.xFactoryMethod))
+				return TryGetFactoryReturnType(referenced, referenceType, context, out type);
+			if (IsValueProvider(referenceType) || !IsUseful(referenceType))
+				return false;
+			type = referenceType;
+			return true;
+		}
+
+		if (element.XmlType.NamespaceUri is XamlParser.X2006Uri or XamlParser.X2009Uri
+			&& element.XmlType.Name is "Static" or "StaticExtension")
+		{
+			var memberNode = element.Properties.TryGetValue(new XmlName("", "Member"), out var property)
+				? property : element.CollectionItems.FirstOrDefault();
+			if (memberNode is not ValueNode { Value: string member })
+				return false;
+			var dot = member.LastIndexOf('.');
+			if (dot <= 0)
+				return false;
+			XmlType xmlType;
+			try
+			{
+				xmlType = TypeArgumentsParser.ParseSingle(member.Substring(0, dot), element.NamespaceResolver, element);
+			}
+			catch (XamlParseException)
+			{
+				return false;
+			}
+			if (!xmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var declaringType)
+				|| declaringType is null)
+				return false;
+			var name = member.Substring(dot + 1);
+			type = declaringType.GetAllFields(name, context).FirstOrDefault(f => f.IsStatic)?.Type
+				?? declaringType.GetAllProperties(name, context).FirstOrDefault(p => p.IsStatic)?.Type;
+			return IsUseful(type);
+		}
+
+		return TryGetConstructedValueType(element, context, out type);
+	}
+
+	/// <summary>
+	/// Resolves ordinary constructed values and typed markup results without evaluating user code.
+	/// Factories, untyped providers and binding/resource instructions do not prove a source type.
+	/// </summary>
+	internal static bool TryGetConstructedValueType(ElementNode element, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		if (!element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
+			|| elementType is null)
+			return false;
+
+		if (element.Properties.ContainsKey(XmlName.xFactoryMethod))
+			return TryGetFactoryReturnType(element, elementType, context, out type);
+
+		// On platform TFMs, <OnPlatform> is replaced by the branch selected for the target platform.
+		if (IsOnPlatformElement(elementType, context)
+			&& SimplifyOnPlatformVisitor.GetTargetPlatform(context.ProjectItem.TargetFramework) is string target)
+		{
+			return (SimplifyOnPlatformVisitor.GetOnNode(element, target) ?? SimplifyOnPlatformVisitor.GetDefault(element)) is ElementNode branch
+				&& TryGetConstructedValueType(branch, context, out type);
+		}
+
+		ITypeSymbol valueType = elementType;
+		if (elementType.IsValueProvider(context, out var providedType, out var providerInterface, out _, out _))
+		{
+			// Match the interface dispatch used by code emission, not a public ProvideValue overload.
+			if (!SymbolEqualityComparer.Default.Equals(providerInterface?.OriginalDefinition,
+				context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension`1")))
+				return false;
+			valueType = providedType;
+		}
+
+		if (!IsUseful(valueType) || IsBindingInstruction(valueType, context))
+			return false;
+
+		type = valueType;
+		return true;
+	}
+
+	/// <summary>
+	/// Mirrors x:FactoryMethod emission, which calls the first static method with the given name whose
+	/// parameter count matches x:Arguments (argument types are only known during emission). The type is
+	/// inferred only when every such candidate returns the same type.
+	/// </summary>
+	static bool TryGetFactoryReturnType(ElementNode element, ITypeSymbol elementType, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		if (element.Properties[XmlName.xFactoryMethod] is not ValueNode { Value: string methodName })
+			return false;
+
+		var argumentCount = element.Properties.TryGetValue(XmlName.xArguments, out var arguments)
+			? arguments switch
+			{
+				ElementNode => 1,
+				ListNode list => list.CollectionItems.Count,
+				_ => 0,
+			}
+			: 0;
+
+		foreach (var method in elementType.GetAllMethods(methodName, context))
+		{
+			if (!method.IsStatic || method.Parameters.Length != argumentCount)
+				continue;
+			if (type is null)
+				type = method.ReturnType;
+			else if (!SymbolEqualityComparer.Default.Equals(type, method.ReturnType))
+			{
+				type = null;
+				return false;
+			}
+		}
+
+		if (!IsUseful(type)
+			|| type is not INamedTypeSymbol namedType
+			|| namedType.IsGenericType && namedType.TypeArguments.Any(t => t.TypeKind == TypeKind.TypeParameter)
+			|| IsValueProvider(namedType)
+			|| namedType.TypeKind == TypeKind.Interface && namedType.ToFQDisplayString() is "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension" or "global::Microsoft.Maui.Controls.Xaml.IValueProvider"
+			|| SymbolEqualityComparer.Default.Equals(namedType.OriginalDefinition, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension`1"))
+			|| IsBindingInstruction(namedType, context))
+		{
+			type = null;
+			return false;
+		}
+		return true;
+	}
+
+	static bool IsBindingInstruction(ITypeSymbol type, SourceGenContext context)
+		=> type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!, context)
+			|| type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.DynamicResource")!, context)
+			|| type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RelativeBindingSource")!, context);
+
+	static bool IsOnPlatformElement(ITypeSymbol type, SourceGenContext context)
+		=> SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.OnPlatform`1"));
+
+	/// <summary>
+	/// Infers the value of <c>&lt;OnPlatform&gt;</c>, <c>{OnPlatform}</c> and <c>{OnIdiom}</c>.
+	/// When the platform is fixed by the TFM, the branch the build selects is used. Otherwise every
+	/// branch has to prove the same type, since the value is selected at runtime.
+	/// <paramref name="isConditional"/> is true when the value is conditional but can't be inferred.
+	/// </summary>
+	static bool TryInferConditionalValueType(ElementNode element, SourceGenContext context, out ITypeSymbol? type, out bool isConditional)
+	{
+		type = null;
+		isConditional = false;
+		if (!element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var elementType)
+			|| elementType is null
+			|| element.Properties.ContainsKey(XmlName.xFactoryMethod))
+			return false;
+
+		var target = SimplifyOnPlatformVisitor.GetTargetPlatform(context.ProjectItem.TargetFramework);
+		if (IsOnPlatformElement(elementType, context))
+		{
+			// Without a platform TFM the OnPlatform<T> instance itself is assigned (see TryGetConstructedValueType).
+			if (target is null)
+				return false;
+			isConditional = true;
+			var branch = SimplifyOnPlatformVisitor.GetOnNode(element, target) ?? SimplifyOnPlatformVisitor.GetDefault(element);
+			return branch is not null && TryInferBranchType(branch, element, context, out type);
+		}
+
+		var fqName = elementType.ToFQDisplayString();
+		if (fqName is not ("global::Microsoft.Maui.Controls.Xaml.OnPlatformExtension" or "global::Microsoft.Maui.Controls.Xaml.OnIdiomExtension"))
+			return false;
+
+		isConditional = true;
+		// A converter can change the provided value's type.
+		if (element.Properties.Keys.Any(k => k.LocalName is "Converter" or "ConverterParameter"))
+			return false;
+
+		if (target is not null && fqName == "global::Microsoft.Maui.Controls.Xaml.OnPlatformExtension")
+		{
+			var selected = SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(element, target);
+			return selected is not null && TryInferBranchType(selected, element, context, out type);
+		}
+
+		var branches = element.Properties.Values.Concat(element.CollectionItems.Take(1)).ToList();
+		if (branches.Count == 0)
+			return false;
+		foreach (var branch in branches)
+		{
+			if (!TryInferBranchType(branch, element, context, out var branchType)
+				|| (type is not null && !SymbolEqualityComparer.Default.Equals(type, branchType)))
+			{
+				type = null;
+				return false;
+			}
+			type = branchType;
+		}
+		return true;
+	}
+
+	static bool TryInferBranchType(INode branch, ElementNode owner, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		// Bindings and dynamic resources are not applied when nested in a conditional value.
+		var name = branch switch
+		{
+			ElementNode element => element.XmlType.Name,
+			MarkupNode markup when MarkupExpressionParser.MatchMarkup(out var match, markup.MarkupString, out _) => match,
+			_ => null,
+		};
+		if (name is null
+			|| name.EndsWith("Binding", StringComparison.Ordinal)
+			|| name.EndsWith("BindingExtension", StringComparison.Ordinal)
+			|| name.StartsWith("DynamicResource", StringComparison.Ordinal)
+			|| name.StartsWith("RelativeSource", StringComparison.Ordinal))
+			return false;
+
+		branch.Parent ??= owner;
+		return TryInferBindingContextType(branch, default, context, out type);
+	}
+
+	static bool TryInferSourcedBindingContextType(INode value, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		if (value is MarkupNode markup
+			&& MarkupExpressionParser.MatchMarkup(out var match, markup.MarkupString, out _)
+			&& match == "Binding")
+		{
+			var expression = markup.MarkupString;
+			value = new ExpandMarkupsVisitor(context).ParseExpression(ref expression, markup.NamespaceResolver, markup, markup, markup.Parent!) ?? value;
+			if (value is ElementNode parsed)
+				parsed.Parent = markup.Parent;
+		}
+
+		if (value is not ElementNode binding
+			|| binding.XmlType.NamespaceUri is not (XamlParser.MauiUri or XamlParser.MauiGlobalUri)
+			|| binding.XmlType.Name is not ("Binding" or "BindingExtension")
+			|| !DataTemplateDataTypeInference.TryGetItemsSourcePath(binding, context, out var path, allowSource: true)
+			|| !TryGetNodeProperty(binding, "Source", out var source)
+			|| source is not ElementNode sourceElement)
+			return false;
+
+		ITypeSymbol? sourceType = null;
+		sourceElement.Parent ??= binding;
+		if (sourceElement.XmlType.NamespaceUri is not (XamlParser.MauiUri or XamlParser.MauiGlobalUri)
+			|| sourceElement.XmlType.Name is not ("RelativeSource" or "RelativeSourceExtension"))
+		{
+			TryInferBindingContextType(sourceElement, default, context, out sourceType);
+		}
+		else if (!sourceElement.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var relativeType)
+			|| relativeType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.RelativeSourceExtension")
+		{
+			return false;
+		}
+		else if (TryGetNodeProperty(sourceElement, "AncestorType", out var ancestorType))
+		{
+			TryResolveXDataTypeNode(ancestorType!, sourceElement, context.Compilation, context.XmlnsCache, context.TypeCache, context, out sourceType);
+		}
+		else if (TryGetMarkupArgument(sourceElement, "Mode", out var mode))
+		{
+			if (mode == "Self" && binding.Parent is ElementNode target && target.XmlType.Name is not ("Setter" or "Style"))
+			{
+				target.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var selfType);
+				sourceType = selfType;
+			}
+			else if (mode == "TemplatedParent")
+			{
+				for (var current = GetParent(binding); current is not null; current = GetParent(current))
+				{
+					if (current.XmlType.Name != "ControlTemplate")
+						continue;
+					if (TryGetNodeProperty(current, "TargetType", out var targetType))
+						TryResolveXDataTypeNode(targetType!, current, context.Compilation, context.XmlnsCache, context.TypeCache, context, out sourceType);
+					break;
+				}
+			}
+		}
+
+		return sourceType is not null
+			&& DataTemplateDataTypeInference.TryResolvePathType(sourceType, path!, context, out type)
+			&& IsUseful(type);
+	}
+
+	static bool TryGetNodeProperty(ElementNode node, string property, out INode? value)
+		=> node.Properties.TryGetValue(new XmlName("", property), out value)
+			|| node.Properties.TryGetValue(new XmlName(null, property), out value)
+			|| node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, property), out value);
+
+	internal static bool TryGetStaticResourceType(ElementNode node, SourceGenContext context, out ITypeSymbol? type)
+	{
+		type = null;
+		if (node.XmlType.NamespaceUri is not (XamlParser.MauiUri or XamlParser.MauiGlobalUri)
+			|| node.XmlType.Name is not ("StaticResource" or "StaticResourceExtension")
+			|| !node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
+			|| extensionType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension"
+			|| !TryGetMarkupArgument(node, "Key", out var key)
+			|| KnownMarkups.GetResourceNodeIncludingLazy(node, context, key!) is not ElementNode resource)
+			return false;
+
+		return TryGetConstructedValueType(resource, context, out type);
+	}
+
+	static bool TryGetMarkupArgument(ElementNode node, string property, out string? value)
+	{
+		value = null;
+		if (!node.Properties.TryGetValue(new XmlName("", property), out var argument)
+			&& !node.Properties.TryGetValue(new XmlName(null, property), out argument))
+			argument = node.CollectionItems.FirstOrDefault();
+		if (argument is not ValueNode { Value: string text } || string.IsNullOrWhiteSpace(text))
+			return false;
+		value = text;
+		return true;
+	}
+
+	static bool IsUseful(ITypeSymbol? symbol)
+		=> symbol is not null && symbol.SpecialType != SpecialType.System_Object
+			&& symbol.TypeKind is not (TypeKind.Dynamic or TypeKind.Error or TypeKind.TypeParameter);
+
+	static bool IsValueProvider(INamedTypeSymbol symbol)
+		=> symbol.AllInterfaces.Any(i => i.ToFQDisplayString() is "global::Microsoft.Maui.Controls.Xaml.IMarkupExtension" or "global::Microsoft.Maui.Controls.Xaml.IValueProvider");
 
 	static XDataTypeScope GetOrComputeScope(ElementNode node, SourceGenContext context)
 	{
@@ -321,7 +754,7 @@ internal static class XDataTypeResolver
 		return GetParent(node) is ElementNode parentNode
 			&& parentNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out INamedTypeSymbol? parentTypeSymbol)
 			&& parentTypeSymbol is not null
-			&& node.TryGetPropertyName(parentNode, out XmlName propertyName)
+			&& (node.Parent is ListNode listNode ? (INode)listNode : node).TryGetPropertyName(parentNode, out XmlName propertyName)
 			&& parentTypeSymbol.GetAllProperties(propertyName.LocalName, context).FirstOrDefault() is IPropertySymbol propertySymbol
 			&& propertySymbol.GetAttributes().Any(a => a.AttributeClass?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Xaml.DoesNotInheritDataTypeAttribute");
 	}
@@ -348,7 +781,7 @@ internal static class XDataTypeResolver
 		|| node.RepresentsType(XamlParser.X2009Uri, "Type")
 		|| node.RepresentsType(XamlParser.X2006Uri, "Type");
 
-	static bool IsTypeExtension(INode node)
+	internal static bool IsTypeExtension(INode node)
 		=> node is ElementNode element && IsTypeExtension(element)
 		|| node is MarkupNode markup
 			&& TryGetMarkupExtensionType(markup, out var namespaceUri, out var name)

@@ -17,10 +17,6 @@
     <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == '' and '$(Configuration)' == 'Debug' and '$(MauiEnableHotReload)' != 'false' and '$(Optimize)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'">true</EnableMauiIncrementalHotReload>
     <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == ''">false</EnableMauiIncrementalHotReload>
 
-    <!-- XAML Hot Reload mode for IDE communication (Legacy or SourceGen) -->
-    <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == '' and '$(EnableMauiIncrementalHotReload)' == 'true'">SourceGen</MauiXamlHotReload>
-    <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == ''">Legacy</MauiXamlHotReload>
-
     <EnableMauiXamlDiagnostics Condition=" '$(EnableMauiXamlDiagnostics)' == '' ">$(EnableMauiDiagnostics)</EnableMauiXamlDiagnostics>
     
     <MauiXamlNoWarn Condition=" '$(MauiXamlNoWarn)' != '' ">$(MauiXamlNoWarn.Replace(';', ','))</MauiXamlNoWarn>
@@ -28,8 +24,6 @@
 		<!-- The WINUI check for this only runs when there is an empty string so I just convert false to an empty string to fall in line with our other properties -->
 		<SkipMicrosoftUIXamlCheckTargetPlatformVersion Condition="'$(SkipMicrosoftUIXamlCheckTargetPlatformVersion)'==''">true</SkipMicrosoftUIXamlCheckTargetPlatformVersion>
 		<SkipMicrosoftUIXamlCheckTargetPlatformVersion Condition="'$(SkipMicrosoftUIXamlCheckTargetPlatformVersion)'=='false'"></SkipMicrosoftUIXamlCheckTargetPlatformVersion>
-		<AndroidUseDefaultAotProfile Condition="'$(AndroidEnableProfiledAot)' == 'true' and '$(AndroidUseDefaultAotProfile)' == ''">false</AndroidUseDefaultAotProfile>
-
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -51,12 +45,6 @@
 	</PropertyGroup>
 	<ItemGroup Condition=" '$(_MauiHybridWebViewInterceptorsSupport)' == 'true' ">
 		<Analyzer Include="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.HybridWebViewSourceGen.dll" IsImplicitlyDefined="true" />
-	</ItemGroup>
-
-	<ItemGroup Condition="'$(AndroidEnableProfiledAot)' == 'true' and '$(MauiUseDefaultAotProfile)' != 'false'">
-		<AndroidAotProfile Include="$(MSBuildThisFileDirectory)maui.aotprofile" />
-		<AndroidAotProfile Include="$(MSBuildThisFileDirectory)maui-sc.aotprofile" />
-		<AndroidAotProfile Include="$(MSBuildThisFileDirectory)maui-blazor.aotprofile" />
 	</ItemGroup>
 
 	<!--
@@ -144,6 +132,17 @@
 	    <_MauiXaml_RT Include="@(MauiXaml)" Condition="$([System.String]::new('%(MauiXaml.Inflator)').ToLowerInvariant().Contains('runtime'))" />
       <_MauiXaml_AsEmbeddedResource Include="@(_MauiXaml_RT)" />
 	</ItemGroup>
+
+    <!-- Hot Reload mode is project-wide; decide after per-file inflators have been resolved. -->
+    <ItemGroup Condition="'$(MauiXamlHotReload)' == '' and '$(EnableMauiIncrementalHotReload)' == 'true'">
+      <_MauiXamlNotSourceGenOnly Include="@(MauiXaml)"
+          Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(MauiXaml.Inflator)', '(?i)^\s*sourcegen\s*(,\s*sourcegen\s*)*$'))" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(MauiXamlHotReload)' == ''">
+      <MauiXamlHotReload Condition="'$(EnableMauiIncrementalHotReload)' == 'true' and '@(_MauiXamlNotSourceGenOnly)' == '' and
+          ('@(MauiXaml)' != '' or $([System.Text.RegularExpressions.Regex]::IsMatch('$(_MauiXamlInflator)', '(?i)^\s*sourcegen\s*([,;]\s*sourcegen\s*)*$')))">SourceGen</MauiXamlHotReload>
+      <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == ''">Legacy</MauiXamlHotReload>
+    </PropertyGroup>
 
     <Error Code="MAUI1004"
            Text="The XamlC inflator was removed in .NET 12. Set Inflator on '%(MauiXaml.Identity)' to SourceGen or Runtime."
@@ -352,6 +351,10 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled"
                                       Condition="'$(EnableMauiIncrementalHotReload)' != ''"
                                       Value="$(EnableMauiIncrementalHotReload)"
+                                      Trim="true" />
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.AreMobileContextFlyoutsEnabled"
+                                      Condition="'$(MauiEnableMobileContextFlyouts)' != ''"
+                                      Value="$(MauiEnableMobileContextFlyouts)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.UseMauiAndroidSystemBarBackgrounds"
                                       Condition="'$(MauiAndroidSystemBarsUseMauiChrome)' != ''"

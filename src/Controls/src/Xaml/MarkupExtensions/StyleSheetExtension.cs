@@ -9,7 +9,6 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that loads a CSS style sheet from a source or inline content.
 	/// </summary>
 	[ContentProperty(nameof(Style))]
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.StyleSheetProvider")]
 	[RequireService([typeof(XamlLineInfo), typeof(IRootObjectProvider)])]
 	public sealed class StyleSheetExtension : IValueProvider
 	{
