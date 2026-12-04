@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Net;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -6,12 +8,122 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using ObjCRuntime;
+using WebKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
+		[Fact]
+		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("first page"));
+			var url = $"{server.Origin}/start";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie("MauiStartup", "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				Assert.Null(handler.PlatformView.Url);
+				webView.Reload();
+
+				await loaded;
+				await AssertPageTextAsync(webView, "first page");
+				Assert.Single(server.RequestsFor("/start"));
+			});
+		}
+
+		[Fact]
+		public async Task ReloadOfCurrentPageDoesNotDiscardPendingCookieBackedSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await firstLoaded;
+				webView.Cookies = new CookieContainer();
+				webView.Cookies.Add(new Uri(secondUrl), new Cookie("MauiReload", "ready", "/"));
+
+				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Reload();
+
+				await secondLoaded;
+				await AssertPageTextAsync(webView, "/second");
+			});
+		}
+
+		[Fact]
+		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
+		{
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));
+			var url = $"{server.Origin}/construction";
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(url))));
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun(webView, async handler =>
+			{
+				Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				Assert.Null(webView.Source);
+				await loaded;
+				await AssertPageTextAsync(webView, "constructor load");
+			});
+		}
+
+		sealed class ConstructionLoadWebViewHandler(string url) : WebViewHandler
+		{
+			protected override WKWebView CreatePlatformView()
+			{
+				var view = new MauiWKWebView(this);
+				view.LoadUrl(url);
+				return view;
+			}
+		}
+
+		[Fact]
+		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
+				headers.Clear();
+				await loaded;
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
 		[Fact(DisplayName = "HTML content is restored after the web content process terminates")]
 		public async Task HtmlContentIsRestoredAfterWebContentProcessTerminates()
 		{

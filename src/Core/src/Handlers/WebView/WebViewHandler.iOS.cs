@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
@@ -22,6 +23,14 @@ namespace Microsoft.Maui.Handlers
 		protected override WKWebView CreatePlatformView() =>
 			new MauiWKWebView(this);
 
+		private protected override void OnDisconnecting()
+		{
+			if (PlatformView is MauiWKWebView view)
+				view.DisconnectRequestLoads();
+			RequestHeaders.OnCommitted(null, null);
+			base.OnDisconnecting();
+		}
+
 		public static void MapWKUIDelegate(IWebViewHandler handler, IWebView webView)
 		{
 			if (handler is WebViewHandler platformHandler)
@@ -38,6 +47,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
+			(handler.PlatformView as MauiWKWebView)?.InvalidatePendingLoad();
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
@@ -77,18 +87,27 @@ namespace Microsoft.Maui.Handlers
 			scrollView.UpdateFlowDirectionForScrollView(webView);
 		}
 
-		public static async void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
+		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg) =>
+			ReloadAsync(handler, webView).FireAndForget(handler);
+
+		static async Task ReloadAsync(IWebViewHandler handler, IWebView webView)
 		{
 			var platformHandler = handler as WebViewHandler;
-			if (platformHandler == null)
+			IElementHandler elementHandler = handler;
+			if (platformHandler == null || elementHandler.PlatformView is not WKWebView platformView)
 			{
 				return;
 			}
 
+			var mauiWebView = platformView as MauiWKWebView;
+			var url = mauiWebView?.CurrentUrl;
+			// A native reload cannot replace the first URL load while it is still waiting for cookies.
+			if (mauiWebView is not null && url is null && mauiWebView.HasPendingUrlLoad)
+				return;
+
+			var version = mauiWebView?.BeginReload() ?? 0;
 			try
 			{
-				var url = ((MauiWKWebView)handler.PlatformView).CurrentUrl;
-
 				if (url != null)
 					await platformHandler.SyncPlatformCookiesAsync(url);
 			}
@@ -97,10 +116,17 @@ namespace Microsoft.Maui.Handlers
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Syncing Existing Cookies Failed");
 			}
 
-			if (handler.PlatformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+			if (!ReferenceEquals(elementHandler.PlatformView, platformView) || !ReferenceEquals(elementHandler.VirtualView, webView) ||
+				(mauiWebView is not null && !mauiWebView.IsCurrentReload(version)))
+				return;
+
+			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-			handler.PlatformView?.UpdateReload(webView);
+			if (platformHandler.ReloadWithRequestHeaders())
+				return;
+
+			platformView.UpdateReload(webView);
 		}
 
 		public static void MapEval(IWebViewHandler handler, IWebView webView, object? arg)
@@ -162,15 +188,130 @@ namespace Microsoft.Maui.Handlers
 			PlatformView?.UpdateCanGoBackForward(VirtualView);
 		}
 
+		// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them,
+		// so that Reload() behaves the same on every platform. Loading the current URL again replaces its history entry.
+		bool ReloadWithRequestHeaders()
+		{
+			if (PlatformView is not MauiWKWebView webView || webView.Url is not { } nsUrl)
+				return false;
+
+			var url = nsUrl.AbsoluteString;
+			if (RequestHeaders.GetReloadHeaders(url) is not { } headers)
+				return false;
+
+			if (webView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+				mauiDelegate.ReloadingWithRequestHeaders = true;
+
+			webView.LoadRequestWithHeaders(this, MauiWKWebView.CreateRequest(nsUrl, headers), headers);
+			return true;
+		}
+
+		// URL last loaded again without leaked request headers: if WebKit still sends them, the load is stopped
+		// instead of being retried forever.
+		string? _lastCleanedUrl;
+
+		/// <summary>
+		/// What to do with a top-level request that carries request headers which must not go to its origin:
+		/// <c>(true, request)</c> to cancel it and load <c>request</c> (the same request without them), <c>(true, null)</c>
+		/// to only cancel it, <c>(false, null)</c> when it carries none. WebKit removes <c>Authorization</c> on a
+		/// redirect to another origin, but keeps the other headers.
+		/// </summary>
+		internal (bool Cancel, NSUrlRequest? Retry) CheckLeakedRequestHeaders(NSUrlRequest request)
+		{
+			var url = request.Url?.AbsoluteString;
+			if (request.Headers is not { Count: > 0 } headers || request.Url is not { } nsUrl)
+			{
+				_lastCleanedUrl = null;
+				return (false, null);
+			}
+
+			var pairs = new List<KeyValuePair<string, string>>();
+			foreach (var header in headers)
+				pairs.Add(new(header.Key.ToString(), header.Value?.ToString() ?? string.Empty));
+
+			var leaked = RequestHeaders.FindLeakedHeaders(url, pairs);
+			if (leaked.Count == 0)
+			{
+				_lastCleanedUrl = null;
+				return (false, null);
+			}
+
+			if (_lastCleanedUrl == url)
+			{
+				MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("Request headers could not be removed from the request for {Url}: the load was stopped.", url);
+				_lastCleanedUrl = null;
+				return (true, null);
+			}
+
+			// A new request, not a mutable copy: setting Headers on a copy merges them with the old ones.
+			var clean = new NSMutableUrlRequest(nsUrl, request.CachePolicy, request.TimeoutInterval)
+			{
+				HttpMethod = request.HttpMethod,
+				MainDocumentURL = request.MainDocumentURL,
+			};
+			if (request.Body is { } body)
+				clean.Body = body;
+
+			var kept = new NSMutableDictionary();
+			foreach (var header in headers)
+			{
+				if (!leaked.Contains(header.Key.ToString(), StringComparer.OrdinalIgnoreCase))
+					kept[header.Key] = header.Value;
+			}
+			clean.Headers = kept;
+
+			_lastCleanedUrl = url;
+			_headerRetryUrl = clean.Url?.AbsoluteString;
+			_headerRetryInterruptPending = true;
+			return (true, clean);
+		}
+
+		// URL of the request loaded again without leaked headers, until DecidePolicy sees it: Navigating was already
+		// raised for it.
+		string? _headerRetryUrl;
+
+		// The request cancelled for leaked headers can end in didFailProvisionalNavigation: that failure is ours.
+		bool _headerRetryInterruptPending;
+
+		/// <summary>Whether <paramref name="request"/> is the request loaded again without leaked headers.</summary>
+		internal bool TryConsumeHeaderRetry(NSUrlRequest request)
+		{
+			if (_headerRetryUrl is not { } retryUrl)
+				return false;
+
+			_headerRetryUrl = null;
+			return string.Equals(retryUrl, request.Url?.AbsoluteString, StringComparison.Ordinal);
+		}
+
+		/// <summary>Whether <paramref name="error"/> reports the request cancelled for leaked headers.</summary>
+		internal bool IsInterruptedByHeaderRetry(NSError error)
+		{
+			if (!_headerRetryInterruptPending)
+				return false;
+
+			// WebKit reports a navigation cancelled by policy as "frame load interrupted" (102), and one replaced
+			// by a new load as cancelled (-999).
+			var interrupted =
+				(error.Domain == "WebKitErrorDomain" && error.Code == 102) ||
+				(error.Domain == "NSURLErrorDomain" && error.Code == -999);
+			if (interrupted)
+				_headerRetryInterruptPending = false;
+
+			return interrupted;
+		}
+
+		/// <summary>A new top-level document was committed, after any redirect.</summary>
+		internal void OnRequestHeadersCommitted(string? url, WebViewRequestHeaderScope? scope)
+		{
+			RequestHeaders.OnCommitted(url, scope);
+			_headerRetryInterruptPending = false;
+		}
+
 		internal async Task FirstLoadUrlAsync(string url)
 		{
 			try
 			{
-				var uri = new Uri(url);
-
-				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
-				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
-				var request = new NSUrlRequest(new NSUrl(new Uri(safeHostUri, safeRelativeUri).AbsoluteUri));
+				var request = new NSUrlRequest(new NSUrl(CreateAbsoluteRequestUri(url).AbsoluteUri));
 
 				if (HasCookiesToLoad(url) && !(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
 					return;

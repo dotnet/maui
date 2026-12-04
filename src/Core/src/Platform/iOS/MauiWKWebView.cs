@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
@@ -11,12 +12,17 @@ using WebKit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWKWebView : WKWebView, IWebViewDelegate, IUIViewLifeCycleEvents
+	public class MauiWKWebView : WKWebView, IWebViewDelegate, IWebViewRequestDelegate, IUIViewLifeCycleEvents
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Used to persist cookies across WebView instances. Not a leak.")]
 		static WKProcessPool? SharedPool;
 
 		string? _pendingUrl;
+		int _loadVersion;
+		int _reloadVersion;
+		int? _pendingUrlLoadVersion;
+		bool _hasDisconnected;
+		readonly List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)> _headerNavigations = new();
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -100,6 +106,7 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadHtml(string? html, string? baseUrl)
 		{
+			InvalidatePendingLoad();
 			if (html != null)
 			{
 				// Use the provided baseUrl, or fall back to the app bundle path so that
@@ -143,28 +150,69 @@ namespace Microsoft.Maui.Platform
 			return new NSUrl(baseUrl, true);
 		}
 
-		async Task LoadUrlAsync(string? url)
+		internal void InvalidatePendingLoad() => BeginLoad();
+
+		internal void DisconnectRequestLoads()
 		{
+			_hasDisconnected = true;
+			InvalidatePendingLoad();
+			_headerNavigations.Clear();
+		}
+
+		int BeginLoad()
+		{
+			++_reloadVersion;
+			return ++_loadVersion;
+		}
+
+		internal int BeginReload() => ++_reloadVersion;
+
+		internal bool IsCurrentReload(int version) => _reloadVersion == version;
+
+		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
+
+		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
+			_loadVersion == version &&
+			ReferenceEquals(handler.VirtualView, view) &&
+			(ReferenceEquals(handler.PlatformView, this) ||
+				(allowDuringCreation && !_hasDisconnected && handler.PlatformView is null &&
+					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
+
+		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			var version = BeginLoad();
+			if (!_handler.TryGetTarget(out var handler) ||
+				((IElementHandler)handler).VirtualView is not IWebView view)
+				return;
+
+			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
+			bool allowDuringCreation = headers is null && view.Cookies is null;
+			if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
+				return;
+
 			try
 			{
-				var uri = new Uri(url ?? string.Empty);
-				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
-				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
-				var safeFullUri = new Uri(safeHostUri, safeRelativeUri);
-				NSUrlRequest request = new NSUrlRequest(new NSUrl(safeFullUri.AbsoluteUri));
+				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
+				var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
+				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headerSnapshot);
 
-				if (_handler.TryGetTarget(out var handler))
+				if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
+					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
 				{
-					if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
-						!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
-					{
-						return;
-					}
-
-					await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+					return;
 				}
 
-				LoadRequest(request);
+				_pendingUrlLoadVersion = version;
+				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
+					return;
+
+				// Reloading the previous page may not supersede this Source once it can navigate.
+				++_reloadVersion;
+				if (headerSnapshot is not null)
+					LoadRequestWithHeaders(handler, request, headerSnapshot);
+				else
+					LoadRequest(request);
 			}
 			catch (UriFormatException formatException)
 			{
@@ -172,25 +220,79 @@ namespace Microsoft.Maui.Platform
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url))
+				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
+					++_reloadVersion;
 					if (!LoadFile(url))
 					{
-						if (_handler.TryGetTarget(out var handler))
-							handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
+						handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
 					}
 				}
 			}
 			catch (Exception exc)
 			{
-				if (_handler.TryGetTarget(out var handler))
-					handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
+				handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
 			}
+			finally
+			{
+				if (_pendingUrlLoadVersion == version)
+					_pendingUrlLoadVersion = null;
+			}
+		}
+
+		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)
+		{
+			var scope = handler.RequestHeaders.BeginAppleRequest(request.Url?.AbsoluteString, headers);
+			if (LoadRequest(request) is not { } navigation)
+				return;
+
+			// A policy cancellation may not deliver a failure callback. Keep at most as many
+			// native navigation tokens as the header state keeps for request history.
+			if (_headerNavigations.Count == WebViewRequestHeaders.MaxScopes)
+				_headerNavigations.RemoveAt(0);
+
+			_headerNavigations.Add((navigation, scope));
+		}
+
+		internal WebViewRequestHeaderScope? TakeHeaderScope(WKNavigation? navigation)
+		{
+			if (navigation is null)
+				return null;
+
+			for (int i = 0; i < _headerNavigations.Count; i++)
+			{
+				var pending = _headerNavigations[i];
+				if (pending.Navigation.Handle != navigation.Handle)
+					continue;
+
+				_headerNavigations.RemoveAt(i);
+				return pending.Scope;
+			}
+
+			return null;
 		}
 
 		public void LoadUrl(string? url)
 		{
-			LoadUrlAsync(url).FireAndForget();
+			LoadUrlAsync(url, null).FireAndForget();
+		}
+
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			LoadUrlAsync(url, headers).FireAndForget();
+		}
+
+		/// <summary>A GET request for <paramref name="url"/> with <paramref name="headers"/>, when there are any.</summary>
+		internal static NSUrlRequest CreateRequest(NSUrl url, IReadOnlyDictionary<string, string>? headers)
+		{
+			if (headers is not { Count: > 0 })
+				return new NSUrlRequest(url);
+
+			var nativeHeaders = new NSMutableDictionary();
+			foreach (var header in headers)
+				nativeHeaders[new NSString(header.Key)] = new NSString(header.Value);
+
+			return new NSMutableUrlRequest(url) { Headers = nativeHeaders };
 		}
 
 		// https://developer.apple.com/forums/thread/99674

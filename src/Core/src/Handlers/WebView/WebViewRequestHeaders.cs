@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+
+namespace Microsoft.Maui.Handlers
+{
+	/// <summary>
+	/// Headers given to <see cref="IWebViewRequestDelegate.LoadUrl"/> and the only origin they may be sent to:
+	/// the origin (scheme, host and port) of the URL they were given with. A redirect to another origin,
+	/// https to http included, must not carry them.
+	/// </summary>
+	internal sealed class WebViewRequestHeaderScope
+	{
+		public WebViewRequestHeaderScope(string? url, IReadOnlyDictionary<string, string> headers)
+		{
+			Origin = GetOrigin(url);
+			Headers = headers;
+		}
+
+		/// <summary><c>scheme://host:port</c> in lower case, or null when the URL is not http(s): then no URL is allowed.</summary>
+		public string? Origin { get; }
+
+		public IReadOnlyDictionary<string, string> Headers { get; }
+
+		internal static IReadOnlyDictionary<string, string>? Snapshot(IReadOnlyDictionary<string, string>? headers) =>
+			headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
+
+		/// <summary>Whether the headers may be sent to <paramref name="url"/>.</summary>
+		public bool IsAllowed(string? url) =>
+			Origin is not null && string.Equals(GetOrigin(url), Origin, StringComparison.Ordinal);
+
+		/// <summary>Whether this scope sent a header with this name and value.</summary>
+		public bool Owns(string name, string? value)
+		{
+			foreach (var header in Headers)
+			{
+				if (string.Equals(header.Key, name, StringComparison.OrdinalIgnoreCase))
+					return string.Equals(header.Value, value, StringComparison.Ordinal);
+			}
+
+			return false;
+		}
+
+		/// <summary>The origin of an http(s) URL as <c>scheme://host:port</c> in lower case; null for anything else.</summary>
+		public static string? GetOrigin(string? url)
+		{
+			if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+				(uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+				uri.Host.Length == 0)
+			{
+				return null;
+			}
+
+			return $"{uri.Scheme}://{uri.IdnHost.ToLowerInvariant()}:{uri.Port}";
+		}
+	}
+
+	/// <summary>
+	/// What a web view did with the headers of <see cref="IWebViewRequestDelegate.LoadUrl"/>: every scope it sent
+	/// (to recognize those headers on a later request, such as a redirect, a reload or a back navigation) and the
+	/// scope of the current page (for <c>Reload()</c>). The platform handlers call it where their engine reports
+	/// a commit, a redirect or the headers of a request.
+	/// </summary>
+	internal sealed class WebViewRequestHeaders
+	{
+		internal const int MaxScopes = 16;
+
+		readonly List<WebViewRequestHeaderScope> _scopes = new();
+		WebViewRequestHeaderScope? _pending;
+		string? _pendingUrl;
+		ulong? _pendingNavigationId;
+		string? _navigationUrl;
+		WebViewRequestHeaderScope? _current;
+		bool _otherNavigation;
+
+		/// <summary>A request from <see cref="IWebViewRequestDelegate.LoadUrl"/> is about to be loaded.</summary>
+		public void BeginRequest(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			_otherNavigation = false;
+			if (headers is null || headers.Count == 0)
+			{
+				ClearPending();
+				return;
+			}
+
+			_pending = RememberScope(url, headers);
+			_pendingUrl = NormalizeUrl(url);
+			_pendingNavigationId = null;
+			_navigationUrl = null;
+		}
+
+		void ClearPending()
+		{
+			_pending = null;
+			_pendingUrl = null;
+			_pendingNavigationId = null;
+			_navigationUrl = null;
+		}
+
+		// The URL as it is requested: absolute, without the fragment, which is not sent.
+		static string? NormalizeUrl(string? url) =>
+			Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Query) : url;
+
+		/// <summary>
+		/// A top-level navigation is starting (Windows). The first non-redirected navigation to the URL of the pending
+		/// request is bound to it by <paramref name="navigationId"/>; redirects keep the same id. The pending headers are
+		/// dropped when their navigation is canceled or a different navigation replaces it, so that they cannot reach a
+		/// later request that is not part of it, such as a link on the page still displayed.
+		/// </summary>
+		public void OnNavigationStarting(ulong navigationId, string? url, bool isRedirected, bool canceled)
+		{
+			if (_pending is null)
+				return;
+
+			if (_pendingNavigationId is null)
+			{
+				// Not ours yet: a navigation started before ours (or not to its URL) leaves the request pending.
+				if (isRedirected || !string.Equals(NormalizeUrl(url), _pendingUrl, StringComparison.Ordinal))
+					return;
+
+				_pendingNavigationId = navigationId;
+			}
+			else if (_pendingNavigationId != navigationId)
+			{
+				// Another top-level navigation replaces ours.
+				if (!isRedirected)
+					ClearPending();
+				return;
+			}
+
+			if (canceled)
+			{
+				ClearPending();
+				return;
+			}
+
+			// The request this navigation sends next: the first one, or the target of its redirect.
+			_navigationUrl = NormalizeUrl(url);
+		}
+
+		/// <summary>
+		/// A top-level navigation completed, failed or was stopped (Windows). The pending headers of that navigation are
+		/// dropped; a newer request, not yet bound or bound to another navigation, is kept.
+		/// </summary>
+		public void OnNavigationCompleted(ulong navigationId)
+		{
+			if (_pendingNavigationId == navigationId)
+				ClearPending();
+		}
+
+		// WebKit reports a navigation identity at commit. Keep its header scope separate from
+		// the origin-only pending state used by the other platforms.
+		public WebViewRequestHeaderScope BeginAppleRequest(string? url, IReadOnlyDictionary<string, string> headers) =>
+			RememberScope(url, headers);
+
+		WebViewRequestHeaderScope RememberScope(string? url, IReadOnlyDictionary<string, string> headers)
+		{
+			var scope = new WebViewRequestHeaderScope(url, headers);
+			_scopes.Add(scope);
+			if (_scopes.Count > MaxScopes)
+				_scopes.RemoveAt(0);
+
+			return scope;
+		}
+
+		/// <summary>A navigation not started by LoadUrl, reload or back (a link, a script, a plain Source): its redirects are not ours.</summary>
+		public void BeginOtherNavigation()
+		{
+			ClearPending();
+			_otherNavigation = true;
+		}
+
+		/// <summary>A new top-level document was committed (after any redirect).</summary>
+		public void OnCommitted(string? url)
+		{
+			OnCommitted(url, _pending);
+			ClearPending();
+			_otherNavigation = false;
+		}
+
+		public void OnCommitted(string? url, WebViewRequestHeaderScope? scope) =>
+			_current = scope is not null && scope.IsAllowed(url) ? scope : null;
+
+		/// <summary>
+		/// The headers to add to a top-level document request for <paramref name="url"/> while the LoadUrl navigation is
+		/// in progress (same-origin redirects included); null for any other request. For engines where the headers are
+		/// added to each request by the app (Windows).
+		/// </summary>
+		/// <remarks>
+		/// WebView2 does not say which frame a Document request comes from, so the headers go only to the request of the
+		/// navigation they are bound to (see <see cref="OnNavigationStarting"/>): its URL, or that of its latest redirect,
+		/// as reported by NavigationStarting. Another Document request, such as an iframe of the page still displayed, does
+		/// not get them, unless it asks for that same URL while the navigation is in progress.
+		/// </remarks>
+		public IReadOnlyDictionary<string, string>? GetPendingHeaders(string? url) =>
+			_pending is { } scope &&
+			_navigationUrl is not null &&
+			string.Equals(NormalizeUrl(url), _navigationUrl, StringComparison.Ordinal) &&
+			scope.IsAllowed(url)
+				? scope.Headers
+				: null;
+
+		/// <summary>
+		/// Whether a top-level redirect to <paramref name="url"/> must be loaded again without headers. For engines that
+		/// do not expose the headers of the redirected request (Android): it applies to the LoadUrl navigation, and to the
+		/// reload or back navigation of a page loaded with headers, not to links.
+		/// </summary>
+		public bool MustDropOnRedirect(string? url) =>
+			!_otherNavigation && (_pending ?? _current) is { } scope && !scope.IsAllowed(url);
+
+		/// <summary>
+		/// The names of the headers in <paramref name="requestHeaders"/> that a scope sent and that must not go to
+		/// <paramref name="url"/>. A header also given with the same value for the origin of <paramref name="url"/> is kept.
+		/// For engines that expose the headers of the redirected request (iOS, Mac Catalyst).
+		/// </summary>
+		public IReadOnlyList<string> FindLeakedHeaders(string? url, IEnumerable<KeyValuePair<string, string>> requestHeaders)
+		{
+			if (_scopes.Count == 0)
+				return Array.Empty<string>();
+
+			List<string>? leaked = null;
+			foreach (var header in requestHeaders)
+			{
+				var sentElsewhere = false;
+				var allowedHere = false;
+				foreach (var scope in _scopes)
+				{
+					if (!scope.Owns(header.Key, header.Value))
+						continue;
+
+					if (scope.IsAllowed(url))
+						allowedHere = true;
+					else
+						sentElsewhere = true;
+				}
+
+				if (sentElsewhere && !allowedHere)
+					(leaked ??= new List<string>()).Add(header.Key);
+			}
+
+			return (IReadOnlyList<string>?)leaked ?? Array.Empty<string>();
+		}
+
+		/// <summary>
+		/// The headers <c>Reload()</c> sends again for <paramref name="pageUrl"/>: those of the current page when it was
+		/// loaded by LoadUrl and is still on their origin; otherwise null (native reload).
+		/// </summary>
+		public IReadOnlyDictionary<string, string>? GetReloadHeaders(string? pageUrl) =>
+			_current is { } scope && scope.IsAllowed(pageUrl) ? scope.Headers : null;
+	}
+}

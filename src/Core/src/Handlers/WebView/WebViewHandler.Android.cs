@@ -183,7 +183,8 @@ namespace Microsoft.Maui.Handlers
 			if (handler is WebViewHandler w)
 				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-			handler.PlatformView.UpdateReload(webView);
+			if (handler is not WebViewHandler reloader || !reloader.ReloadWithRequestHeaders())
+				handler.PlatformView.UpdateReload(webView);
 
 			string? url = handler.PlatformView.Url?.ToString();
 
@@ -208,6 +209,20 @@ namespace Microsoft.Maui.Handlers
 			{
 				handler.PlatformView.EvaluateJavaScript(request);
 			}
+		}
+
+		// Reload() of a page loaded with UrlWebViewSource.Headers, still on their origin: the request is sent again with
+		// them. A native reload drops them after a redirect. Loading the current URL again replaces its history entry.
+		// OnPageStarted raises Navigating with the Refresh event, as for a native reload.
+		bool ReloadWithRequestHeaders()
+		{
+			var url = PlatformView?.Url;
+			if (PlatformView is null || url is null || RequestHeaders.GetReloadHeaders(url) is not { } headers)
+				return false;
+
+			RequestHeaders.BeginRequest(url, headers);
+			PlatformView.LoadUrl(url, new Dictionary<string, string>(headers));
+			return true;
 		}
 
 		protected internal bool NavigatingCanceled(string? url)

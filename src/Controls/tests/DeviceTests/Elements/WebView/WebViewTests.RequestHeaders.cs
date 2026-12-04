@@ -1,0 +1,236 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Handlers;
+using Xunit;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	// Regression coverage for https://github.com/dotnet/maui/issues/7920: UrlWebViewSource.Headers go through the
+	// Source, the handler and the native web view to a real server. Two loopback servers on different ports are two
+	// origins, and each records the requests it received, so the tests see the headers the native engine actually
+	// sent, after its own redirect and reload handling.
+	public partial class WebViewTests
+	{
+		// Not Authorization: WebKit already removes Authorization on a cross-origin redirect, any other header it keeps.
+		const string RequestHeaderName = "X-Maui-Test-Token";
+		const string RequestHeaderValue = "issue-7920";
+
+		static readonly TimeSpan RequestHeadersTimeout = TimeSpan.FromSeconds(20);
+
+#if WINDOWS
+		[Fact]
+		public async Task DirectRequestDelegateSnapshotsHeadersBeforeInitialization()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				Assert.Null(handler.PlatformView.CoreWebView2);
+				var loaded = WaitForNavigatedAsync(webView, url);
+				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
+				headers.Clear();
+				await loaded;
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
+		[Fact]
+		public async Task FirstHeaderBearingRequestAlsoSendsCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request =>
+				request.GetHeader(RequestHeaderName) == RequestHeaderValue &&
+				request.GetHeader("Cookie")?.Contains("MauiSession=ready", StringComparison.Ordinal) == true
+					? LoopbackHttpResponse.Html("authorized")
+					: LoopbackHttpResponse.Unauthorized());
+
+			var pageUrl = $"{server.Origin}/session";
+			var webView = CreateWebViewWithHeaders(pageUrl);
+			webView.Cookies = new CookieContainer();
+			webView.Cookies.Add(new Uri(pageUrl), new Cookie("MauiSession", "ready", "/"));
+			var loaded = WaitForNavigatedAsync(webView, pageUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				var request = Assert.Single(server.RequestsFor("/session"));
+				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
+				Assert.Contains("MauiSession=ready", request.GetHeader("Cookie"));
+			});
+		}
+#endif
+
+		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]
+		public async Task UrlWebViewSourceHeadersReachHeaderGatedPage()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var pageUrl = $"{server.Origin}/protected";
+
+			// The source is set before the handler exists, as an app does in XAML.
+			var webView = CreateWebViewWithHeaders(pageUrl);
+			var loaded = WaitForNavigatedAsync(webView, pageUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+
+				var reloaded = WaitForNavigatedAsync(webView, pageUrl);
+				webView.Reload();
+				await reloaded;
+
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
+		[Fact(DisplayName = "UrlWebViewSource Headers follow a same-origin redirect and are sent again on Reload")]
+		public async Task UrlWebViewSourceHeadersFollowSameOriginRedirect()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var finalUrl = $"{server.Origin}/protected";
+
+			var webView = CreateWebViewWithHeaders($"{server.Origin}/redirect-same-origin");
+			var loaded = WaitForNavigatedAsync(webView, finalUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/redirect-same-origin"), expectedCount: 1);
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+
+				// The page is still on the origin of the source: Reload() sends the headers again.
+				var reloaded = WaitForNavigatedAsync(webView, finalUrl);
+				webView.Reload();
+				await reloaded;
+
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
+		[Fact(DisplayName = "UrlWebViewSource Headers are not sent to the target of a cross-origin redirect, nor on its Reload")]
+		public async Task UrlWebViewSourceHeadersDoNotFollowCrossOriginRedirect()
+		{
+			SetupBuilder();
+
+			using var other = new LoopbackHttpServer(request =>
+				request.Path == "/landing" ? LoopbackHttpResponse.Html("landing") : LoopbackHttpResponse.NotFound());
+			using var server = new LoopbackHttpServer(request =>
+				request.Path == "/redirect-cross-origin"
+					? LoopbackHttpResponse.Redirect($"{other.Origin}/landing")
+					: HeaderGatedRoutes(request));
+
+			var finalUrl = $"{other.Origin}/landing";
+
+			var webView = CreateWebViewWithHeaders($"{server.Origin}/redirect-cross-origin");
+			var loaded = WaitForNavigatedAsync(webView, finalUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "landing");
+
+				// The origin of the source got the headers, the other origin never did.
+				AssertAllCarryHeader(server.RequestsFor("/redirect-cross-origin"), expectedCount: 1);
+				Assert.NotEmpty(other.RequestsFor("/landing"));
+				AssertNoneCarryHeader(other.Requests);
+
+				// The page is on another origin: Reload() is a plain reload, still without the headers.
+				var landingRequests = other.RequestsFor("/landing").Count;
+				var reloaded = WaitForNavigatedAsync(webView, finalUrl);
+				webView.Reload();
+				await reloaded;
+
+				await AssertPageTextAsync(webView, "landing");
+				Assert.True(other.RequestsFor("/landing").Count > landingRequests, "Reload() did not reach the server.");
+				AssertNoneCarryHeader(other.Requests);
+
+				// Reload() reloaded the landing page, it did not go back through the redirect.
+				Assert.Single(server.RequestsFor("/redirect-cross-origin"));
+			});
+		}
+
+		// /protected answers 200 only with the header; /redirect-same-origin redirects to it.
+		static LoopbackHttpResponse HeaderGatedRoutes(RecordedRequest request) => request.Path switch
+		{
+			"/protected" => request.GetHeader(RequestHeaderName) == RequestHeaderValue
+				? LoopbackHttpResponse.Html("authorized")
+				: LoopbackHttpResponse.Unauthorized(),
+			"/redirect-same-origin" => LoopbackHttpResponse.Redirect("/protected"),
+			_ => LoopbackHttpResponse.NotFound(),
+		};
+
+		static WebView CreateWebViewWithHeaders(string url) => new()
+		{
+			WidthRequest = 100,
+			HeightRequest = 100,
+			Source = new UrlWebViewSource
+			{
+				Url = url,
+				Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+			},
+		};
+
+		// Completes on the first successful navigation to url (path compared, query ignored). Created before the
+		// navigation starts. Other navigations, such as the cancelled first leg of a redirect, are ignored.
+		static Task WaitForNavigatedAsync(WebView webView, string url)
+		{
+			var expected = new Uri(url).GetLeftPart(UriPartial.Path);
+			var navigated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			void OnNavigated(object? sender, WebNavigatedEventArgs e)
+			{
+				if (e.Result != WebNavigationResult.Success ||
+					!Uri.TryCreate(e.Url, UriKind.Absolute, out var actual) ||
+					!string.Equals(actual.GetLeftPart(UriPartial.Path), expected, StringComparison.OrdinalIgnoreCase))
+				{
+					return;
+				}
+
+				webView.Navigated -= OnNavigated;
+				navigated.TrySetResult();
+			}
+
+			webView.Navigated += OnNavigated;
+			return navigated.Task.WaitAsync(RequestHeadersTimeout);
+		}
+
+		static async Task AssertPageTextAsync(WebView webView, string expected)
+		{
+			var text = await webView.EvaluateJavaScriptAsync("document.body.innerText");
+			Assert.Equal(expected, text?.Trim());
+		}
+
+		static void AssertAllCarryHeader(IReadOnlyList<RecordedRequest> requests, int expectedCount)
+		{
+			Assert.Equal(expectedCount, requests.Count);
+			Assert.All(requests, request => Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName)));
+		}
+
+		static void AssertNoneCarryHeader(IReadOnlyList<RecordedRequest> requests) =>
+			Assert.All(requests, request => Assert.Null(request.GetHeader(RequestHeaderName)));
+	}
+}

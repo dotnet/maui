@@ -18,7 +18,34 @@ namespace Microsoft.Maui.Platform
 			_navigationResult = WebNavigationResult.Success;
 		}
 		public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
-			=> NavigatingCanceled(request?.Url?.ToString());
+		{
+			var url = request?.Url?.ToString();
+			if (NavigatingCanceled(url))
+				return true;
+
+			if (view is null || request is null || !request.IsForMainFrame || !_handler.TryGetTarget(out var handler))
+				return false;
+
+			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
+			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request.IsRedirect;
+			if (!isRedirect)
+			{
+				handler.RequestHeaders.BeginOtherNavigation();
+				return false;
+			}
+
+			// Android sends the headers of LoadUrl(url, headers) to the target of a redirect, also on another origin.
+			// The redirect is dropped and its target loaded without them. Only GET: a 307 keeps the method and body,
+			// LoadUrl cannot. Navigating was raised above for this URL and is not raised again by OnPageStarted.
+			if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase) &&
+				handler.RequestHeaders.MustDropOnRedirect(url))
+			{
+				view.LoadUrl(url!);
+				return true;
+			}
+
+			return false;
+		}
 
 		public override void OnPageStarted(WebView? view, string? url, Bitmap? favicon)
 		{
@@ -28,6 +55,9 @@ namespace Microsoft.Maui.Platform
 			{
 				return;
 			}
+
+			// A new top-level document was committed, after any redirect.
+			handler.RequestHeaders.OnCommitted(url);
 
 			if (!string.IsNullOrWhiteSpace(url))
 			{

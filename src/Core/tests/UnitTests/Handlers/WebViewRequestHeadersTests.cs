@@ -1,0 +1,354 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using Microsoft.Maui.Handlers;
+using Xunit;
+
+namespace Microsoft.Maui.UnitTests.Handlers
+{
+	// UrlWebViewSource.Headers go only to the origin of the URL they were given with.
+	[Category(TestCategory.Core)]
+	public class WebViewRequestHeadersTests
+	{
+		static Dictionary<string, string> Headers(string token = "Bearer secret") =>
+			new(StringComparer.OrdinalIgnoreCase) { ["Authorization"] = token, ["X-Tenant"] = "42" };
+
+		static KeyValuePair<string, string>[] Sent(string token = "Bearer secret") =>
+			new KeyValuePair<string, string>[] { new("Authorization", token), new("X-Tenant", "42"), new("Accept", "text/html") };
+
+		[Theory]
+		[InlineData("https://example.test:8443//path/to/page?x=a%2Fb#section", "https://example.test:8443//path/to/page?x=a%2Fb#section")]
+		[InlineData("https://reader@example.test/path", "https://example.test/path")]
+		public void AbsoluteRequestUriPreservesAuthorityAndOmitsUserInfo(string url, string expected) =>
+			Assert.Equal(expected, WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri);
+
+		[Theory]
+		[InlineData("https://api.example.com/account", "https://api.example.com/other?x=1", true)]
+		[InlineData("https://api.example.com/account", "https://API.Example.com:443/", true)]
+		[InlineData("https://api.example.com/account", "https://evil.net/", false)]
+		[InlineData("https://api.example.com/account", "https://www.example.com/", false)]
+		[InlineData("https://api.example.com/account", "http://api.example.com/", false)]
+		[InlineData("https://api.example.com/account", "https://api.example.com:8443/", false)]
+		[InlineData("http://10.0.2.2:5100/page", "http://10.0.2.2:5101/page", false)]
+		[InlineData("https://api.example.com/account", "about:blank", false)]
+		[InlineData("https://api.example.com/account", null, false)]
+		[InlineData("file:///android_asset/index.html", "file:///android_asset/index.html", false)]
+		public void HeadersAreAllowedOnlyOnTheirOrigin(string loaded, string? target, bool expected) =>
+			Assert.Equal(expected, new WebViewRequestHeaderScope(loaded, Headers()).IsAllowed(target));
+
+		[Fact]
+		public void RequestSnapshotKeepsOriginalHeadersWhenCallerEditsDictionary()
+		{
+			var callerHeaders = Headers();
+			var headers = WebViewRequestHeaderScope.Snapshot(callerHeaders)!;
+
+			callerHeaders["X-Tenant"] = "changed";
+			callerHeaders.Remove("Authorization");
+
+			Assert.Equal("42", headers["X-Tenant"]);
+			Assert.True(headers.ContainsKey("Authorization"));
+		}
+
+		[Fact]
+		public void HeadersSentToAnotherOriginAreReportedAsLeaked()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/account", Headers());
+
+			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://evil.net/landing", Sent()));
+			Assert.Empty(state.FindLeakedHeaders("https://api.example.com/landing", Sent()));
+		}
+
+		[Fact]
+		public void OnlyHeadersWithTheValueSentAreLeaked()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/account", Headers());
+
+			// Same names, other values: set by someone else (the engine, the page), not by the app.
+			Assert.Empty(state.FindLeakedHeaders("https://evil.net/", new KeyValuePair<string, string>[] { new("Authorization", "Basic other"), new("X-Tenant", "7") }));
+		}
+
+		[Fact]
+		public void AHeaderGivenToBothOriginsIsKept()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/", Headers());
+			state.BeginRequest("https://b.example.com/", Headers());
+
+			Assert.Empty(state.FindLeakedHeaders("https://b.example.com/x", Sent()));
+			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://c.example.com/x", Sent()));
+		}
+
+		[Fact]
+		public void NothingIsLeakedWithoutHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/", new Dictionary<string, string>());
+
+			Assert.Empty(state.FindLeakedHeaders("https://evil.net/", Sent()));
+		}
+
+		[Fact]
+		public void HeadersAreAddedToTheNavigationOnlyOnTheirOrigin()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			Assert.Null(state.GetPendingHeaders("https://api.example.com/start")); // its navigation has not started yet
+
+			state.OnNavigationStarting(1, "https://api.example.com/start", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://api.example.com/start"));
+
+			state.OnNavigationStarting(1, "https://api.example.com/home", isRedirected: true, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://api.example.com/home")); // same-origin redirect
+
+			state.OnNavigationStarting(1, "https://evil.net/landing", isRedirected: true, canceled: false);
+			Assert.Null(state.GetPendingHeaders("https://evil.net/landing")); // cross-origin redirect
+
+			state.OnCommitted("https://api.example.com/home");
+			Assert.Null(state.GetPendingHeaders("https://api.example.com/next")); // a later link or back navigation
+		}
+
+		[Fact]
+		public void ReloadSendsTheHeadersAgainOnThePageLoadedWithThem()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.OnCommitted("https://api.example.com/home"); // same-origin redirect
+
+			Assert.Equal("Bearer secret", state.GetReloadHeaders("https://api.example.com/home")!["Authorization"]);
+			Assert.Null(state.GetReloadHeaders("https://evil.net/"));
+		}
+
+		[Fact]
+		public void ReloadDoesNotSendTheHeadersAfterARedirectToAnotherOrigin()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.OnCommitted("https://evil.net/landing");
+
+			Assert.Null(state.GetReloadHeaders("https://evil.net/landing"));
+		}
+
+		[Fact]
+		public void ReloadDoesNotSendTheHeadersOnceAnotherPageIsCommitted()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.OnCommitted("https://api.example.com/start");
+			state.BeginOtherNavigation();
+			state.OnCommitted("https://api.example.com/next"); // a link on the same site
+
+			Assert.Null(state.GetReloadHeaders("https://api.example.com/next"));
+		}
+
+		[Fact]
+		public void ARedirectOfTheNavigationToAnotherOriginIsDropped()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+
+			Assert.False(state.MustDropOnRedirect("https://api.example.com/home"));
+			Assert.True(state.MustDropOnRedirect("https://evil.net/landing"));
+			Assert.True(state.MustDropOnRedirect("http://api.example.com/home"));
+		}
+
+		[Fact]
+		public void ARedirectDuringAReloadOfThePageWithHeadersIsDropped()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.OnCommitted("https://api.example.com/start");
+
+			// Native reload or back navigation: the engine can send the headers again, and the page can redirect.
+			Assert.True(state.MustDropOnRedirect("https://evil.net/landing"));
+		}
+
+		[Fact]
+		public void ARedirectOfALinkIsNotTouched()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.OnCommitted("https://api.example.com/start");
+			state.BeginOtherNavigation();
+
+			Assert.False(state.MustDropOnRedirect("https://evil.net/landing"));
+		}
+
+		[Fact]
+		public void APlainLoadClearsTheHeadersOfThePreviousRequest()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://api.example.com/start", Headers());
+			state.BeginRequest("https://api.example.com/plain", null);
+
+			Assert.Null(state.GetPendingHeaders("https://api.example.com/plain"));
+			state.OnCommitted("https://api.example.com/plain");
+			Assert.Null(state.GetReloadHeaders("https://api.example.com/plain"));
+		}
+
+		[Fact]
+		public void AppleCommitUsesOnlyTheScopeSuppliedByItsNavigation()
+		{
+			const string url = "https://api.example.com/page";
+			var state = new WebViewRequestHeaders();
+			var scope = state.BeginAppleRequest(url, Headers());
+
+			state.OnCommitted(url, null);
+			Assert.Null(state.GetReloadHeaders(url));
+
+			state.OnCommitted(url, scope);
+			Assert.Same(scope.Headers, state.GetReloadHeaders(url));
+		}
+
+		[Fact]
+		public void OldScopesAreForgottenAfterSixteenRequests()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://first.example.com/", Headers("Bearer first"));
+			for (var i = 0; i < 16; i++)
+				state.BeginRequest($"https://site{i}.example.com/", Headers($"Bearer {i}"));
+
+			// X-Tenant has the same value in every scope, so it is still recognized; the first token is not.
+			Assert.DoesNotContain("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer first")));
+			Assert.Contains("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer 15")));
+		}
+
+		// Windows: the pending headers belong to the WebView2 navigation that loads their URL.
+
+		[Fact]
+		public void CanceledNavigationDoesNotLeaveHeadersForALaterLink()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: true);
+
+			// A link from the page still displayed, to the same origin.
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void FailedNavigationDoesNotLeaveHeadersPending()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationCompleted(7);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void HeadersStayPendingAcrossSameOriginRedirectsOfTheirNavigation()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: false);
+
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/login"));
+		}
+
+		[Fact]
+		public void CanceledRedirectDropsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: true);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void ANavigationThatReplacesOursDropsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			state.OnNavigationStarting(8, "https://a.example.com/help", isRedirected: false, canceled: false);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+		}
+
+		[Fact]
+		public void ANavigationStartedBeforeOursDoesNotTakeOrDropTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+
+			// A link clicked just before the request started: not ours, canceled.
+			state.OnNavigationStarting(6, "https://a.example.com/help", isRedirected: false, canceled: true);
+			state.OnNavigationCompleted(6);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
+		}
+
+		[Fact]
+		public void CompletionOfASupersededNavigationKeepsTheNewerHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/first", Headers("Bearer first"));
+			state.OnNavigationStarting(7, "https://a.example.com/first", isRedirected: false, canceled: false);
+
+			// A newer Source with headers, then the old navigation reports that it was stopped.
+			state.BeginRequest("https://a.example.com/second", Headers("Bearer second"));
+			state.OnNavigationCompleted(7);
+			state.OnNavigationStarting(8, "https://a.example.com/second", isRedirected: false, canceled: false);
+
+			Assert.Equal("Bearer second", state.GetPendingHeaders("https://a.example.com/second")!["Authorization"]);
+		}
+
+		[Fact]
+		public void AnIframeOfThePageStillDisplayedDoesNotGetTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+
+			// While waiting for the response, the old page reloads a same-origin iframe.
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/widget"));
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
+		}
+
+		[Fact]
+		public void AfterARedirectOnlyItsTargetGetsTheHeaders()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/private", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: false);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/login"));
+		}
+
+		[Fact]
+		public void TheFragmentIsNotPartOfTheRequestedUrl()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://a.example.com/page#section", Headers());
+			state.OnNavigationStarting(7, "https://a.example.com/page#section", isRedirected: false, canceled: false);
+
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/page"));
+		}
+
+		[Fact]
+		public void TheNavigationIsBoundByItsNormalizedUrl()
+		{
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest("https://A.Example.com", Headers());
+
+			state.OnNavigationStarting(7, "https://a.example.com/", isRedirected: false, canceled: true);
+
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/"));
+		}
+	}
+}

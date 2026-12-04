@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(WebView2 platformView)
 		{
+			(platformView as MauiWebView)?.Connect();
 			_proxy.Connect(this, platformView);
 			base.ConnectHandler(platformView);
 			_navigationResult = WebNavigationResult.Success;
@@ -50,6 +51,7 @@ namespace Microsoft.Maui.Handlers
 
 		void Disconnect(WebView2 platformView)
 		{
+			(platformView as MauiWebView)?.Disconnect();
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
 			if (platformView.CoreWebView2 is not null)
@@ -143,6 +145,9 @@ namespace Microsoft.Maui.Handlers
 			if (handler is WebViewHandler w)
 				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
+			if (handler.PlatformView is MauiWebView mauiWebView && mauiWebView.ReloadWithRequestHeaders())
+				return;
+
 			handler.PlatformView?.UpdateReload(webView);
 		}
 
@@ -230,7 +235,7 @@ namespace Microsoft.Maui.Handlers
 			await SyncPlatformCookies(url);
 		}
 
-		internal async Task SyncPlatformCookies(string url)
+		internal async Task SyncPlatformCookies(string url, Func<bool>? isCurrentLoad = null)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -247,13 +252,18 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			await InitialCookiePreloadIfNecessary(url);
+			await InitialCookiePreloadIfNecessary(url, isCurrentLoad);
+			if (isCurrentLoad?.Invoke() == false)
+				return;
+
 			var cookies = myCookieJar.GetCookies(uri);
 
 			if (cookies is null)
 				return;
 
 			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			if (isCurrentLoad?.Invoke() == false)
+				return;
 
 			foreach (Cookie cookie in cookies)
 			{
@@ -270,7 +280,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task InitialCookiePreloadIfNecessary(string url)
+		async Task InitialCookiePreloadIfNecessary(string url, Func<bool>? isCurrentLoad)
 		{
 			var myCookieJar = VirtualView.Cookies;
 
@@ -279,7 +289,7 @@ namespace Microsoft.Maui.Handlers
 
 			var uri = new Uri(url);
 
-			if (!_loadedCookies.Add(uri.Host))
+			if (_loadedCookies.Contains(uri.Host))
 				return;
 
 			var cookies = myCookieJar.GetCookies(uri);
@@ -287,6 +297,8 @@ namespace Microsoft.Maui.Handlers
 			if (cookies is not null)
 			{
 				var existingCookies = await GetCookiesFromPlatformStore(url);
+				if (isCurrentLoad?.Invoke() == false || !_loadedCookies.Add(uri.Host))
+					return;
 
 				if (existingCookies.Count == 0)
 					return;
@@ -355,13 +367,19 @@ namespace Microsoft.Maui.Handlers
 		internal void ProcessCoreWebView2Initialized(WebView2 sender, Exception? exception) =>
 			_proxy.ProcessCoreWebView2Initialized(sender, exception);
 
+		internal void EnsureRequestHeaderEvents(CoreWebView2 webView) =>
+			_proxy.EnsureRequestHeaderEvents(webView);
+
 		class WebView2Proxy
 		{
 			WeakReference<Window>? _window;
 			WeakReference<WebViewHandler>? _handler;
+			WeakReference<CoreWebView2>? _requestHeaderEventsSource;
 
 			Window? Window => _window is not null && _window.TryGetTarget(out var w) ? w : null;
 			WebViewHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
+			CoreWebView2? RequestHeaderEventsSource =>
+				_requestHeaderEventsSource is not null && _requestHeaderEventsSource.TryGetTarget(out var core) ? core : null;
 
 			public void Connect(WebViewHandler handler, WebView2 platformView)
 			{
@@ -378,6 +396,7 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(WebView2 platformView)
 			{
 				platformView.CoreWebView2Initialized -= OnCoreWebView2Initialized;
+				DisconnectRequestHeaderEvents();
 
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
 				{
@@ -395,6 +414,48 @@ namespace Microsoft.Maui.Handlers
 
 				_handler = null;
 				_window = null;
+			}
+
+			public void EnsureRequestHeaderEvents(CoreWebView2 webView)
+			{
+				if (Handler is null || ReferenceEquals(RequestHeaderEventsSource, webView))
+					return;
+
+				DisconnectRequestHeaderEvents();
+				webView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+				webView.WebResourceRequested += OnDocumentRequested;
+				webView.ContentLoading += OnContentLoading;
+				_requestHeaderEventsSource = new(webView);
+			}
+
+			void DisconnectRequestHeaderEvents()
+			{
+				if (RequestHeaderEventsSource is not { } webView)
+					return;
+
+				_requestHeaderEventsSource = null;
+				webView.WebResourceRequested -= OnDocumentRequested;
+				webView.ContentLoading -= OnContentLoading;
+				webView.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+			}
+
+			void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
+			{
+				if (!ReferenceEquals(sender, RequestHeaderEventsSource) ||
+					args.ResourceContext != CoreWebView2WebResourceContext.Document ||
+					Handler?.RequestHeaders.GetPendingHeaders(args.Request.Uri) is not { } headers)
+				{
+					return;
+				}
+
+				foreach (var header in headers)
+					args.Request.Headers.SetHeader(header.Key, header.Value);
+			}
+
+			void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
+			{
+				if (ReferenceEquals(sender, RequestHeaderEventsSource))
+					Handler?.RequestHeaders.OnCommitted(sender.Source);
 			}
 
 			void OnWindowClosed(object sender, WindowEventArgs args)
@@ -444,6 +505,9 @@ namespace Microsoft.Maui.Handlers
 
 			void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
 			{
+				// Drop the headers of a navigation that ended without a commit (failure or stop) before anything else.
+				Handler?.RequestHeaders.OnNavigationCompleted(args.NavigationId);
+
 				if (Handler is WebViewHandler handler && handler._navigationResult is not WebNavigationResult.Cancel)
 				{
 					if (args.IsSuccess)
@@ -458,6 +522,9 @@ namespace Microsoft.Maui.Handlers
 				if (Handler is WebViewHandler handler)
 				{
 					handler.OnNavigationStarting(sender, args);
+
+					// After Navigating has had its say: a canceled navigation must not leave its headers pending.
+					handler.RequestHeaders.OnNavigationStarting(args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
 				}
 			}
 

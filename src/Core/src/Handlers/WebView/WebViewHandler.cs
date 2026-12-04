@@ -1,4 +1,6 @@
-﻿#if __IOS__ || MACCATALYST
+﻿using System;
+
+#if __IOS__ || MACCATALYST
 using PlatformView = WebKit.WKWebView;
 #elif MONOANDROID
 using PlatformView = Android.Webkit.WebView;
@@ -51,6 +53,16 @@ namespace Microsoft.Maui.Handlers
 		public WebViewHandler(IPropertyMapper? mapper = null, CommandMapper? commandMapper = null)
 			: base(mapper ?? Mapper, commandMapper ?? CommandMapper)
 		{
+		}
+
+		/// <summary>Where the headers of <see cref="IWebViewRequestDelegate.LoadUrl"/> may be sent (see WebViewRequestHeaders.cs).</summary>
+		internal WebViewRequestHeaders RequestHeaders { get; } = new();
+
+		internal static Uri CreateAbsoluteRequestUri(string? url)
+		{
+			var uri = new Uri(url ?? string.Empty, UriKind.Absolute);
+			// Assemble one absolute URI: resolving a path against a base can replace the authority.
+			return new Uri($"{uri.Scheme}://{uri.Authority}{uri.PathAndQuery}{uri.Fragment}", UriKind.Absolute);
 		}
 
 		IWebView IWebViewHandler.VirtualView => VirtualView;
