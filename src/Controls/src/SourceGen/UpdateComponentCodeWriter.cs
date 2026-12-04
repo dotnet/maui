@@ -2378,12 +2378,12 @@ static class UpdateComponentCodeWriter
 			projectItem,
 			conversionContext: expansionContext);
 
-		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression)
+		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression expandedExpression)
 		{
 			// C# expression — generate SetBinding with TypedBinding
 			return TryEmitExpressionBinding(
 				codeWriter,
-				markupString,
+				expandedExpression,
 				propName,
 				ownerType,
 				targetAccessor,
@@ -2463,13 +2463,23 @@ static class UpdateComponentCodeWriter
 			TryResolveMarkup,
 			_ => true); // treat bare identifiers as properties for UC
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack)
+			&& CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true).IsExpression)
+		{
+			classification = CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true);
+			markupString = withoutBindBack;
+			bindBack = splitBindBack;
+		}
+
 		if (classification.IsExpression)
 		{
 			TryResolveXDataType(markupNode, ctx, out var dataTypeSymbol);
 			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-			return new ValueNode(new Expression(expressionCode), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
+			return new ValueNode(new Expression(expressionCode, bindBack), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
 		}
 
 		// Escape sequence: {}{...} → plain string
@@ -2757,7 +2767,7 @@ static class UpdateComponentCodeWriter
 	/// </summary>
 	static bool TryEmitExpressionBinding(
 		IndentedTextWriter codeWriter,
-		string markupString,
+		Expression expression,
 		string propName,
 		INamedTypeSymbol ownerType,
 		string targetAccessor,
@@ -2776,12 +2786,9 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveXDataType(markupNode, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
-		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
-		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
-		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 
-		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation);
+		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expression.Code, dataTypeSymbol, rootType, compilation, expression.BindBack);
 		return true;
 	}
 

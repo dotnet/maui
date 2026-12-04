@@ -3,6 +3,7 @@ using System.CodeDom.Compiler;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
@@ -18,371 +19,264 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	public AsyncBindingTests() => DispatcherProvider.SetCurrent(new ImmediateDispatcher());
 	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
 
-	[Theory]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{Binding Value}", "asyncGetter:")]
-	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{Binding Value}", ".AsTask()")]
-	[InlineData("IObservable<string>", "new Values()", "{Binding Value}", "observableGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Value}", "asyncGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= ((Value))}", "asyncGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Flag ? Value : Read()}", "asyncGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= this.Cached ?? Value}", "asyncGetter:")]
-	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Value}", ".AsTask()")]
-	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= (Value)}", ".AsTask()")]
-	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{= Child?.Value}", ".AsTask()")]
-	[InlineData("IObservable<string>", "new Values()", "{= Value}", "observableGetter:")]
-	[InlineData("IObservable<string>", "new Values()", "{= (Value)}", "observableGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Read()}", "asyncGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{= Loader.Load(Value)}", "asyncGetter:")]
-	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "{Binding Read()}", "asyncGetter:")]
-	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "{Binding Read()}", ".AsTask()")]
-	[InlineData("IObservable<string>", "new Values()", "{Binding Read()}", "observableGetter:")]
-	public void AllXamlSyntaxesUnwrapAsyncLeaves(string type, string value, string expression, string expected)
+	const string ModelCode = """
+		#nullable enable
+		using System;
+		using System.ComponentModel;
+		using System.Threading;
+		using System.Threading.Tasks;
+		using Microsoft.Maui.Controls;
+		namespace Test;
+		public class User : INotifyPropertyChanged
+		{
+			string name = "ready";
+			public string Name { get => name; set { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+		public class VM : INotifyPropertyChanged
+		{
+			public User User { get; } = new();
+			public string Name => User.Name;
+			public string Prefix => "";
+			public Task<string> Value { get; } = Task.FromResult("ready");
+			public ValueTask<string> Deferred => new("ready");
+			public Values Changes { get; } = new();
+			public CancellationToken LastToken { get; private set; }
+			public CancellationToken SetterToken { get; private set; }
+			public bool WasCanceled { get; private set; }
+			public int Calls { get; private set; }
+			public string? Written { get; private set; }
+			readonly TaskCompletionSource<User> pending = new();
+			public Task<User> GetUserDataAsync(CancellationToken ct)
+			{
+				WasCanceled = Calls > 0 && LastToken.IsCancellationRequested;
+				LastToken = ct;
+				Calls++;
+				return Task.FromResult(User);
+			}
+			public Task<string> Read(string prefix, CancellationToken ct) => Task.FromResult(prefix + "ready");
+			public Task<User> GetPendingUserDataAsync(CancellationToken ct) { LastToken = ct; return pending.Task; }
+			public void CompletePending() => pending.SetResult(User);
+			public void RefreshPending() => PropertyChanged?.Invoke(this, new(nameof(GetPendingUserDataAsync)));
+			public void Refresh() => PropertyChanged?.Invoke(this, new(nameof(GetUserDataAsync)));
+			public void Save(string value) => Written = value;
+			public void SaveWithToken(string value, CancellationToken ct) { Written = value; SetterToken = ct; }
+			public Task SaveAsync(string value) { Written = value; return Task.CompletedTask; }
+			public Task SaveAsyncWithToken(string value, CancellationToken ct)
+			{
+				Written = value;
+				SetterToken = ct;
+				return Task.CompletedTask;
+			}
+			public Task SaveAsyncOptionalToken(string value, CancellationToken ct = default)
+				=> SaveAsyncWithToken(value, ct);
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+		public sealed class Values : IObservable<string>, IDisposable
+		{
+			public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
+			public void Dispose() { }
+		}
+		public class ValueView : View
+		{
+			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(object), typeof(ValueView));
+			public object? Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+		}
+		public partial class TestPage : ContentPage
+		{
+			Task<string>? Cached => null;
+			static class Loader
+			{
+				public static Task<string> Load(Task<string> value) => value;
+			}
+			public TestPage() => InitializeComponent();
+		}
+		""";
+
+	static string PageXaml(string expression, bool raw = false) => $$"""
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			xmlns:test="clr-namespace:Test"
+			x:Class="Test.TestPage" x:DataType="test:VM">
+			{{(raw ? $"<test:ValueView Value=\"{expression}\" />" : $"<Entry Text=\"{expression}\" />")}}
+		</ContentPage>
+		""";
+
+	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false)
 	{
-		var code = $$"""
-			#nullable enable
-			using System;
-			using System.ComponentModel;
-			using System.Threading.Tasks;
-			using Microsoft.Maui.Controls;
-			using Microsoft.Maui.Controls.Xaml;
-			namespace Test;
-			public class VM : INotifyPropertyChanged
-			{
-				public bool Flag => true;
-				public VM? Child => new();
-				public {{type}} Value => {{value}};
-				public {{type}} Read() => Value;
-				public event PropertyChangedEventHandler? PropertyChanged;
-			}
-			public sealed class Values : IObservable<string>, IDisposable
-			{
-				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
-				public void Dispose() { }
-			}
-			public partial class TestPage : ContentPage
-			{
-				static class Loader
-				{
-					public static Task<string> Load(Task<string> value) => value;
-				}
-
-				{{type}}? Cached => default;
-				public TestPage() => InitializeComponent();
-			}
-			""";
-		var xaml = $$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-				xmlns:test="clr-namespace:Test"
-				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Entry Text="{{expression}}" />
-			</ContentPage>
-			""";
-		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ExplicitAsyncXaml_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ModelCode, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
-			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
-		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw)));
 		Assert.Empty(result.Diagnostics);
-		Assert.NotNull(output);
-		Assert.Contains(expected, output, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Test.VM, string>", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.VM, global::System.Threading.Tasks.", output, StringComparison.Ordinal);
-
+		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
 		using var image = new MemoryStream();
 		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
-		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics) + Environment.NewLine + output);
 		var assembly = Assembly.Load(image.ToArray());
 		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
-		page.BindingContext = Activator.CreateInstance(assembly.GetType("Test.VM")!);
+		var model = Activator.CreateInstance(assembly.GetType("Test.VM")!)!;
+		page.BindingContext = model;
+		return (page, output, model);
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
+	[InlineData("{Binding Path=await Read(Prefix, ct)}", "asyncGetter:")]
+	[InlineData("{= await Read(Prefix, ct)}", "asyncGetter:")]
+	[InlineData("{Binding Path=await Deferred}", "asyncGetter:")]
+	[InlineData("{= await Deferred}", "asyncGetter:")]
+	[InlineData("{= await Loader.Load(Value)}", "asyncGetter:")]
+	[InlineData("{= await (this.Cached ?? Value)}", "asyncGetter:")]
+	[InlineData("{Binding Path=Binding.Observe(Changes)}", "observableGetter:")]
+	[InlineData("{= Binding.Observe(Changes)}", "observableGetter:")]
+	public void ExplicitAsyncSyntaxProducesValues(string expression, string expected)
+	{
+		var (page, output, _) = Compile(expression);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.VM, string>", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+		var entry = Assert.IsType<Entry>(page.Content);
+		entry.Text = "edited";
+		Assert.Equal("edited", entry.Text);
+	}
+
+	[Theory]
+	[InlineData("{Binding Value}", "Value")]
+	[InlineData("{= Value}", "Value")]
+	[InlineData("{= ((Value))}", "Value")]
+	[InlineData("{Binding Changes}", "Changes")]
+	[InlineData("{= Changes}", "Changes")]
+	public void RawTaskAndObservableRemainRaw(string expression, string member)
+	{
+		var (page, output, model) = Compile(expression, raw: true);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("observableGetter:", output, StringComparison.Ordinal);
+		Assert.Same(model.GetType().GetProperty(member)!.GetValue(model), page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content));
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}")]
+	public void DependenciesAfterAwaitReevaluateWholeGetterAndCancelPreviousToken(string expression)
+	{
+		var (page, output, model) = Compile(expression);
+		Assert.Contains("__context.Listen", output, StringComparison.Ordinal);
+		var type = model.GetType();
+		Assert.Equal(1, type.GetProperty("Calls")!.GetValue(model));
+		var user = type.GetProperty("User")!.GetValue(model)!;
+		user.GetType().GetProperty("Name")!.SetValue(user, "changed");
+		Assert.Equal("changed", Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(2, type.GetProperty("Calls")!.GetValue(model));
+		Assert.Equal(true, type.GetProperty("WasCanceled")!.GetValue(model));
+		type.GetMethod("Refresh")!.Invoke(model, null);
+		Assert.Equal(3, type.GetProperty("Calls")!.GetValue(model));
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
+	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
+	public async Task PendingAwaitTracksResultPropertiesAndCancelsSupersededEvaluation(string expression)
+	{
+		var (page, _, model) = Compile(expression);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal(expression.StartsWith("{Binding", StringComparison.Ordinal) ? "pending" : null, entry.Text);
+		var type = model.GetType();
+		var token = (System.Threading.CancellationToken)type.GetProperty("LastToken")!.GetValue(model)!;
+		type.GetMethod("RefreshPending")!.Invoke(model, null);
+		Assert.True(token.IsCancellationRequested);
+		var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		entry.PropertyChanged += (_, args) =>
+		{
+			if (args.PropertyName == nameof(Entry.Text) && entry.Text == "ready")
+				delivered.TrySetResult();
+		};
+		type.GetMethod("CompletePending")!.Invoke(model, null);
+		await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+		Assert.Equal("ready", entry.Text);
+		var user = type.GetProperty("User")!.GetValue(model)!;
+		user.GetType().GetProperty("Name")!.SetValue(user, "changed");
+		Assert.Equal("changed", entry.Text);
+	}
+
+	[Theory]
+	[InlineData(false, false, "Save")]
+	[InlineData(true, false, "Save")]
+	[InlineData(false, true, "Save")]
+	[InlineData(true, true, "Save")]
+	[InlineData(false, false, "SaveAsync")]
+	[InlineData(true, false, "SaveAsync")]
+	[InlineData(false, true, "SaveAsync")]
+	[InlineData(true, true, "SaveAsync")]
+	[InlineData(false, false, "SaveWithToken")]
+	[InlineData(true, false, "SaveWithToken")]
+	[InlineData(false, true, "SaveWithToken")]
+	[InlineData(true, true, "SaveWithToken")]
+	[InlineData(false, false, "SaveAsyncWithToken")]
+	[InlineData(true, false, "SaveAsyncWithToken")]
+	[InlineData(false, true, "SaveAsyncWithToken")]
+	[InlineData(true, true, "SaveAsyncWithToken")]
+	[InlineData(false, false, "SaveAsyncOptionalToken")]
+	[InlineData(true, false, "SaveAsyncOptionalToken")]
+	[InlineData(false, true, "SaveAsyncOptionalToken")]
+	[InlineData(true, true, "SaveAsyncOptionalToken")]
+	public void BindBackSupportsSyncAndTaskMethodsWithOptionalToken(bool expressionSyntax, bool asyncGetter, string method)
+	{
+		var getter = asyncGetter ? "(await GetUserDataAsync(ct)).Name" : "Name";
+		var expression = expressionSyntax ? $"{{= {getter}, BindBack={method}}}" : $"{{Binding Path={getter}, BindBack={method}}}";
+		var (page, _, model) = Compile(expression);
 		var entry = Assert.IsType<Entry>(page.Content);
 		Assert.Equal("ready", entry.Text);
 		entry.Text = "edited";
-		Assert.Equal("edited", entry.Text);
-
-		if (expression.StartsWith("{= ", StringComparison.Ordinal))
-		{
-			using var buffer = new StringWriter();
-			using var writer = new IndentedTextWriter(buffer);
-			var path = expression.Substring("{= ".Length).TrimEnd('}');
-			SetPropertyHelpers.SetExpressionBindingForUC(writer, "entry", "global::Microsoft.Maui.Controls.Entry.TextProperty",
-				path.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal),
-				compilation.GetTypeByMetadataName("Test.VM")!, compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
-			Assert.Contains(expected, buffer.ToString(), StringComparison.Ordinal);
-		}
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+		if (method.EndsWith("Token", StringComparison.Ordinal))
+			Assert.True(((System.Threading.CancellationToken)model.GetType().GetProperty("SetterToken")!.GetValue(model)!).CanBeCanceled);
 	}
 
-	[MetadataUpdateFact]
-	public void HotReloadedBindingUnwrapsPageNestedHelperResult()
+	[MetadataUpdateTheory]
+	[InlineData("{= await Loader.Load(Value)}")]
+	[InlineData("{= await (this.Cached ?? Value)}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{= Binding.Observe(Changes)}")]
+	[InlineData("{Binding Path=Binding.Observe(Changes)}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
+	[InlineData("{= Binding.Observe(Changes), BindBack=SaveAsyncWithToken}")]
+	[InlineData("{Binding Path=Binding.Observe(Changes), BindBack=SaveAsyncWithToken}")]
+	public void HotReloadUsesExplicitAsyncBindingContract(string expression)
 	{
-		static string PageXaml(string text) => $$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-				xmlns:test="clr-namespace:Test"
-				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{{text}}" />
-			</ContentPage>
-			""";
-		const string code = """
-			using System.Threading.Tasks;
-			using Microsoft.Maui.Controls;
-			namespace Test;
-			public class VM { public string Value => "ready"; }
-			public partial class TestPage : ContentPage
-			{
-				static class Loader
-				{
-					public static Task<string> Load(string value) => Task.FromResult(value);
-				}
-				public TestPage() => InitializeComponent();
-			}
-			""";
-		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadedBindingUnwrapsPageNestedHelperResult), "Test.TestPage", code);
-		var generation = harness.Generate(PageXaml("initial"), PageXaml("{= Loader.Load(Value)}"));
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadUsesExplicitAsyncBindingContract), "Test.TestPage", ModelCode);
+		var generation = harness.Generate(PageXaml("initial"), PageXaml(expression));
 		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
-		Assert.Contains("asyncGetter:", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
 		harness.RunLive(generation, live =>
 		{
 			var page = live.GetInstance<ContentPage>();
-			page.BindingContext = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!);
+			var model = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = model;
 			live.ApplyUpdate<ContentPage>(1);
-			Assert.Equal("ready", Assert.IsType<Label>(page.Content).Text);
+			var entry = Assert.IsType<Entry>(page.Content);
+			Assert.Equal("ready", entry.Text);
+			if (expression.Contains("BindBack", StringComparison.Ordinal))
+			{
+				entry.Text = "edited";
+				Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+			}
 		});
 	}
 
 	[Theory]
-	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
-	[InlineData("{= Child?.Value}", null, "0")]
-	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
-	[InlineData("{= Child?.Stream}", null, "ready")]
-	[InlineData("{= Wrapper?.Child.Stream}", null, "ready")]
-	public void MissingAsyncReceiverRestoresOnChildChange(string expression, string? missing, string expected)
-		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: false);
-
-	[MetadataUpdateTheory]
-	[InlineData("{Binding Child.Value, FallbackValue=missing}", "missing", "0")]
-	[InlineData("{Binding Child.Stream, FallbackValue=missing}", "missing", "ready")]
-	[InlineData("{= Child?.Stream}", null, "ready")]
-	[InlineData("{= Wrapper?.Child.Stream}", null, "ready")]
-	public void HotReloadedBindingRestoresMissingAsyncReceiver(string expression, string? missing, string expected)
-		=> AssertMissingAsyncReceiver(expression, missing, expected, hotReload: true);
-
-	static void AssertMissingAsyncReceiver(string expression, string? missing, string expected, bool hotReload)
+	[InlineData("{= await Name}")]
+	[InlineData("{Binding Path=await Name}")]
+	[InlineData("{= Binding.Observe(Value)}")]
+	[InlineData("{Binding Path=Binding.Observe(Value)}")]
+	[InlineData("{= Binding.Observe(Changes).Length}")]
+	[InlineData("{Binding Path=Binding.Observe(Changes).Length}")]
+	public void InvalidExplicitAsyncExpressionsReportDiagnostic(string expression)
 	{
-		static string PageXaml(string text) => $$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-				xmlns:test="clr-namespace:Test"
-				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{{text}}" />
-			</ContentPage>
-			""";
-		const string code = """
-			#nullable enable
-			using System;
-			using System.ComponentModel;
-			using System.Threading.Tasks;
-			using Microsoft.Maui.Controls;
-			namespace Test;
-			public class VM : INotifyPropertyChanged
-			{
-				public ChildModel? Child { get; private set; }
-				public ChildWrapper? Wrapper => Child is { } child ? new ChildWrapper(child) : null;
-				public event PropertyChangedEventHandler? PropertyChanged;
-				public void SetChild(bool present)
-				{
-					Child = present ? new ChildModel() : null;
-					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Child)));
-					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Wrapper)));
-				}
-				public void ReplaceStream() => Child!.ReplaceStream();
-			}
-			public readonly record struct ChildWrapper(ChildModel Child);
-			public class ChildModel : INotifyPropertyChanged
-			{
-				public ValueTask<int> Value => default;
-				public Values Stream { get; private set; } = new("ready");
-				public event PropertyChangedEventHandler? PropertyChanged;
-				public void ReplaceStream()
-				{
-					Stream = new("replacement");
-					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Stream)));
-				}
-			}
-			public readonly struct Values(string value) : IObservable<string>, IDisposable
-			{
-				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext(value); return this; }
-				public void Dispose() { }
-			}
-			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
-			""";
-		var xaml = PageXaml(expression);
-		if (hotReload)
-		{
-			using var harness = new XamlHotReloadTestHarness(nameof(HotReloadedBindingRestoresMissingAsyncReceiver), "Test.TestPage", code);
-			var generation = harness.Generate(PageXaml("initial"), xaml);
-			Assert.NotNull(generation[1].UpdateComponentSource);
-			harness.RunLive(generation, live =>
-			{
-				var updatedPage = live.GetInstance<ContentPage>();
-				Assert.Equal("initial", Assert.IsType<Label>(updatedPage.Content).Text);
-				AssertReceiverChanges(updatedPage, missing, expected, () => live.ApplyUpdate<ContentPage>(1));
-			});
-			return;
-		}
-
-		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncXaml_{Guid.NewGuid():N}")
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
-		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
-			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
-		Assert.Empty(result.Diagnostics);
-		using var image = new MemoryStream();
-		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
-		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
-		var assembly = Assembly.Load(image.ToArray());
-		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
-		AssertReceiverChanges(page, missing, expected);
-	}
-
-	static void AssertReceiverChanges(ContentPage page, string? missing, string expected, Action? applyUpdate = null)
-	{
-		var modelType = page.GetType().Assembly.GetType("Test.VM")!;
-		var model = Activator.CreateInstance(modelType)!;
-		var setChild = modelType.GetMethod("SetChild")!;
-		page.BindingContext = model;
-		applyUpdate?.Invoke();
-		var label = Assert.IsType<Label>(page.Content);
-		Assert.Equal(missing, label.Text);
-		setChild.Invoke(model, [true]);
-		Assert.Equal(expected, label.Text);
-		if (expected == "ready")
-		{
-			modelType.GetMethod("ReplaceStream")!.Invoke(model, null);
-			Assert.Equal("replacement", label.Text);
-		}
-		setChild.Invoke(model, [false]);
-		Assert.Equal(missing, label.Text);
-		setChild.Invoke(model, [true]);
-		Assert.Equal(expected, label.Text);
-	}
-
-	[Theory]
-	[InlineData("((NameTask))", true)]
-	[InlineData("(NameTask)!", true)]
-	[InlineData("Flag ? NameTask : (OtherTask)", true)]
-	[InlineData("Flag ? NameTask : default", true)]
-	[InlineData("Flag ? (default) : NameTask", true)]
-	[InlineData("Flag ? Value : default", true)]
-	[InlineData("Flag ? default : Value", true)]
-	[InlineData("Flag ? default : Name", false)]
-	[InlineData("Flag ? NameTask : null", true)]
-	[InlineData("Flag ? (null) : NameTask", true)]
-	[InlineData("Flag ? DeferredValue : null", false)]
-	[InlineData("Flag ? null : DeferredValue", false)]
-	[InlineData("Flag ? Name : null", false)]
-	[InlineData("(Flag ? NameTask : OtherTask)!", true)]
-	[InlineData("Flag ? NameTask : CountTask", false)]
-	[InlineData("NameTask ?? OtherTask", true)]
-	[InlineData("NameTask ?? (Flag ? OtherTask : NameTask)", true)]
-	[InlineData("NameTask ?? (object)CountTask", false)]
-	public void SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload(string expression, bool isAsync)
-	{
-		static string PageXaml(string expression) => $$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-				xmlns:test="clr-namespace:Test"
-				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label Text="{= {{expression}}}" />
-			</ContentPage>
-			""";
-		const string code = """
-			using System.Threading.Tasks;
-			using Microsoft.Maui.Controls;
-			namespace CommunityToolkit.Mvvm.ComponentModel
-			{
-				[System.AttributeUsage(System.AttributeTargets.Field)]
-				public sealed class ObservablePropertyAttribute : System.Attribute { }
-			}
-			namespace Test
-			{
-				public partial class VM
-				{
-					public bool Flag { get; set; }
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private Task<string> _nameTask = Task.FromResult("ready");
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private Task<string> _otherTask = Task.FromResult("other");
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private Task<int> _countTask = Task.FromResult(1);
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private ValueTask<string> _value = new ValueTask<string>("value");
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private ValueTask<string>? _deferredValue = new ValueTask<string>("value");
-					[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-					private string _name = "ready";
-				}
-				public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
-			}
-			""";
-		const string siblingOutput = """
-
-			namespace Test
-			{
-				public partial class VM
-				{
-					public Task<string> NameTask => _nameTask;
-					public Task<string> OtherTask => _otherTask;
-					public Task<int> CountTask => _countTask;
-					public ValueTask<string> Value => _value;
-					public ValueTask<string>? DeferredValue => _deferredValue;
-					public string Name => _name;
-				}
-			}
-			""";
-		using var harness = new XamlHotReloadTestHarness(nameof(SiblingGeneratedAsyncExpressionIsClassifiedDuringInitializationAndHotReload),
-			"Test.TestPage", code);
-		var generation = harness.GenerateAllowingDiagnostics(PageXaml("Name"), PageXaml(expression));
-
-		var bindingType = isAsync ? "TypedBinding<global::Test.VM, string>" : "TypedBinding<global::Test.VM, object>";
-		Assert.Contains(bindingType, generation[1].InitializeComponentSource!, StringComparison.Ordinal);
-		Assert.Equal(isAsync, generation[1].InitializeComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
-		Assert.Contains(bindingType, generation[1].UpdateComponentSource!, StringComparison.Ordinal);
-		Assert.Equal(isAsync, generation[1].UpdateComponentSource!.Contains("asyncGetter:", StringComparison.Ordinal));
-		// Sibling output is present in the final compilation, not in XamlGenerator's input.
-		harness.Compile(generation[1] with { PageSource = code + siblingOutput });
-	}
-
-	[Fact]
-	public void TaskUsedInsideASynchronousExpressionIsNotUnwrapped()
-	{
-		const string xaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-				xmlns:test="clr-namespace:Test"
-				x:Class="Test.TestPage" x:DataType="test:VM">
-				<Label IsVisible="{= Read() is null}" />
-			</ContentPage>
-			""";
-		const string code = """
-			using System.Threading.Tasks;
-			using Microsoft.Maui.Controls;
-			namespace Test;
-			public class VM { public Task<string> Read() => Task.FromResult("ready"); }
-			public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }
-			""";
-		var (result, output) = RunGenerator(xaml, code);
-		Assert.Empty(result.Diagnostics);
-		Assert.DoesNotContain("asyncGetter:", output!, StringComparison.Ordinal);
-
-		using var buffer = new StringWriter();
-		using var writer = new IndentedTextWriter(buffer);
-		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"AsyncHotReload_{Guid.NewGuid():N}")
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
-		SetPropertyHelpers.SetExpressionBindingForUC(writer, "label", "global::Microsoft.Maui.Controls.Label.IsVisibleProperty",
-			"Read() is null", compilation.GetTypeByMetadataName("Test.VM")!,
-			compilation.GetTypeByMetadataName("Test.TestPage")!, compilation);
-		Assert.Contains("__source.Read() is null", buffer.ToString(), StringComparison.Ordinal);
-		Assert.DoesNotContain("asyncGetter:", buffer.ToString(), StringComparison.Ordinal);
+		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
 	}
 
 	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher

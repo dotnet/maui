@@ -120,67 +120,136 @@ public static class BindingCodeWriter
 	/// <returns>The number of parts at the start of the path whose values the subscriber reads.</returns>
 	public static int AppendSubscriber(IndentedTextWriter writer, BindingInvocationDescription binding)
 	{
-		var positions = GetListenerPositions(binding);
-		var statements = new List<string>();
+		var paths = new List<EquatableArray<IPathPart>>();
+		AddArgumentPaths(binding.Path, paths);
+		// Subscribe inputs before evaluating a method result, so an unavailable result cannot
+		// prevent input changes from triggering a later retry.
+		paths.Add(binding.Path);
+		var groups = paths.Select(path => GetListenerPositions(binding with { Path = path })).ToArray();
+		var statements = new List<List<string>>();
 		var prefixLength = 0;
 		var locals = 0;
-		foreach (var position in positions)
+		for (int group = 0; group < groups.Length; group++)
 		{
-			if (position.PrefixLength == 0)
+			var groupStatements = new List<string>();
+			statements.Add(groupStatements);
+			foreach (var position in groups[group])
 			{
-				if (position.Listen)
+				if (position.PrefixLength == 0)
 				{
-					statements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+					if (position.Listen)
+					{
+						groupStatements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+					}
+
+					continue;
 				}
 
-				continue;
-			}
-
-			prefixLength = Math.Max(prefixLength, position.PrefixLength);
-			if (position.Listen && position.Kind == ValueKind.Value)
-			{
-				statements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
-			}
-			else if (position.Listen)
-			{
-				var local = $"part{++locals}";
-				statements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
-				statements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
-			}
-			else if (position.Kind == ValueKind.Value)
-			{
-				statements.Add($"_ = {position.Expression};");
-			}
-			else
-			{
-				statements.Add($"if ({NullableExpression(position)} is null) return;");
+				if (group == groups.Length - 1)
+				{
+					prefixLength = Math.Max(prefixLength, position.PrefixLength);
+				}
+				if (position.Listen && position.Kind == ValueKind.Value)
+				{
+					groupStatements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
+				}
+				else if (position.Listen)
+				{
+					var local = $"part{++locals}";
+					groupStatements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
+					groupStatements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
+				}
+				else if (position.Kind == ValueKind.Value)
+				{
+					groupStatements.Add($"_ = {position.Expression};");
+				}
+				else
+				{
+					groupStatements.Add($"if ({NullableExpression(position)} is null) return;");
+				}
 			}
 		}
 
-		writer.WriteLine($"listenerCount: {positions.Count},");
-		if (statements.Count == 0)
+		writer.WriteLine($"listenerCount: {groups.Sum(static positions => positions.Count)},");
+		if (statements.All(static group => group.Count == 0))
 		{
 			writer.Write("subscriber: null");
 			return 0;
+		}
+
+		static void AddArgumentPaths(EquatableArray<IPathPart> path, List<EquatableArray<IPathPart>> paths)
+		{
+			foreach (var part in path)
+			{
+				if ((part is ConditionalAccess conditional ? conditional.Part : part) is not MethodCall method
+					|| method.Arguments.Length == 0)
+				{
+					continue;
+				}
+
+				foreach (var argument in method.Arguments)
+				{
+					if (argument.Constant is null)
+					{
+						AddArgumentPaths(argument.Path, paths);
+						if (!paths.Contains(argument.Path))
+						{
+							paths.Add(argument.Path);
+						}
+					}
+				}
+			}
 		}
 
 		writer.WriteLine($"subscriber: static ({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>");
 		writer.WriteLine("{");
 		writer.Indent++;
 
-		if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
+		if (groups.Length == 1)
 		{
-			writer.WriteLine("if (source is null) return;");
+			WriteStatements(statements[0]);
 		}
-
-		foreach (var statement in statements)
+		else
 		{
-			writer.WriteLine(statement);
+			writer.WriteLine("global::System.Exception? pathException = null;");
+			for (int group = 0; group < groups.Length; group++)
+			{
+				if (statements[group].Count == 0)
+					continue;
+
+				writer.WriteLine($"try {{ SubscribePath{group}(source, ref listeners); }}");
+				writer.WriteLine("catch (global::System.Exception ex) { pathException ??= ex; }");
+			}
+			writer.WriteLine("if (pathException is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(pathException);");
+			for (int group = 0; group < groups.Length; group++)
+			{
+				if (statements[group].Count == 0)
+					continue;
+
+				writer.WriteLine($"static void SubscribePath{group}({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners)");
+				writer.WriteLine("{");
+				writer.Indent++;
+				WriteStatements(statements[group]);
+				writer.Indent--;
+				writer.WriteLine("}");
+			}
 		}
 
 		writer.Indent--;
 		writer.Write("}");
 		return prefixLength;
+
+		void WriteStatements(List<string> group)
+		{
+			if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
+			{
+				writer.WriteLine("if (source is null) return;");
+			}
+			foreach (var statement in group)
+			{
+				writer.WriteLine(statement);
+			}
+		}
 
 		static string NullableExpression(ListenerPosition position)
 			=> position.Kind == ValueKind.Unknown ? $"(object?)({position.Expression})" : position.Expression;
@@ -306,6 +375,12 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			if (binding.HasBindBack)
+			{
+				AppendLine("global::System.ArgumentNullException.ThrowIfNull(bindBack);");
+				AppendBlankLine();
+			}
+
 			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
 			if (unsafeBody)
 			{
@@ -320,65 +395,99 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
+			var contextualGetter = binding.AsyncKind == "Task" && binding.AsyncExpression is not null;
+			var asyncSetter = binding.HasBindBack && (binding.AsyncKind is not null || binding.BindBackReturnsTask || binding.BindBackHasCancellationToken);
 			if (binding.AsyncKind is null)
 			{
-				// Initialize setter
-				AppendLines($$"""
+				if (!asyncSetter)
+				{
+					// Initialize setter
+					AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
 
-				Indent();
-				Indent();
-
-				Append("setter = ");
-				if (binding.SetterOptions.IsWritable)
-				{
-					AppendSetterLambda(binding);
-				}
-				else
-				{
-					AppendLine("static (source, value) =>");
-					AppendLine('{');
 					Indent();
-					AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+					Indent();
+
+					Append("setter = ");
+					if (binding.HasBindBack)
+					{
+						AppendLine("bindBack;");
+					}
+					else if (binding.SetterOptions.IsWritable)
+					{
+						AppendSetterLambda(binding);
+					}
+					else
+					{
+						AppendLine("static (source, value) =>");
+						AppendLine('{');
+						Indent();
+						AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+						Unindent();
+						AppendLine("};");
+					}
+
 					Unindent();
-					AppendLine("};");
+					Unindent();
+
+					AppendLine('}');
+					AppendBlankLine();
 				}
-
-				Unindent();
-				Unindent();
-
-				AppendLine('}');
-				AppendBlankLine();
 
 				// Create instance of TypedBinding
 				AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
 					getter: source => (getter(source), true),
-					setter,
 				""");
+				if (!asyncSetter)
+					AppendLine("setter,");
+			}
+			else if (contextualGetter)
+			{
+				var expression = binding.GetterIsAsync
+					? binding.AsyncExpression
+					: $"global::System.Threading.Tasks.Task.FromResult<{binding.AsyncResultType}>({binding.AsyncExpression})";
+				var asyncModifier = binding.GetterIsAsync ? "async " : "";
+				AppendLines($$"""
+					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
+						asyncGetter: static {{asyncModifier}}({{binding.GetterParameterName}}, {{binding.AsyncContextParameterName}}, {{binding.CancellationTokenParameterName}}) => {{expression}},
+					""");
 			}
 			else
 			{
 				var getter = binding.AsyncKind switch
 				{
+					"Observable" when binding.AsyncExpression is not null => $"observableGetter: {binding.GetterParameterName} => {binding.AsyncExpression}",
 					"Observable" => "observableGetter: source => getter(source)",
 					"ValueTask" => "asyncGetter: (source, cancellationToken) => getter(source).AsTask()",
 					_ => "asyncGetter: (source, cancellationToken) => getter(source)",
 				};
+				if (!binding.HasBindBack)
+					AppendLines("""
+						if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)
+							throw new global::System.InvalidOperationException("Asynchronous bindings support only OneWay and OneTime modes.");
+						if (mode == global::Microsoft.Maui.Controls.BindingMode.Default)
+							mode = global::Microsoft.Maui.Controls.BindingMode.OneWay;
+						""");
 				AppendLines($$"""
-					if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)
-						throw new global::System.InvalidOperationException("Asynchronous bindings support only OneWay and OneTime modes.");
-					if (mode == global::Microsoft.Maui.Controls.BindingMode.Default)
-						mode = global::Microsoft.Maui.Controls.BindingMode.OneWay;
 					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
 						{{getter}},
 					""");
 			}
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
+			if (asyncSetter)
+			{
+				var arguments = binding.BindBackHasCancellationToken ? "source, value, cancellationToken" : "source, value";
+				AppendLine(",");
+				Append("asyncSetter: (source, value, cancellationToken) => ");
+				Append(binding.BindBackReturnsTask
+					? $"bindBack({arguments})"
+					: $"{{ bindBack({arguments}); return global::System.Threading.Tasks.Task.CompletedTask; }}");
+			}
 			Append(")");
 			Unindent();
 
@@ -426,8 +535,14 @@ public static class BindingCodeWriter
 					""");
 			}
 
+			var token = binding.GetterHasCancellationToken ? "global::System.Threading.CancellationToken, " : "";
+			AppendLine($"global::System.Func<{binding.SourceType}, {token}{binding.GetterReturnType ?? binding.PropertyType}> getter,");
+			if (binding.HasBindBack)
+			{
+				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {binding.PropertyType}>"} bindBack,");
+			}
+
 			AppendLines($$"""
-				global::System.Func<{{binding.SourceType}}, {{binding.PropertyType}}> getter,
 				global::Microsoft.Maui.Controls.BindingMode mode = global::Microsoft.Maui.Controls.BindingMode.Default,
 				global::Microsoft.Maui.Controls.IValueConverter? converter = null,
 				object? converterParameter = null,

@@ -422,6 +422,22 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor BindBackRequiresBinding = new DiagnosticDescriptor(
+			id: "MAUIX2026",
+			title: "BindBack requires a compiled binding",
+			messageFormat: "BindBack '{0}' can only be used on a compiled binding to a bindable property with an x:DataType. '{1}' is not compiled to a binding.",
+			category: "XamlParsing",
+			defaultSeverity: DiagnosticSeverity.Error,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor BindBackMethodNotFound = new DiagnosticDescriptor(
+			id: "MAUIX2027",
+			title: "BindBack method not found",
+			messageFormat: "BindBack method '{0}' was not found on '{1}'. It must be an accessible, non-generic instance method returning void or Task, with a value parameter and an optional second CancellationToken parameter.",
+			category: "XamlParsing",
+			defaultSeverity: DiagnosticSeverity.Error,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor QueryPropertyConflictsWithIQueryAttributable = new DiagnosticDescriptor(
 			id: "MAUI1201",
 			title: "Use a single query parameter handling mechanism",

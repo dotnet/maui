@@ -17,7 +17,11 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// Used as the Value of a ValueNode when the value is a C# expression rather than a literal string.
 /// </summary>
 /// <param name="Code">The C# expression code to emit (already has single quotes transformed to double quotes).</param>
-internal sealed record Expression(string Code);
+/// <param name="BindBack">
+/// The name of an x:DataType method that receives target values of a two-way binding
+/// (<c>{GetName(), BindBack=SetName}</c>), or <see langword="null"/> when none was specified.
+/// </param>
+internal sealed record Expression(string Code, string? BindBack = null);
 
 internal readonly struct InterpolatedStringIdentifier
 {
@@ -372,6 +376,68 @@ static class CSharpExpressionHelpers
 	{
 		return KnownMarkupExtensions.Contains(name)
 			|| KnownMarkupExtensions.Contains(name + "Extension");
+	}
+
+	static readonly Regex BindBackClausePattern = new Regex(
+		@"^\s*BindBack\s*=\s*([A-Za-z_]\w*)\s*$",
+		RegexOptions.Compiled);
+
+	/// <summary>
+	/// Splits a trailing top-level <c>, BindBack=MethodName</c> clause off a <c>{...}</c> expression markup string.
+	/// A top-level comma is not valid in a C# expression, so the clause can't be part of the expression itself.
+	/// </summary>
+	/// <param name="markup">The raw markup string including braces, e.g. <c>{GetName(), BindBack=SetName}</c>.</param>
+	/// <param name="markupWithoutBindBack">The markup string without the clause, e.g. <c>{GetName()}</c>.</param>
+	/// <param name="bindBack">The method name, e.g. <c>SetName</c>.</param>
+	/// <returns><see langword="true"/> if a BindBack clause was found.</returns>
+	public static bool TrySplitBindBack(string markup, out string markupWithoutBindBack, out string? bindBack)
+	{
+		markupWithoutBindBack = markup;
+		bindBack = null;
+
+		var trimmed = markup.Trim();
+		if (trimmed.Length < 3 || trimmed[0] != '{' || trimmed[trimmed.Length - 1] != '}')
+			return false;
+
+		int depth = 0;
+		int lastTopLevelComma = -1;
+		for (int i = 1; i < trimmed.Length - 1; i++)
+		{
+			if (TryMatchStringStart(trimmed, i, out _, out _, out _, out _))
+			{
+				i = SkipQuotedLiteral(trimmed, i) - 1;
+				continue;
+			}
+
+			switch (trimmed[i])
+			{
+				case '(':
+				case '[':
+				case '{':
+					depth++;
+					break;
+				case ')':
+				case ']':
+				case '}':
+					depth--;
+					break;
+				case ',' when depth == 0:
+					lastTopLevelComma = i;
+					break;
+			}
+		}
+
+		if (lastTopLevelComma < 0)
+			return false;
+
+		var clause = trimmed.Substring(lastTopLevelComma + 1, trimmed.Length - lastTopLevelComma - 2);
+		var match = BindBackClausePattern.Match(clause);
+		if (!match.Success)
+			return false;
+
+		markupWithoutBindBack = trimmed.Substring(0, lastTopLevelComma).TrimEnd() + "}";
+		bindBack = match.Groups[1].Value;
+		return true;
 	}
 
 	/// <summary>
@@ -4088,6 +4154,13 @@ static class CSharpExpressionHelpers
 	/// <summary>Resolves the result type of a compound expression when it produces an async leaf.</summary>
 	internal static ITypeSymbol? ResolveAsyncExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
 	{
+		var type = ResolveBindingExpression(analysis, dataType, rootType, compilation, false, out _);
+		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+	}
+
+	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression)
+	{
+		rewrittenExpression = analysis.TransformedExpression;
 		var pageDeclaration = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as TypeDeclarationSyntax;
 		var rootSyntax = pageDeclaration?.SyntaxTree.GetRoot();
 		var usings = rootSyntax is CompilationUnitSyntax unit ? string.Join("\n", unit.Usings) : string.Empty;
@@ -4100,10 +4173,10 @@ static class CSharpExpressionHelpers
 			? string.Join("\n", analysis.Captures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
 			: string.Empty;
 		var probe = $$"""
-			static object? __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source{{rootParameter}})
+			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
 			{
 				{{captures}}
-				return {{analysis.TransformedExpression}};
+				var __result = {{analysis.TransformedExpression}};
 			}
 			""";
 		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
@@ -4115,9 +4188,14 @@ static class CSharpExpressionHelpers
 			var scopedTree = pageDeclaration.SyntaxTree.WithRootAndOptions(updatedRoot, pageDeclaration.SyntaxTree.Options);
 			var scopedCompilation = compilation.ReplaceSyntaxTree(pageDeclaration.SyntaxTree, scopedTree);
 			var scopedProbe = (MethodDeclarationSyntax)scopedTree.GetRoot().GetAnnotatedNodes(marker).Single();
-			var expression = (scopedProbe.Body?.Statements.LastOrDefault() as ReturnStatementSyntax)?.Expression;
-			var scopedType = expression is null ? null : scopedCompilation.GetSemanticModel(scopedTree).GetTypeInfo(expression).Type;
-			return GetAsyncExpressionLeaf(scopedType).Kind is not null ? scopedType : null;
+			var expression = GetResult(scopedProbe);
+			var model = scopedCompilation.GetSemanticModel(scopedTree);
+			var scopedType = expression is null ? null : model.GetTypeInfo(expression).Type;
+			if (expression is not null && isAsync && model.GetDiagnostics(expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+				return null;
+			if (expression is not null && isAsync)
+				rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(expression, model, "__context").NormalizeWhitespace().ToFullString();
+			return scopedType?.TypeKind == TypeKind.Error ? null : scopedType;
 		}
 
 		var source = $$"""
@@ -4152,14 +4230,22 @@ static class CSharpExpressionHelpers
 			tree = tree.WithRootAndOptions(typedRoot, tree.Options);
 		}
 
-		var body = (FindProbe(tree.GetRoot())?.Body?.Statements.LastOrDefault() as ReturnStatementSyntax)?.Expression;
+		var body = GetResult(FindProbe(tree.GetRoot()));
 		if (body is null)
 			return null;
-		var type = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree).GetTypeInfo(body).Type;
-		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+		var semanticModel = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+		var type = semanticModel.GetTypeInfo(body).Type;
+		if (isAsync && semanticModel.GetDiagnostics(body.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			return null;
+		if (isAsync)
+			rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(body, semanticModel, "__context").NormalizeWhitespace().ToFullString();
+		return type?.TypeKind == TypeKind.Error ? null : type;
 
 		static MethodDeclarationSyntax? FindProbe(SyntaxNode root) =>
 			root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+
+		static ExpressionSyntax? GetResult(MethodDeclarationSyntax? method) =>
+			(method?.Body?.Statements.LastOrDefault() as LocalDeclarationStatementSyntax)?.Declaration.Variables[0].Initializer?.Value;
 	}
 
 	internal static (string? Kind, ITypeSymbol? ResultType) GetAsyncExpressionLeaf(ITypeSymbol? expressionType) =>

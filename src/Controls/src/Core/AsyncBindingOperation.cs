@@ -20,6 +20,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 	bool _completed;
 	bool _stopped;
 	Queue<(T Value, Exception? Error)>? _deliveries;
+	internal AsyncBindingContext? Context { get; set; }
 
 	internal AsyncBindingOperation(IDispatcher dispatcher, Action<AsyncBindingOperation<T>, T, Exception?> publish, bool oneTime)
 	{
@@ -153,6 +154,14 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		_ = task.ContinueWith(static faulted => _ = faulted.Exception, CancellationToken.None,
 			TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
+	internal void Observe(Task task) => Observe(Completion(task));
+
+	static async Task<T> Completion(Task task)
+	{
+		await task.ConfigureAwait(false);
+		return default!;
+	}
+
 	public void OnNext(T value)
 	{
 		lock (_gate)
@@ -227,17 +236,28 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 	{
 		lock (_gate)
 		{
+			if (_stopped)
+				return null;
 			_stopped = true;
 			_deliveries?.Clear();
 		}
 		Exception? error = null;
+		// Invalidate registrations before invoking user cancellation callbacks or continuations.
+		try
+		{
+			error = Context?.Stop();
+		}
+		catch (Exception ex)
+		{
+			error = ex;
+		}
 		try
 		{
 			_cancellation.Cancel();
 		}
 		catch (Exception ex)
 		{
-			error = ex;
+			error ??= ex;
 		}
 		try
 		{

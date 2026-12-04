@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
-/// <summary>Shared leaf classification for all compiled binding syntaxes.</summary>
+/// <summary>Classifies task and stream types after a compiled binding explicitly opts into asynchronous evaluation.</summary>
 public static class AsyncBindingType
 {
 	/// <summary>Returns the supported async leaf kind and its value type, without unwrapping intermediate path segments.</summary>

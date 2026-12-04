@@ -239,21 +239,118 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaParamTypeResult.Diagnostics);
 		}
 
-		var lambdaReturnTypeResult = GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
+		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
+		var lambdaSymbol = context.SemanticModel.GetSymbolInfo(lambdaResult.Value, t).Symbol as IMethodSymbol;
+		var isAsyncLambda = lambdaResult.Value.Modifiers.Any(SyntaxKind.AsyncKeyword);
+		var hasToken = lambdaSymbol?.Parameters.Length == 2;
+		INamedTypeSymbol? bindBackType = null;
+		if (hasBindBack)
+		{
+			var method = context.SemanticModel.GetSymbolInfo(invocation, t).Symbol as IMethodSymbol;
+			bindBackType = method?.Parameters.FirstOrDefault(p => p.Name == InvocationParser.BindBackParameterName)?.Type as INamedTypeSymbol;
+			if (bindBackType is null && InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value) is { } argument)
+				bindBackType = context.SemanticModel.GetTypeInfo(argument.Expression, t).ConvertedType as INamedTypeSymbol;
+		}
+		var bindBackInvoke = bindBackType?.DelegateInvokeMethod;
+		if (bindBackInvoke is null)
+			bindBackType = null;
+		var bindBackHasToken = bindBackInvoke?.Parameters.Length == 3;
+		var bindBackReturnsTask = bindBackInvoke is { ReturnsVoid: false };
+		if (!isAsyncLambda && lambdaSymbol is not null && bindBackInvoke is { Parameters.Length: >= 2 }
+			&& AsyncBindingType.Get(lambdaSymbol.ReturnType).Kind is "Task" or "ValueTask"
+			&& !context.SemanticModel.Compilation.ClassifyConversion(lambdaSymbol.ReturnType, bindBackInvoke.Parameters[1].Type).IsImplicit)
+			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterRequiresAwait(lambdaResult.Value.GetLocation()));
+
+		if (isAsyncLambda || hasToken)
+		{
+			if (lambdaResult.Value.ExpressionBody is not { } expression || lambdaSymbol is null)
+				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.GetterLambdaBodyIsNotExpression(lambdaResult.Value.Body.GetLocation()));
+			if (lambdaSymbol.Parameters.Length is < 1 or > 2
+				|| (hasToken && lambdaSymbol.Parameters[1].Type.ToDisplayString() != "System.Threading.CancellationToken"))
+				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.LambdaParameterCannotBeResolved(lambdaResult.Value.GetLocation()));
+
+			var result = isAsyncLambda ? AsyncBindingType.Get(lambdaSymbol.ReturnType).ResultType : lambdaSymbol.ReturnType;
+			if (result is null)
+				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.LambdaResultCannotBeResolved(expression.GetLocation()));
+			var contextParameter = AsyncBindingExpression.ContextParameterName;
+			while (lambdaResult.Value.DescendantTokens().Any(token => token.ValueText == contextParameter))
+				contextParameter += "_";
+			var cancellationParameter = "__mauiCancellationToken";
+			while (lambdaResult.Value.DescendantTokens().Any(token => token.ValueText == cancellationParameter))
+				cancellationParameter += "_";
+			foreach (var node in expression.DescendantNodesAndSelf())
+			{
+				var symbol = context.SemanticModel.GetSymbolInfo(node, t).Symbol;
+				if (MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules
+					&& symbol?.RequiresUnsafeContextToRead() == true)
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(node.GetLocation()));
+				if (symbol is IPropertySymbol { GetMethod: { } getter } && !getter.IsAccessible())
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnaccessiblePropertyInPath(node.GetLocation()));
+				if (symbol is IFieldSymbol field && !field.IsAccessible())
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnaccessibleFieldInPath(node.GetLocation()));
+				if (symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && !method.IsAccessible())
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnableToResolvePath(node.GetLocation()));
+			}
+			return Result<BindingInvocationDescription>.Success(new BindingInvocationDescription(
+				new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
+				sourceCodeLocation.ToSimpleLocation(), lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
+				lambdaSymbol.ReturnType.CreateTypeDescription(enabledNullable), new EquatableArray<IPathPart>([]),
+				new SetterOptions(false), enabledNullable, interceptedMethodTypeResult.Value, HasBindBack: hasBindBack)
+			{
+				AsyncKind = "Task",
+				AsyncResultType = result.CreateTypeDescription(enabledNullable),
+				AsyncExpression = AsyncBindingExpression.Rewrite(expression, context.SemanticModel, contextParameter).NormalizeWhitespace().ToFullString(),
+				AsyncContextParameterName = contextParameter,
+				GetterIsAsync = isAsyncLambda,
+				GetterHasCancellationToken = hasToken,
+				GetterParameterName = "@" + lambdaSymbol.Parameters[0].Name,
+				CancellationTokenParameterName = hasToken ? "@" + lambdaSymbol.Parameters[1].Name : cancellationParameter,
+				BindBackDelegateType = bindBackType?.CreateTypeDescription(enabledNullable).ToString(),
+				BindBackHasCancellationToken = bindBackHasToken,
+				BindBackReturnsTask = bindBackReturnsTask,
+			});
+		}
+
+		var getterExpression = lambdaResult.Value.ExpressionBody;
+		ExpressionSyntax? observableExpression = null;
+		ITypeSymbol? observableType = null;
+		if (getterExpression is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 1 } observe
+			&& context.SemanticModel.GetSymbolInfo(observe, t).Symbol is IMethodSymbol
+			{
+				Name: "Observe",
+				ContainingType.Name: "BindingBase",
+				ContainingNamespace: { } observeNamespace,
+			} && observeNamespace.ToDisplayString() == "Microsoft.Maui.Controls")
+		{
+			observableExpression = observe.ArgumentList.Arguments[0].Expression;
+			observableType = context.SemanticModel.GetTypeInfo(observableExpression, t).Type;
+			getterExpression = observableExpression;
+		}
+		var bindBackValueType = hasBindBack
+			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
+			: null;
+		var lambdaReturnTypeResult = bindBackValueType is not null
+			? Result<ITypeSymbol>.Success(bindBackValueType)
+			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
 		var pathParser = new PathParser(context, enabledNullable);
-		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
+		var pathParseResult = pathParser.ParsePath(getterExpression);
 		if (pathParseResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
+		if (hasBindBack)
+		{
+			// The bindBack delegate writes the value; the getter's path is never assigned.
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -268,15 +365,25 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true,
-			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
+			HasBindBack: hasBindBack)
+		{
+			BindBackDelegateType = bindBackType?.CreateTypeDescription(enabledNullable).ToString(),
+			BindBackHasCancellationToken = bindBackHasToken,
+			BindBackReturnsTask = bindBackReturnsTask,
+			GetterReturnType = hasBindBack && lambdaSymbol?.ReturnType is { TypeKind: not TypeKind.Error } returnType
+				? returnType.CreateTypeDescription(enabledNullable) : null,
+		};
 
-		var (asyncKind, asyncResultType) = AsyncBindingType.Get(lambdaReturnTypeResult.Value);
-		if (asyncResultType is not null)
+		var (asyncKind, asyncResultType) = AsyncBindingType.Get(observableType);
+		if (observableExpression is not null && asyncResultType is not null)
 		{
 			binding = binding with
 			{
 				AsyncKind = asyncKind,
 				AsyncResultType = asyncResultType.CreateTypeDescription(enabledNullable),
+				AsyncExpression = observableExpression.ToString(),
+				GetterParameterName = "@" + lambdaSymbol!.Parameters[0].Name,
 				SetterOptions = new SetterOptions(false),
 			};
 		}

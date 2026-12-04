@@ -1,37 +1,46 @@
 # Async compiled binding prototype
 
-This prototype automatically unwraps a `Task<T>`, `ValueTask<T>`, or
-`IObservable<T>` at the **leaf** of a compiled binding. It is an experiment,
-not a finalized API proposal. No blocking `.Result` or new XAML operator is
-required.
+This prototype requires explicit asynchronous expressions. A normal getter
+returning a `Task<T>`, `ValueTask<T>`, or `IObservable<T>` binds that object,
+not its eventual value. This preserves existing task-as-object and converter
+bindings. It is an experiment, not a finalized API proposal.
 
 ```csharp
-label.SetBinding(Label.TextProperty, static (ViewModel vm) => vm.NameTask);
-label.SetBinding(Label.TextProperty, Binding.Create(static (ViewModel vm) => vm.LoadNameAsync()));
-label.SetBinding(Label.TextProperty, static (ViewModel vm) => vm.NameChanges);
+label.SetBinding(Label.TextProperty,
+    static async (ViewModel vm) => await vm.NameTask);
+label.SetBinding(Label.TextProperty,
+    static async (ViewModel vm, CancellationToken ct) =>
+        (await vm.GetUserDataAsync(ct)).Name);
+label.SetBinding(Label.TextProperty,
+    Binding.Create(static (ViewModel vm) => Binding.Observe(vm.NameChanges)));
 ```
 
 With `x:DataType` set and XAML source generation enabled, the corresponding
 bindings have the same behavior:
 
 ```xml
-<Label Text="{Binding NameTask}" />
-<Label Text="{Binding LoadNameAsync()}" />
-<Label Text="{= NameTask}" />
-<Label Text="{= LoadNameAsync()}" />
-<Label Text="{= NameChanges}" />
+<Label Text="{Binding Path=await NameTask}" />
+<Label Text="{Binding Path=(await GetUserDataAsync(ct)).Name}" />
+<Label Text="{= await NameTask}" />
+<Label Text="{= (await GetUserDataAsync(ct)).Name}" />
+<Label Text="{= Binding.Observe(NameChanges)}" />
 ```
 
-All three compiled syntaxes share async-leaf classification and the
-`TypedBinding<TSource, TValue>` runtime. C# expression hot reload uses the
-same classification and constructors. Compiled markup hot reload uses the
-compiled binding emitter. Reflection bindings and XamlC are out of scope.
+`await` accepts both `Task<T>` and `ValueTask<T>` and can occur inside an
+expression, not just at its leaf. XAML injects `ct` into explicit asynchronous
+binding expressions. `Binding.Observe` is an explicit stream subscription
+marker, not an await: an observable represents multiple values.
+
+All three compiled syntaxes use the `TypedBinding<TSource, TValue>` runtime.
+Initialization and hot reload use the same semantics. Reflection bindings
+and XamlC are out of scope.
 
 ## Semantics
 
-- Implicit/default mode is `OneWay`, including targets such as `Entry.Text`
-  that ordinarily default to `TwoWay`. Explicit `TwoWay` and `OneWayToSource`
-  are rejected; there is no meaningful setter for a result delivered later.
+- Without an explicit `bindBack`, implicit/default mode is `OneWay`, including
+  targets such as `Entry.Text` that ordinarily default to `TwoWay`. Explicit
+  `TwoWay` and `OneWayToSource` require a `bindBack`; the awaited expression is
+  never implicitly assigned to.
 - `OneTime` awaits a task or accepts the first observable value, then releases
   the observable subscription. The source path is not observed for changes.
 - Pending work, a null task/observable, and errors use `FallbackValue`, or
@@ -39,10 +48,12 @@ compiled binding emitter. Reflection bindings and XamlC are out of scope.
   Observable completion keeps the last delivered value.
 - Delivered values, not tasks or observables, pass through `Converter`,
   `TargetNullValue`, `StringFormat`, and normal target type conversion.
-- Existing property/path notifications restart the operation and rewire
-  source subscriptions. Method paths refresh on notifications named for the
-  method, or an all-properties notification. A leaf method is invoked once
-  per refresh, not while collecting its listeners.
+- The generator instruments property and method receivers read by an async
+  expression, including the objects returned by an await. A `Name` notification
+  on the returned user therefore updates the binding. Dependency notifications
+  reevaluate the **whole** expression; awaited results are not memoized.
+  Methods refresh on notifications named for the method, or an all-properties
+  notification. Listening never invokes an async method a second time.
 - Rebinding, refreshing, or unapplying cancels the previous wait and disposes
   its observable subscription. Operation identity plus binding version and
   refresh checks reject stale values, including deliveries already queued
@@ -58,42 +69,64 @@ compiled binding emitter. Reflection bindings and XamlC are out of scope.
 - Pending operations hold weak references to the binding, target, and source.
   A producer or the task's own implementation can still retain its own state.
 
-## Cancellation and API boundary
+## Cancellation and write-back
 
-Two editor-hidden runtime constructors are added to the existing typed binding:
+The cancellation token is optional in the getter or setter's parameter list.
+When present it is always last: `(source, ct)` for a getter and
+`(source, value, ct)` for a setter. Existing `(source, value)` synchronous
+`bindBack` delegates continue to work. A view-model method may declare its own
+token optional, for example `GetUserDataAsync(CancellationToken ct = default)`.
 
 ```csharp
-new TypedBinding<ViewModel, string>(
-    asyncGetter: (vm, cancellationToken) => vm.LoadNameAsync(cancellationToken),
-    listenerCount: 0, subscriber: null);
-
-new TypedBinding<ViewModel, string>(
-    observableGetter: vm => vm.NameChanges,
-    listenerCount: 0, subscriber: null);
+entry.SetBinding(Entry.TextProperty,
+    static async (ViewModel vm, CancellationToken ct) =>
+        (await vm.GetUserDataAsync(ct)).Name,
+    bindBack: static async (vm, value, ct) =>
+        await vm.SetNameAsync(value, ct),
+    mode: BindingMode.TwoWay);
 ```
 
-The async constructor supports **cooperative cancellation** when its getter
-passes the token to the operation. Ordinary generated single-parameter lambdas
-cannot pass that token: their already-created tasks remain owned by the view
-model. The binding cancels only its wait, rejects the old result, and observes
-any later fault. It must not pretend to cancel arbitrary `Task<T>` work.
+Setters may be synchronous or return `Task`, with or without a token.
+An async setter's value is converted with `ConvertBack` before invocation.
+Each target edit starts a write operation; a later edit cancels the previous
+write. Rebinding and removal cancel pending reads and writes. Setter errors
+are observed and reported as binding failures, never lost in an `async void`
+delegate. Cancellation is cooperative: ignoring the token may still allow a
+view-model method's side effects to finish.
+
+XAML `BindBack` names a source-instance method with `(value)` or `(value, ct)`
+parameters, returning `void` or `Task`.
+
+A getter that omits its token cannot cancel view-model-owned work. The binding
+cancels its own wait, rejects old results, and observes later faults. It does
+not pretend to cancel arbitrary tasks.
 
 `ValueTask<T>` is converted to a task exactly once per refresh. A property must
 not return the same single-consumption `ValueTask<T>` on successive reads.
 
+## Generated-code API
+
+Editor-hidden typed-binding constructors accept instrumented asynchronous
+getters, asynchronous setters, and observable getters. `AsyncBindingContext`
+collects weak property-change dependencies during evaluation, including after
+an await, and refuses new subscriptions after cancellation. These technical
+APIs are recorded in every platform's `PublicAPI.Unshipped.txt`.
+
+Adding asynchronous setter overloads makes an untyped `null` setter ambiguous;
+cast it to the desired delegate type when testing argument validation. Normal
+bindings should omit `bindBack` rather than pass null.
+
 ## Trade-offs and open questions
 
-1. **Automatic vs explicit opt-in:** automatic leaf unwrapping keeps C# and
-   XAML syntax aligned, but changes existing bindings that intentionally
-   expose a task/observable as an object. A shipping design may need an
-   explicit operator, API, or opt-in switch.
-2. **Cancellation-aware lambdas:** should compiled C# support
-   `static (VM vm, CancellationToken ct) => vm.LoadAsync(ct)`? XAML would
-   need an equivalent token injection contract, not C#-only behavior.
-3. **Intermediate awaits:** this prototype does not unwrap inside a path,
-   e.g. awaiting `PersonTask` before observing `Person.Name`. Explicit async
-   lambda bodies, nested streams, and nullable `ValueTask<T>` leaves are
-   also not supported.
+1. **Explicit syntax:** async lambdas and XAML `await` replace automatic
+   task unwrapping. Source methods returning tasks without an explicit await
+   keep their original binding behavior.
+2. **Reevaluation:** a property notification after an await currently reruns
+   the whole getter, including the request. Memoizing completed stages would
+   need an explicit invalidation and ownership design.
+3. **Expression scope:** getters use expression bodies, not statement blocks.
+   `Binding.Observe` must be the whole getter expression; composing paths
+   inside observed values or mixing several streams is not implemented.
 4. **Observable contract:** notifications should be serialized as required by
    the observable contract. No throttling, backpressure, scheduler selection,
    or shared/replayed subscriptions are supplied.
