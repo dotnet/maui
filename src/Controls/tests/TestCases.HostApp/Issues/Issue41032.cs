@@ -36,7 +36,12 @@ public class Issue41032 : ContentPage
 			AutomationId = "LongPressPositions",
 			Text = "Long press: pending"
 		};
-
+		var deferredLongPressPositions = new Label
+		{
+			AutomationId = "DeferredLongPressPositions",
+			Text = "Deferred: pending"
+		};
+		LongPressedEventArgs savedLongPressArgs = null;
 		var tapGesture = new TapGestureRecognizer();
 		tapGesture.Tapped += (_, args) =>
 		{
@@ -50,6 +55,7 @@ public class Issue41032 : ContentPage
 		var longPressGesture = new LongPressGestureRecognizer();
 		longPressGesture.LongPressed += (_, args) =>
 		{
+			savedLongPressArgs = args;
 			longPressPositions.Text = FormatPositions(
 				args.GetPosition(null),
 				args.GetPosition(target),
@@ -57,10 +63,39 @@ public class Issue41032 : ContentPage
 		};
 		target.GestureRecognizers.Add(longPressGesture);
 
+		var moveTargetButton = new Button
+		{
+			AutomationId = "MoveGestureTarget",
+			Text = "Move target"
+		};
+		moveTargetButton.Clicked += (_, _) => target.TranslationX += 10;
+
+		var readSavedPositionsButton = new Button
+		{
+			AutomationId = "ReadSavedLongPressPositions",
+			Text = "Read saved long-press positions"
+		};
+		readSavedPositionsButton.Clicked += (_, _) =>
+		{
+			deferredLongPressPositions.Text = savedLongPressArgs is { } args
+				? FormatPositions(
+					args.GetPosition(null),
+					args.GetPosition(target),
+					args.GetPosition(root))
+				: "Deferred: no long press captured";
+		};
+
 		root.Children.Add(target);
 		var results = new VerticalStackLayout
 		{
-			Children = { tapPositions, longPressPositions }
+			Children =
+			{
+				tapPositions,
+				longPressPositions,
+				moveTargetButton,
+				readSavedPositionsButton,
+				deferredLongPressPositions
+			}
 		};
 		Grid.SetRow(results, 1);
 		root.Children.Add(results);
