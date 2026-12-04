@@ -25,6 +25,13 @@ namespace Microsoft.Maui.Handlers
 			base.ValidateContainerView(containerView);
 		}
 
+		// Only the stock WrapperView created by SetupContainer is known to be inert once its
+		// clip, shadow and border are cleared; custom containers keep the remove-on-demand behavior.
+		private protected override bool CanRetainUnneededContainer =>
+			ContainerView is { } containerView &&
+			containerView.GetType() == typeof(WrapperView) &&
+			PlatformView?.Superview == containerView;
+
 		public UIViewController? ViewController { get; set; }
 
 		public override void PlatformArrange(Rect rect) =>
