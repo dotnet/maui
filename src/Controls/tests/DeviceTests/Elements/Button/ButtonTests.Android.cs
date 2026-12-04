@@ -304,7 +304,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
-				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				var platform = ((ButtonHandler)button.Handler!).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.Icon is not null && platform.Width > 0 && platform.Height > 0);
 				platform.Gravity = (platform.Gravity & ~GravityFlags.VerticalGravityMask) | GravityFlags.Top;
 				if (vertical)

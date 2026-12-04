@@ -16,17 +16,19 @@ namespace Microsoft.Maui.Platform
 	{
 		// When alpha < 1 and HasOverlappingRendering is true, Android renders into an
 		// offscreen buffer bounded by the view's own dimensions, clipping overflowing
-		// children. Return false only when semi-transparent so Android applies alpha
-		// per-child instead, avoiding the implicit clip.
-		// When fully opaque (Alpha >= 1), preserve the base class behavior so any
-		// future or subclass override is respected rather than hardcoding true.
-		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
+		// children. For ordinary content views, avoid this implicit clip by allowing Android
+		// to apply alpha per draw. Borders already clip their content and need group opacity
+		// so overlapping fill and stroke don't blend separately.
+		public override bool HasOverlappingRendering =>
+			(CrossPlatformLayout is IBorderView || Alpha >= 1.0f) && base.HasOverlappingRendering;
 
 		IBorderStroke? _clip;
 		IShape? _clipShape;
 		int _clipShapeVersion;
 		double _clipStrokeThickness;
-		bool _hasHardwareLayerForClip;
+		bool _hasManagedClip;
+		bool _hasTranslucentWrapper;
+		bool _hasHardwareLayer;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -213,7 +215,8 @@ namespace Microsoft.Maui.Platform
 				// NOTE: calls Invalidate()
 				SetClipShape(value is not null, (int)kind, (float)(strokeThickness * density), cornerRadius, shapeStrokeThickness, versionedShape is not null);
 
-				UpdateClipLayer(shape is not null && kind == NativeShapeKind.None);
+				_hasManagedClip = shape is not null && kind == NativeShapeKind.None;
+				UpdateHardwareLayer();
 			}
 		}
 
@@ -223,15 +226,24 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal bool UseHardwareLayerForManagedClip { get; set; }
 
-		void UpdateClipLayer(bool hasManagedClip)
+		internal void SetTranslucentWrapper(bool value)
 		{
-			var useHardwareLayer = UseHardwareLayerForManagedClip && hasManagedClip;
-			if (useHardwareLayer == _hasHardwareLayerForClip)
+			if (value == _hasTranslucentWrapper)
+				return;
+
+			_hasTranslucentWrapper = value;
+			UpdateHardwareLayer();
+		}
+
+		void UpdateHardwareLayer()
+		{
+			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
+			if (useHardwareLayer == _hasHardwareLayer)
 			{
 				return;
 			}
 
-			_hasHardwareLayerForClip = useHardwareLayer;
+			_hasHardwareLayer = useHardwareLayer;
 			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
 		}
 
