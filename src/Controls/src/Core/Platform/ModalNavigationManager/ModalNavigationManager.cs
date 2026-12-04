@@ -609,7 +609,7 @@ namespace Microsoft.Maui.Controls.Platform
 				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
 
 			// Lifecycle callbacks can request another modal before the platform dismissal starts.
-			var popFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var popFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			_waitForModalPopToFinishTask = popFinished.Task;
 
 			try
@@ -618,7 +618,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 			finally
 			{
-				popFinished.SetResult();
+				popFinished.SetResult(true);
 			}
 		}
 
