@@ -21,7 +21,11 @@ namespace Microsoft.Maui.Controls.Platform
 		IPlatformViewHandler _viewHandler;
 		PlatformDragStartingEventArgs _platformDragStartingEventArgs;
 #if MACCATALYST
+		internal const string PreserveCustomDragDataAcrossWindowsSwitch = "Microsoft.Maui.Controls.PreserveCustomDragDataAcrossWindows";
 		static readonly ConcurrentDictionary<string, CustomLocalStateData> s_dragStates = new();
+
+		static bool PreserveCustomDragDataAcrossWindows =>
+			AppContext.TryGetSwitch(PreserveCustomDragDataAcrossWindowsSwitch, out var enabled) && enabled;
 #endif
 
 		public DragAndDropDelegate(IPlatformViewHandler viewHandler)
@@ -232,15 +236,20 @@ namespace Microsoft.Maui.Controls.Platform
 					if (args.PlatformArgs.DragItems is UIDragItem[] dragItems)
 					{
 #if MACCATALYST
-						if (args.PlatformArgs.PreserveDataAcrossWindows)
+						if (PreserveCustomDragDataAcrossWindows)
 						{
 							// Opt-in: return tagged copies in a new array so the caller's array, items and providers stay reusable.
 							var sessionItems = new UIDragItem[dragItems.Length];
 							for (int i = 0; i < dragItems.Length; i++)
 							{
-								sessionItems[i] = dragItems[i].LocalObject is null
-									? SetLocalObject(dragItems[i], handler, args.Data, session)
-									: dragItems[i];
+								var item = dragItems[i];
+								if (item.LocalObject is null)
+								{
+									item = CreateDragItemWithCopiedProvider(item.ItemProvider);
+									item.PreviewProvider = dragItems[i].PreviewProvider;
+									RegisterLocalState(item, handler, args.Data, session);
+								}
+								sessionItems[i] = item;
 							}
 							returnValue = sessionItems;
 							return;
@@ -289,9 +298,22 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 					}
 
-					var dragItem = new UIDragItem(args.PlatformArgs.ItemProvider ?? itemProvider);
-
-					dragItem = SetLocalObject(dragItem, handler, args.Data, session);
+					var customProvider = args.PlatformArgs.ItemProvider;
+					UIDragItem dragItem;
+#if MACCATALYST
+					if (customProvider is null || PreserveCustomDragDataAcrossWindows)
+					{
+						dragItem = customProvider is null
+							? new UIDragItem(itemProvider)
+							: CreateDragItemWithCopiedProvider(customProvider);
+						RegisterLocalState(dragItem, handler, args.Data, session);
+					}
+					else
+#endif
+					{
+						dragItem = new UIDragItem(customProvider ?? itemProvider);
+						AttachLocalState(dragItem, handler, args.Data);
+					}
 
 					if (args.PlatformArgs.PreviewProvider is not null)
 						dragItem.PreviewProvider = args.PlatformArgs.PreviewProvider;
@@ -304,14 +326,10 @@ namespace Microsoft.Maui.Controls.Platform
 			return returnValue ?? Array.Empty<UIDragItem>();
 		}
 
-		UIDragItem SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
+#if MACCATALYST
+		static void RegisterLocalState(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
 		{
-#if MACCATALYST
-			dragItem = IsolateItemProvider(dragItem);
-#endif
-
 			var state = AttachLocalState(dragItem, handler, data);
-#if MACCATALYST
 			state.SessionHandle = session.Handle;
 			var identifier = $"com.microsoft.maui.dragdrop.{Guid.NewGuid():N}";
 			dragItem.ItemProvider.RegisterDataRepresentation(identifier, NSItemProviderRepresentationVisibility.OwnProcess, completion =>
@@ -321,9 +339,14 @@ namespace Microsoft.Maui.Controls.Platform
 				return null;
 			});
 			s_dragStates[identifier] = state;
-#endif
-			return dragItem;
 		}
+
+		static UIDragItem CreateDragItemWithCopiedProvider(NSItemProvider provider)
+		{
+			using var copy = (NSItemProvider)provider.Copy();
+			return new UIDragItem(copy);
+		}
+#endif
 
 		static CustomLocalStateData AttachLocalState(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data)
 		{
@@ -336,19 +359,6 @@ namespace Microsoft.Maui.Controls.Platform
 			dragItem.LocalObject = state;
 			return state;
 		}
-
-#if MACCATALYST
-		static UIDragItem IsolateItemProvider(UIDragItem dragItem)
-		{
-			// Tag a fresh copy of the current provider without changing the caller's representations or metadata.
-			using var provider = (NSItemProvider)dragItem.ItemProvider.Copy();
-			return new UIDragItem(provider)
-			{
-				LocalObject = dragItem.LocalObject,
-				PreviewProvider = dragItem.PreviewProvider
-			};
-		}
-#endif
 
 		void HandleDropCompleted(View element, PlatformDropCompletedEventArgs platformArgs)
 		{

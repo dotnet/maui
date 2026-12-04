@@ -366,9 +366,10 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ReusingItemProviderPreservesCurrentFormatsAndDragData(bool concurrent)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ReusingItemProviderPreservesCurrentFormatsAndDragData(bool preserveDataAcrossWindows, bool concurrent)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -406,8 +407,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				UIDragItem[] firstItems = null;
 				UIDragItem[] secondItems = null;
+				const string switchName = DragAndDropDelegate.PreserveCustomDragDataAcrossWindowsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previousValue);
 				try
 				{
+					AppContext.SetSwitch(switchName, preserveDataAcrossWindows);
 					firstItems = sourceDelegate.HandleDragStarting(source, sourceHandler, firstSession,
 						new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, firstSession));
 					firstSession.Items = firstItems;
@@ -427,9 +431,26 @@ namespace Microsoft.Maui.DeviceTests
 						new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, secondSession));
 					secondSession.Items = secondItems;
 
-					Assert.NotSame(firstItems[0].ItemProvider, secondItems[0].ItemProvider);
 					Assert.Empty(Array.FindAll(sharedProvider.RegisteredTypeIdentifiers,
 						identifier => identifier.StartsWith("com.microsoft.maui.dragdrop.", StringComparison.Ordinal)));
+					if (!preserveDataAcrossWindows)
+					{
+						Assert.Same(sharedProvider, firstItems[0].ItemProvider);
+						Assert.Same(sharedProvider, secondItems[0].ItemProvider);
+
+						using var localDropSession = new DropSession(true, () => secondSession, secondItems);
+						using (targetDelegate.SessionDidUpdate(dropInteraction, localDropSession))
+							Assert.Same(secondPayload, overData.Properties[key]);
+
+						using var untaggedProvider = (NSItemProvider)secondItems[0].ItemProvider.Copy();
+						using var untaggedItem = new UIDragItem(untaggedProvider);
+						using var crossWindowSession = new DropSession(true, items: new[] { untaggedItem });
+						using (targetDelegate.SessionDidUpdate(dropInteraction, crossWindowSession))
+							Assert.Null(overData);
+						return;
+					}
+
+					Assert.NotSame(firstItems[0].ItemProvider, secondItems[0].ItemProvider);
 					Assert.False(firstItems[0].ItemProvider.HasItemConformingTo("com.adobe.pdf"));
 					Assert.True(secondItems[0].ItemProvider.HasItemConformingTo("public.utf8-plain-text"));
 					Assert.True(secondItems[0].ItemProvider.HasItemConformingTo("com.adobe.pdf"));
@@ -466,6 +487,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					AppContext.SetSwitch(switchName, previousValue);
 					sourceDelegate.Disconnect();
 					targetDelegate.Disconnect();
 					((IElementHandler)sourceHandler).DisconnectHandler();
@@ -512,10 +534,7 @@ namespace Microsoft.Maui.DeviceTests
 				dragRecognizer.DragStarting += (_, args) =>
 				{
 					args.Data.Properties.Add(key, payload);
-					if (preserveDataAcrossWindows)
-						args.PlatformArgs.SetDragItems(cachedItems, true);
-					else
-						args.PlatformArgs.SetDragItems(cachedItems);
+					args.PlatformArgs.SetDragItems(cachedItems);
 				};
 				source.GestureRecognizers.Add(dragRecognizer);
 
@@ -526,8 +545,11 @@ namespace Microsoft.Maui.DeviceTests
 				dropRecognizer.Drop += (_, args) => dropData = args.Data;
 				target.GestureRecognizers.Add(dropRecognizer);
 
+				const string switchName = DragAndDropDelegate.PreserveCustomDragDataAcrossWindowsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previousValue);
 				try
 				{
+					AppContext.SetSwitch(switchName, preserveDataAcrossWindows);
 					for (int drag = 0; drag < 2; drag++)
 					{
 						payload = new object();
@@ -535,6 +557,7 @@ namespace Microsoft.Maui.DeviceTests
 						using var dragSession = new DragSession(CGPoint.Empty);
 						var items = sourceDelegate.HandleDragStarting(source, sourceHandler, dragSession,
 							new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, dragSession));
+						using var copiedItem = ReferenceEquals(originalItem, items[0]) ? null : items[0];
 						dragSession.Items = items;
 
 						var recovers = preserveDataAcrossWindows && !hasCustomLocalObject;
@@ -600,6 +623,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					AppContext.SetSwitch(switchName, previousValue);
 					sourceDelegate.Disconnect();
 					targetDelegate.Disconnect();
 					((IElementHandler)sourceHandler).DisconnectHandler();
