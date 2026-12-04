@@ -22,19 +22,9 @@ namespace Microsoft.Maui.Storage
 	{
 		internal static bool AlwaysFailExternalMediaAccess { get; set; } = false;
 
-		/// <summary>
-		/// Gets or sets where temporary copies of shared and picked files are stored.
-		/// The default value is <see cref="FileProviderLocation.Internal"/>.
-		/// </summary>
-		/// <remarks>
-		/// On older Android versions, other apps can access external storage.
-		/// Use <see cref="FileProviderLocation.Internal"/> for files that contain private data.
-		/// To keep temporary copies from the file and media pickers in internal cache without
-		/// changing outgoing sharing, call
-		/// <c>AppContext.SetSwitch("Microsoft.Maui.Essentials.Android.UseInternalPickerCache", true)</c>
-		/// before using the pickers.
-		/// </remarks>
-		public static FileProviderLocation TemporaryLocation { get; set; } = FileProviderLocation.Internal;
+		// This allows us to override the default temporary file location of Preferring external but falling back to internal
+		// We can choose external only, or internal only as alternative options
+		public static FileProviderLocation TemporaryLocation { get; set; } = FileProviderLocation.PreferExternal;
 
 		internal static string Authority => Application.Context.PackageName + ".fileProvider";
 
@@ -85,9 +75,12 @@ namespace Microsoft.Maui.Storage
 				AndroidEnvironment.ExternalStorageDirectory?.CanonicalPath,
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
-				Application.Context?.ExternalCacheDir?.CanonicalPath,
-				Application.Context?.CacheDir?.CanonicalPath
+				Application.Context?.ExternalCacheDir?.CanonicalPath
 			};
+
+			// the internal cache path is available only by file provider in N+
+			if (OperatingSystem.IsAndroidVersionAtLeast(24))
+				publicLocations.Add(Application.Context?.CacheDir?.CanonicalPath);
 
 			foreach (var location in publicLocations)
 			{
