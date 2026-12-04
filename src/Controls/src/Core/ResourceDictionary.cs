@@ -524,6 +524,93 @@ namespace Microsoft.Maui.Controls
 				keys.Add(key);
 		}
 
+		// Matches the keys added by AddMergedResourceKeysTo.
+		internal bool ContainsMergedResourceKey(string key)
+		{
+			if (_innerDictionary.ContainsKey(key))
+				return true;
+
+			if (_mergedInstance?.ContainsMergedResourceKey(key) == true)
+				return true;
+
+			if (_mergedDictionaries != null)
+			{
+				for (int i = 0; i < _mergedDictionaries.Count; i++)
+				{
+					if (_mergedDictionaries[i].ContainsMergedResourceKey(key))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		// Visits keys in AddMergedResourceKeysTo order, ranking each of keys[0..count) at its first visit.
+		// Returns true once every key has a rank.
+		internal bool RankMergedResourceKeys(string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			if (_mergedDictionaries != null)
+			{
+				for (int i = _mergedDictionaries.Count - 1; i >= 0; i--)
+				{
+					if (_mergedDictionaries[i].RankMergedResourceKeys(keys, ranks, count, ref rank, ref unranked))
+						return true;
+				}
+			}
+
+			if (_mergedInstance?.RankMergedResourceKeys(keys, ranks, count, ref rank, ref unranked) == true)
+				return true;
+
+			return RankOwnKeys(keys, ranks, count, ref rank, ref unranked);
+		}
+
+		// Visits keys in AddKeysTo order.
+		internal bool RankOwnKeys(string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+			=> RankKeys(_innerDictionary.Keys, keys, ranks, count, ref rank, ref unranked);
+
+		internal static bool RankKeys(IEnumerable<string> visitedKeys, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			foreach (var visited in visitedKeys)
+			{
+				if (RankKey(visited, keys, ranks, count, ref rank, ref unranked))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool RankKeys(Dictionary<string, object>.KeyCollection visitedKeys, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			foreach (var visited in visitedKeys)
+			{
+				if (RankKey(visited, keys, ranks, count, ref rank, ref unranked))
+					return true;
+			}
+
+			return false;
+		}
+
+		internal static bool RankKey(string visited, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			bool done = false;
+			for (int i = 0; i < count; i++)
+			{
+				if (ranks[i] < 0 && string.Equals(keys[i], visited, StringComparison.Ordinal))
+				{
+					ranks[i] = rank;
+					done = --unranked == 0;
+					break;
+				}
+			}
+
+			rank++;
+			return done;
+		}
+
+		// Matches Keys.Contains without allocating the combined key collection.
+		internal bool KeysContains(string key)
+			=> _innerDictionary.ContainsKey(key) || _mergedInstance?.KeysContains(key) == true;
+
 		internal int GetMergedResourceKeyCountEstimate()
 		{
 			int count = Count;

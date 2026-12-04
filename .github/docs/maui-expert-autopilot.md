@@ -62,7 +62,8 @@ The loop stops when:
 - the tests pass,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
-- the PR is closed,
+- the PR is closed. A PR merged while a fix round is still running deletes its branch; the push is then skipped
+  rather than failed, so no workflow-failure issue is filed,
 - the maintainer who started the loop loses write access.
 
 ### Errors are reported on the PR
@@ -72,7 +73,9 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
 
 - **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
   a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
-  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. If the retry is also
+  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. When the round recorded no
+  `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
+  If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
@@ -80,7 +83,8 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
   merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
-  (or `net11` for .NET 11 servicing bases). A base-fix PR may change `src/` or, for a dependency version conflict,
+  (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
+  fix isn't diffed against `main`. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
   When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
@@ -162,6 +166,8 @@ How the fixes are published:
 - **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
+  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
+  which files still conflict.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
   (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,

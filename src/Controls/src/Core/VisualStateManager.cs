@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty VisualStateGroupsProperty =
 			BindableProperty<VisualStateGroupList>.CreateCompatible("VisualStateGroups", typeof(VisualElement),
 				defaultValue: null, propertyChanged: VisualStateGroupsPropertyChanged,
-				defaultValueCreator: bindable => new VisualStateGroupList(true) { VisualElement = (VisualElement)bindable });
+				defaultValueCreator: bindable => new VisualStateGroupList(true) { VisualElement = (VisualElement)bindable }).WithDeferredDefaultValueCreation();
 
 		static void VisualStateGroupsPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{

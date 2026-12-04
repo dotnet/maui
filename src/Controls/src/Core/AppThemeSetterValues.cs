@@ -111,6 +111,13 @@ namespace Microsoft.Maui.Controls
 			ApplyIfThemeChanged(theme);
 		}
 
+		/// <summary>Called by the owner when it gets a new parent and its resource scope changes.</summary>
+		internal void OnResourceScopeChanged(ResourceScopeChangedEventArgs e)
+		{
+			if (e.Reaches(AppThemeBinding.AppThemeResource))
+				ApplyIfThemeChanged(e.Resolver(AppThemeBinding.AppThemeResource));
+		}
+
 		/// <summary>Called by the owner for value-based (legacy) resource change notifications.</summary>
 		internal void OnResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
 		{

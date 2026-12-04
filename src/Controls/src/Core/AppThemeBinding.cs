@@ -121,7 +121,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal static bool TryGetChangedTheme(ResourcesChangedEventArgs e, ref AppTheme appliedTheme)
 		{
-			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval || !ContainsAppThemeResource(e.Keys))
+			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval)
+				return false;
+
+			// A parent change doesn't list its keys unless asked; building them would allocate the full key set.
+			if (e is ResourceScopeChangedEventArgs scopeChanged ? !scopeChanged.Reaches(AppThemeResource) : !ContainsAppThemeResource(e.Keys))
 				return false;
 
 			return TryUpdateTheme(e.Resolver(AppThemeResource), ref appliedTheme);
