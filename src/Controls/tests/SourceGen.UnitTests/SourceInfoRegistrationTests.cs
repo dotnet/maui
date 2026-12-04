@@ -50,7 +50,7 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
-	public void SourceInfoIsNotRegisteredForValuesToolingCannotLookUp()
+	public void SourceInfoSkipsValueTypesAndStringsButKeepsMarkupExtensions()
 	{
 		var xaml =
 """
@@ -75,7 +75,7 @@ public partial class TestPage : ContentPage
 			.Select(m => m.Groups[1].Value)
 			.ToList();
 
-		Assert.DoesNotContain("bindingExtension", registered);
+		Assert.Contains("bindingExtension", registered);
 		Assert.DoesNotContain(registered, v => v.StartsWith("double", System.StringComparison.Ordinal) || v.StartsWith("string", System.StringComparison.Ordinal));
 		// The binding produced by the extension, reference-type resources and visual elements keep their source info.
 		Assert.Contains("bindingBase", registered);

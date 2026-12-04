@@ -86,6 +86,7 @@ public partial class TestPage
 		}
 
 		var bindingExtension = new global::Microsoft.Maui.Controls.Xaml.BindingExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 5);
 		var __root = this;
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
