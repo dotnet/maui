@@ -346,6 +346,9 @@ git commit -m "Fix: Description of the change"
 - On Android, select the device in every layer (`adb -s <serial>` and MSBuild `-p:Device=<serial>`, which sets `AdbTarget`;
   `ADB_TARGET` alone is not enough), then verify which device ran.
 - Check free disk and emulator storage before long builds, traces or installs. Delete only outputs you created.
+- For allocation work, read [docs/design/MeasuringAllocations.md](../docs/design/MeasuringAllocations.md)
+  (trace pitfalls, regression tests) and the `controls-core-performance`, `performance-hotpaths`,
+  `android` and `sourcegen-performance` instructions.
 
 ### Delegation
 

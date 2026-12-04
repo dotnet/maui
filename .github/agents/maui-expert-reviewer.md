@@ -63,6 +63,12 @@ Avoiding expensive operations on hot paths: measure/arrange, scrolling, binding 
 - CHECK: Allocate early, check cheap conditions first — test boolean flags and null checks before allocating strings or doing I/O in mapper callbacks
 - CHECK: Don't remove caches without benchmarks — replacements must prove equivalent or better performance via `dotnet-trace`/`speedscope.app`
 - CHECK: Flatten nested LINQ into single-level iteration when possible, but benchmark to verify improvement
+- CHECK: Per-element code (constructors, `OnParentSet`, handler attach) doesn't eagerly create rarely used state or `Lazy<T>`; see `controls-core-performance.instructions.md`
+- CHECK: No `GetValue` as an existence check on creator-backed properties, and no per-element writes of default values
+- CHECK: Getters handlers read on every map (`IView.Background` etc.) don't create `Element`s (brushes, shapes)
+- CHECK: No new finalizers on `Element`, `Brush` or `Geometry` types; no per-item subscriptions to shared ancestors (O(n²))
+- CHECK: Android code doesn't create Java peers per view or per frame (`FocusChange +=` per view, `AnimatedValue`, `new Rect`/`Paint` per draw); see `android.instructions.md`
+- CHECK: Removing an allocation comes with a test that fails without the fix; see `docs/design/MeasuringAllocations.md`
 
 ### 3. Handler Mapper and Property Patterns `[major]`
 
@@ -417,6 +423,7 @@ Compiled bindings, source generation, and XAML compilation correctness.
 - CHECK: Remove dead code from source generation — when `SkipProperties` is used, `CreateValuesVisitor` should also skip `new` instantiations for those properties
 - CHECK: Markup extension recognition should be semantic — query the compilation for `IMarkupExtension` types, not just suffix matching
 - CHECK: Auto-escape XML-unfriendly characters (`<`, `>`, `&&`, `||`) in XAML expression contexts — users should not need to type `&gt;`
+- CHECK: On the optimized path, generated XAML code doesn't allocate per-instance service providers, reflection or markup-extension objects (fallbacks for version skew and Incremental Hot Reload are expected); see `sourcegen-performance.instructions.md`
 
 ### 27. Image Handling `[moderate]`
 
