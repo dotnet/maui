@@ -620,6 +620,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NestedLayoutOfAnotherElementSeesOnlyAlreadyPublishedFrameComponents()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var nestedElement = new VisualElement { Frame = new Rect(0, 0, 10, 10) };
+			double widthDuringNestedLayout = double.NaN;
+
+			nestedElement.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X))
+					widthDuringNestedLayout = element.Width;
+			};
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X) && element.X == 11)
+					nestedElement.Frame = new Rect(1, 0, 20, 10);
+			};
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(30d, widthDuringNestedLayout);
+			Assert.Equal(31d, element.Width);
+		}
+
+		[Fact]
 		public void BindingToWidthFollowsTheFrame()
 		{
 			var source = new MockViewModel();
@@ -631,6 +655,110 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.Frame = new Rect(0, 0, 50, 40);
 			Assert.Equal("50", source.Text);
 			Assert.Equal(50d, element.Width);
+		}
+
+		[Fact]
+		public void BindingAddedDuringWidthPropertyChangingTracksFrameChange()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+			var changingCount = 0;
+			var changedCount = 0;
+			element.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width))
+				{
+					changingCount++;
+					element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+				}
+			};
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width))
+					changedCount++;
+			};
+
+			element.Frame = new Rect(0, 0, 50, 40);
+
+			Assert.Equal(50d, element.Width);
+			Assert.Equal(50d, element.GetValue(VisualElement.WidthProperty));
+			Assert.Equal("50", source.Text);
+			Assert.Equal(1, changingCount);
+			Assert.Equal(1, changedCount);
+		}
+
+		[Fact]
+		public void IsSetRemainsTrueWhenInstanceDefaultContextIsCreated()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+
+			Assert.True(element.IsSet(VisualElement.WidthProperty));
+
+			element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+
+			Assert.True(element.IsSet(VisualElement.WidthProperty));
+		}
+
+		[Fact]
+		public void ReentrantFrameChangeDoesNotNestSamePropertyNotifications()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var callbackDepth = 0;
+			var nestedNotification = false;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(VisualElement.X))
+					return;
+
+				callbackDepth++;
+				if (callbackDepth > 1)
+					nestedNotification = true;
+				if (element.X == 11)
+					element.Frame = new Rect(12, 20, 30, 40);
+				callbackDepth--;
+			};
+
+			element.Frame = new Rect(11, 20, 30, 40);
+
+			Assert.False(nestedNotification);
+			Assert.Equal(12d, element.X);
+		}
+
+		[Fact]
+		public void ReentrantPositionChangeDoesNotSuppressSizeNotifications()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var sizeChangedCount = 0;
+			var changedFrameFromHeight = false;
+			element.SizeChanged += (_, _) => sizeChangedCount++;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Height) && !changedFrameFromHeight)
+				{
+					changedFrameFromHeight = true;
+					element.Frame = new Rect(11, 20, 31, 41);
+				}
+			};
+
+			element.Frame = new Rect(10, 20, 31, 41);
+
+			Assert.Equal(1, sizeChangedCount);
+			Assert.Equal(new Rect(11, 20, 31, 41), new Rect(element.X, element.Y, element.Width, element.Height));
+		}
+
+		[Fact]
+		public void ThrowingFrameNotificationStillCommitsTheBatch()
+		{
+			var element = new VisualElement();
+			var batchCommitted = false;
+			element.BatchCommitted += (_, _) => batchCommitted = true;
+			element.PropertyChanging += (_, _) => throw new InvalidOperationException();
+
+			Assert.Throws<InvalidOperationException>(() => element.Frame = new Rect(10, 20, 30, 40));
+
+			Assert.False(element.Batched);
+			Assert.True(batchCommitted);
 		}
 
 		[Fact]

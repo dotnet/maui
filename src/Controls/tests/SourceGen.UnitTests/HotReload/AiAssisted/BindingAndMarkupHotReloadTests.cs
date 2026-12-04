@@ -144,7 +144,7 @@ public partial class BindingAndMarkupHotReloadTests : IDisposable
 				continue;
 
 			var attributes = contextType.GetField("Attributes")?.GetValue(context)?.ToString() ?? string.Empty;
-			var bindings = contextType.GetField("Bindings")?.GetValue(context);
+			var bindings = contextType.GetProperty("Bindings")?.GetValue(context);
 			Assert.NotNull(bindings);
 
 			var bindingCount = (int)bindings!.GetType().GetProperty("Count")!.GetValue(bindings)!;

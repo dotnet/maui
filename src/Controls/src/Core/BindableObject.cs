@@ -380,7 +380,7 @@ namespace Microsoft.Maui.Controls
 				themeSetters.TryTakeBinding(targetProperty, out var themeBinding, out var themeSpecificity))
 			{
 				// The themed value is already set. Restore the binding entry without running property callbacks again.
-				context.Bindings.SetValue(themeSpecificity, themeBinding);
+				context.Rare.Bindings.SetValue(themeSpecificity, themeBinding);
 				themeBinding.AttachToExistingValue(element, targetProperty, themeSpecificity);
 			}
 

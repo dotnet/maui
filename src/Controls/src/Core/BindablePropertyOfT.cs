@@ -162,15 +162,19 @@ namespace Microsoft.Maui.Controls
 			if (InstanceDefault is { } instanceDefault)
 			{
 				context.SetValue(SetterSpecificity.DefaultValue, instanceDefault(bindable));
+				if (IsInstanceDefaultSet(bindable))
+					context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
 				bindable.OnInstanceDefaultContextCreatedCore(this);
 			}
 			else
+			{
 				context.SetValue(SetterSpecificity.DefaultValue, creator != null && !deferDefaultValue ? creator(bindable) : TypedDefaultValue);
 
-			if (creator != null)
-				context.Attributes = deferDefaultValue
-					? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
-					: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				if (creator != null)
+					context.Attributes = deferDefaultValue
+						? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
+						: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+			}
 
 			return context;
 		}
@@ -441,12 +445,40 @@ namespace Microsoft.Maui.Controls
 		// readable between the two calls.
 		internal void OnUnstoredPropertyChanging<T>(BindableProperty<T> property, T original, T value)
 		{
-			property.TypedPropertyChanging?.Invoke(this, original, value);
-			NotifyPropertyChanging(property);
+			var outer = EnterPropertySetNotification(property.PropertyName);
+			try
+			{
+				property.TypedPropertyChanging?.Invoke(this, original, value);
+				NotifyPropertyChanging(property);
+			}
+			finally
+			{
+				ExitPropertySetNotification(outer);
+			}
 		}
 
 		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value)
-			=> OnBindablePropertySet(property, original, value);
+		{
+			if (GetContext(property) is { } context)
+			{
+				BindingBase binding = context.Bindings.GetValue();
+				if (binding is not null && !_applying)
+				{
+					bool currentlyApplying = _applying;
+					_applying = true;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applying = currentlyApplying;
+					}
+				}
+			}
+
+			OnBindablePropertySet(property, original, value);
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)

@@ -2032,11 +2032,21 @@ namespace Microsoft.Maui.Controls
 			if (_frame == bounds)
 				return;
 
+			if (_publishingFrame && IsRaisingFrameComponentNotification())
+			{
+				var pending = t_framePublication ??= new FramePublication();
+				pending.PendingFrames ??= new Queue<(VisualElement Element, Rect Bounds)>();
+				pending.PendingFrames.Enqueue((this, bounds));
+				_frameVersion++;
+				return;
+			}
+
 			// Readers of X, Y, Width and Height see the previous frame until each component is announced, as when they
 			// were stored one after the other.
 			var previous = PublishedFrame;
 			var previousWidth = Width;
 			var previousHeight = Height;
+			_publishedFrame = previous;
 			_frame = bounds;
 			_frameAssigned = true;
 			int version = ++_frameVersion;
@@ -2051,32 +2061,85 @@ namespace Microsoft.Maui.Controls
 
 			BatchBegin();
 
-			bool completed;
 			try
 			{
-				// A notification handler may lay this element out again: that nested update announces the rest.
-				completed = PublishFrameComponent(publication, version, FramePart.X, previous.X, bounds.X)
-					&& PublishFrameComponent(publication, version, FramePart.Y, previous.Y, bounds.Y)
-					&& PublishFrameComponent(publication, version, FramePart.Width, CoerceSize(previous.Width), CoerceSize(bounds.Width))
-					&& PublishFrameComponent(publication, version, FramePart.Height, CoerceSize(previous.Height), CoerceSize(bounds.Height));
+				bool completed;
+				try
+				{
+					completed = PublishFrameComponent(publication, version, FramePart.X, previous.X, bounds.X)
+						&& PublishFrameComponent(publication, version, FramePart.Y, previous.Y, bounds.Y)
+						&& PublishFrameComponent(publication, version, FramePart.Width, CoerceSize(previous.Width), CoerceSize(bounds.Width))
+						&& PublishFrameComponent(publication, version, FramePart.Height, CoerceSize(previous.Height), CoerceSize(bounds.Height));
+				}
+				finally
+				{
+					// An outer update of this element continues from what this one announced.
+					if (ReferenceEquals(outerOwner, this))
+						outerPublished = _frame;
+					publication.Owner = outerOwner;
+					publication.Published = outerPublished;
+					_publishingFrame = wasPublishing;
+				}
+
+				if (previousHeight != Height || previousWidth != Width)
+				{
+					if (completed)
+					{
+						SizeAllocated(Width, Height);
+						SizeChanged?.Invoke(this, EventArgs.Empty);
+					}
+					else
+					{
+						publication.PendingSizes ??= new Queue<(VisualElement Element, double Width, double Height)>();
+						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
+					}
+				}
+
+				if (outerOwner is null)
+					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				// An outer update of this element continues from what this one announced.
-				if (ReferenceEquals(outerOwner, this))
-					outerPublished = _frame;
-				publication.Owner = outerOwner;
-				publication.Published = outerPublished;
-				_publishingFrame = wasPublishing;
+				BatchCommit();
 			}
+		}
 
-			if (completed && (previousHeight != Height || previousWidth != Width))
+		bool IsRaisingFrameComponentNotification()
+			=> IsRaisingPropertySetNotification(nameof(X))
+				|| IsRaisingPropertySetNotification(nameof(Y))
+				|| IsRaisingPropertySetNotification(nameof(Width))
+				|| IsRaisingPropertySetNotification(nameof(Height));
+
+		static void DrainPendingFrameUpdates(FramePublication publication)
+		{
+			if (publication.IsDrainingPendingFrames)
+				return;
+
+			publication.IsDrainingPendingFrames = true;
+			try
 			{
-				SizeAllocated(Width, Height);
-				SizeChanged?.Invoke(this, EventArgs.Empty);
+				while (publication.PendingFrames is { Count: > 0 } || publication.PendingSizes is { Count: > 0 })
+				{
+					if (publication.PendingFrames is { Count: > 0 })
+					{
+						var update = publication.PendingFrames.Dequeue();
+						update.Element.UpdateBoundsComponents(update.Bounds);
+					}
+					else if (publication.PendingSizes is { Count: > 0 })
+					{
+						var size = publication.PendingSizes.Dequeue();
+						if (size.Width != size.Element.Width || size.Height != size.Element.Height)
+						{
+							size.Element.SizeAllocated(size.Element.Width, size.Element.Height);
+							size.Element.SizeChanged?.Invoke(size.Element, EventArgs.Empty);
+						}
+					}
+				}
 			}
-
-			BatchCommit();
+			finally
+			{
+				publication.IsDrainingPendingFrames = false;
+			}
 		}
 
 		enum FramePart
@@ -2093,6 +2156,9 @@ namespace Microsoft.Maui.Controls
 		{
 			public VisualElement Owner;
 			public Rect Published;
+			public Queue<(VisualElement Element, Rect Bounds)> PendingFrames;
+			public Queue<(VisualElement Element, double Width, double Height)> PendingSizes;
+			public bool IsDrainingPendingFrames;
 		}
 
 		[ThreadStatic]
@@ -2110,16 +2176,14 @@ namespace Microsoft.Maui.Controls
 		// Tells an update whether a notification handler started another one.
 		int _frameVersion;
 
+		Rect _publishedFrame;
+
 		// What X, Y, Width and Height are when they aren't stored. While an element laid out from one of this element's
-		// notifications announces its own frame, the components of this one not announced yet already read as new.
+		// notifications announces its own frame, readers on this element see only the components already announced.
 		Rect PublishedFrame => _publishingFrame ? GetPublishingFrame() : _frame;
 
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-		Rect GetPublishingFrame()
-		{
-			var publication = t_framePublication;
-			return publication is not null && ReferenceEquals(publication.Owner, this) ? publication.Published : _frame;
-		}
+		Rect GetPublishingFrame() => _publishedFrame;
 
 		private protected override void OnInstanceDefaultContextCreated(BindableProperty property)
 		{
@@ -2161,11 +2225,20 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			SetPublished(publication, component, value);
+			if (_frameComponentStored && GetContext(property) is { } storedContext)
+			{
+				var typedContext = (BindablePropertyContext<double>)storedContext;
+				typedContext.SetValue(SetterSpecificity.ManualValueSetter, value);
+				typedContext.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+				OnUnstoredPropertyChanged(typed, original, value);
+				return _frameVersion == version;
+			}
+
 			OnUnstoredPropertyChanged(typed, original, value);
 			return _frameVersion == version;
 		}
 
-		static void SetPublished(FramePublication publication, FramePart component, double value)
+		void SetPublished(FramePublication publication, FramePart component, double value)
 		{
 			switch (component)
 			{
@@ -2182,6 +2255,8 @@ namespace Microsoft.Maui.Controls
 					publication.Published.Height = value;
 					break;
 			}
+
+			_publishedFrame = publication.Published;
 		}
 
 #nullable enable
