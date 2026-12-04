@@ -529,6 +529,65 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task CancelingSecondModalPopReconcilesVisiblePageAndRoute()
+		{
+			var shell = new TestShell(CreateShellItem());
+			var lowerModal = new ContentPage();
+			await shell.Navigation.PushAsync(new ContentPage());
+			await shell.Navigation.PushModalAsync(lowerModal);
+			var lowerModalLocation = shell.CurrentState.Location;
+			await shell.Navigation.PushModalAsync(new ContentPage());
+
+			var originalLocation = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int appearingCount = 0;
+			int poppingCount = 0;
+			lowerModal.Appearing += (_, _) => appearingCount++;
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++poppingCount == 2;
+
+			await shell.GoToAsync("../..");
+
+			Assert.Equal(2, poppingCount);
+			Assert.Same(lowerModal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Equal(1, appearingCount);
+			Assert.Equal(lowerModalLocation, shell.CurrentState.Location);
+			Assert.Equal(navigatedCount + 1, shell.NavigatedCount);
+			Assert.Equal(originalLocation, shell.LastShellNavigatedEventArgs.Previous.Location);
+			Assert.Equal(lowerModalLocation, shell.LastShellNavigatedEventArgs.Current.Location);
+		}
+
+		[Fact]
+		public async Task CancelingFirstModalPopReconcilesPagesRemovedByAbsoluteRoute()
+		{
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "Home"));
+			var retainedPage = shell.RegisterPage("Retained");
+			var removedPage = shell.RegisterPage("Removed");
+			var modal = shell.RegisterPage("RemainingModal");
+			shell.RegisterPage("Replacement");
+			shell.RegisterPage("Destination");
+			await shell.GoToAsync("Retained/Removed");
+			await shell.Navigation.PushModalAsync(modal);
+
+			var originalLocation = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int poppingCount = 0;
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++poppingCount == 1;
+
+			// Replace at the same route depth so this headless test doesn't exercise pop handler cleanup.
+			await shell.GoToAsync("//Home/Retained/Replacement/Destination");
+
+			Assert.Equal(1, poppingCount);
+			Assert.Same(modal, shell.CurrentPage);
+			Assert.Same(modal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Same(retainedPage, shell.Navigation.NavigationStack.Last());
+			Assert.DoesNotContain(removedPage, shell.Navigation.NavigationStack);
+			Assert.Equal("//Home/Retained/RemainingModal", shell.CurrentState.Location.ToString());
+			Assert.Equal(navigatedCount + 1, shell.NavigatedCount);
+			Assert.Equal(originalLocation, shell.LastShellNavigatedEventArgs.Previous.Location);
+			Assert.Equal(shell.CurrentState.Location, shell.LastShellNavigatedEventArgs.Current.Location);
+		}
+
+		[Fact]
 		public async Task CanCancelPushModalAsync()
 		{
 			TestShell shell = new TestShell();

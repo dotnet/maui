@@ -441,6 +441,7 @@ namespace Microsoft.Maui.Controls
 						// We use this inside ModalNavigationManager to indicate that we're going to be popping multiple
 						// modal pages so we don't want it to fire any appearing events
 						IsPoppingModalStack = true;
+						bool modalAppearingWasSuppressed = false;
 
 						while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
 						{
@@ -461,12 +462,19 @@ namespace Microsoft.Maui.Controls
 
 							if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
 							{
+								bool suppressAppearing = IsPoppingModalStack && IsVisibleSection;
 								// A canceled pop leaves the modal on the stack, so retrying cannot make progress.
 								if (await PopModalAsync(isAnimated) is null)
 								{
 									IsPoppingModalStack = false;
+									// The modal exposed by a previous pop is now the final destination.
+									if (modalAppearingWasSuppressed && IsVisibleSection && Navigation.ModalStack.Count > 0)
+										Navigation.ModalStack[Navigation.ModalStack.Count - 1].SendAppearing();
+
 									return false;
 								}
+
+								modalAppearingWasSuppressed = suppressAppearing;
 							}
 							else if (Navigation.ModalStack.Count > 0)
 							{
