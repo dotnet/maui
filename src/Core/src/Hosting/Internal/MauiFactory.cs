@@ -50,7 +50,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			return typeInstance;
 		}
 
-		protected virtual object? CreateInstance(ServiceDescriptor item, IServiceProvider implementationFactoryServiceProvider)
+		static object? CreateInstance(ServiceDescriptor item, IServiceProvider implementationFactoryServiceProvider)
 		{
 			if (item.ImplementationType != null)
 			{

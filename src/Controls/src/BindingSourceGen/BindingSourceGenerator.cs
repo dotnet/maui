@@ -1,8 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -17,76 +15,32 @@ public class BindingSourceGenerator : IIncrementalGenerator
 {
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		var bindingInterceptorsEnabled = context.AnalyzerConfigOptionsProvider
-			.Select(static (options, _) => IsBindingInterceptorsEnabled(options.GlobalOptions));
-
 		var bindingsWithDiagnostics = context.SyntaxProvider.CreateSyntaxProvider(
 			predicate: static (node, _) => IsSetBindingMethod(node) || IsCreateMethod(node),
 			transform: static (ctx, t) => GetBindingForGeneration(ctx, t)
 		)
 		.WithTrackingName(TrackingNames.BindingsWithDiagnostics);
 
-		var enabledBindingsWithDiagnostics = bindingsWithDiagnostics
-			.Combine(bindingInterceptorsEnabled)
-			.Where(static input => input.Right)
-			.Select(static (input, _) => input.Left);
-
-		var memorySafety = context.CompilationProvider
-			.Select(static (compilation, _) => MemorySafetyOptions.From(compilation));
-
-		context.RegisterSourceOutput(enabledBindingsWithDiagnostics.Combine(memorySafety), static (spc, input) =>
+		context.RegisterSourceOutput(bindingsWithDiagnostics, (spc, bindingWithDiagnostic) =>
 		{
-			var (bindingWithDiagnostic, safety) = input;
 			foreach (var diagnostic in bindingWithDiagnostic.Diagnostics)
 			{
 				spc.ReportDiagnostic(Diagnostic.Create(diagnostic.Descriptor, diagnostic.Location?.ToLocation()));
 			}
-
-			if (!bindingWithDiagnostic.HasDiagnostics
-				&& !CanDeclareUnsafeAccessors(bindingWithDiagnostic.Value, safety)
-				&& bindingWithDiagnostic.Value.SimpleLocation is { } location)
-			{
-				var position = new LinePosition(location.Line - 1, location.Column - 1);
-				spc.ReportDiagnostic(Diagnostic.Create(
-					DiagnosticsFactory.UnsafeAccessorsRequireUnsafeCode(null).Descriptor,
-					Location.Create(location.FilePath, default, new LinePositionSpan(position, position))));
-			}
 		});
 
-		var bindings = enabledBindingsWithDiagnostics
+		var bindings = bindingsWithDiagnostics
 			.Where(static binding => !binding.HasDiagnostics)
 			.Select(static (binding, t) => binding.Value)
 			.WithTrackingName(TrackingNames.Bindings);
 
-		context.RegisterPostInitializationOutput(static spc =>
+		context.RegisterPostInitializationOutput(spc =>
 		{
 			spc.AddSource("GeneratedBindingInterceptorsCommon.g.cs", BindingCodeWriter.GenerateCommonCode());
 		});
 
-		context.RegisterImplementationSourceOutput(bindings.Combine(memorySafety), static (spc, input) =>
+		context.RegisterImplementationSourceOutput(bindings, (spc, binding) =>
 		{
-			var (binding, safety) = input;
-			if (!CanDeclareUnsafeAccessors(binding, safety))
-			{
-				return;
-			}
-
-			if (safety.UpdatedRules && binding.AcceptsUnsafeContextObligations)
-			{
-				// The generated unsafe block requires AllowUnsafeBlocks. Without it, the caller's own unsafe(...)
-				// expression already fails to compile (CS0227).
-				if (!safety.AllowUnsafe)
-				{
-					return;
-				}
-
-				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Unsafe };
-			}
-			else if (safety.UpdatedRules)
-			{
-				binding = binding with { UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Safe };
-			}
-
 			var location = binding.SimpleLocation;
 			if (location == null)
 			{
@@ -106,15 +60,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			spc.AddSource(hintName, code);
 		});
 	}
-
-	// With the updated memory safety rules, an extern UnsafeAccessor must be marked safe or unsafe, and
-	// either marker requires AllowUnsafeBlocks. Without it, no accessor declaration compiles.
-	static bool CanDeclareUnsafeAccessors(BindingInvocationDescription binding, MemorySafetyOptions safety)
-		=> !safety.UpdatedRules || safety.AllowUnsafe || !BindingCodeWriter.RequiresUnsafeAccessors(binding);
-
-	static bool IsBindingInterceptorsEnabled(AnalyzerConfigOptions options) =>
-		!options.TryGetValue("build_property._MauiBindingInterceptorsSupport", out var value)
-		|| !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
 
 	private static string CreateHintName(string stableLocationId, SimpleLocation location)
 	{
@@ -252,29 +197,16 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
-		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesReadOnlyField(pathParseResult.Value))
-		{
-			setterOptions = setterOptions with { IsWritable = false };
-		}
-
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 			SimpleLocation: sourceCodeLocation.ToSimpleLocation(),
 			SourceType: lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
 			PropertyType: lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable),
 			Path: new EquatableArray<IPathPart>([.. pathParseResult.Value]),
-			SetterOptions: setterOptions,
+			SetterOptions: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable),
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
-			IsPublic: true,
-			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
-
-		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
-		{
-			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
-		}
-
+			IsPublic: true);
 		return Result<BindingInvocationDescription>.Success(binding);
 	}
 
@@ -400,7 +332,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			BinaryExpressionSyntax binary when binary.Kind() == SyntaxKind.AsExpression => binary.Left,
 			CastExpressionSyntax cast => cast.Expression,
 			ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-			UnsafeExpressionSyntax unsafeExpression => unsafeExpression.Expression,
 			_ => null,
 		};
 
@@ -422,25 +353,5 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				IFieldSymbol fieldSymbol => fieldSymbol.Type.IsTypeNullable(enabledNullable),
 				_ => false,
 			};
-	}
-}
-
-internal readonly record struct MemorySafetyOptions(bool UpdatedRules, bool AllowUnsafe)
-{
-	const string UpdatedMemorySafetyRulesFeature = "updated-memory-safety-rules";
-
-	public static MemorySafetyOptions From(Compilation compilation)
-		=> new(UsesUpdatedRules(compilation), compilation.Options is CSharpCompilationOptions { AllowUnsafe: true });
-
-	static bool UsesUpdatedRules(Compilation compilation)
-	{
-		// IModuleSymbol.MemorySafetyRulesVersion reflects both the feature flag and the compilation option, but it
-		// is not available in the Roslyn version this generator references.
-		if (typeof(IModuleSymbol).GetProperty("MemorySafetyRulesVersion")?.GetValue(compilation.SourceModule) is { } version)
-		{
-			return Convert.ToInt32(version, System.Globalization.CultureInfo.InvariantCulture) >= 2;
-		}
-
-		return compilation.SyntaxTrees.FirstOrDefault()?.Options.Features.ContainsKey(UpdatedMemorySafetyRulesFeature) == true;
 	}
 }

@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.Maui.Controls.Build.Tasks;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.MockSourceGenerator;
@@ -16,7 +17,9 @@ public partial class Gh5095 : ContentPage
 		[XamlInflatorData]
 		internal void ThrowsOnInvalidXaml(XamlInflator inflator)
 		{
-			if (inflator == XamlInflator.Runtime)
+			if (inflator == XamlInflator.XamlC)
+				Assert.Throws<BuildException>(() => MockCompiler.Compile(typeof(Gh5095)));
+			else if (inflator == XamlInflator.Runtime)
 				Assert.Throws<XamlParseException>(() => new Gh5095(inflator));
 			else if (inflator == XamlInflator.SourceGen)
 			{

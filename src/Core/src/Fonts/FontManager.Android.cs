@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using Android.Graphics;
 using Android.Graphics.Fonts;
@@ -16,6 +17,15 @@ namespace Microsoft.Maui
 		{
 			"Fonts/",
 			"fonts/",
+		};
+
+		static readonly Dictionary<string, FontWeight> FontWeightMap = new(StringComparer.OrdinalIgnoreCase)
+		{
+			{ "-light", FontWeight.Light },
+			{ "-medium", FontWeight.Medium },
+			{ "-black", FontWeight.Black },
+			{ "-thin", FontWeight.Thin }
+			// Add more styles as needed
 		};
 
 		readonly ConcurrentDictionary<(string? fontFamilyName, FontWeight weight, bool italic), Typeface?> _typefaces = new();
@@ -133,23 +143,23 @@ namespace Microsoft.Maui
 
 		static Typeface? LoadDefaultTypeface(string fontfamily)
 		{
-			if (string.Equals(fontfamily, "monospace", StringComparison.OrdinalIgnoreCase))
-				return Typeface.Monospace;
-
-			if (string.Equals(fontfamily, "sansserif", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(fontfamily, "sans-serif", StringComparison.OrdinalIgnoreCase))
-				return Typeface.SansSerif;
-
-			if (string.Equals(fontfamily, "serif", StringComparison.OrdinalIgnoreCase))
-				return Typeface.Serif;
-
-			if (fontfamily.StartsWith("sansserif-", StringComparison.OrdinalIgnoreCase) ||
-				fontfamily.StartsWith("sans-serif-", StringComparison.OrdinalIgnoreCase))
+			switch (fontfamily.ToLowerInvariant())
 			{
-				return Typeface.Create(fontfamily, TypefaceStyle.Normal);
+				case "monospace":
+					return Typeface.Monospace;
+				case "sansserif":
+				case "sans-serif":
+					return Typeface.SansSerif;
+				case "serif":
+					return Typeface.Serif;
+				default:
+					if (fontfamily.StartsWith("sansserif-", StringComparison.OrdinalIgnoreCase) ||
+						fontfamily.StartsWith("sans-serif-", StringComparison.OrdinalIgnoreCase))
+					{
+						return Typeface.Create(fontfamily, TypefaceStyle.Normal);
+					}
+					return null;
 			}
-
-			return null;
 		}
 
 		Typeface? CreateTypeface((string? fontFamilyName, FontWeight weight, bool italic) fontData)
@@ -174,9 +184,12 @@ namespace Microsoft.Maui
 			{
 				if (!string.IsNullOrWhiteSpace(fontFamily))
 				{
-					if (TryGetFontWeightFromSuffix(fontFamily, out var suffixWeight))
+					foreach (var fontWeight in FontWeightMap)
 					{
-						return Typeface.Create(result, (int)suffixWeight, italic);
+						if (fontFamily.EndsWith(fontWeight.Key, StringComparison.OrdinalIgnoreCase))
+						{
+							return Typeface.Create(result, (int)fontWeight.Value, italic);
+						}
 					}
 				}
 
@@ -186,27 +199,6 @@ namespace Microsoft.Maui
 				result = Typeface.Create(result, style);
 
 			return result;
-		}
-
-		// Suffix checks instead of a Dictionary<string, FontWeight> avoid a value-type generic instantiation under Native AOT.
-		static bool TryGetFontWeightFromSuffix(string fontFamily, out FontWeight weight)
-		{
-			if (fontFamily.EndsWith("-light", StringComparison.OrdinalIgnoreCase))
-				weight = FontWeight.Light;
-			else if (fontFamily.EndsWith("-medium", StringComparison.OrdinalIgnoreCase))
-				weight = FontWeight.Medium;
-			else if (fontFamily.EndsWith("-black", StringComparison.OrdinalIgnoreCase))
-				weight = FontWeight.Black;
-			else if (fontFamily.EndsWith("-thin", StringComparison.OrdinalIgnoreCase))
-				weight = FontWeight.Thin;
-			// Add more styles as needed
-			else
-			{
-				weight = default;
-				return false;
-			}
-
-			return true;
 		}
 
 		static TypefaceStyle ToTypefaceStyle(FontWeight weight, bool italic)
