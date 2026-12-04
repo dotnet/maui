@@ -61,7 +61,7 @@ and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
 
-- **Android**: OpenJDK 17 + Android SDK (install via `android` command after `dotnet tool restore`)
+- **Android**: OpenJDK 21 + Android SDK (install via `dotnet maui android install` after `dotnet tool restore`)
 - **iOS/macOS**: Xcode (current stable version)
 - **Windows**: Windows SDK
 
@@ -92,6 +92,8 @@ Platform-specific files use naming conventions to control compilation:
 - `.android.cs` - Android TFM only
 - `.ios.cs` - iOS and MacCatalyst TFMs (both)
 - `.maccatalyst.cs` - MacCatalyst TFM only (does NOT compile for iOS)
+
+Core/Controls use PascalCase (`.Android.cs`, `.iOS.cs`, `.Windows.cs`); Essentials uses lowercase.
 
 **Important**: Both `.ios.cs` and `.maccatalyst.cs` files compile for MacCatalyst. There is no precedence mechanism that excludes one when the other exists.
 
@@ -124,7 +126,7 @@ Platform-specific files use naming conventions to control compilation:
 
 - `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
 - `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
-- `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
+- `src/Essentials/samples/Samples` (`Essentials.Sample.csproj`) - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
 ## Development Workflow
@@ -175,7 +177,7 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 | Pipeline | Name | Purpose |
 |----------|------|---------|
 | Overall CI | `maui-pr` | Full PR validation build |
-| Device Tests | `maui-pr-devicetests` | Helix-based device tests |
+| Device Tests | `maui-pr-devicetests` | Device tests |
 | UI Tests | `maui-pr-uitests` | Appium-based UI tests |
 
 **⚠️ Old pipeline names** (e.g., `MAUI-UITests-public`, `MAUI-public`) are **outdated** and should NOT be used. Always use the names above.
@@ -205,7 +207,7 @@ The official CI build uses CFSClean network isolation which blocks `repo.maven.a
 
 **If CI fails with Gradle 401 errors** like `"No local versions of package"` or `"Please provide authentication to save package from upstream"`, it means a Maven package hasn't been ingested into the feed yet. **Fix:** run `./eng/ingest-maven-deps.sh` locally to pre-populate the feed. See `src/Core/AndroidNative/settings.gradle` for details.
 
-**Do NOT upgrade Gradle past 8.x** — the Android SDK's `net.android.init.gradle.kts` is incompatible with Gradle 9.x (`dotnet/android#10738`).
+**Gradle is pinned to 8.x** (`gradle-wrapper.properties`). Gradle 9.x needs an Android workload that includes `dotnet/android#10738`; verify before upgrading.
 
 ### Code Formatting
 
@@ -399,36 +401,30 @@ The repository includes specialized custom agents and reusable skills for specif
 
 ### Available Custom Agents
 
-1. **pr** - Sequential 4-phase workflow for reviewing and working on PRs
-   - **Use when**: A PR already exists and needs review or work, OR an issue needs a fix
-   - **Capabilities**: PR review, test verification, fix exploration, alternative comparison
-   - **Trigger phrases**: "review PR #XXXXX", "work on PR #XXXXX", "fix issue #XXXXX", "continue PR #XXXXX"
-   - **Do NOT use for**: Just running tests manually → Use `sandbox-agent`
-
-2. **write-tests-agent** - Agent for writing tests. Determines test type (UI vs XAML) and invokes the appropriate skill (`write-ui-tests`, `write-xaml-tests`)
+1. **write-tests-agent** - Agent for writing tests. Determines test type (UI vs XAML) and invokes the appropriate skill (`write-ui-tests`, `write-xaml-tests`)
    - **Use when**: Creating new tests for issues or PRs
    - **Capabilities**: Test type determination (UI and XAML), skill invocation, test verification
    - **Trigger phrases**: "write tests for #XXXXX", "create tests", "add test coverage"
 
-3. **sandbox-agent** - Specialized agent for working with the Sandbox app for testing, validation, and experimentation
+2. **sandbox-agent** - Specialized agent for working with the Sandbox app for testing, validation, and experimentation
    - **Use when**: User wants to manually test PR functionality or reproduce issues
    - **Capabilities**: Sandbox app setup, Appium-based manual testing, PR functional validation
    - **Trigger phrases**: "test this PR", "validate PR #XXXXX in Sandbox", "reproduce issue #XXXXX", "try out in Sandbox"
-   - **Do NOT use for**: Code review (use pr agent), writing automated tests (use write-tests-agent)
+   - **Do NOT use for**: Code review (use pr-review skill), writing automated tests (use write-tests-agent)
 
-4. **learn-from-pr** - Extracts lessons from PRs and applies improvements to the repository
+3. **learn-from-pr** - Extracts lessons from PRs and applies improvements to the repository
    - **Use when**: After complex PR, want to improve instruction files/skills based on lessons learned
    - **Capabilities**: Analyzes PR, identifies failure modes, applies improvements to instruction files, skills, code comments
    - **Trigger phrases**: "learn from PR #XXXXX and apply improvements", "improve repo based on what we learned", "update skills based on PR"
    - **Output**: Applied changes to instruction files, skills, architecture docs, code comments
    - **Do NOT use for**: Analysis only without applying changes → Use `/learn-from-pr` skill instead
 
-5. **release-readiness-agent** - Assesses ship-readiness for a .NET MAUI release branch — both **SR** (`release/*-srN`) and **Preview** (`release/*-previewN`)
+4. **release-readiness-agent** - Assesses ship-readiness for a .NET MAUI release branch — both **SR** (`release/*-srN`) and **Preview** (`release/*-previewN`)
    - **Use when**: A release (SR or Preview) is approaching ship date and you need a synthesized verdict with WorkIQ/MCP enrichment on top of the deterministic report — **or** for a portfolio question across all active releases ("status on releases", "what needs attention across releases") where the user may not know which releases exist
    - **Capabilities**: Resolves the branch (SR or Preview) from natural language, picks the right script (`Get-ReleaseReadiness.ps1` for SR, `Get-PreviewReadiness.ps1` for Preview), enriches `rejected-from-sr` candidates with WorkIQ context (SR lane), patches `UNKNOWN` ship-check rows via MCP (`maestro_default_channels`, `maestro_builds`), presents an overall verdict
    - **Trigger phrases**: "is SR7 ready to ship", "release readiness for release/10.0.1xx-sr7", "survey the SR8 branch", "how does net11 preview6 look", "is preview6 ready to cut", "release readiness for release/11.0.1xx-preview6" — **plus portfolio / cross-release questions with no specific release named**: "give me a status on releases", "release status overview", "what's the status across all releases", "what needs attention across releases", "what's next for MAUI releases"
    - **Output**: Verdict (Ready / Conditionally Ready / Not Ready) + per-candidate classification (SR) or per-section table (Preview) + actionable next steps
-   - **Do NOT use for**: Programmatic / scripted consumers that just need the raw JSON — use the `release-readiness` skill directly. Reviewing a single PR (use **pr**). Running tests manually (use **sandbox-agent**).
+   - **Do NOT use for**: Programmatic / scripted consumers that just need the raw JSON — use the `release-readiness` skill directly. Reviewing a single PR (use **pr-review**). Running tests manually (use **sandbox-agent**).
 
 ### Reusable Skills
 
@@ -452,38 +448,38 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
    - **Trigger phrases**: "find issues to triage", "show me old Android issues", "what issues need attention"
    - **Scripts**: `init-triage-session.ps1`, `query-issues.ps1`, `record-triage.ps1`
 
-2. **find-reviewable-pr** (`.github/skills/find-reviewable-pr/SKILL.md`)
+3. **find-reviewable-pr** (`.github/skills/find-reviewable-pr/SKILL.md`)
    - **Purpose**: Finds open PRs in dotnet/maui and dotnet/docs-maui that need review
    - **Trigger phrases**: "find PRs to review", "show milestoned PRs", "find partner PRs"
    - **Scripts**: `query-reviewable-prs.ps1`
    - **Categories**: P/0, milestoned, partner, community, recent, docs-maui
 
-3. **pr-finalize** (`.github/skills/pr-finalize/SKILL.md`)
+4. **pr-finalize** (`.github/skills/pr-finalize/SKILL.md`)
    - **Purpose**: Verifies PR title and description match actual implementation, AND performs code review for best practices before merge.
    - **Trigger phrases**: "finalize PR #XXXXX", "check PR description for #XXXXX", "review commit message"
    - **Used by**: Before merging any PR, when description may be stale
    - **Note**: Does NOT require agent involvement or session markdown - works on any PR
    - **🚨 CRITICAL**: NEVER use `--approve` or `--request-changes` - only post comments. Approval is a human decision.
 
-4. **code-review** (`.github/skills/code-review/SKILL.md`)
+5. **code-review** (`.github/skills/code-review/SKILL.md`)
    - **Purpose**: Reviews PR code changes for correctness, safety, and consistency with MAUI conventions. Walks through a MAUI-specific checklist covering handler lifecycle, platform code, safe area, threading, public API, and test patterns.
    - **Trigger phrases**: "review code for PR #XXXXX", "code review PR #XXXXX", "review this PR's code"
    - **Note**: Standalone skill — uses independence-first assessment (reads code before PR description to avoid anchoring bias). Can be used by any agent or invoked directly.
    - **🚨 CRITICAL**: NEVER use `--approve` or `--request-changes` — only post comments. Approval is a human decision.
 
-5. **learn-from-pr** (`.github/skills/learn-from-pr/SKILL.md`)
+6. **learn-from-pr** (`.github/skills/learn-from-pr/SKILL.md`)
    - **Purpose**: Analyzes completed PR to identify repository improvements (analysis only, no changes applied)
    - **Trigger phrases**: "what can we learn from PR #XXXXX?", "how can we improve agents based on PR #XXXXX?"
    - **Used by**: After complex PRs, when agent struggled to find solution
    - **Output**: Prioritized recommendations for instruction files, skills, code comments
    - **Note**: For applying changes automatically, use the learn-from-pr agent instead
 
-6. **write-ui-tests** (`.github/skills/write-ui-tests/SKILL.md`)
+7. **write-ui-tests** (`.github/skills/write-ui-tests/SKILL.md`)
    - **Purpose**: Creates UI tests for GitHub issues and verifies they reproduce the bug
    - **Trigger phrases**: "write UI tests for #XXXXX", "create UI test for issue", "add UI test coverage"
    - **Output**: Test files that fail without fix, pass with fix
 
-7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
+8. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
    - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
@@ -516,16 +512,14 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 13. **try-fix** (`.github/skills/try-fix/SKILL.md`)
    - **Purpose**: Proposes ONE independent fix approach, applies it, tests, records result with failure analysis, then reverts
-   - **Used by**: pr agent Phase 3 (Fix phase) - rarely invoked directly by users
-   - **Behavior**: Reads prior attempts to learn from failures. Max 5 attempts per session.
-   - **Output**: Updates session markdown with attempt results and failure analysis
+   - **Used by**: pr-review skill (try-fix phase); rarely invoked directly
 
 ### Using Custom Agents
 
 **Delegation Policy**: When user request matches agent trigger phrases, **ALWAYS delegate to the appropriate agent immediately**. Do not ask for permission or explain alternatives unless the request is ambiguous.
 
 **Examples of correct delegation**:
-- User: "Review PR #12345" → Immediately invoke **pr** agent
+- User: "Review PR #12345" → Immediately invoke the **pr-review** skill
 - User: "Test this PR" → Immediately invoke **sandbox-agent**
 - User: "Fix issue #67890" (no PR exists) → Suggest using `/delegate` command
 - User: "Write tests for issue #12345" → Immediately invoke **write-tests-agent**

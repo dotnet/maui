@@ -109,7 +109,7 @@ protected override void DisconnectHandler(RecyclerView platformView)
 }
 ```
 
-3. **Always dispose Java.Lang.Object derivatives** to prevent memory leaks
+3. **Dispose Java.Lang.Object instances you create** (listeners, callbacks); never dispose the platform view or Android-owned objects
 
 ### Thread Safety
 
@@ -159,7 +159,7 @@ so throwaway peers stay registered for seconds. Each navigation in the sample ap
 | View ambiguous reference | Add `using AView = Android.Views.View;` |
 | Color ambiguous reference | Add `using AColor = Android.Graphics.Color;` |
 | Listener not working | Check lifecycle (register/unregister) |
-| Memory leak | Ensure Dispose() called on Java.Lang.Object |
+| Memory leak | Unregister listeners; dispose Java objects you created |
 | Threading error | Use `platformView.Post()` for UI thread |
 | Gradle 401 / Maven dependency failure | Run `./eng/ingest-maven-deps.sh` — see `copilot-instructions.md` |
 
