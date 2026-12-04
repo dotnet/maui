@@ -37,7 +37,10 @@ namespace Microsoft.Maui.Platform
 
 		public UIView? View => _view is not null && _view.TryGetTarget(out var view) ? view : null;
 
-		internal static bool IsPresenterSubview(UIView view) => view is NativeMenuButton or UnloadObserverView;
+		static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIView, object> s_nativePresentationSubviews = new();
+
+		internal static bool IsPresenterSubview(UIView view) =>
+			view is NativeMenuButton or UnloadObserverView || s_nativePresentationSubviews.TryGetValue(view, out _);
 
 		// Only the protocol implementation exports "view". UIKit permits null when detached,
 		// despite the managed protocol's non-nullable return type.
@@ -160,7 +163,14 @@ namespace Microsoft.Maui.Platform
 			target.AddSubview(button);
 			target.AddInteraction(this);
 			ObserveUnload(target);
+			// UIKit can insert transient siblings when opening the menu. They are not renderer content.
+			var existingSubviews = target.Subviews;
 			button.PerformPrimaryAction();
+			foreach (var subview in target.Subviews)
+			{
+				if (Array.IndexOf(existingSubviews, subview) < 0)
+					s_nativePresentationSubviews.TryAdd(subview, s_nativePresentationSubviews);
+			}
 		}
 
 		[SupportedOSPlatform("ios17.4")]

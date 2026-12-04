@@ -64,7 +64,7 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	{
 		get
 		{
-			if (!EnableHotReload)
+			if (!EnableHotReload || string.Equals(Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim(), "Legacy", StringComparison.OrdinalIgnoreCase))
 				return false;
 
 			if (Options.IsTrue("build_metadata.additionalfiles.EnableIncrementalHotReload"))

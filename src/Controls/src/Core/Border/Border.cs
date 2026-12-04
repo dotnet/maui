@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (newvalue is not null)
 						(bindable as Border)?.NotifyStrokeShapeChanges();
-				});
+				}).WithDeferredDefaultValueCreation();
 
 		void NotifyStrokeShapeChanges()
 		{
@@ -197,7 +197,7 @@ namespace Microsoft.Maui.Controls
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
 					(bindable as Border)?.NotifyStrokeDashArrayChanges();
-				});
+				}).WithDeferredDefaultValueCreation();
 
 		void NotifyStrokeDashArrayChanges()
 		{
