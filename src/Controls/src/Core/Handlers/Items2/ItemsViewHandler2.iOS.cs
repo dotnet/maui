@@ -49,6 +49,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.DisconnectHandler(platformView);
 		}
 
+		private protected override void OnDisconnected(IElement oldVirtualView, Maui.ViewExtensions.HandlerDisconnectTraversal traversal)
+		{
+			((TItemsView)oldVirtualView).DisconnectTemplatedItemViews(traversal);
+		}
+
 		protected override void ConnectHandler(UIView platformView)
 		{
 			base.ConnectHandler(platformView);

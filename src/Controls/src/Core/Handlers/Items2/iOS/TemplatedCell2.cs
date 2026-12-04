@@ -324,10 +324,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (oldElement is not null && oldElement != virtualView && isHeaderOrFooterChanged)
 			{
-				oldElement.BindingContext = null;
-				itemsView.RemoveLogicalChild(oldElement);
+				var oldPlatformView = PlatformView;
 				PlatformHandler = null;
-				PlatformView?.RemoveFromSuperview();
+				PlatformView = null;
+				oldPlatformView?.RemoveFromSuperview();
+				itemsView.RemoveLogicalChild(oldElement);
+
+				if (oldElement.Parent is null)
+					oldElement.BindingContext = null;
+
+				if (oldPlatformView is not GeneralWrapperView)
+				{
+					itemsView.DisconnectSupersededTemplatedItemView(oldElement);
+				}
 			}
 
 			if (PlatformHandler is null && virtualView is not null)
@@ -353,6 +362,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				ContentView.MarkAsCrossPlatformLayoutBacking();
 
 				itemsView.AddLogicalChild(virtualView);
+
+				if (!needsContainer)
+				{
+					itemsView.TrackTemplatedItemView(virtualView);
+				}
 
 				if (this.Selected)
 				{
