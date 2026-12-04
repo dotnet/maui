@@ -3,7 +3,6 @@
 using System;
 #if MACCATALYST
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 #endif
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
@@ -23,7 +22,6 @@ namespace Microsoft.Maui.Controls.Platform
 		PlatformDragStartingEventArgs _platformDragStartingEventArgs;
 #if MACCATALYST
 		static readonly ConcurrentDictionary<string, CustomLocalStateData> s_dragStates = new();
-		static readonly ConditionalWeakTable<NSItemProvider, NSItemProvider> s_dragProviders = new();
 #endif
 
 		public DragAndDropDelegate(IPlatformViewHandler viewHandler)
@@ -237,10 +235,6 @@ namespace Microsoft.Maui.Controls.Platform
 						{
 							if (dragItems[i].LocalObject is null)
 								dragItems[i] = SetLocalObject(dragItems[i], handler, args.Data, session);
-#if MACCATALYST
-							else
-								dragItems[i] = IsolateReusedProvider(dragItems[i]);
-#endif
 						}
 						returnValue = dragItems;
 						return;
@@ -298,7 +292,7 @@ namespace Microsoft.Maui.Controls.Platform
 		UIDragItem SetLocalObject(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data, IUIDragSession session)
 		{
 #if MACCATALYST
-			dragItem = IsolateReusedProvider(dragItem);
+			dragItem = IsolateItemProvider(dragItem);
 #endif
 
 			var state = new CustomLocalStateData()
@@ -323,23 +317,15 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 #if MACCATALYST
-		static UIDragItem IsolateReusedProvider(UIDragItem dragItem)
+		static UIDragItem IsolateItemProvider(UIDragItem dragItem)
 		{
-			var provider = dragItem.ItemProvider;
-			if (s_dragProviders.TryGetValue(provider, out var originalProvider))
+			// Tag a fresh copy of the current provider without changing the caller's representations or metadata.
+			using var provider = (NSItemProvider)dragItem.ItemProvider.Copy();
+			return new UIDragItem(provider)
 			{
-				var isolatedItem = new UIDragItem((NSItemProvider)originalProvider.Copy())
-				{
-					LocalObject = dragItem.LocalObject,
-					PreviewProvider = dragItem.PreviewProvider
-				};
-				s_dragProviders.Add(isolatedItem.ItemProvider, originalProvider);
-				return isolatedItem;
-			}
-
-			// Keep an untagged copy so later drags using this provider don't inherit stale MAUI tokens.
-			s_dragProviders.Add(provider, (NSItemProvider)provider.Copy());
-			return dragItem;
+				LocalObject = dragItem.LocalObject,
+				PreviewProvider = dragItem.PreviewProvider
+			};
 		}
 #endif
 

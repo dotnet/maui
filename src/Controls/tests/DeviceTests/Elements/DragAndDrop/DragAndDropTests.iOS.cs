@@ -303,12 +303,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task DragPositionIsAvailableAfterGarbageCollectionDuringHandler(bool dragLeave)
 		{
 			var location = new CGPoint(12, 34);
-			return WithSession(true, () => new DragSession(location), (label, update, exit) =>
+			return WithSession(true, () => new DragSession(new CGPoint(56, 78)), (label, update, exit) =>
 			{
 				Point? position = null;
 				void CapturePosition(DragEventArgs args)
 				{
-					// UIKit hands out a transient managed wrapper for the local drag session; collect it if nothing keeps it alive.
+					// Position must remain available from the destination session while the event handler runs.
 					GC.Collect();
 					GC.WaitForPendingFinalizers();
 					GC.Collect();
@@ -328,7 +328,7 @@ namespace Microsoft.Maui.DeviceTests
 					update().Dispose();
 
 				Assert.Equal(new Point(location.X, location.Y), position);
-			});
+			}, location);
 		}
 
 		[Theory]
@@ -336,6 +336,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public Task DragPositionIsAvailableWithoutLocalDragSession(bool dragLeave)
 		{
+			var location = new CGPoint(12, 34);
 			return WithSession(true, null, (label, update, exit) =>
 			{
 				var raised = false;
@@ -359,15 +360,17 @@ namespace Microsoft.Maui.DeviceTests
 					update().Dispose();
 
 				Assert.True(raised);
-				Assert.Equal(Point.Zero, position);
-			});
+				Assert.Equal(new Point(location.X, location.Y), position);
+			}, location);
 		}
 
 #if MACCATALYST
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ReusingItemProviderKeepsConcurrentDragDataIsolated(bool useCustomDragItems)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ReusingItemProviderPreservesCurrentFormatsAndDragData(bool useCustomDragItems, bool concurrent)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -420,23 +423,45 @@ namespace Microsoft.Maui.DeviceTests
 					firstItems = sourceDelegate.HandleDragStarting(source, sourceHandler, firstSession,
 						new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, firstSession));
 					firstSession.Items = firstItems;
+
+					if (!concurrent)
+						sourceDelegate.SessionDidEnd(dragInteraction, firstSession, UIDropOperation.Copy);
+
+					sharedProvider.RegisterDataRepresentation("com.adobe.pdf", NSItemProviderRepresentationVisibility.All, completion =>
+					{
+						using var data = NSData.FromString("%PDF-1.7");
+						completion(data, null);
+						return null;
+					});
+					sharedProvider.SuggestedName = "updated.pdf";
+
 					secondItems = sourceDelegate.HandleDragStarting(source, sourceHandler, secondSession,
 						new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, secondSession));
 					secondSession.Items = secondItems;
 
 					Assert.NotSame(firstItems[0].ItemProvider, secondItems[0].ItemProvider);
-					Assert.Single(Array.FindAll(sharedProvider.RegisteredTypeIdentifiers,
+					Assert.Empty(Array.FindAll(sharedProvider.RegisteredTypeIdentifiers,
 						identifier => identifier.StartsWith("com.microsoft.maui.dragdrop.", StringComparison.Ordinal)));
+					Assert.False(firstItems[0].ItemProvider.HasItemConformingTo("com.adobe.pdf"));
+					Assert.True(secondItems[0].ItemProvider.HasItemConformingTo("public.utf8-plain-text"));
+					Assert.True(secondItems[0].ItemProvider.HasItemConformingTo("com.adobe.pdf"));
+					Assert.Equal("updated.pdf", secondItems[0].ItemProvider.SuggestedName);
 
 					using var firstCopiedProvider = (NSItemProvider)firstItems[0].ItemProvider.Copy();
 					using var firstDestinationItem = new UIDragItem(firstCopiedProvider);
 					using var firstDropSession = new DropSession(true, items: new[] { firstDestinationItem });
 					using (targetDelegate.SessionDidUpdate(dropInteraction, firstDropSession))
 					{
-						Assert.Same(firstPayload, overData.Properties[key]);
+						if (concurrent)
+							Assert.Same(firstPayload, overData.Properties[key]);
+						else
+							Assert.Null(overData);
 					}
-					targetDelegate.PerformDrop(dropInteraction, firstDropSession);
-					sourceDelegate.SessionDidEnd(dragInteraction, firstSession, UIDropOperation.Copy);
+					if (concurrent)
+					{
+						targetDelegate.PerformDrop(dropInteraction, firstDropSession);
+						sourceDelegate.SessionDidEnd(dragInteraction, firstSession, UIDropOperation.Copy);
+					}
 
 					using var secondCopiedProvider = (NSItemProvider)secondItems[0].ItemProvider.Copy();
 					using var secondDestinationItem = new UIDragItem(secondCopiedProvider);
@@ -449,7 +474,7 @@ namespace Microsoft.Maui.DeviceTests
 					targetDelegate.PerformDrop(dropInteraction, secondDropSession);
 					sourceDelegate.SessionDidEnd(dragInteraction, secondSession, UIDropOperation.Copy);
 
-					Assert.Equal(2, completed);
+					Assert.Equal(concurrent ? 2 : 1, completed);
 				}
 				finally
 				{
@@ -653,7 +678,7 @@ namespace Microsoft.Maui.DeviceTests
 		Task WithSession(bool allowsMove, Action<Label, Func<UIDropProposal>> test) =>
 			WithSession(allowsMove, null, (label, update, _) => test(label, update));
 
-		Task WithSession(bool allowsMove, Func<IUIDragSession> localDragSession, Action<Label, Func<UIDropProposal>, Action> test)
+		Task WithSession(bool allowsMove, Func<IUIDragSession> localDragSession, Action<Label, Func<UIDropProposal>, Action> test, CGPoint location = default)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -661,7 +686,7 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<LabelHandler>(label);
 				using var dropDelegate = new DragAndDropDelegate(handler);
 				using var interaction = new UIDropInteraction(dropDelegate);
-				using var session = new DropSession(allowsMove, localDragSession);
+				using var session = new DropSession(allowsMove, localDragSession, location: location);
 				try
 				{
 					test(label, () => dropDelegate.SessionDidUpdate(interaction, session), () => dropDelegate.SessionDidExit(interaction, session));
@@ -678,12 +703,14 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			readonly Func<IUIDragSession> _localDragSession;
 			readonly UIDragItem[] _items;
+			readonly CGPoint _location;
 
-			public DropSession(bool allowsMove, Func<IUIDragSession> localDragSession = null, UIDragItem[] items = null)
+			public DropSession(bool allowsMove, Func<IUIDragSession> localDragSession = null, UIDragItem[] items = null, CGPoint location = default)
 			{
 				AllowsMoveOperation = allowsMove;
 				_localDragSession = localDragSession;
 				_items = items ?? Array.Empty<UIDragItem>();
+				_location = location;
 			}
 
 			public bool AllowsMoveOperation { get; }
@@ -692,7 +719,7 @@ namespace Microsoft.Maui.DeviceTests
 			public IUIDragSession LocalDragSession => _localDragSession?.Invoke();
 			public UIDropSessionProgressIndicatorStyle ProgressIndicatorStyle { get; set; }
 			public NSProgress Progress => throw new NotSupportedException();
-			public CGPoint LocationInView(UIView view) => CGPoint.Empty;
+			public CGPoint LocationInView(UIView view) => _location;
 			public bool HasConformingItems(string[] typeIdentifiers) => false;
 			public bool CanLoadObjects(Class itemProviderReadingClass) => false;
 			public NSProgress LoadObjects(Class itemProviderReadingClass, Action<INSItemProviderReading[]> completion) =>
