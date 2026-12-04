@@ -51,7 +51,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void UpdateItemsSource()
 		{
-			CancelGroupHeaderScroll();
 			_isGrouped = ItemsView.IsGrouped;
 			base.UpdateItemsSource();
 		}
@@ -240,11 +239,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
 		{
-			CancelGroupHeaderScroll();
-			int version = _groupHeaderScrollVersion;
-
 			if (ItemsSource is not Items.ObservableGroupedSource source ||
-				CollectionView is not { Window: not null } collectionView)
+				CollectionView is not { Window: not null, Bounds.IsEmpty: false } collectionView)
 				return false;
 
 			int section = groupIndex ?? source.IndexOfGroup(group);
@@ -256,17 +252,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var targetGroup = source.Group(initialPath);
 			const int maxCorrections = 16;
 			int corrections = 0;
+			int request = StartScrollRequest();
+			ScrollingToEdge(null);
+			int version = _groupHeaderScrollVersion;
 
 #if MACCATALYST
 			if (collectionView is Items.MauiCollectionView mauiCollectionView)
 				mauiCollectionView.ClearPendingScrollRestore();
 #endif
+			// Stop the previous animation even if the requested header is already aligned.
+			StopScrollAnimation(request);
 			return ScrollToCurrentHeaderFrame(animate);
+
+			bool IsCurrentRequest() => version == _groupHeaderScrollVersion && IsLatestScrollRequest(request);
 
 			bool ScrollToCurrentHeaderFrame(bool animated)
 			{
+				if (!IsCurrentRequest())
+					return true;
+
 				collectionView.LayoutIfNeeded();
-				if (version != _groupHeaderScrollVersion || ItemsSource != source ||
+				if (!IsCurrentRequest())
+					return true;
+
+				if (ItemsSource != source ||
 					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
 					collectionView.Bounds.IsEmpty || section >= source.GroupCount || section >= collectionView.NumberOfSections())
 					return false;
@@ -289,11 +298,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// Off-screen frames use estimated sizes. Re-resolve the same header after UIKit
 				// realizes cells at the new offset, rather than treating the first frame as final.
-				if (animated)
-					SetScrollAnimationEndedCallback(QueueCorrection);
+				bool animating = ScrollToGroupHeaderOffset(offset, animated, request);
+				if (!IsCurrentRequest())
+					return true;
 
-				collectionView.SetContentOffset(offset, animated);
-				if (!animated)
+				if (animating)
+					SetScrollAnimationEndedCallback(QueueCorrection);
+				else
 					QueueCorrection();
 
 				return true;
@@ -303,7 +314,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			void CorrectOffset()
 			{
-				if (version != _groupHeaderScrollVersion)
+				if (!IsCurrentRequest())
 					return;
 
 				if (corrections++ == maxCorrections || !ScrollToCurrentHeaderFrame(animated: false))
@@ -353,7 +364,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal override void ScrollingToEdge(Action animationEnded)
 		{
 			base.ScrollingToEdge(animationEnded);
-			SetScrollAnimationEndedCallback(animationEnded);
+			if (animationEnded is null)
+				CancelGroupHeaderScroll();
+			else
+				SetScrollAnimationEndedCallback(animationEnded);
 		}
 
 

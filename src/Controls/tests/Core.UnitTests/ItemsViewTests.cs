@@ -42,8 +42,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.ScrollTo(0);
 
 			Assert.NotNull(itemRequest);
+			Assert.Equal(ScrollToMode.Position, itemRequest.Mode);
 			Assert.Equal(0, itemRequest.Index);
 			Assert.Equal(-1, itemRequest.GroupIndex);
+			Assert.Equal(ScrollToPosition.MakeVisible, itemRequest.ScrollToPosition);
+			Assert.True(itemRequest.IsAnimated);
+
+			itemRequest = null;
+			var item = new object();
+			view.ScrollTo(item, group, ScrollToPosition.Center, animate: false);
+
+			Assert.NotNull(itemRequest);
+			Assert.Equal(ScrollToMode.Element, itemRequest.Mode);
+			Assert.Same(item, itemRequest.Item);
+			Assert.Same(group, itemRequest.Group);
+			Assert.Equal(ScrollToPosition.Center, itemRequest.ScrollToPosition);
+			Assert.False(itemRequest.IsAnimated);
+		}
+
+		[Fact]
+		public void ScrollToGroupRejectsInvalidArguments()
+		{
+			var view = new CollectionView();
+
+			Assert.Throws<ArgumentOutOfRangeException>("groupIndex", () => view.ScrollToGroup(-1));
+			Assert.Throws<ArgumentNullException>("group", () => view.ScrollToGroup(null));
 		}
 
 		[Theory]

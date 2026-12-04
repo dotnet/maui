@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -28,7 +29,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public async Task FirstScrollToGroupAlignsOffscreenHeaderWithMixedItemHeights(bool animate, bool emptyTarget)
+		public Task FirstScrollToGroupAlignsOffscreenHeaderWithMixedItemHeights(bool animate, bool emptyTarget) =>
+			CheckFirstScrollToGroup(animate, emptyTarget, scrollToStart: false);
+
+		[Fact]
+		public Task ScrollToStartSupersedesPendingGroupHeaderCorrection() =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
+
+		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart)
 		{
 			SetupBuilder();
 
@@ -67,6 +75,19 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.ScrollToGroup(groups[targetIndex], animate: true);
 				else
 					collectionView.ScrollToGroup(targetIndex, animate: false);
+
+				if (scrollToStart)
+				{
+					Assert.True((double)nativeView.ContentOffset.Y - initialOffset > (double)nativeView.Bounds.Height);
+					collectionView.ScrollToStart(animate: false);
+
+					// Observe the offset after the earlier header request's queued correction could run.
+					var afterCorrection = new TaskCompletionSource<bool>();
+					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+					await afterCorrection.Task;
+					Assert.InRange((double)(nativeView.ContentOffset.Y + nativeView.AdjustedContentInset.Top), -1d, 1d);
+					return;
+				}
 
 				await AssertEventually(() =>
 				{
