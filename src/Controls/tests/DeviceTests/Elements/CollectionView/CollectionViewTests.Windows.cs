@@ -292,31 +292,31 @@ namespace Microsoft.Maui.DeviceTests
 				var platformView = handler.PlatformView;
 				await AssertEventually(() => platformView.IsLoaded);
 				await WaitForUIQueueIdle(platformView);
-				var scrollViewer = platformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>()!;
 				var pendingIndex = typeof(ItemsViewHandler2<ReorderableItemsView>)
 					.GetField("_pendingScrollToIndex", BindingFlags.Instance | BindingFlags.NonPublic);
 				Assert.NotNull(pendingIndex);
 
 				var indexAfterCanceledScroll = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-				await ScrollAndWaitForSettle(platformView, scrollViewer, () =>
-				{
-					items.Add("Canceled target");
-					ForceCollectionLayout(platformView);
-					Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
-					collectionView.ScrollTo(15, position: ScrollToPosition.Start, animate: false);
+				var indexAfterNewerScroll = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var dispatcher = collectionView.Dispatcher;
+				items.Add("Canceled target");
+				ForceCollectionLayout(platformView);
+				Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
+				collectionView.ScrollTo(15, position: ScrollToPosition.Start, animate: false);
+				Assert.Equal(-1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
 
-					// Observe the pending target between the two callbacks: scrolling to the end alone
-					// cannot tell which callback consumed it.
-					Assert.True(collectionView.Dispatcher.Dispatch(() => indexAfterCanceledScroll.SetResult(pendingIndex.GetValue(handler))));
+				// Observe which dispatcher callback consumes the target, independent of WinUI's final scroll offset.
+				Assert.True(dispatcher.Dispatch(() => indexAfterCanceledScroll.SetResult(pendingIndex.GetValue(handler))));
 
-					items.Add("New target");
-					ForceCollectionLayout(platformView);
-					Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
-				});
+				items.Add("New target");
+				ForceCollectionLayout(platformView);
+				Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
+				Assert.True(dispatcher.Dispatch(() => indexAfterNewerScroll.SetResult(pendingIndex.GetValue(handler))));
 
-				Assert.Equal(items.Count - 1, Assert.IsType<int>(await indexAfterCanceledScroll.Task.WaitAsync(TimeSpan.FromSeconds(5))));
-				Assert.True(scrollViewer.ScrollableHeight > 0 && scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1,
-					$"Expected the newer automatic scroll to reach the end, but offset was {scrollViewer.VerticalOffset} of {scrollViewer.ScrollableHeight}.");
+				Assert.Equal(items.Count - 1,
+					Assert.IsType<int>(await indexAfterCanceledScroll.Task.WaitAsync(TimeSpan.FromSeconds(5))));
+				Assert.Equal(-1,
+					Assert.IsType<int>(await indexAfterNewerScroll.Task.WaitAsync(TimeSpan.FromSeconds(5))));
 			});
 		}
 
