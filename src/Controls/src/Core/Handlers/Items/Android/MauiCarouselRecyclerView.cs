@@ -322,7 +322,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (ItemsViewAdapter?.ItemsSource?.Count is > 0 and var itemCount)
 						_loopItemScrollTarget = position % itemCount;
 				}
-				else if (_gotoPosition == -1 && _initialized)
+				// A replay to the centered item produces no Scrolled event to clear the target.
+				else if (_gotoPosition == -1 && _initialized &&
+					GetCarouselViewCurrentIndex(carousel.Position) != args.Index)
 					_gotoPosition = args.Index;
 
 				ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
