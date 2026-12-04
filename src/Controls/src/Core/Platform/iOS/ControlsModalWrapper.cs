@@ -212,12 +212,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateBackgroundColor()
 		{
-			if (_isDisposed)
+			if (_isDisposed || _modal?.VirtualView is not Page page)
 				return;
 
 			if (ModalPresentationStyle == UIKit.UIModalPresentationStyle.FullScreen)
 			{
-				Color modalBkgndColor = Page.BackgroundColor;
+				Color modalBkgndColor = page.BackgroundColor;
 				View!.BackgroundColor = modalBkgndColor?.ToPlatform() ?? Maui.Platform.ColorExtensions.BackgroundColor;
 			}
 			else

@@ -599,14 +599,45 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		Task _waitForModalToFinishTask = Task.CompletedTask;
+		Task _waitForModalPopToFinishTask = Task.CompletedTask;
 
 		public async Task<Page?> PopModalAsync(bool animated)
 		{
+			await WaitForModalTransitionsAsync();
+
 			if (_modalPages.Count <= 0)
 				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
 
-			await _waitForModalToFinishTask;
+			// Lifecycle callbacks can request another modal before the platform dismissal starts.
+			var popFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			_waitForModalPopToFinishTask = popFinished.Task;
 
+			try
+			{
+				return await PopModalCoreAsync(animated);
+			}
+			finally
+			{
+				popFinished.SetResult();
+			}
+		}
+
+		async Task WaitForModalTransitionsAsync()
+		{
+			Task popTask;
+			Task presentationTask;
+			do
+			{
+				popTask = _waitForModalPopToFinishTask;
+				presentationTask = _waitForModalToFinishTask;
+				await popTask;
+				await presentationTask;
+			}
+			while (popTask != _waitForModalPopToFinishTask || presentationTask != _waitForModalToFinishTask);
+		}
+
+		async Task<Page?> PopModalCoreAsync(bool animated)
+		{
 			Page modal = _modalPages[_modalPages.Count - 1].Page;
 
 			if (_window.OnModalPopping(modal))
@@ -674,7 +705,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public async Task PushModalAsync(Page modal, bool animated)
 		{
-			await _waitForModalToFinishTask;
+			await WaitForModalTransitionsAsync();
 
 			_window.OnModalPushing(modal);
 
@@ -704,7 +735,13 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			bool isPlatformReady = IsModalReady;
-			if (isPlatformReady && !syncing)
+			// A deferred pop may leave an older modal on the platform stack. Reconcile it before
+			// presenting this page, rather than putting the new page above a stale modal.
+			bool platformStackMatches = _platformModalPages.Count == _modalPages.Count - 1;
+			for (int i = 0; platformStackMatches && i < _platformModalPages.Count; i++)
+				platformStackMatches = _platformModalPages[i] == _modalPages[i].Page;
+
+			if (isPlatformReady && !syncing && platformStackMatches)
 			{
 				if (ModalStack.Count == 0)
 				{
@@ -726,7 +763,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_window.OnModalPushed(modal);
 
-			if (!isPlatformReady)
+			if (!isPlatformReady || !platformStackMatches)
 				SyncModalStackWhenPlatformIsReady();
 		}
 
