@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
@@ -130,10 +131,11 @@ namespace Microsoft.Maui.Controls
 		///   (for example <c>OnPropertyChanged(nameof(GetAddress))</c>), null, or empty refreshes its result. Methods may be evaluated multiple times while subscribing, reading, or writing the path,
 		///   so they should be side-effect-free and return stable objects. TwoWay bindings can write a writable
 		///   property on a returned reference object, but cannot assign a method result or modify a returned
-		///   value-type copy. Arguments may be constants or accessible binding paths rooted at the lambda parameter.
+		///   value-type copy; use the overload with a <c>setter</c> parameter to write a method-based value back.
+		///   Arguments may be constants or accessible binding paths rooted at the lambda parameter.
 		///   Each argument path is observed independently, so changing an argument or replacing an intermediate object
-		///   re-evaluates the method. Async lambdas, named arguments, omitted optional arguments, params parameters,
-		///   ref arguments, casts of argument paths, and computed argument expressions are not supported.</para>
+		///   re-evaluates the method. Named arguments, omitted optional arguments, params parameters,
+		///   ref arguments, casts of argument paths, computed argument expressions, and async lambdas are not supported.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every
@@ -145,10 +147,10 @@ namespace Microsoft.Maui.Controls
 		/// <typeparam name="TProperty">The property type.</typeparam>
 		/// <param name="self">The <see cref="Microsoft.Maui.Controls.BindableObject"/>.</param>
 		/// <param name="targetProperty">The <see cref="Microsoft.Maui.Controls.BindableProperty"/> on which to set a binding.</param>
-		/// <param name="getter">An getter method used to retrieve the source property.</param>
+		/// <param name="getter">A getter method used to retrieve the source property.</param>
 		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="Microsoft.Maui.Controls.BindingMode.Default"/>.</param>
 		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
-		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">A user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
@@ -158,6 +160,72 @@ namespace Microsoft.Maui.Controls
 			this BindableObject self,
 			BindableProperty targetProperty,
 			Func<TSource, TProperty> getter,
+			BindingMode mode = BindingMode.Default,
+			IValueConverter? converter = null,
+			object? converterParameter = null,
+			string? stringFormat = null,
+			object? source = null,
+			object? fallbackValue = null,
+			object? targetNullValue = null)
+		{
+			if (!RuntimeFeature.AreBindingInterceptorsSupported)
+			{
+				throw new InvalidOperationException($"Call to SetBinding<{typeof(TSource)}, {typeof(TProperty)}> could not be intercepted because the feature has been disabled. Consider removing the DisableMauiAnalyzers property from your project file or set the _MauiBindingInterceptorsSupport property to true instead.");
+			}
+
+			throw new InvalidOperationException($"Call to SetBinding<{typeof(TSource)}, {typeof(TProperty)}> was not intercepted.");
+		}
+
+		/// <summary>
+		/// Creates a binding between a property on the source object and a property on the target object, and writes
+		/// target values back to the source through <paramref name="setter"/>.
+		/// </summary>
+		/// <remarks>
+		///   <para>Like the <c>BindBack</c> function of WinUI <c>x:Bind</c> function bindings, <paramref name="setter"/> makes
+		///   a <see cref="BindingMode.TwoWay"/> or <see cref="BindingMode.OneWayToSource"/> binding possible when the getter
+		///   path ends in a method call, whose result cannot be assigned:</para>
+		///   <example>
+		///     <code lang="csharp lang-csharp"><![CDATA[
+		///      public class PersonViewModel : INotifyPropertyChanged
+		///      {
+		///          string _name = "";
+		///          public string GetName() => _name;
+		///          public void SetName(string name)
+		///          {
+		///              _name = name;
+		///              PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(GetName)));
+		///          }
+		///          // ...
+		///      }
+		///
+		///      entry.SetBinding(Entry.TextProperty, static (PersonViewModel vm) => vm.GetName(), setter: static (vm, name) => vm.SetName(name));
+		///  ]]></code>
+		///   </example>
+		///   <para>The getter supports the same expressions as <see cref="SetBinding{TSource, TProperty}(BindableObject, BindableProperty, Func{TSource, TProperty}, BindingMode, IValueConverter?, object?, string?, object?, object?, object?)"/>
+		///   and is observed the same way. The binding never assigns the getter's path: whenever it writes a value to the
+		///   source, it calls <paramref name="setter"/> with the source object and the target value (after
+		///   <see cref="IValueConverter.ConvertBack"/>), even if the path ends in a writable property.</para>
+		/// </remarks>
+		/// <typeparam name="TSource">The source type.</typeparam>
+		/// <typeparam name="TProperty">The property type.</typeparam>
+		/// <param name="self">The <see cref="Microsoft.Maui.Controls.BindableObject"/>.</param>
+		/// <param name="targetProperty">The <see cref="Microsoft.Maui.Controls.BindableProperty"/> on which to set a binding.</param>
+		/// <param name="getter">An getter method used to retrieve the source property.</param>
+		/// <param name="setter">A method that writes a target value back to the source object.</param>
+		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="Microsoft.Maui.Controls.BindingMode.Default"/>.</param>
+		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
+		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
+		/// <exception cref="ArgumentNullException"><paramref name="setter"/> is <see langword="null"/>.</exception>
+		[OverloadResolutionPriority(-1)] // Keep positional default literals bound to the existing BindingMode overload.
+		public static void SetBinding<TSource, TProperty>(
+			this BindableObject self,
+			BindableProperty targetProperty,
+			Func<TSource, TProperty> getter,
+			Action<TSource, TProperty> setter,
 			BindingMode mode = BindingMode.Default,
 			IValueConverter? converter = null,
 			object? converterParameter = null,

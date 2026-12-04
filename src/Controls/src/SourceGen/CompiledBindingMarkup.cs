@@ -158,10 +158,39 @@ internal struct CompiledBindingMarkup
 	private Location GetLocation(INode node, string? context = null)
 		=> LocationHelpers.LocationCreate(_context.ProjectItem.RelativePath!, (IXmlLineInfo)node, context ?? "Binding");
 
+	/// <summary>
+	/// Whether <see cref="TryCompileBinding"/> already reported an invalid <c>BindBack</c>.
+	/// </summary>
+	public bool ReportedBindBackError { get; private set; }
+
+	bool TryGetBindBack(ITypeSymbol sourceType, out string? bindBack)
+	{
+		bindBack = null;
+		if (!_node.Properties.TryGetValue("BindBack", out var bindBackNode))
+			return true;
+
+		var name = bindBackNode is ValueNode { Value: string literal } ? literal.Trim() : null;
+		if (name is not null
+			&& SyntaxFacts.IsValidIdentifier(name)
+			&& SetPropertyHelpers.TryGetBindBackMethod(sourceType, name, _context.RootType as INamedTypeSymbol, _context.Compilation, out _))
+		{
+			bindBack = name;
+			return true;
+		}
+
+		ReportedBindBackError = true;
+		_context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackMethodNotFound, GetLocation(bindBackNode, "BindBack"), name ?? "BindBack", sourceType.ToFQDisplayString()));
+		return false;
+	}
+
 	public bool TryCompileBinding(ITypeSymbol sourceType, bool isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic)
 	{
 		newBindingExpression = null;
 		propertyNotFoundDiagnostic = null;
+
+		string? bindBack = null;
+		if (!isTemplateBinding && !TryGetBindBack(sourceType, out bindBack))
+			return false;
 
 		if (!TryParsePath(
 			sourceType,
@@ -253,7 +282,8 @@ internal struct CompiledBindingMarkup
 					_ => true, // unknown mode, be safe and generate the setter
 				};
 
-				ReportIfSourceNotWritable(binding, sourceType, mode);
+				if (bindBack is null)
+					ReportIfSourceNotWritable(binding, sourceType, mode);
 			}
 			else
 			{
@@ -271,10 +301,11 @@ internal struct CompiledBindingMarkup
 			//
 			// Skip generating the binding if the property or field at the end of the path is read-only and a propagating the value from target to source
 			// does not make any sense.
-			generateSetter = binding.SetterOptions.IsWritable;
+			generateSetter = binding.SetterOptions.IsWritable || bindBack is not null;
 			generateShouldUseSetter = false;
 
-			ReportIfSourceNotWritable(binding, sourceType, mode: null);
+			if (bindBack is null)
+				ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
@@ -289,7 +320,11 @@ internal struct CompiledBindingMarkup
 				code.Write("setter = ");
 			}
 
-			if (binding.SetterOptions.IsWritable)
+			if (bindBack is not null)
+			{
+				code.WriteLine($"static (source, value) => source.{bindBack}(value);");
+			}
+			else if (binding.SetterOptions.IsWritable)
 			{
 				AppendSetterLambda(code, binding);
 			}

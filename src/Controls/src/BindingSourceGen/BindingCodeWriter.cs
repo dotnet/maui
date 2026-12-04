@@ -375,6 +375,12 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			if (binding.HasBindBack)
+			{
+				AppendLine("global::System.ArgumentNullException.ThrowIfNull(setter);");
+				AppendBlankLine();
+			}
+
 			var unsafeBody = binding.UnsafeAccessorMode == UnsafeAccessorDeclarationMode.Unsafe;
 			if (unsafeBody)
 			{
@@ -390,8 +396,9 @@ public static class BindingCodeWriter
 			}
 
 			// Initialize setter
+			var setterVariable = binding.HasBindBack ? "bindingSetter" : "setter";
 			AppendLines($$"""
-				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
+				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? {{setterVariable}} = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
@@ -399,8 +406,12 @@ public static class BindingCodeWriter
 			Indent();
 			Indent();
 
-			Append("setter = ");
-			if (binding.SetterOptions.IsWritable)
+			Append($"{setterVariable} = ");
+			if (binding.HasBindBack)
+			{
+				AppendLine("setter;");
+			}
+			else if (binding.SetterOptions.IsWritable)
 			{
 				AppendSetterLambda(binding);
 			}
@@ -424,7 +435,7 @@ public static class BindingCodeWriter
 			AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
 					getter: source => (getter(source), true),
-					setter,
+					{{setterVariable}},
 				""");
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
@@ -475,8 +486,13 @@ public static class BindingCodeWriter
 					""");
 			}
 
+			AppendLine($"global::System.Func<{binding.SourceType}, {binding.PropertyType}> getter,");
+			if (binding.HasBindBack)
+			{
+				AppendLine($"global::System.Action<{binding.SourceType}, {binding.PropertyType}> setter,");
+			}
+
 			AppendLines($$"""
-				global::System.Func<{{binding.SourceType}}, {{binding.PropertyType}}> getter,
 				global::Microsoft.Maui.Controls.BindingMode mode = global::Microsoft.Maui.Controls.BindingMode.Default,
 				global::Microsoft.Maui.Controls.IValueConverter? converter = null,
 				object? converterParameter = null,

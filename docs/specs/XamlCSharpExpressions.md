@@ -342,7 +342,22 @@ Simple property paths support two-way binding automatically:
 | `{Price * Qty}` | ❌ |
 | `{Name.ToUpper()}` | ❌ |
 
-Complex expressions (operators, method calls) cannot generate a setter and are one-way only.
+Complex expressions (operators, method calls) cannot generate a setter and are one-way only, unless they name a `BindBack` method.
+
+### BindBack
+
+Like [WinUI x:Bind `BindBack`](https://learn.microsoft.com/windows/apps/develop/data-binding/function-bindings#two-way-function-bindings), a trailing `BindBack=MethodName` clause names a method on the BindingContext that receives the target's new value. The binding calls it instead of assigning the expression, so a method call or a read-only property can be bound two-way:
+
+```xml
+<Entry Text="{GetName(), BindBack=SetName}" />
+<Entry Text="{= FullName, BindBack=SetFullName}" />
+<Entry Text="{Binding Name, BindBack=SetName}" />
+<Entry Text="{Binding GetName(), Mode=TwoWay, BindBack=SetName}" />
+```
+
+The method must be an accessible, non-generic instance method of the `x:DataType` with exactly one by-value parameter that accepts the bound value. It is called for `TwoWay` and `OneWayToSource` bindings. Compiled `SetBinding`/`Binding.Create` lambdas accept the same setter as a `setter` delegate, e.g. `entry.SetBinding(Entry.TextProperty, static (Person p) => p.GetName(), setter: static (p, value) => p.SetName(value), mode: BindingMode.TwoWay)`.
+
+`{Binding ..., BindBack=...}` requires a compiled binding (`x:DataType`); a runtime binding reports MAUIX2026 and throws when the XAML is inflated at runtime.
 
 ## Method Call Change Notification
 
@@ -365,6 +380,8 @@ Compiled `{Binding}` paths and compiled `SetBinding`/`Binding.Create` lambdas be
 | MAUIX2009 | Error | Member not found on page or BindingContext |
 | MAUIX2010 | Info | Complex expression on two-way property — binding will be one-way |
 | MAUIX2013 | Error | Async lambda event handlers are not supported |
+| MAUIX2026 | Error | `BindBack` requires a compiled binding |
+| MAUIX2027 | Error | `BindBack` method not found or not usable as a setter |
 
 ## Limitations
 
@@ -474,7 +491,7 @@ There are no dedicated ABP-specific diagnostics yet. Invalid ABP expressions cur
 
 - **Parameterless event handlers** — `{() => ...}` and `{args => ...}`
 - **RelativeSource bindings** — `{RelativeSource Self.Width}`
-- **Explicit two-way** — `{= Name, Mode=TwoWay}` or `{Name, set: value => Name = value}`
+- **Explicit two-way** — `{= Name, Mode=TwoWay}` or an inline setter lambda (`BindBack` covers named setter methods)
 - **Attached bindable property setters and change notification** — two-way ABP binding and ABP-specific `PropertyChanged` tracking
 - **BindingContext attached properties** — standalone `{(Type.Property)}` support when the BindingContext is a `BindableObject`
 
@@ -494,6 +511,7 @@ There are no dedicated ABP-specific diagnostics yet. Invalid ABP expressions cur
 | Null-coalesce | `{Value ?? 'Default'}` |
 | Format string | `{$'{Value:F2}'}` |
 | Handle event | `{(s, e) => Action()}` |
+| Two-way through a setter method | `{GetName(), BindBack=SetName}` or `{Binding Name, BindBack=SetName}` |
 | Force expression | `{= Foo}` |
 | Force page member | `{this.Foo}` |
 | Force BindingContext | `{.Foo}` |

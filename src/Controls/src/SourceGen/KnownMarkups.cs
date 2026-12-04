@@ -403,6 +403,7 @@ internal class KnownMarkups
 	{
 		returnType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!;
 		ITypeSymbol? dataTypeSymbol = null;
+		bool bindBackErrorReported = false;
 		
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
 		
@@ -448,6 +449,7 @@ internal class KnownMarkups
 					value = newBindingExpression;
 					return true;
 				}
+				bindBackErrorReported = compiledBindingMarkup.ReportedBindBackError;
 
 				// Emit property-not-found diagnostic when the source type was known at compile time
 				// but the binding path doesn't exist on that type. Specifically:
@@ -466,6 +468,13 @@ internal class KnownMarkups
 					context.ReportDiagnostic(propertyNotFoundDiagnostic);
 				}
 			}
+		}
+
+		// BindBack only exists on compiled bindings; a string-based Binding would silently ignore it
+		if (!isTemplateBinding && !bindBackErrorReported && markupNode.Properties.TryGetValue("BindBack", out var bindBackNode))
+		{
+			var bindBackName = bindBackNode is ValueNode { Value: string bindBackLiteral } ? bindBackLiteral.Trim() : "BindBack";
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackRequiresBinding, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindBackNode, "BindBack"), bindBackName, $"{{Binding {GetBindingPath(markupNode)}}}"));
 		}
 
 		// fallback to the string-based binding

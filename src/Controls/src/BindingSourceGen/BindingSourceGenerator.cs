@@ -239,7 +239,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaParamTypeResult.Diagnostics);
 		}
 
-		var lambdaReturnTypeResult = GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
+		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
+		var setterValueType = hasBindBack
+			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
+			: null;
+		var lambdaReturnTypeResult = setterValueType is not null
+			? Result<ITypeSymbol>.Success(setterValueType)
+			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
@@ -253,7 +259,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
-		if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
+		if (hasBindBack)
+		{
+			// The setter delegate writes the value; the getter's path is never assigned.
+			setterOptions = setterOptions with { IsWritable = false };
+		}
+		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -268,7 +279,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true,
-			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations);
+			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
+			HasBindBack: hasBindBack);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
