@@ -47,6 +47,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VetoedNativeDismissalRestoresBottomSheetWithItsDetail()
+		{
+			SetupBuilder();
+			var shell = new Shell { CurrentItem = new ContentPage() };
+			var window = new Window(shell);
+			var root = new ContentPage();
+			var content = new Label { Text = "Sheet detail" };
+			var detail = new ContentPage { Content = content };
+			var sheet = new NavigationPage(root);
+			BottomSheet.SetIsEnabled(sheet, true);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await shell.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(root);
+				await sheet.PushAsync(detail, false);
+				await OnLoadedAsync(content);
+
+				var wrapper = GetSheetWrapper(sheet);
+				var presenter = wrapper.PresentingViewController;
+				Assert.NotNull(presenter);
+				var detailHandler = content.Handler;
+				Assert.NotNull(detailHandler);
+				var location = shell.CurrentState.Location;
+				int vetoes = 0;
+				void VetoDismissal(object sender, ModalPoppingEventArgs e)
+				{
+					if (e.Modal == sheet)
+					{
+						vetoes++;
+						e.Cancel = true;
+					}
+				}
+
+				window.ModalPopping += VetoDismissal;
+				try
+				{
+					await DismissBottomSheetAsUser(sheet);
+					await AssertEventually(() =>
+						presenter.PresentedViewController is ControlsModalWrapper replacement &&
+						!ReferenceEquals(replacement, wrapper) && content.IsLoadedOnPlatform(), timeout: 5000);
+
+					Assert.Same(presenter.PresentedViewController, GetSheetWrapper(sheet));
+					AssertPresentedAsBottomSheet(sheet);
+					Assert.NotSame(detailHandler, content.Handler);
+					Assert.Equal(1, vetoes);
+					Assert.Same(sheet, Assert.Single(shell.Navigation.ModalStack));
+					Assert.Equal<Page>(new[] { root, detail }, sheet.Navigation.NavigationStack);
+					Assert.Same(detail, sheet.CurrentPage);
+					Assert.Equal(location, shell.CurrentState.Location);
+				}
+				finally
+				{
+					window.ModalPopping -= VetoDismissal;
+				}
+
+				Assert.Same(sheet, await shell.Navigation.PopModalAsync(false));
+				await OnUnloadedAsync(content);
+				Assert.Empty(shell.Navigation.ModalStack);
+			});
+		}
+
 		static ControlsModalWrapper GetSheetWrapper(Page sheet) =>
 			Assert.IsType<ControlsModalWrapper>((sheet.Handler as IPlatformViewHandler)?.ViewController?.ParentViewController);
 
