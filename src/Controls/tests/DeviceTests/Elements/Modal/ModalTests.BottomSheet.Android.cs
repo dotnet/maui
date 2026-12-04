@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using AndroidX.Activity;
 using Google.Android.Material.BottomSheet;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -77,6 +78,65 @@ namespace Microsoft.Maui.DeviceTests
 					if (navigation.ModalStack.LastOrDefault() == sheet)
 						await navigation.PopModalAsync(false);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task PredictiveBackOnlyPreviewsDismissibleSheetAtItsRoot()
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
+				return;
+
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var sheet = new NavigationPage(root);
+			BottomSheet.SetIsEnabled(sheet, true);
+			BottomSheet.SetIsDismissible(sheet, true);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(root);
+				var dialog = RequireSheetDialog(sheet);
+				var dispatcher = dialog.OnBackPressedDispatcher;
+				var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
+				Assert.NotNull(surface);
+				await AssertEventually(() => surface.Width > 0 && surface.Height > 0);
+
+				(float ScaleX, float ScaleY, float TranslationY) GetTransform() =>
+					(surface.ScaleX, surface.ScaleY, surface.TranslationY);
+
+				using var started = new BackEventCompat(0, 100, 0, BackEventCompat.EdgeLeft);
+				using var progressed = new BackEventCompat(25, 100, 0.6f, BackEventCompat.EdgeLeft);
+
+				await sheet.PushAsync(detail, false);
+				await OnLoadedAsync(detail);
+				var detailBaseline = GetTransform();
+				dispatcher.DispatchOnBackStarted(started);
+				dispatcher.DispatchOnBackProgressed(progressed);
+				var detailTransform = GetTransform();
+				dispatcher.DispatchOnBackCancelled();
+				Assert.Equal(detailBaseline, detailTransform);
+				Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+				Assert.Equal<Page>(new[] { root, detail }, sheet.Navigation.NavigationStack);
+
+				Assert.Same(detail, await sheet.PopAsync(false));
+				await OnLoadedAsync(root);
+				var rootBaseline = GetTransform();
+				dispatcher.DispatchOnBackStarted(started);
+				dispatcher.DispatchOnBackProgressed(progressed);
+				var previewTransform = GetTransform();
+				dispatcher.DispatchOnBackCancelled();
+				Assert.NotEqual(rootBaseline, previewTransform);
+				await AssertEventually(() => GetTransform() == rootBaseline);
+
+				Assert.True(dialog.IsShowing);
+				Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+				Assert.Same(root, Assert.Single(sheet.Navigation.NavigationStack));
+				await page.Navigation.PopModalAsync(false);
 			});
 		}
 
