@@ -34,13 +34,6 @@ namespace Microsoft.Maui.Controls
 		// shape matches the one UpdateStrokeShape would have changed when it's created.
 		bool _defaultStrokeShapeHasNoStrokeThickness;
 
-		~Border()
-		{
-			_strokeShapeProxy?.Unsubscribe();
-			_strokeProxy?.Unsubscribe();
-			_strokeDashArrayProxy?.Unsubscribe();
-		}
-
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
 		public static readonly BindableProperty ContentProperty = BindableProperty<View?>.CreateCompatible(nameof(Content), typeof(Border), null, propertyChanged: (bindable, oldValue, newValue) => ContentChanged(bindable, oldValue!, newValue!));
 
@@ -110,6 +103,7 @@ namespace Microsoft.Maui.Controls
 				AddLogicalChild(visualElement);
 				_strokeShapeProxy ??= new WeakNotifyPropertyChangedProxy();
 				_strokeShapeChanged ??= OnStrokeShapePropertyChanged;
+				TrackWeakEventProxy(_strokeShapeProxy);
 				_strokeShapeProxy.Subscribe(visualElement, _strokeShapeChanged);
 			}
 		}
@@ -160,6 +154,7 @@ namespace Microsoft.Maui.Controls
 				SetInheritedBindingContext(stroke, BindingContext);
 				_strokeProxy ??= new WeakNotifyPropertyChangedProxy();
 				_strokeChanged ??= OnStrokePropertyChanged;
+				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -211,6 +206,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_strokeDashArrayProxy ??= new WeakNotifyCollectionChangedProxy();
 				_strokeDashArrayChanged ??= OnStrokeDashArrayChanged;
+				TrackWeakEventProxy(_strokeDashArrayProxy);
 				_strokeDashArrayProxy.Subscribe(collection, _strokeDashArrayChanged);
 			}
 		}
@@ -368,10 +364,10 @@ namespace Microsoft.Maui.Controls
 
 		float IStroke.StrokeMiterLimit => (float)StrokeMiterLimit;
 
-
 		object? IContentView.Content => Content;
 
 		IView? IContentView.PresentedContent => Content;
+
 
 		/// <summary>
 		/// Arranges the child content within the specified bounds, accounting for stroke thickness.

@@ -11,8 +11,9 @@ namespace Microsoft.Maui.Controls.Shapes
 	[ContentProperty("Children")]
 	public sealed class TransformGroup : Transform
 	{
-		readonly Dictionary<INotifyPropertyChanged, (WeakNotifyPropertyChangedProxy Proxy, int Count)> _subscribedTransforms = new();
+		readonly Dictionary<INotifyPropertyChanged, RefCountedNotifyPropertyChangedProxy> _subscribedTransforms = new();
 		WeakNotifyCollectionChangedProxy _childrenCollectionChangedProxy;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		NotifyCollectionChangedEventHandler _childrenCollectionChanged;
 		PropertyChangedEventHandler _transformPropertyChanged;
 
@@ -26,12 +27,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		public TransformGroup()
 		{
 			Children = new TransformCollection();
-		}
-
-		~TransformGroup()
-		{
-			_childrenCollectionChangedProxy?.Unsubscribe();
-			ClearAllTransformSubscriptions();
 		}
 
 		/// <summary>
@@ -68,6 +63,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			_childrenCollectionChanged ??= OnChildrenCollectionChanged;
 			_childrenCollectionChangedProxy ??= new WeakNotifyCollectionChangedProxy();
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _childrenCollectionChangedProxy);
 			_childrenCollectionChangedProxy.Subscribe(collection, _childrenCollectionChanged);
 
 			foreach (var transform in collection)
@@ -128,12 +124,15 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 			if (_subscribedTransforms.TryGetValue(item, out var subscription))
 			{
-				_subscribedTransforms[item] = (subscription.Proxy, subscription.Count + 1);
+				subscription.Count++;
 				return;
 			}
 
 			_transformPropertyChanged ??= OnTransformPropertyChanged;
-			_subscribedTransforms[item] = (new WeakNotifyPropertyChangedProxy(item, _transformPropertyChanged), 1);
+			// Track only the proxy, never the dictionary, whose keys are the child transforms.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(item, _transformPropertyChanged);
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+			_subscribedTransforms[item] = proxy;
 		}
 
 		void UnsubscribeFromTransformPropertyChanged(INotifyPropertyChanged item)
@@ -145,11 +144,12 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			if (subscription.Count > 1)
 			{
-				_subscribedTransforms[item] = (subscription.Proxy, subscription.Count - 1);
+				subscription.Count--;
 				return;
 			}
 
-			subscription.Proxy.Unsubscribe();
+			subscription.Unsubscribe();
+			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
 			_subscribedTransforms.Remove(item);
 		}
 
@@ -157,7 +157,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 			foreach (var subscription in _subscribedTransforms.Values)
 			{
-				subscription.Proxy.Unsubscribe();
+				subscription.Unsubscribe();
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
 			}
 
 			_subscribedTransforms.Clear();

@@ -251,24 +251,21 @@ namespace Microsoft.Maui.Controls
 			public BindableContextAttributes Attributes { get; }
 		}
 
-		internal (bool IsSet, T Value)[] GetValues<T>(BindableProperty[] propArray)
+		/// <summary>Gets the value of <paramref name="property"/> if it has one other than its default value.</summary>
+		internal bool TryGetNonDefaultValue<T>(BindableProperty property, out T value)
 		{
-			var properties = _properties;
-			var resultArray = new (bool IsSet, T Value)[propArray.Length];
-
-			for (int i = 0; i < propArray.Length; i++)
+			if (_properties.TryGetValue(property.InternalId, out var context))
 			{
-				ref var result = ref resultArray[i];
-				if (properties.TryGetValue(propArray[i].InternalId, out var context))
+				var pair = context.Values.GetSpecificityAndValue();
+				if (pair.Key != SetterSpecificity.DefaultValue)
 				{
-					EnsureDefaultValueForRead(context);
-					var pair = context.Values.GetSpecificityAndValue();
-					result.IsSet = pair.Key != SetterSpecificity.DefaultValue;
-					result.Value = (T)pair.Value;
+					value = (T)pair.Value;
+					return true;
 				}
 			}
 
-			return resultArray;
+			value = default;
+			return false;
 		}
 
 		/// <summary>
