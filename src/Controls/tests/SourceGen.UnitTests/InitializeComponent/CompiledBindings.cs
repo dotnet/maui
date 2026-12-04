@@ -99,8 +99,6 @@ public partial class TestPage
 			return;
 		}
 
-		var bindingExtension = new global::Microsoft.Maui.Controls.Xaml.BindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 2);
 		var __root = this;
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
@@ -109,17 +107,11 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.NameScope.SetNameScope(__root, iNameScope);
 #endif
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.Mode = global::Microsoft.Maui.Controls.BindingMode.TwoWay;
-#line default
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.Path = "Foo.Bar.Title";
-#line default
-		var bindingBase = CreateTypedBindingFrom_bindingExtension(bindingExtension);
+		var bindingBase = CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.BindingMode.TwoWay);
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 2);
 		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, bindingBase);
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
+		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.BindingMode mode)
 		{
 			global::System.Action<global::Test.TestPage, string?>? setter = static (source, value) =>
 			{
@@ -144,9 +136,9 @@ public partial class TestPage
 					if (source.Foo?.Bar is not { } part2) return;
 					listeners.Listen(part2, "Title");
 				})
-				{
-					Mode = extension.Mode,
-				};
+			{
+				Mode = mode,
+			};
 		}
 
 		
@@ -246,8 +238,6 @@ public partial class TestPage
 			return;
 		}
 
-		var bindingExtension = new global::Microsoft.Maui.Controls.Xaml.BindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 2);
 		var __root = this;
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
@@ -256,14 +246,11 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.NameScope.SetNameScope(__root, iNameScope);
 #endif
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.Path = "Product.Size";
-#line default
-		var bindingBase = CreateTypedBindingFrom_bindingExtension(bindingExtension);
+		var bindingBase = CreateTypedBindingFrom_bindingExtension();
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 2);
 		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, bindingBase);
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
+		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension()
 		{
 			global::System.Action<global::Test.TestPage, int>? setter = static (source, value) =>
 			{
@@ -272,7 +259,7 @@ public partial class TestPage
 					p0.Size = value;
 				}
 			};
-			
+
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
 				getter: source => (source.Product?.Size ?? default, true),
 				setter,
@@ -285,6 +272,8 @@ public partial class TestPage
 					listeners.Listen(part1, "Size");
 				});
 		}
+
+		
 	}
 }
 
@@ -401,8 +390,6 @@ public partial class TestPage
 			return;
 		}
 
-		var bindingExtension = new global::Microsoft.Maui.Controls.Xaml.BindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 9);
 		var entry = new global::Microsoft.Maui.Controls.Entry();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(entry!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 3);
 		var __root = this;
@@ -416,17 +403,14 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		entry.transientNamescope = iNameScope;
 #endif
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.Path = "Product.Name";
-#line default
-		var bindingBase = CreateTypedBindingFrom_bindingExtension(bindingExtension);
+		var bindingBase = CreateTypedBindingFrom_bindingExtension();
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 9);
 		entry.SetBinding(global::Microsoft.Maui.Controls.Entry.TextProperty, bindingBase);
 #line 8 "{{testXamlFilePath}}"
 		__root.SetValue(global::Microsoft.Maui.Controls.ContentPage.ContentProperty, entry);
 #line default
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
+		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension()
 		{
 			global::System.Action<global::Test.TestPage, string?>? setter = static (source, value) =>
 			{
@@ -435,7 +419,7 @@ public partial class TestPage
 					p0.Name = value!;
 				}
 			};
-			
+
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
 				getter: source => (source.Product?.Name, true),
 				setter,
@@ -448,6 +432,8 @@ public partial class TestPage
 					listeners.Listen(part1, "Name");
 				});
 		}
+
+		
 	}
 }
 
@@ -655,8 +641,6 @@ public partial class TestPage
 			return;
 		}
 
-		var bindingExtension = new global::Microsoft.Maui.Controls.Xaml.BindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 3);
 		var __root = this;
@@ -670,20 +654,14 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		label.transientNamescope = iNameScope;
 #endif
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.TargetNullValue = "0";
-#line default
-#line 8 "{{testXamlFilePath}}"
-		bindingExtension.Path = "CurrentPerson.Id";
-#line default
-		var bindingBase = CreateTypedBindingFrom_bindingExtension(bindingExtension);
+		var bindingBase = CreateTypedBindingFrom_bindingExtension("0");
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 9);
 		label.SetBinding(global::Microsoft.Maui.Controls.Label.TextProperty, bindingBase);
 #line 8 "{{testXamlFilePath}}"
 		__root.SetValue(global::Microsoft.Maui.Controls.ContentPage.ContentProperty, label);
 #line default
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.Xaml.BindingExtension extension)
+		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::System.Object? targetNullValue)
 		{
 			global::System.Action<global::Test.TestPage, int>? setter = static (source, value) =>
 			{
@@ -694,7 +672,7 @@ public partial class TestPage
 			};
 
 			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, int>(
-				getter: source => (source.CurrentPerson?.Id ?? extension.TargetNullValue as int? ?? default, true),
+				getter: source => (source.CurrentPerson?.Id ?? targetNullValue as int? ?? default, true),
 				setter,
 				listenerCount: 2,
 				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -705,7 +683,7 @@ public partial class TestPage
 					listeners.Listen(part1, "Id");
 				})
 			{
-				TargetNullValue = extension.TargetNullValue,
+				TargetNullValue = targetNullValue,
 			};
 		}
 
@@ -913,10 +891,9 @@ public class Container
 	public void NonNullableReferenceTypeAtEndOfConditionalAccessPath()
 	{
 		// Test non-nullable reference type property at the end of a binding path with conditional access.
-		// The setter must still assign null: NRT annotations are not enforced at runtime, and both the
-		// runtime (BindingExpression) and XamlC (SetPropertiesVisitor.CompiledBindingGetSetter) binding
-		// paths write null straight through to the property. Dropping the write here would silently
-		// break two-way bindings such as clearing a selection.
+		// The setter must still assign null: NRT annotations are not enforced at runtime, and the
+		// runtime binding path writes null straight through to the property. Dropping the write here
+		// would silently break two-way bindings such as clearing a selection.
 		var xaml =
 """
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1087,7 +1064,7 @@ public class Container
 		// Regression test for https://github.com/dotnet/maui/issues/36313
 		// A binding path through *non-nullable-declared* reference-type intermediates must still
 		// generate null-conditional access, because reference types can be null at runtime
-		// regardless of their nullable annotation. Runtime and XamlC bindings tolerated this;
+		// regardless of their nullable annotation. Runtime bindings tolerate this;
 		// the source generator must too (otherwise it throws NullReferenceException at runtime).
 		var xaml =
 """
@@ -1150,7 +1127,7 @@ public class C
 	public void TwoWayBindingThroughIntermediatesStillWritesNull()
 	{
 		// Making intermediate members null-tolerant widens TProperty to a nullable type, which must not
-		// cause the setter to drop null writes. Runtime and XamlC bindings both assign null to a
+		// cause the setter to drop null writes. Runtime bindings assign null to a
 		// non-nullable-declared property, so SourceGen has to as well - otherwise clearing a value
 		// through a two-way binding (e.g. deselecting an item) silently does nothing.
 		var xaml =

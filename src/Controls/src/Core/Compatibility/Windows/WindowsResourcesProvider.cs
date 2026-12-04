@@ -11,7 +11,7 @@ using WStyle = Microsoft.UI.Xaml.Style;
 namespace Microsoft.Maui.Controls.Compatibility.Platform.UWP
 {
 	[Obsolete]
-	internal sealed class WindowsResourcesProvider : IPlatformSystemResourcesProvider
+	internal sealed class WindowsResourcesProvider : ISystemResourcesProvider, IDeviceStylesResourcesProvider
 	{
 		public IResourceDictionary GetSystemResources()
 		{

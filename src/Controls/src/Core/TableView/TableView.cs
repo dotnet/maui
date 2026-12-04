@@ -24,10 +24,10 @@ namespace Microsoft.Maui.Controls
 	public class TableView : View, ITableViewController, IElementConfiguration<TableView>, IVisualTreeElement
 	{
 		/// <summary>Bindable property for <see cref="RowHeight"/>.</summary>
-		public static readonly BindableProperty RowHeightProperty = BindableProperty.Create(nameof(RowHeight), typeof(int), typeof(TableView), -1);
+		public static readonly BindableProperty RowHeightProperty = BindableProperty<int>.CreateCompatible(nameof(RowHeight), typeof(TableView), -1);
 
 		/// <summary>Bindable property for <see cref="HasUnevenRows"/>.</summary>
-		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty.Create(nameof(HasUnevenRows), typeof(bool), typeof(TableView), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty<bool>.CreateCompatible(nameof(HasUnevenRows), typeof(TableView), false);
 
 		readonly Lazy<PlatformConfigurationRegistry<TableView>> _platformConfigurationRegistry;
 
@@ -61,8 +61,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool HasUnevenRows
 		{
-			get { return (bool)GetValue(HasUnevenRowsProperty); }
-			set { SetValue(HasUnevenRowsProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)HasUnevenRowsProperty); }
+			set { SetValue((BindableProperty<bool>)HasUnevenRowsProperty, value); }
 		}
 
 		/// <summary>
@@ -108,8 +108,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public int RowHeight
 		{
-			get { return (int)GetValue(RowHeightProperty); }
-			set { SetValue(RowHeightProperty, value); }
+			get { return GetValue((BindableProperty<int>)RowHeightProperty); }
+			set { SetValue((BindableProperty<int>)RowHeightProperty, value); }
 		}
 
 		/// <summary>
@@ -190,7 +190,7 @@ namespace Microsoft.Maui.Controls
 
 		internal class TableSectionModel : TableModel
 		{
-			static readonly BindableProperty PathProperty = BindableProperty.Create("Path", typeof(Tuple<int, int>), typeof(Cell), null);
+			static readonly BindableProperty PathProperty = BindableProperty<Tuple<int, int>>.CreateCompatible("Path", typeof(Cell), null);
 
 			readonly TableView _parent;
 			TableRoot _root;
@@ -259,7 +259,7 @@ namespace Microsoft.Maui.Controls
 				if (item == null)
 					throw new ArgumentNullException(nameof(item));
 
-				return (Tuple<int, int>)item.GetValue(PathProperty);
+				return item.GetValue((BindableProperty<Tuple<int, int>>)PathProperty);
 			}
 
 			void ApplyEvents(TableRoot tableRoot)
@@ -284,7 +284,7 @@ namespace Microsoft.Maui.Controls
 				if (item == null)
 					return;
 
-				item.SetValue(PathProperty, index);
+				item.SetValue((BindableProperty<Tuple<int, int>>)PathProperty, index);
 			}
 		}
 	}

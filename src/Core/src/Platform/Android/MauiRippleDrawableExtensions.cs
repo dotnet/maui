@@ -79,6 +79,17 @@ static class MauiRippleDrawableExtensions
 		Func<ColorStateList?>? getDefaultRippleColor = null,
 		Action? beforeSet = null)
 	{
+		// Solid colors are the common case, so update an existing MAUI background with a single call
+		// that does not expose any drawables to .NET and skips the update if nothing changed.
+		if (background is SolidPaint { Color: { } solidColor })
+		{
+			var (solidStrokeWidth, solidRadius) = stroke.GetStrokeMetrics(platformView, false);
+			if (PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, solidColor.ToPlatform().ToArgb(), solidRadius, solidStrokeWidth))
+			{
+				return;
+			}
+		}
+
 		// Get the current background
 		var recreateRipple = false;
 		if (!platformView.TryGetMauiBackground(out var rippleDrawable, out var layerDrawable, out _, out var strokeDrawable, out _))
@@ -195,12 +206,24 @@ static class MauiRippleDrawableExtensions
 	// Avoids allocating a ColorStateList when only the stroke geometry is needed.
 	static (int Thickness, int Radius) GetStrokeMetrics(this IButtonStroke button, Context context, bool defaultButtonLogic)
 	{
+		var (strokeWidth, cornerRadius) = button.GetStrokeMetricsInDp();
+		return GetStrokeMetricsInPixels((int)context.ToPixels(strokeWidth), (int)context.ToPixels(cornerRadius), defaultButtonLogic);
+	}
+
+	// Converts using the view to avoid looking up its Context.
+	static (int Thickness, int Radius) GetStrokeMetrics(this IButtonStroke button, AView view, bool defaultButtonLogic)
+	{
+		var (strokeWidth, cornerRadius) = button.GetStrokeMetricsInDp();
+		return GetStrokeMetricsInPixels((int)view.ToPixels(strokeWidth), (int)view.ToPixels(cornerRadius), defaultButtonLogic);
+	}
+
+	static (double StrokeWidth, double CornerRadius) GetStrokeMetricsInDp(this IButtonStroke button)
+	{
 		var strokeWidth = button.StrokeThickness >= 0 && button.StrokeColor is not null
 			? button.StrokeThickness
 			: button.StrokeColor is not null
 				? DefaultStrokeThicknessWithColor
 				: DefaultStrokeThicknessNoColor;
-		var strokeWidthPixels = (int)context.ToPixels(strokeWidth);
 
 		// Get default corner radius based on Material Design version
 		var defaultCornerRadius = RuntimeFeature.IsMaterial3Enabled
@@ -210,8 +233,12 @@ static class MauiRippleDrawableExtensions
 		var cornerRadius = button.CornerRadius >= 0
 			? button.CornerRadius
 			: defaultCornerRadius;
-		var cornerRadiusPixels = (int)context.ToPixels(cornerRadius);
 
+		return (strokeWidth, cornerRadius);
+	}
+
+	static (int Thickness, int Radius) GetStrokeMetricsInPixels(int strokeWidthPixels, int cornerRadiusPixels, bool defaultButtonLogic)
+	{
 		if (!defaultButtonLogic)
 		{
 			// Perform some "advanced" mathematics to match the default button formatting

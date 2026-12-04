@@ -153,8 +153,8 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			bool? isInAccessibleTree = (bool?)element.GetValue(AutomationProperties.IsInAccessibleTreeProperty);
-			bool? excludedWithChildren = (bool?)element.GetValue(AutomationProperties.ExcludedWithChildrenProperty);
+			bool? isInAccessibleTree = element.GetValue((BindableProperty<bool?>)AutomationProperties.IsInAccessibleTreeProperty);
+			bool? excludedWithChildren = element.GetValue((BindableProperty<bool?>)AutomationProperties.ExcludedWithChildrenProperty);
 			if (excludedWithChildren == true)
 				control.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
 			else if (isInAccessibleTree.HasValue)

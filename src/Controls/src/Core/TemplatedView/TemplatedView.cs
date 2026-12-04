@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for <see cref="ControlTemplate"/>.</summary>
-		public static readonly BindableProperty ControlTemplateProperty = BindableProperty.Create(nameof(ControlTemplate), typeof(ControlTemplate), typeof(TemplatedView), null,
+		public static readonly BindableProperty ControlTemplateProperty = BindableProperty<ControlTemplate>.CreateCompatible(nameof(ControlTemplate), typeof(TemplatedView), null,
 			propertyChanged: TemplateUtilities.OnControlTemplateChanged);
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
@@ -29,8 +29,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public new bool IsClippedToBounds
 		{
-			get => (bool)GetValue(IsClippedToBoundsProperty);
-			set => SetValue(IsClippedToBoundsProperty, value);
+			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
+			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
 		}
 
 		/// <summary>
@@ -39,8 +39,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ControlTemplate ControlTemplate
 		{
-			get { return (ControlTemplate)GetValue(ControlTemplateProperty); }
-			set { SetValue(ControlTemplateProperty, value); }
+			get { return GetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty); }
+			set { SetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
@@ -57,8 +57,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public new bool CascadeInputTransparent
 		{
-			get => (bool)GetValue(CascadeInputTransparentProperty);
-			set => SetValue(CascadeInputTransparentProperty, value);
+			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
+			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
 		}
 
 		/// <summary>
@@ -69,8 +69,8 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc cref="IPaddingElement.Padding"/>
 		public new Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingProperty);
-			set => SetValue(PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default;

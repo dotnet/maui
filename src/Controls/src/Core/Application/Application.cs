@@ -164,6 +164,44 @@ namespace Microsoft.Maui.Controls
 
 		internal IResourceDictionary? SystemResources => _systemResources.Value;
 
+		internal IResourceDictionary? SystemResourcesIfCreated => _systemResources.IsValueCreated ? _systemResources.Value : null;
+
+		/// <summary>
+		/// Gets the system resources when they exist or may define keys other than the <c>Device.Styles</c> keys;
+		/// otherwise <see langword="null"/>, and only the <c>Device.Styles</c> keys can be reached.
+		/// </summary>
+		internal IResourceDictionary? SystemResourcesIfKeysUnknown =>
+			_systemResources.IsValueCreated || HasCustomSystemResources() ? _systemResources.Value : null;
+
+		/// <summary>
+		/// Gets the system resources when they may contain <paramref name="key"/>, without creating them for
+		/// other keys when the provider is known to define only the <c>Device.Styles</c> keys.
+		/// </summary>
+		internal bool TryGetSystemResources(string key, [NotNullWhen(true)] out IResourceDictionary? systemResources)
+		{
+			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) || HasCustomSystemResources()
+				? _systemResources.Value : null;
+			return systemResources is not null;
+		}
+
+#pragma warning disable CS0612 // Type or member is obsolete
+		static bool HasCustomSystemResources() =>
+			DependencyService.GetImplementationType<ISystemResourcesProvider>() is { } type &&
+			!typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
+
+		internal static readonly string[] SystemStyleKeys =
+		[
+			Device.Styles.TitleStyleKey,
+			Device.Styles.SubtitleStyleKey,
+			Device.Styles.BodyStyleKey,
+			Device.Styles.ListItemTextStyleKey,
+			Device.Styles.ListItemDetailTextStyleKey,
+			Device.Styles.CaptionStyleKey,
+		];
+
+		static bool IsSystemStyleKey(string key) => Array.IndexOf(SystemStyleKeys, key) >= 0;
+#pragma warning restore CS0612 // Type or member is obsolete
+
 		/// <summary>
 		/// Sets the provider for app indexing and deep linking.
 		/// </summary>

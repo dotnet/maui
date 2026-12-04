@@ -64,17 +64,24 @@ namespace Microsoft.Maui.Controls
 			set
 			{
 				if (_styleClass == value)
+				{
 					return;
+				}
 
 				if (_styleClass != null && _classStyleProperties != null)
+				{
 					foreach (var classStyleProperty in _classStyleProperties)
+					{
 						Target.RemoveDynamicResource(classStyleProperty);
+					}
+				}
 
 				_styleClass = value;
+				_classStyleProperties = new List<BindableProperty>();
+				var previousClassStyles = ClassStyles;
 
 				if (_styleClass != null)
 				{
-					_classStyleProperties = new List<BindableProperty>();
 					foreach (var styleClass in _styleClass)
 					{
 						var classStyleProperty = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
@@ -82,10 +89,18 @@ namespace Microsoft.Maui.Controls
 						_classStyleProperties.Add(classStyleProperty);
 						Target.OnSetDynamicResource(classStyleProperty, Maui.Controls.Style.StyleClassPrefix + styleClass, SetterSpecificity.DefaultValue);
 					}
+				}
 
-					//reapply the css stylesheets
-					if (Target is Element targetelement)
-						targetelement.ApplyStyleSheets();
+				// Only recalculate if resource registration did not already notify.
+				if (ClassStyles == previousClassStyles)
+				{
+					OnClassStyleChanged();
+				}
+
+				//reapply the css stylesheets
+				if (_styleClass != null && Target is Element targetelement)
+				{
+					targetelement.ApplyStyleSheets();
 				}
 			}
 		}
@@ -144,9 +159,79 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
+		internal bool TryRefreshImplicitSettersAbove(Style owner, Action refreshOwner)
+			=> _implicitStyle is Style implicitStyle &&
+				implicitStyle.ContainsStyle(owner, Target) &&
+				implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner);
+
+		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
+		{
+			var classStyles = ClassStyles;
+			if (classStyles is null || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
+				return false;
+
+			bool UsesClassStyle(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
+
+			if (newBase?.MayAttachTriggers() != true)
+			{
+				bool IsRetained(Style baseStyle) => UsesClassStyle(baseStyle) || IsSharedWithOtherLayers(baseStyle);
+
+				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
+				foreach (var classStyle in classStyles)
+					classStyle.UnApplyClassSetters(Target, owner, oldBase, IsRetained);
+				RestoreImplicitSetters();
+				foreach (var classStyle in classStyles)
+					classStyle.ApplyClassSetters(Target, owner, newBase);
+				return true;
+			}
+
+			// Class chains are fully reapplied below; only ancestors used solely by the explicit or
+			// implicit layer must stay applied.
+			bool IsRetainedOutsideClasses(Style baseStyle) => IsSharedWithOtherLayers(baseStyle)
+				&& !UsesClassStyle(baseStyle);
+
+			foreach (var classStyle in classStyles)
+				classStyle.UnApply(Target, owner, oldBase, IsRetainedOutsideClasses);
+			RestoreImplicitSetters();
+			foreach (var classStyle in classStyles)
+				((IStyle)classStyle).Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 1, 0));
+			return true;
+
+			void RestoreImplicitSetters()
+			{
+				if (_implicitStyle is not Style implicitStyle)
+					return;
+
+				bool UsesHigherLayer(Style style) => UsesClassStyle(style)
+					|| (_style as Style)?.ContainsStyle(style, Target) == true;
+
+				for (var ancestor = oldBase; ancestor is not null; ancestor = ancestor.GetEffectiveBase(Target))
+				{
+					if (!UsesHigherLayer(ancestor) && implicitStyle.ContainsStyle(ancestor, Target))
+					{
+						implicitStyle.RestoreImplicitSetterChain(Target, UsesHigherLayer);
+						break;
+					}
+				}
+			}
+		}
+
+		// The explicit and implicit layers can share a replaced class ancestor and are not reapplied
+		// by a class-only refresh.
+		bool IsSharedWithOtherLayers(Style baseStyle)
+			=> (_style as Style)?.ContainsStyle(baseStyle, Target) == true
+				|| (_implicitStyle as Style)?.ContainsStyle(baseStyle, Target) == true;
+
 		void OnClassStyleChanged()
 		{
-			ClassStyles = _classStyleProperties.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(_targetType))).ToList();
+			var classStyles = _classStyleProperties
+				.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(_targetType)))
+				.Where(style => style != null)
+				.ToList();
+			if (!classStyles.SequenceEqual(ClassStyles ?? Array.Empty<Style>()))
+			{
+				ClassStyles = classStyles;
+			}
 		}
 
 		void OnImplicitStyleChanged()

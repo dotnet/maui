@@ -10,7 +10,7 @@ applyTo:
 # Memory safety and `unsafe` code
 
 MAUI is adopting the [updated C# memory-safety rules](https://devblogs.microsoft.com/dotnet/improving-csharp-memory-safety/).
-Set `MauiUpdatedMemorySafetyRules=true` to opt in. An `unsafe` member declares caller obligations;
+Set `MemorySafetyRulesVersion=2` to opt in. An `unsafe` member declares caller obligations;
 its body still needs an explicit unsafe context.
 
 ## Do not regress
@@ -18,6 +18,7 @@ its body still needs an explicit unsafe context.
 - Preserve the opt-in and compiler feature; don't lower `LangVersion` or suppress diagnostics to
   make builds pass.
 - New repository-built C# projects should opt in; set `AllowUnsafeBlocks` only when needed.
+- Current opt-outs: Windows TFMs (CsWinRT, `Directory.Build.targets`), Core iOS/MacCatalyst. Code there must build under both rule sets.
 - Prefer safe APIs and helpers (`Span<T>`, safe `MemoryMarshal` overloads, `SafeHandle`). Interop
   annotations alone don't prove safety; measure unsafe optimizations.
 

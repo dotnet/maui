@@ -482,7 +482,7 @@ into every job; the SDL Sources job still scans the interpreted languages.
 **Never sum raw failed counts across test runs.** MAUI UI/device tests repeat the
 same test across:
 
-- **Runtime variants**: CoreCLR and Mono
+- **Runtime variants**: CoreCLR and NativeAOT
 - **Platform versions**: e.g. iOS 18.5 and iOS latest, Android API 30 and API 36
   - iOS `latest` passes the literal selector through to `ios.cake`, which selects
     the newest available installed iOS simulator runtime. Pinned lanes such as
@@ -495,7 +495,7 @@ A single failing test can appear in 4–8+ runs. Summing inflates counts dramati
 **Deduplicate** by grouping on **normalized test name + OS platform** (`android`,
 `ios`, `macos`, `windows`, or `unknown`). "DatePicker_Format_D on iOS" and
 "DatePicker_Format_D on Android" are distinct failures. Collapse retries and runtime
-variants (coreclr/mono) of the same test on the same OS into one. Report retry/run IDs
+variants (CoreCLR/NativeAOT) of the same test on the same OS into one. Report retry/run IDs
 as supporting evidence under the same distinct failure.
 
 ## Baseline comparison (is it already red on the base branch?)
@@ -543,7 +543,7 @@ Failed UI result IDs can be collected from the public
 result-detail and attachment APIs. Earlier reports used the
 asset-only `review-tests-assets-v2` branch (and previously `review-tests-assets`);
 those branches and their commit-pinned image URLs remain intact. The full `/review`
-still publishes through its existing asset branch. The standalone failure-analysis
+links to the `drop-deep-uitests` artifact for snapshot diffs. The standalone failure-analysis
 publisher/merger scripts have been removed. Missing images do not establish a failure's cause.
 
 ## Platform mismatch
@@ -583,7 +583,7 @@ error XAGRDL0000: Could not GET '...pkgs.dev.azure.com/.../maven/v1/...'
 | `error : ... Failed to load assembly` | `maui-pr` `Build <platform>` leg | **crossgen2 / ReadyToRun (R2R)** break — a failed **build job**, not a test, with no test name. Common after an SDK/runtime (`dotnet/dotnet`) bump on a flow PR. Job-level baseline diff: red on PR vs green on base ⇒ PR-caused. |
 | `error IL####` / `ILC####` / NativeAOT publish fail | `maui-pr` AOT legs, `Run Integration Tests – AOT` | **NativeAOT / ILC** trim-analysis break. May be pre-existing (e.g. HybridWebView `IL2026`) — confirm with a job- AND test-level baseline diff before attributing to the PR. |
 | `error NETSDK1144` | `maui-pr` TrimFull legs | Optimizing assemblies for size failed (often an ILLink warning promoted to error). Check whether the same leg is red on the base branch. |
-| `XamlC` | `maui-pr` | XAML compiler — usually missing type or bad binding |
+| `MAUIX####` / `MAUIG####` | `maui-pr` | XAML source-generator diagnostics — inspect the error and affected XAML or bindings |
 | `WMC0612` / XBF `0x09C4` / `Property Not Found` after adding native Windows `x:DataType` | `maui-pr` Windows build/pack | The native XBF generator rejects the annotations introduced by #38735 on classic `{Binding}` templates. Restore the prior metadata without replacing bindings or converters. XML/source-only checks cannot validate XBF compilation; require an actual Windows build. |
 | `WMC9999` on overloaded table collections, `WMC0821` on open generic types, or invalid generated `XamlTypeInfo.g.cs` after adding native `[Bindable]` | `maui-pr` Windows build/pack | These were successive failures from #38735's new metadata in the Windows investigation on #39608. Restore the pre-cleanup native metadata baseline rather than changing public collection APIs, generic types, or generated code. Preserve existing runtime binding behavior and validate with the native Windows compiler. |
 | Native exit `57005` / `0xDEAD`, with `CTitleBar::InitializeComposition` returning `E_OUTOFMEMORY` and growing composition/section handle counts | Windows device tests | Compare the native dump with [microsoft/microsoft-ui-xaml#12210](https://github.com/microsoft/microsoft-ui-xaml/issues/12210): extended title bars retain native resources after window closure, including on the pinned Windows App SDK 2.5.1. Fixture ownership corrections did not resolve the observed Controls crash. The exit code and aggregate handle counts do not exclude an in-repository owner leak: verify actual HWND destruction before attributing this solely to the SDK. Preserve real window closure and title-bar assertions; the reported reset workaround needs explicit approval and native validation, and a newer SDK report also describes reset-induced crashes. |
@@ -774,7 +774,7 @@ Release CoreCLR Catalyst rerun passed all 1,603 runnable rows with 42 existing
 skips, no failures and a successful native launcher exit. This is local
 full-suite evidence for `9dc989040e`, not proof of Windows or Android success.
 
-Device run 1672894 exposed Android Controls ViewPager crashes on both runtimes.
+Device run 1672894 exposed Android Controls ViewPager crashes.
 A local CoreCLR run of all 13 `ShellLazyStartupTests` reproduced the native
 RecyclerView termination. The fixture's `FinishedDestroying` property returned
 its loading task, its completion sources could run test code inline inside
@@ -785,15 +785,12 @@ deliver window destruction before final handler cleanup. The same 13 native
 rows then passed with no skips; no production animation suppression, fixed
 delay or assertion change was needed. The complete local Release/CoreCLR
 Android Controls suite subsequently passed 1,331 rows with 13 existing skips,
-no failures and matching genuine host/native reports. Both Android runtimes
-still require their own CI evidence.
-The same run's Essentials Mono log identified reactivation of a disposed
+no failures and matching genuine host/native reports.
+The same run's Essentials log identified reactivation of a disposed
 `ActivityLifecycleContextListener`. Test-owned listener disposal now runs on
 the UI thread, after owned recreation activities actually reach `OnDestroy`.
 All nine lifecycle/recreation rows and the complete 424-row Essentials suite
-passed locally on CoreCLR. The local Mono invocation's cross-target restore
-also evaluated `net11.0-ios`, which the SDK rejects for Mono (`NETSDK1242`);
-that invocation is not Mono execution evidence.
+passed locally on CoreCLR.
 
 Run 1673020 completed 32 of 41 jobs successfully. Its additional Windows Core
 termination was not attributed to title-bar pressure: log 928 records
@@ -851,7 +848,7 @@ changing production ownership or collecting garbage. Genuine CI TRX reported
 2,613 passes, one zero-content-height assertion and 40 existing skips; the
 complete local native iOS Core suite after the lifetime fix passed 2,614 rows
 with the same 40 skips (2,654 total).
-That run's Mono General simulator log also captured the previously missing abort
+That run's General simulator log also captured the previously missing abort
 stack: `CustomDataTemplateSelectorSelector.OnSelectTemplate` unboxed a null item
 from `ItemsViewController2.DetermineCellReuseId`, reached through the carousel
 controller. This is a concrete managed exception crossing UIKit, not evidence
@@ -860,11 +857,7 @@ without looping and failed with looping: removing the native view discarded the
 loop-index mapper while UIKit could still request cells. The mapper now remains
 owned until controller disposal, without retaining new native objects or changing
 template selectors. All 12 CarouselView rows passed on native iOS CoreCLR and
-Catalyst. The complete native iOS Mono General shard also passed 1,299 rows with
-14 existing skips (1,313 total), including the former crashing selector and both
-new mapping rows. Switching local runtime flavors required a full rebuild;
-the first incremental Mono attempt aborted at startup with a mismatched
-`System.Private.CoreLib` AOT module and is not counted as test coverage.
+Catalyst.
 The Windows fixture now captures each owned HWND before running its test and
 requires the real `IsWindow` API to report its destruction after native closure,
 before releasing the handler/window scopes. Successful checks log that exact

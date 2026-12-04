@@ -57,6 +57,35 @@ If the target property is bindable and the expression can be matched as a Bindin
 
 This is equivalent to `{Binding Username}` but with compile-time type checking. The path is resolved against the `x:DataType`.
 
+SourceGen can infer a binding context type from statically known same-file sources and binding
+paths. It can also infer item-template types from an `ItemsSource`; for grouped controls, the
+grouping setting must be an explicit literal (`CarouselView` and other non-groupable items views
+need none). When a type cannot be proven, binding markup falls back to reflection. Set
+`x:DataType="{x:Null}"` on a binding or enclosing scope to opt out of compiled binding inference.
+
+For custom markup extensions implementing `IMarkupExtension<T>`, inference uses `T`, not the
+extension class. This applies to `BindingContext`, explicit `Binding.Source`, and same-file
+`StaticResource` values. Inherited generic implementations are supported. Untyped providers,
+`object`/`dynamic` results, and results representing binding or resource instructions remain
+reflection-based. An explicit `x:DataType` takes precedence.
+
+Other statically provable sources are also inferred:
+
+- `x:FactoryMethod` values, when every static overload with the same number of arguments returns
+  the same type.
+- `OnPlatform`/`OnIdiom` values: for a platform-specific build the selected `OnPlatform` branch is
+  used (no matching branch means no inference); otherwise every branch must produce the same type.
+  Branches containing bindings, `DynamicResource`, or a `Converter` are not inferred.
+- `{RelativeSource Self}` inside a `MultiBinding`, or in a `DataTrigger`/`BindingCondition` that
+  belongs to an element's `Triggers`, resolves to the owning element.
+
+The following stay reflection-based because their value can change or is not visible to the
+generator: resources from other files, merged dictionaries or `App.xaml` (they can be overridden
+by resources closer to the element at runtime), `DynamicResource` and trigger-set values,
+`{RelativeSource Self}` in `Style` setters and style triggers (a style applies to any matching
+target), non-literal `IsGrouped`/`IsGroupingEnabled`, and `TemplatedParent` in a `ControlTemplate`
+without a `TargetType`.
+
 **Conflict (MAUIX2008):** If the identifier exists on both the page and BindingContext, an error is emitted. See [Disambiguation](#disambiguation) for resolution options.
 
 **3. Local Access**
@@ -280,6 +309,31 @@ Use `.` prefix to explicitly reference a member on the BindingContext:
 
 This is useful when both page and BindingContext have a property with the same name.
 
+### Named XAML element as a binding source
+
+An expression can start with an `x:Name` in the accessible XAML namescope. The generator creates a
+binding whose source is that element, so it observes both changes to the element's
+`BindingContext` and changes along the remaining property path:
+
+```xml
+<ContentPage x:Name="Root" x:DataType="local:PageViewModel">
+  <CollectionView ItemsSource="{Binding Items}">
+    <CollectionView.ItemTemplate>
+      <DataTemplate>
+        <Button CommandParameter="{Root.BindingContext.SelectedProduct}" />
+      </DataTemplate>
+    </CollectionView.ItemTemplate>
+  </CollectionView>
+</ContentPage>
+```
+
+The referenced element must have a resolvable type. Paths through `BindingContext` use a
+string-based binding because the runtime context may differ from the declared type. An
+`x:DataType="{x:Null}"` scope also uses string-based bindings for named-element paths.
+This is a SourceGen C# expression, not a new `Binding` markup-extension grammar. Use
+`{Binding}` (or `{Binding .}`) to pass the current `BindingContext` object, such as the current
+item in a `DataTemplate`.
+
 ### Member Conflict (MAUIX2008)
 
 When `{Foo}` exists on both the page and BindingContext:
@@ -311,10 +365,36 @@ Simple property paths support two-way binding automatically:
 |------------|----------|
 | `{Name}` | ✅ |
 | `{User.Name}` | ✅ |
+| `{= Items[0].Name}` | ✅ (when `Name` is writable) |
+| `{= Names[0]}` | ✅ (when the indexer is writable) |
+| `{= Lookup['primary'].Name}` | ✅ (string indexer) |
+| `{= Items?[0]?.Name}` | ✅ (null receivers skip assignment) |
+| `{= Groups[0].Items[1].Name}` | ✅ |
 | `{Price * Qty}` | ❌ |
 | `{Name.ToUpper()}` | ❌ |
 
 Complex expressions (operators, method calls) cannot generate a setter and are one-way only.
+
+### Indexed Paths
+
+Integer and string literal indexers participate in the same path analysis as members,
+including array elements, successive indexers (`Groups[0][1].Name`), and null-conditional
+access (`Items?[0]?.Name`). String keys use C# expression quoting rules; a dot in a key
+is part of the key, not a path separator. Use literal indices: computed indices and
+multi-argument indexers do not generate setters.
+
+Bindings observe the collection property on its owner, the indexer on the collection,
+and any members after the indexer on the selected item. Replacing a collection or item
+rebuilds the subscriptions. Indexer notifications use the declared indexer name
+(`Item` by default), including `Item[index]` and the standard all-indices `Item[]`
+notification. The shared typed-binding listener handles `Item[]` for C# expressions,
+compiled `{Binding}`, and compiled `SetBinding` / `BindingBase.Create` lambdas alike.
+
+Read-only indexers can be traversed to reach writable members of reference-type items,
+but cannot themselves be assigned. Value-type indexer results require a writable
+indexer for copy-back, while array elements can be updated in place. A non-writable
+path remains one-way and reports the normal `MAUIX2010` diagnostic on a two-way-default
+target, or `MAUIX2018` for a read-only value-type intermediate.
 
 ## Diagnostics
 
@@ -328,7 +408,7 @@ Complex expressions (operators, method calls) cannot generate a setter and are o
 
 ## Limitations
 
-- **SourceGen only** — not available in XamlC or Runtime inflation
+- **SourceGen only** — not available with Runtime inflation
 - **Single expressions** — no multi-statement blocks or control flow
 - **Event lambdas require parameters** — `{(s, e) => ...}` not `{() => ...}`
 - **No async lambdas** — use regular methods for async event handling
@@ -457,6 +537,7 @@ There are no dedicated ABP-specific diagnostics yet. Invalid ABP expressions cur
 | Force expression | `{= Foo}` |
 | Force page member | `{this.Foo}` |
 | Force BindingContext | `{.Foo}` |
+| Bind through a named element | `{Root.BindingContext.SelectedProduct}` |
 | Read attached from self | `{this.(Grid.Row)}` |
 | Read attached from element | `{myBtn.(Grid.Row)}` |
 | Read prefixed attached property | `{this.(ios:Page.UseSafeArea)}` |
