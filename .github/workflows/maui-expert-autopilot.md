@@ -1215,6 +1215,11 @@ safe-outputs:
     # next_round finds the follow-up PR by its exact branch, autopilot/pr-<n>.
     preserve-branch-name: true
     recreate-ref: true
+    # GITHUB_TOKEN can't create a branch whose workflow files differ from main (a net11 base-fix branch: "workflows
+    # scope may be required"), so the branch is written with the maintainer PAT. The PR itself is still opened with
+    # GITHUB_TOKEN, by github-actions. Without the secret the branch write falls back to GITHUB_TOKEN.
+    head-repo: ${{ github.repository }}
+    head-github-token: ${{ secrets.AUTOPILOT_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
     protected-files: blocked
     # eng/Versions.props lets base-fix PRs (autopilot/base-fix-pr-<n>) carry a dependency pin fix.
     allowed-files:
