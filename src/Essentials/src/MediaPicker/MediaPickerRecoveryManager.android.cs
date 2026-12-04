@@ -289,6 +289,33 @@ internal static class MediaPickerRecoveryManager
 			() => RecordCaptureCallbackResult(kind, success),
 			"Unable to recover media capture result").ConfigureAwait(false);
 
+	internal static bool RecordVideoCaptureCallbackResult(bool success, AndroidUri? uri)
+	{
+		lock (Locker)
+		{
+			var operation = MediaPickerRecoveryStore.ReadActiveOperation();
+			if (operation?.Kind != RecoveredMediaPickerResultKind.CaptureVideo)
+				return false;
+
+			if (operation.FilePaths.Count > 0)
+				return RecordCaptureCallbackResult(RecoveredMediaPickerResultKind.CaptureVideo, success);
+		}
+
+		return RecordPickCallbackResult(
+			operation => operation.Kind == RecoveredMediaPickerResultKind.CaptureVideo,
+			!success || uri is null || uri.Equals(AndroidUri.Empty) ? [] : [uri]);
+	}
+
+	internal static void RecoverOrphanedVideoCaptureResult(bool success, AndroidUri? uri)
+		=> ObserveOrphanedRecoveryTask(
+			RecoverOrphanedVideoCaptureResultAsync(success, uri),
+			"Unhandled video capture recovery task failure");
+
+	internal static async Task RecoverOrphanedVideoCaptureResultAsync(bool success, AndroidUri? uri)
+		=> await RecoverOrphanedOperationResultAsync(
+			() => RecordVideoCaptureCallbackResult(success, uri),
+			"Unable to recover video capture result").ConfigureAwait(false);
+
 	internal static bool RecordSinglePickCallbackResult(AndroidUri? uri)
 		=> RecordPickCallbackResult(
 			operation => IsSinglePickCallbackKind(operation.Kind),
