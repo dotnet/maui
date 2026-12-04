@@ -1,16 +1,52 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
+using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
+using Page = Microsoft.Maui.Controls.Page;
+using UIModalPresentationStyle = UIKit.UIModalPresentationStyle;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests
 	{
+		[Fact]
+		public async Task OrdinaryPageSheetDismissalRaisesShellNavigatingBeforeModalPopping()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var shell = new Shell { CurrentItem = page };
+			var window = new Window(shell);
+			var detail = new ContentPage();
+			var modal = new ContentPage { Content = new Label { Text = "Ordinary modal" } };
+			modal.On<Controls.PlatformConfiguration.iOS>()
+				.SetModalPresentationStyle(Controls.PlatformConfiguration.iOSSpecific.UIModalPresentationStyle.PageSheet);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await shell.Navigation.PushAsync(detail, false);
+				await shell.Navigation.PushModalAsync(modal, false);
+				await OnLoadedAsync(modal.Content);
+				Assert.Equal(UIModalPresentationStyle.PageSheet, GetSheetWrapper(modal).ModalPresentationStyle);
+
+				var events = new List<string>();
+				shell.Navigating += (_, _) => events.Add(nameof(Shell.Navigating));
+				window.ModalPopping += (_, _) => events.Add(nameof(Window.ModalPopping));
+
+				await DismissBottomSheetAsUser(modal);
+
+				await AssertEventually(() => shell.Navigation.ModalStack.Count == 0);
+				Assert.Equal(new[] { nameof(Shell.Navigating), nameof(Window.ModalPopping) }, events);
+				Assert.Same(detail, shell.CurrentPage);
+			});
+		}
+
 		static ControlsModalWrapper GetSheetWrapper(Page sheet) =>
 			Assert.IsType<ControlsModalWrapper>((sheet.Handler as IPlatformViewHandler)?.ViewController?.ParentViewController);
 
