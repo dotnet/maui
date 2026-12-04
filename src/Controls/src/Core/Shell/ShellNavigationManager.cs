@@ -234,8 +234,18 @@ namespace Microsoft.Maui.Controls
 				{
 					modalStackPreBuilt = true;
 
+					var itemBeforeBuild = _shell.CurrentItem;
+					var sectionBeforeBuild = itemBeforeBuild?.CurrentItem;
+					var contentBeforeBuild = sectionBeforeBuild?.CurrentItem;
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
 					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
+						goto UpdateNavigationState;
+
+					// ModalPopped can change the selection. The dismissal guard can't be reused here
+					// because a successful pop has already removed its modal request.
+					if (shellNavigationParameters.DismissalStillApplies is not null &&
+						(_shell.CurrentItem != itemBeforeBuild || itemBeforeBuild?.CurrentItem != sectionBeforeBuild ||
+							sectionBeforeBuild?.CurrentItem != contentBeforeBuild))
 						goto UpdateNavigationState;
 				}
 
