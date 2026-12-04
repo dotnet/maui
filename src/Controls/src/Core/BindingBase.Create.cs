@@ -7,14 +7,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// This factory method was added to simplify creating TypedBindingBase instances from lambda getters.
 		/// </summary>
-		/// <remarks>
-		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
-		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
-		///   lambda, for example <c>static (MyViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every
-		///   read, write and value-type copy-back that the generated binding performs on them, including deferred calls made later when the source or
-		///   target changes. Only members lexically inside the <c>unsafe(...)</c> expression are covered; an enclosing <c>unsafe</c> block does not extend
-		///   to the generated code. Generated setters never write into readonly fields.</para>
-		/// </remarks>
 		/// <typeparam name="TSource">The source type.</typeparam>
 		/// <typeparam name="TProperty">The property type.</typeparam>
 		/// <param name="getter">An getter method used to retrieve the source property.</param>

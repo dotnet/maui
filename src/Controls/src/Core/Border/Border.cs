@@ -6,7 +6,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -18,7 +17,6 @@ namespace Microsoft.Maui.Controls
 	/// background, shape, padding, and more to create visually rich containers.
 	/// </remarks>
 	[ContentProperty(nameof(Content))]
-	[ElementHandler(typeof(BorderHandler))]
 	public class Border : View, IContentView, IBorderView, IPaddingElement, ISafeAreaElementController, ISafeAreaView2
 	{
 		float[]? _strokeDashPattern;
@@ -38,7 +36,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static readonly BindableProperty ContentProperty = BindableProperty<View?>.CreateCompatible(nameof(Content), typeof(Border), null, propertyChanged: (bindable, oldValue, newValue) => ContentChanged(bindable, oldValue!, newValue!));
+		public static readonly BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(View),
+			typeof(Border), null, propertyChanged: ContentChanged);
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
@@ -52,8 +51,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="View"/> that contains the child content, or <see langword="null"/> if no content is set.</value>
 		public View? Content
 		{
-			get { return GetValue((BindableProperty<View?>)ContentProperty); }
-			set { SetValue((BindableProperty<View?>)ContentProperty, value); }
+			get { return (View?)GetValue(ContentProperty); }
+			set { SetValue(ContentProperty, value); }
 		}
 
 		/// <summary>
@@ -61,8 +60,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
-			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
+			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
+			set => SetValue(PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>
@@ -76,13 +75,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="StrokeShape"/>.</summary>
 		public static readonly BindableProperty StrokeShapeProperty =
-			BindableProperty<IShape?>.CreateCompatible(nameof(StrokeShape), typeof(Border),
+			BindableProperty.Create(nameof(StrokeShape), typeof(IShape), typeof(Border),
 				defaultValueCreator: static _ => new Rectangle(),
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
@@ -93,7 +92,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (newvalue is not null)
 						(bindable as Border)?.NotifyStrokeShapeChanges();
-				}).WithDeferredDefaultValueCreation();
+				});
 
 		void NotifyStrokeShapeChanges()
 		{
@@ -130,7 +129,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Stroke"/>.</summary>
 		public static readonly BindableProperty StrokeProperty =
-			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Border), null,
+			BindableProperty.Create(nameof(Stroke), typeof(Brush), typeof(Border), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue is not null)
@@ -184,11 +183,11 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="StrokeThickness"/>.</summary>
 		public static readonly BindableProperty StrokeThicknessProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeThickness), typeof(Border), 1.0, propertyChanged: (b, o, n) => StrokeThicknessChanged(b, o, n));
+			BindableProperty.Create(nameof(StrokeThickness), typeof(double), typeof(Border), 1.0, propertyChanged: StrokeThicknessChanged);
 
 		/// <summary>Bindable property for <see cref="StrokeDashArray"/>.</summary>
 		public static readonly BindableProperty StrokeDashArrayProperty =
-			BindableProperty<DoubleCollection?>.CreateCompatible(nameof(StrokeDashArray), typeof(Border), null,
+			BindableProperty.Create(nameof(StrokeDashArray), typeof(DoubleCollection), typeof(Border), null,
 				defaultValueCreator: bindable => new DoubleCollection(),
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
@@ -197,7 +196,7 @@ namespace Microsoft.Maui.Controls
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
 					(bindable as Border)?.NotifyStrokeDashArrayChanges();
-				}).WithDeferredDefaultValueCreation();
+				});
 
 		void NotifyStrokeDashArrayChanges()
 		{
@@ -216,19 +215,19 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="StrokeDashOffset"/>.</summary>
 		public static readonly BindableProperty StrokeDashOffsetProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeDashOffset), typeof(Border), 0.0);
+			BindableProperty.Create(nameof(StrokeDashOffset), typeof(double), typeof(Border), 0.0);
 
 		/// <summary>Bindable property for <see cref="StrokeLineCap"/>.</summary>
 		public static readonly BindableProperty StrokeLineCapProperty =
-			BindableProperty<PenLineCap>.CreateCompatible(nameof(StrokeLineCap), typeof(Border), PenLineCap.Flat);
+			BindableProperty.Create(nameof(StrokeLineCap), typeof(PenLineCap), typeof(Border), PenLineCap.Flat);
 
 		/// <summary>Bindable property for <see cref="StrokeLineJoin"/>.</summary>
 		public static readonly BindableProperty StrokeLineJoinProperty =
-			BindableProperty<PenLineJoin>.CreateCompatible(nameof(StrokeLineJoin), typeof(Border), PenLineJoin.Miter);
+			BindableProperty.Create(nameof(StrokeLineJoin), typeof(PenLineJoin), typeof(Border), PenLineJoin.Miter);
 
 		/// <summary>Bindable property for <see cref="StrokeMiterLimit"/>.</summary>
 		public static readonly BindableProperty StrokeMiterLimitProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeMiterLimit), typeof(Border), 10.0);
+			BindableProperty.Create(nameof(StrokeMiterLimit), typeof(double), typeof(Border), 10.0);
 
 		/// <summary>
 		/// Gets or sets the shape of the border. This is a bindable property.
@@ -241,8 +240,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(StrokeShapeTypeConverter))]
 		public IShape? StrokeShape
 		{
-			set { SetValue((BindableProperty<IShape?>)StrokeShapeProperty, value); }
-			get { return GetValue((BindableProperty<IShape?>)StrokeShapeProperty); }
+			set { SetValue(StrokeShapeProperty, value); }
+			get { return (IShape?)GetValue(StrokeShapeProperty); }
 		}
 
 		/// <summary>
@@ -251,8 +250,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Brush"/> used for the border stroke, or <see langword="null"/> if no stroke is set.</value>
 		public Brush? Stroke
 		{
-			set { SetValue((BindableProperty<Brush?>)StrokeProperty, value); }
-			get { return GetValue((BindableProperty<Brush?>)StrokeProperty); }
+			set { SetValue(StrokeProperty, value); }
+			get { return (Brush?)GetValue(StrokeProperty); }
 		}
 
 		/// <summary>
@@ -261,8 +260,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The stroke thickness in device-independent units. The default is 1.0.</value>
 		public double StrokeThickness
 		{
-			set { SetValue((BindableProperty<double>)StrokeThicknessProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeThicknessProperty); }
+			set { SetValue(StrokeThicknessProperty, value); }
+			get { return (double)GetValue(StrokeThicknessProperty); }
 		}
 
 		/// <summary>
@@ -271,8 +270,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="DoubleCollection"/> containing the dash pattern, or <see langword="null"/> for a solid line.</value>
 		public DoubleCollection? StrokeDashArray
 		{
-			set { SetValue((BindableProperty<DoubleCollection?>)StrokeDashArrayProperty, value); }
-			get { return GetValue((BindableProperty<DoubleCollection?>)StrokeDashArrayProperty); }
+			set { SetValue(StrokeDashArrayProperty, value); }
+			get { return (DoubleCollection?)GetValue(StrokeDashArrayProperty); }
 		}
 
 		/// <summary>
@@ -281,8 +280,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="double"/> representing the offset in device-independent units. The default is 0.0.</value>
 		public double StrokeDashOffset
 		{
-			set { SetValue((BindableProperty<double>)StrokeDashOffsetProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeDashOffsetProperty); }
+			set { SetValue(StrokeDashOffsetProperty, value); }
+			get { return (double)GetValue(StrokeDashOffsetProperty); }
 		}
 
 		/// <summary>
@@ -291,8 +290,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="PenLineCap"/> value. The default is <see cref="PenLineCap.Flat"/>.</value>
 		public PenLineCap StrokeLineCap
 		{
-			set { SetValue((BindableProperty<PenLineCap>)StrokeLineCapProperty, value); }
-			get { return GetValue((BindableProperty<PenLineCap>)StrokeLineCapProperty); }
+			set { SetValue(StrokeLineCapProperty, value); }
+			get { return (PenLineCap)GetValue(StrokeLineCapProperty); }
 		}
 
 		/// <summary>
@@ -301,8 +300,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="PenLineJoin"/> value. The default is <see cref="PenLineJoin.Miter"/>.</value>
 		public PenLineJoin StrokeLineJoin
 		{
-			set { SetValue((BindableProperty<PenLineJoin>)StrokeLineJoinProperty, value); }
-			get { return GetValue((BindableProperty<PenLineJoin>)StrokeLineJoinProperty); }
+			set { SetValue(StrokeLineJoinProperty, value); }
+			get { return (PenLineJoin)GetValue(StrokeLineJoinProperty); }
 		}
 
 		/// <summary>
@@ -311,8 +310,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The default is 10.0.</value>
 		public double StrokeMiterLimit
 		{
-			set { SetValue((BindableProperty<double>)StrokeMiterLimitProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeMiterLimitProperty); }
+			set { SetValue(StrokeMiterLimitProperty, value); }
+			get { return (double)GetValue(StrokeMiterLimitProperty); }
 		}
 
 		IShape? IBorderStroke.Shape => StrokeShape;
@@ -437,26 +436,6 @@ namespace Microsoft.Maui.Controls
 		public Thickness PaddingDefaultValueCreator()
 		{
 			return Thickness.Zero;
-		}
-
-		/// <inheritdoc/>
-		protected override LayoutConstraint ComputeConstraintForView(View view)
-		{
-			// Padding and stroke thickness are fixed insets, so the content is fixed along each axis the border is,
-			// unless its alignment sizes it to its own content.
-			var result = LayoutConstraint.None;
-
-			if ((Constraint & LayoutConstraint.HorizontallyFixed) != 0 && view.HorizontalOptions.Alignment == LayoutAlignment.Fill)
-			{
-				result |= LayoutConstraint.HorizontallyFixed;
-			}
-
-			if ((Constraint & LayoutConstraint.VerticallyFixed) != 0 && view.VerticalOptions.Alignment == LayoutAlignment.Fill)
-			{
-				result |= LayoutConstraint.VerticallyFixed;
-			}
-
-			return result;
 		}
 
 		/// <inheritdoc/>
