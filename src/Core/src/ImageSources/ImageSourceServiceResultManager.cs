@@ -1,6 +1,5 @@
 ﻿#nullable enable
 using System;
-using System.Collections.Generic;
 using System.Threading;
 
 #if IOS || MACCATALYST
@@ -23,7 +22,6 @@ namespace Microsoft.Maui
 	{
 		CancellationTokenSource? _sourceCancellation;
 		IDisposable? _sourceResult;
-		List<IDisposable>? _supersededResults;
 		readonly object _lock = new();
 
 		public bool IsLoading => _sourceCancellation is not null;
@@ -37,7 +35,6 @@ namespace Microsoft.Maui
 		public CancellationToken BeginLoad()
 		{
 			IDisposable? sourceResult;
-			List<IDisposable>? supersededResults;
 			CancellationTokenSource? previousCancellation;
 			CancellationToken token;
 
@@ -45,22 +42,12 @@ namespace Microsoft.Maui
 			{
 				sourceResult = _sourceResult;
 				_sourceResult = null;
-				supersededResults = _supersededResults;
-				_supersededResults = null;
 				previousCancellation = _sourceCancellation;
 				_sourceCancellation = new CancellationTokenSource();
 				token = _sourceCancellation.Token;
 			}
 
 			sourceResult?.Dispose();
-
-			if (supersededResults is not null)
-			{
-				foreach (var supersededResult in supersededResults)
-				{
-					supersededResult.Dispose();
-				}
-			}
 
 			previousCancellation?.Cancel();
 
@@ -98,18 +85,14 @@ namespace Microsoft.Maui
 		{
 			lock (_lock)
 			{
-				if (_sourceCancellation is null || token != _sourceCancellation.Token)
+				if (_sourceCancellation is { } current && current.Token == token)
 				{
-					if (result is not null)
-					{
-						(_supersededResults ??= new List<IDisposable>()).Add(result);
-					}
-
+					CompleteLoad(result);
 					return;
 				}
-
-				CompleteLoad(result);
 			}
+
+			result?.Dispose();
 		}
 
 		public void CompleteLoad(IDisposable? result)
