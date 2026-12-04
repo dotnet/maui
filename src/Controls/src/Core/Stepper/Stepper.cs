@@ -3,7 +3,6 @@ using System;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -15,7 +14,6 @@ namespace Microsoft.Maui.Controls
 	/// The value is constrained between <see cref="Minimum"/> and <see cref="Maximum"/>.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(StepperHandler))]
 	public partial class Stepper : View, IElementConfiguration<Stepper>, IStepper
 	{
 		// Stores the value that was requested by the user, before clamping
@@ -25,8 +23,8 @@ namespace Microsoft.Maui.Controls
 		bool _isRecoercing = false;
 
 		/// <summary>Bindable property for <see cref="Maximum"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MaximumProperty = BindableProperty<double>.CreateCompatible(nameof(Maximum), typeof(Stepper), 100.0,
-			validateValue: (bindable, value) => value >= ((Stepper)bindable).Minimum,
+		public static readonly BindableProperty MaximumProperty = BindableProperty.Create(nameof(Maximum), typeof(double), typeof(Stepper), 100.0,
+			validateValue: (bindable, value) => (double)value >= ((Stepper)bindable).Minimum,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var stepper = (Stepper)bindable;
@@ -34,8 +32,8 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(nameof(Minimum), typeof(Stepper), 0.0,
-			validateValue: (bindable, value) => value <= ((Stepper)bindable).Maximum,
+		public static readonly BindableProperty MinimumProperty = BindableProperty.Create(nameof(Minimum), typeof(double), typeof(Stepper), 0.0,
+			validateValue: (bindable, value) => (double)value <= ((Stepper)bindable).Maximum,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var stepper = (Stepper)bindable;
@@ -43,11 +41,11 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Stepper), 0.0, BindingMode.TwoWay,
+		public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Stepper), 0.0, BindingMode.TwoWay,
 			coerceValue: (bindable, value) =>
 			{
 				var stepper = (Stepper)bindable;
-				var original = value;
+				var original = (double)value;
 				// Only store the requested value if the user is setting it (not during recoercion)
 				if (!stepper._isRecoercing)
 				{
@@ -55,12 +53,12 @@ namespace Microsoft.Maui.Controls
 					stepper._userSetValue = true;
 				}
 				var coerced = Math.Round(original, stepper.digits).Clamp(stepper.Minimum, stepper.Maximum);
-				return coerced == original ? value : coerced;
+				return coerced == original ? value : (object)coerced;
 			},
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var stepper = (Stepper)bindable;
-				stepper.ValueChanged?.Invoke(stepper, new ValueChangedEventArgs(oldValue, newValue));
+				stepper.ValueChanged?.Invoke(stepper, new ValueChangedEventArgs((double)oldValue, (double)newValue));
 			});
 
 		void RecoerceValue()
@@ -84,8 +82,8 @@ namespace Microsoft.Maui.Controls
 		//'-log10(increment) + 4' as rounding digits gives us 4 significant decimal digits after the most significant one.
 		//If your increment uses more than 4 significant digits, you're holding it wrong.
 		/// <summary>Bindable property for <see cref="Increment"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty IncrementProperty = BindableProperty<double>.CreateCompatible(nameof(Increment), typeof(Stepper), 1.0,
-			propertyChanged: (b, o, n) => { ((Stepper)b).digits = (int)(-Math.Log10(n) + 4).Clamp(1, 15); });
+		public static readonly BindableProperty IncrementProperty = BindableProperty.Create(nameof(Increment), typeof(double), typeof(Stepper), 1.0,
+			propertyChanged: (b, o, n) => { ((Stepper)b).digits = (int)(-Math.Log10((double)n) + 4).Clamp(1, 15); });
 
 		readonly Lazy<PlatformConfigurationRegistry<Stepper>> _platformConfigurationRegistry;
 
@@ -128,8 +126,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The increment value. The default is 1.</value>
 		public double Increment
 		{
-			get => GetValue((BindableProperty<double>)IncrementProperty);
-			set => SetValue((BindableProperty<double>)IncrementProperty, value);
+			get => (double)GetValue(IncrementProperty);
+			set => SetValue(IncrementProperty, value);
 		}
 
 		/// <summary>
@@ -140,8 +138,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Changing this value will automatically clamp the <see cref="Value"/> to be within the new range.</remarks>
 		public double Maximum
 		{
-			get => GetValue((BindableProperty<double>)MaximumProperty);
-			set => SetValue((BindableProperty<double>)MaximumProperty, value);
+			get => (double)GetValue(MaximumProperty);
+			set => SetValue(MaximumProperty, value);
 		}
 
 		/// <summary>
@@ -152,8 +150,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Changing this value will automatically clamp the <see cref="Value"/> to be within the new range.</remarks>
 		public double Minimum
 		{
-			get => GetValue((BindableProperty<double>)MinimumProperty);
-			set => SetValue((BindableProperty<double>)MinimumProperty, value);
+			get => (double)GetValue(MinimumProperty);
+			set => SetValue(MinimumProperty, value);
 		}
 
 		/// <summary>
@@ -163,8 +161,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The current value, clamped between <see cref="Minimum"/> and <see cref="Maximum"/>. The default is 0.</value>
 		public double Value
 		{
-			get => GetValue((BindableProperty<double>)ValueProperty);
-			set => SetValue((BindableProperty<double>)ValueProperty, value);
+			get => (double)GetValue(ValueProperty);
+			set => SetValue(ValueProperty, value);
 		}
 
 		/// <summary>

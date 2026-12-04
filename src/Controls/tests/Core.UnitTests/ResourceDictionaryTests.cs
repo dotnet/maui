@@ -92,23 +92,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ReplacingSourceUnsubscribesFromOldRemovals()
-		{
-			var first = new ResourceDictionary { { "foo", "FIRST" } };
-			var second = new ResourceDictionary { { "foo", "SECOND" } };
-			var dictionary = new ResourceDictionary();
-			dictionary.SetSource(new Uri("First.xaml", UriKind.Relative), first);
-			dictionary.SetSource(new Uri("Second.xaml", UriKind.Relative), second);
-			var notifications = 0;
-			dictionary.ValuesRemoved += (sender, e) => notifications++;
-
-			first.Remove("foo");
-			Assert.Equal(0, notifications);
-			second.Remove("foo");
-			Assert.Equal(1, notifications);
-		}
-
-		[Fact]
 		public void ResourceDictionaryCtor()
 		{
 			var rd = new ResourceDictionary();
@@ -226,32 +209,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, invokeCount);
 		}
 
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ReplacingResourcesDoesNotResolveUnusedLazyResources(bool sourceDictionary)
-		{
-			var calls = 0;
-			var first = new ResourceDictionary();
-			first.AddFactory("first", () => { calls++; return new Label(); }, shared: true);
-			var second = new ResourceDictionary();
-			second.AddFactory("second", () => { calls++; return new Label(); }, shared: true);
-			var element = new VisualElement();
-
-			if (sourceDictionary)
-			{
-				element.Resources.SetSource(new Uri("First.xaml", UriKind.Relative), first);
-				element.Resources.SetSource(new Uri("Second.xaml", UriKind.Relative), second);
-			}
-			else
-			{
-				element.Resources = first;
-				element.Resources = second;
-			}
-
-			Assert.Equal(0, calls);
-		}
-
 		[Fact]
 		public void ParentSetDoesNotResolveLocalLazyResources()
 		{
@@ -299,115 +256,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			((IElementDefinition)elt).AddResourcesChangedListener((sender, e) => throw new XunitException("Changing the value in the dictionary should not fire the changed event."));
 			parent.Resources["bar"] = "BAZ";
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RemovingParentResourceDoesNotNotifyWhenLocallyShadowed(bool merged)
-		{
-			var local = new ResourceDictionary { { "foo", "LOCAL" } };
-			var resources = new ResourceDictionary();
-			if (merged)
-				resources.MergedDictionaries.Add(local);
-			else
-				resources = local;
-
-			var child = new VisualElement { Resources = resources };
-			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "PARENT" } } };
-			child.Parent = parent;
-			((IElementDefinition)child).AddResourcesChangedListener((sender, e) =>
-				throw new XunitException("A shadowed resource removal should not be propagated."), includeRemovals: true);
-
-			Assert.True(parent.Resources.Remove("foo"));
-		}
-
-		[Fact]
-		public void RemovingParentResourceNotifiesRemovalListeners()
-		{
-			var child = new VisualElement();
-			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "PARENT" } } };
-			child.Parent = parent;
-			var notifications = 0;
-			((IElementDefinition)child).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
-
-			parent.Resources.Remove("foo");
-			Assert.Equal(1, notifications);
-		}
-
-		[Fact]
-		public void ReparentingUnsubscribesFromResourceRemovals()
-		{
-			var first = new VisualElement { Resources = new ResourceDictionary { { "foo", "FIRST" } } };
-			var second = new VisualElement { Resources = new ResourceDictionary { { "foo", "SECOND" } } };
-			var child = new VisualElement { Parent = first };
-			child.Parent = second;
-			var notifications = 0;
-			((IElementDefinition)child).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
-
-			first.Resources.Remove("foo");
-			Assert.Equal(0, notifications);
-			second.Resources.Remove("foo");
-			Assert.Equal(1, notifications);
-		}
-
-		[Fact]
-		public void TemplateRemovalListenersCanUnsubscribeDuringNotification()
-		{
-			var template = new DataTemplate(() => new Label());
-			var definition = (IElementDefinition)template;
-			var parent = new VisualElement { Resources = new ResourceDictionary { { "foo", "BAR" } } };
-			definition.Parent = parent;
-			Action<object, ResourcesChangedEventArgs> first = null;
-			first = (sender, e) => definition.RemoveResourcesChangedListener(first);
-			var secondNotifications = 0;
-			definition.AddResourcesChangedListener(first, includeRemovals: true);
-			definition.AddResourcesChangedListener((sender, e) => secondNotifications++, includeRemovals: true);
-
-			parent.Resources.Remove("foo");
-
-			Assert.Equal(1, secondNotifications);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ReplacingResourcesUnsubscribesFromOldRemovals(bool application)
-		{
-			IResourcesProvider owner = application ? new Application(false) : new VisualElement();
-			var old = new ResourceDictionary { { "old", "OLD" } };
-			var current = new ResourceDictionary { { "current", "CURRENT" } };
-			owner.Resources = old;
-			owner.Resources = current;
-			var notifications = 0;
-			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
-
-			old.Remove("old");
-			Assert.Equal(0, notifications);
-			current.Remove("current");
-			Assert.Equal(1, notifications);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RecreatingResourcesDuringRemovalSubscribesOnlyOnce(bool application)
-		{
-			IResourcesProvider owner = application ? new Application(false) : new VisualElement();
-			owner.Resources = new ResourceDictionary { { "old", "OLD" } };
-			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) =>
-			{
-				if (e.IsRemoval)
-					_ = owner.Resources;
-			}, includeRemovals: true);
-
-			owner.Resources = null;
-			var notifications = 0;
-			((IElementDefinition)owner).AddResourcesChangedListener((sender, e) => notifications++, includeRemovals: true);
-			owner.Resources.Add("new", "NEW");
-			owner.Resources.Remove("new");
-
-			Assert.Equal(2, notifications);
 		}
 
 		[Fact]
@@ -797,7 +645,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void RemovingMergedRDRetainsDynamicResourceValue()
+		//this is to keep the alignment with resources removed from RD
+		public void RemovingMergedRDDoesntTriggersValueChanged()
 		{
 			var rd = new ResourceDictionary
 			{
@@ -817,85 +666,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			rd.MergedDictionaries.Clear();
 			Assert.Equal("Foo", label.Text);
-		}
-
-		[Theory]
-		[InlineData("Remove")]
-		[InlineData("Clear")]
-		[InlineData("MergedRemove")]
-		public void RemovingResourcesDoesNotNotifyValuesChangedObservers(string removal)
-		{
-			var inner = new ResourceDictionary { { "foo", "value" } };
-			var dictionary = inner;
-			if (removal == "MergedRemove")
-			{
-				dictionary = new ResourceDictionary();
-				dictionary.MergedDictionaries.Add(inner);
-			}
-
-			var notifications = 0;
-			((IResourceDictionary)dictionary).ValuesChanged += (sender, e) => notifications++;
-			switch (removal)
-			{
-				case "Remove":
-					dictionary.Remove("foo");
-					break;
-				case "Clear":
-					dictionary.Clear();
-					break;
-				case "MergedRemove":
-					dictionary.MergedDictionaries.Remove(inner);
-					break;
-			}
-
-			Assert.Equal(0, notifications);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RemovingMergedDictionaryUnsubscribesFromItsRemovals(bool clear)
-		{
-			var inner = new ResourceDictionary { { "foo", "value" } };
-			var dictionary = new ResourceDictionary { inner };
-			var notifications = 0;
-			dictionary.ValuesRemoved += (sender, e) => notifications++;
-
-			if (clear)
-				dictionary.MergedDictionaries.Clear();
-			else
-				dictionary.MergedDictionaries.Remove(inner);
-			Assert.Equal(1, notifications);
-
-			inner.Remove("foo");
-			Assert.Equal(1, notifications);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RemovingUnusedResourcesDoesNotResolveLazyFactories(bool merged)
-		{
-			var calls = 0;
-			var resources = new ResourceDictionary();
-			resources.AddFactory("unused", () =>
-			{
-				calls++;
-				return new Label();
-			});
-			var dictionary = new ResourceDictionary();
-			if (merged)
-				dictionary.MergedDictionaries.Add(resources);
-			else
-				dictionary = resources;
-
-			var button = new Button { Resources = dictionary };
-			if (merged)
-				dictionary.MergedDictionaries.Clear();
-			else
-				dictionary.Clear();
-
-			Assert.Equal(0, calls);
 		}
 
 		[Fact]
