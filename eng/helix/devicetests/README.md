@@ -47,3 +47,4 @@ Override `helixQueue` (default `osx.26.arm64.open`) to try another queue.
 | Mac Catalyst | Same as iOS. The app writes its TRX to the `MauiTestResultsDirectory` compiled into it, so the build sets `/tmp/maui-helix-results`. | Works |
 | Android | `DeployToDevice` packages, signs and fast-deploys the app, so the full build context is needed: sources, `bin`/`obj` for the project graph, the NuGet cache, the JDK and Android build tools. xUnit v3 needs the test assembly on disk, so an APK with embedded assemblies cannot be used (`Microsoft.Maui.TestUtils.DeviceTests.Runners.props`). | Not in this lane |
 | Windows | Not attempted. | Not in this lane |
+
