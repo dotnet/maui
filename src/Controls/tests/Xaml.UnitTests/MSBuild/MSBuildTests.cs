@@ -470,6 +470,37 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
+		[InlineData(null, null, "SourceGen")]
+		[InlineData("SourceGen", null, "SourceGen")]
+		[InlineData("Runtime", null, "Legacy")]
+		[InlineData("SourceGen,Runtime", null, "Legacy")]
+		[InlineData("Runtime", "SourceGen", "SourceGen")]
+		public void MauiXamlHotReloadDefaultsToLegacyForNonSourceGenInflators(string inflator, string explicitHotReload, string expected)
+		{
+			SetUp();
+			var project = NewElement("Project");
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("Configuration").WithValue("Debug"));
+			if (inflator is not null)
+				propertyGroup.Add(NewElement("MauiXamlInflator").WithValue(inflator));
+			if (explicitHotReload is not null)
+				propertyGroup.Add(NewElement("MauiXamlHotReload").WithValue(explicitHotReload));
+			project.Add(propertyGroup);
+
+			AddControlsTargetsImport(project);
+
+			var target = NewElement("Target").WithAttribute("Name", "ReportMauiXamlHotReload");
+			target.Add(NewElement("Message").WithAttribute("Importance", "High").WithAttribute("Text", "MauiXamlHotReload=$(MauiXamlHotReload);"));
+			project.Add(target);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.proj");
+			project.Save(projectFile);
+			var log = Build(projectFile, target: "ReportMauiXamlHotReload", command: "msbuild");
+
+			Assert.Contains($"MauiXamlHotReload={expected};", log, StringComparison.Ordinal);
+		}
+
+		[Theory]
 		[InlineData(true, null, "false")]
 		[InlineData(false, null, "true")]
 		[InlineData(true, "true", "true")]
