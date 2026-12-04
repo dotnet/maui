@@ -71,6 +71,7 @@ and never symlink packs from other worktrees or edit `global.json`.
 - `src/Core/` - Core MAUI framework code
 - `src/Controls/` - UI controls and components
 - `src/Essentials/` - Platform APIs and essentials
+- `src/ProfiledAot/` - Scenario code used for internal profile collection purposes. Do not remove it.
 - `src/TestUtils/` - Testing utilities and infrastructure
 - `docs/` - Development documentation
 - `eng/` - Build engineering and tooling
