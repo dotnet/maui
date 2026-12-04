@@ -8,6 +8,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -635,6 +636,11 @@ namespace Microsoft.Maui.DeviceTests
 				ReturnType = ReturnType.Next,
 			};
 
+			var readOnlyEntry = new EntryStub
+			{
+				IsReadOnly = true
+			};
+
 			var editor1 = new EditorStub
 			{
 				IsReadOnly = true
@@ -645,6 +651,7 @@ namespace Microsoft.Maui.DeviceTests
 			var vsl = new VerticalStackLayoutStub
 			{
 				entry1,
+				readOnlyEntry,
 				editor1,
 				editor2
 			};
@@ -794,6 +801,7 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun(entry, handler =>
 			{
 				Assert.Equal(!inputTransparent, handler.PlatformView.UserInteractionEnabled);
+				handler.PlatformView.ShouldBeginEditing += _ => true;
 				Assert.False(handler.PlatformView.BecomeFirstResponder());
 
 				if (inputTransparent)
@@ -808,6 +816,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(handler.PlatformView.IsFirstResponder);
 				Assert.True(handler.PlatformView.UserInteractionEnabled);
 				Assert.False(handler.PlatformView.BecomeFirstResponder());
+			});
+		}
+
+		[Fact]
+		public async Task StandaloneReadOnlyTextFieldDoesNotBeginEditing()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var textField = new MauiTextField();
+				textField.UpdateIsReadOnly(new EntryStub { IsReadOnly = true });
+
+				Assert.True(textField.UserInteractionEnabled);
+				Assert.False(textField.CanBecomeFirstResponder);
 			});
 		}
 
