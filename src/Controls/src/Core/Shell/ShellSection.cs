@@ -469,7 +469,9 @@ namespace Microsoft.Maui.Controls
 									IsPoppingModalStack = false;
 									// The modal exposed by a previous pop is now the final destination.
 									if (modalAppearingWasSuppressed && IsVisibleSection && Navigation.ModalStack.Count > 0)
+									{
 										Navigation.ModalStack[Navigation.ModalStack.Count - 1].SendAppearing();
+									}
 
 									return false;
 								}
@@ -573,7 +575,9 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping))
+			{
 				return false;
+			}
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();

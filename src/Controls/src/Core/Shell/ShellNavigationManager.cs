@@ -317,14 +317,18 @@ namespace Microsoft.Maui.Controls
 			{
 				// Setting the current item can trigger async navigation.
 				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask is Task pendingNavigation)
+				{
 					await pendingNavigation;
+				}
 
 				// A canceled modal pop can leave earlier stack changes in place.
 				(_shell as IShellController).UpdateCurrentState(source);
 				_accumulateNavigatedEvents = false;
 
 				if (_accumulatedEvent != null)
+				{
 					HandleNavigated(_accumulatedEvent);
+				}
 			}
 		}
 
