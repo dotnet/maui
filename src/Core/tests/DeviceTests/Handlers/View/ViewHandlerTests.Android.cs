@@ -73,6 +73,94 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, double.NaN, 1)]
+		[InlineData(true, double.NaN, 1)]
+		[InlineData(false, double.PositiveInfinity, 1)]
+		[InlineData(true, double.PositiveInfinity, 1)]
+		[InlineData(false, 1, double.NegativeInfinity)]
+		[InlineData(true, 1, double.NegativeInfinity)]
+		[InlineData(false, 2, 1e100)]
+		[InlineData(true, 2, 1e100)]
+		public Task InvalidScaleProductsPreserveNativeScaleOnUpdate(bool wrapped, double scale, double axisScale)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var view = new StubBase { InputTransparent = wrapped };
+				var handler = new StubBaseHandler();
+				InitializeViewHandler(view, handler);
+				using var nativeView = handler.PlatformView;
+				using var container = handler.ContainerView;
+				if (wrapped)
+					Assert.IsType<WrapperView>(container);
+				else
+					Assert.Null(container);
+				var transformView = container ?? nativeView;
+				transformView.ScaleX = 3;
+				transformView.ScaleY = 4;
+
+				view.Scale = scale;
+				view.ScaleX = axisScale;
+				view.ScaleY = axisScale;
+				handler.UpdateValue(nameof(IView.Scale));
+				handler.UpdateValue(nameof(IView.ScaleX));
+				handler.UpdateValue(nameof(IView.ScaleY));
+
+				Assert.Equal(3f, transformView.ScaleX);
+				Assert.Equal(4f, transformView.ScaleY);
+
+				view.Scale = 2;
+				view.ScaleX = 0;
+				view.ScaleY = -3;
+				handler.UpdateValue(nameof(IView.ScaleX));
+				handler.UpdateValue(nameof(IView.ScaleY));
+
+				Assert.Equal(0f, transformView.ScaleX);
+				Assert.Equal(-6f, transformView.ScaleY);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 1, double.NaN, 2, 3f, 2f)]
+		[InlineData(true, 1, double.NaN, 2, 3f, 2f)]
+		[InlineData(false, 1, 2, double.NegativeInfinity, 2f, 4f)]
+		[InlineData(true, 1, 2, double.NegativeInfinity, 2f, 4f)]
+		[InlineData(false, double.PositiveInfinity, 1, 1, 3f, 4f)]
+		[InlineData(true, double.PositiveInfinity, 1, 1, 3f, 4f)]
+		[InlineData(false, 2, 1e100, -1e100, 3f, 4f)]
+		[InlineData(true, 2, 1e100, -1e100, 3f, 4f)]
+		public Task InvalidScaleProductsPreserveNativeScaleOnInitialize(bool wrapped, double scale, double scaleX, double scaleY, float expectedX, float expectedY)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				using var nativeView = new AView(MauiContext.Context);
+				using var wrapper = wrapped ? new WrapperView(MauiContext.Context) : null;
+				wrapper?.AddView(nativeView);
+				var transformView = (AView)wrapper ?? nativeView;
+				transformView.ScaleX = 3;
+				transformView.ScaleY = 4;
+
+				var view = new StubBase { Scale = scale, ScaleX = scaleX, ScaleY = scaleY };
+				nativeView.Initialize(view);
+
+				Assert.Equal(expectedX, transformView.ScaleX);
+				Assert.Equal(expectedY, transformView.ScaleY);
+
+				view.Scale = 2;
+				view.ScaleX = -3;
+				view.ScaleY = 0;
+				nativeView.Initialize(view);
+
+				Assert.Equal(-6f, transformView.ScaleX);
+				Assert.Equal(0f, transformView.ScaleY);
+				if (wrapped)
+				{
+					Assert.Equal(1f, nativeView.ScaleX);
+					Assert.Equal(1f, nativeView.ScaleY);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ChildIsVisibleIfWrapperIsVisible()
 		{

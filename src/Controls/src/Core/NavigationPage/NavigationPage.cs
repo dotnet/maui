@@ -476,10 +476,10 @@ namespace Microsoft.Maui.Controls
 			return base.OnBackButtonPressed();
 		}
 
-		void SendNavigated(Page previousPage, NavigationType navigationType)
+		void SendNavigated(Page previousPage, NavigationType navigationType, Page destinationPage = null)
 		{
-			previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, navigationType));
-			CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(previousPage, navigationType));
+			previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(destinationPage ?? CurrentPage, navigationType));
+			(destinationPage ?? CurrentPage).SendNavigatedTo(new NavigatedToEventArgs(previousPage, navigationType));
 		}
 
 		void SendNavigating(NavigationType navigationType, Page navigatingFrom, Page destinationPage)
@@ -726,11 +726,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Set this AppContext switch to true before creating a NavigationPage to retain
+		/// platform-driven Loaded timing instead of queueing native redirects started from Loaded.
+		/// </summary>
+		internal const string UseLegacyNavigationPageLoadedTimingSwitch = "Microsoft.Maui.Controls.UseLegacyNavigationPageLoadedTiming";
+#endif
+
 		async Task SendHandlerUpdateAsync(
 			bool animated,
 			Action processStackChanges,
 			Action firePostNavigatingEvents,
-			Action fireNavigatedEvents)
+			Action<Page> fireNavigatedEvents)
 		{
 			if (!_setForMaui || this.IsShimmed())
 			{
@@ -744,6 +752,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			Page loadedDestination = null;
 			try
 			{
 				Interlocked.Increment(ref _waitingCount);
@@ -754,7 +763,13 @@ namespace Microsoft.Maui.Controls
 				// If our handler was removed while waiting then don't do anything
 				if (Handler != null)
 				{
+#if WINDOWS
+					// WinUI completes navigation inside Loaded; avoid running window closure or
+					// another navigation inline in that native callback.
+					var currentNavRequestTaskSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+#else
 					var currentNavRequestTaskSource = new TaskCompletionSource<object>();
+#endif
 					_allPendingNavigationCompletionSource ??= new TaskCompletionSource<object>();
 
 					if (CurrentNavigationTask == null)
@@ -780,6 +795,20 @@ namespace Microsoft.Maui.Controls
 					// Wait for the handler to finish processing the navigation
 					// This task completes once the handler calls INavigationView.Finished
 					await currentNavRequestTaskSource.Task;
+
+#if IOS || MACCATALYST
+					if (fireNavigatedEvents is not null && Handler is NavigationViewHandler &&
+						CurrentPage is Page destinationPage && ReferenceEquals(destinationPage, immutableNavigationStack[^1]) &&
+						destinationPage.HasPendingPlatformLoadedEvent &&
+						!(AppContext.TryGetSwitch(UseLegacyNavigationPageLoadedTimingSwitch, out var useLegacyLoadedTiming) && useLegacyLoadedTiming))
+					{
+						// Pin the destination before Loaded can change CurrentPage. Native navigation
+						// from Loaded waits for the semaphore; the compatibility switch leaves Loaded
+						// to the platform watcher, which can run after NavigatedTo.
+						loadedDestination = destinationPage;
+						destinationPage.RefreshPlatformLoadedStatus();
+					}
+#endif
 				}
 			}
 			finally
@@ -793,8 +822,8 @@ namespace Microsoft.Maui.Controls
 				SemaphoreSlim.Release();
 			}
 
-			// Send navigated event to currently visible pages and associated navigation event
-			fireNavigatedEvents?.Invoke();
+			// Invoke navigation callbacks after releasing the semaphore so they can navigate again.
+			fireNavigatedEvents?.Invoke(loadedDestination);
 		}
 
 		private protected override void OnHandlerChangedCore()
@@ -834,14 +863,14 @@ namespace Microsoft.Maui.Controls
 				{
 					FireAppearing(CurrentPage);
 				},
-				deferNavigatedTo ? null : () =>
+				deferNavigatedTo ? null : destinationPage =>
 				{
 					// This initial navigation is for visiblePage. A navigation started meanwhile (a push made right after
 					// the handler connected) has already made another page current and sends that page's NavigatedTo
 					// itself, once its own navigation completes; reading CurrentPage here would raise it early instead.
-					if (ReferenceEquals(CurrentPage, visiblePage))
+					if (ReferenceEquals(destinationPage ?? CurrentPage, visiblePage))
 					{
-						SendNavigated(null, navigationType);
+						SendNavigated(null, navigationType, visiblePage);
 					}
 				})
 				.FireAndForget(Handler);
@@ -921,7 +950,7 @@ namespace Microsoft.Maui.Controls
 					() =>
 					{
 					},
-					() =>
+					_ =>
 					{
 						//// If no other pending operations happen
 						//// Then update the toolbar to match
@@ -960,9 +989,9 @@ namespace Microsoft.Maui.Controls
 					{
 						Owner.FireAppearing(newCurrentPage);
 					},
-					() =>
+					destinationPage =>
 					{
-						Owner.SendNavigated(currentPage, NavigationType.Pop);
+						Owner.SendNavigated(currentPage, NavigationType.Pop, destinationPage);
 						Owner?.Popped?.Invoke(Owner, new NavigationEventArgs(currentPage));
 					});
 
@@ -997,9 +1026,9 @@ namespace Microsoft.Maui.Controls
 					{
 						Owner.FireAppearing(newPage);
 					},
-					() =>
+					destinationPage =>
 					{
-						Owner.SendNavigated(previousPage, NavigationType.PopToRoot);
+						Owner.SendNavigated(previousPage, NavigationType.PopToRoot, destinationPage);
 						Owner?.PoppedToRoot?.Invoke(Owner, new PoppedToRootEventArgs(newPage, pagesToRemove));
 					});
 			}
@@ -1026,9 +1055,9 @@ namespace Microsoft.Maui.Controls
 						Owner.FireDisappearing(previousPage);
 						Owner.FireAppearing(root);
 					},
-					() =>
+					destinationPage =>
 					{
-						Owner.SendNavigated(previousPage, navigationType);
+						Owner.SendNavigated(previousPage, navigationType, destinationPage);
 						Owner?.Pushed?.Invoke(Owner, new NavigationEventArgs(root));
 					});
 			}
@@ -1067,7 +1096,7 @@ namespace Microsoft.Maui.Controls
 					() =>
 					{
 					},
-					() =>
+					_ =>
 					{
 						//// If no other pending operations happen
 						//// Then update the toolbar to match

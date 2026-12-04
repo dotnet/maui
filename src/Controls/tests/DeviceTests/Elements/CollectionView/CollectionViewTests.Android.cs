@@ -17,12 +17,171 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using Button = Microsoft.Maui.Controls.Button;
 using ScrollView = Microsoft.Maui.Controls.ScrollView;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WrappedButtonFitsGridWithMaximumWidthAndMargin(bool useCachedSize)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionHandler = CreateHandler<CollectionViewHandler>(new CollectionView());
+				var context = collectionHandler.PlatformView.Context;
+				var button = new Button
+				{
+					LineBreakMode = LineBreakMode.WordWrap,
+					Text = "The wrapped button should have enough height for every line of text. " +
+						"The root grid's maximum width and horizontal margins both limit the available width."
+				};
+				var grid = new Grid
+				{
+					MaximumWidthRequest = 300,
+					Margin = new Thickness(50, 0),
+					Children = { button }
+				};
+				using var itemView = new ItemContentView(context);
+				try
+				{
+					itemView.RealizeContent(grid, collectionHandler.VirtualView);
+					var platformButton = Assert.IsAssignableFrom<IButtonHandler>(button.Handler).PlatformView;
+					platformButton.SetMaxWidth((int)context.ToPixels(150));
+
+					int itemWidth = (int)context.ToPixels(600);
+					if (useCachedSize)
+					{
+						itemView.HandleItemSizingStrategy(null, new Size(itemWidth, context.ToPixels(600)));
+					}
+
+					itemView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(itemWidth, global::Android.Views.MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(0, global::Android.Views.MeasureSpecMode.Unspecified));
+					itemView.Layout(0, 0, itemWidth, itemView.MeasuredHeight);
+
+					int expectedButtonWidth = (int)context.ToPixels(200);
+					Assert.InRange(platformButton.Width, expectedButtonWidth - 1, expectedButtonWidth + 1);
+					Assert.NotNull(platformButton.Layout);
+					Assert.True(platformButton.LineCount > 1);
+					int textHeight = System.Math.Max(platformButton.MinimumHeight,
+						platformButton.Layout.Height + platformButton.CompoundPaddingTop + platformButton.CompoundPaddingBottom);
+					double desiredHeight = context.ToPixels(button.DesiredSize.Height);
+					Assert.InRange(desiredHeight, textHeight - 1d, textHeight + 1d);
+					if (!useCachedSize)
+					{
+						Assert.InRange(platformButton.Height, textHeight - 1, textHeight + 1);
+					}
+				}
+				finally
+				{
+					itemView.Recycle();
+					((IElementHandler)collectionHandler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemSizingStrategy.MeasureAllItems, double.PositiveInfinity)]
+		[InlineData(ItemSizingStrategy.MeasureFirstItem, double.PositiveInfinity)]
+		[InlineData(ItemSizingStrategy.MeasureAllItems, 350)]
+		[InlineData(ItemSizingStrategy.MeasureFirstItem, 350)]
+		public async Task WrappedButtonItemResizesWithCollectionView(ItemSizingStrategy sizingStrategy, double maximumWidth)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CollectionView CreateCollectionView() => new CollectionView
+				{
+					ItemSizingStrategy = sizingStrategy,
+					SelectionMode = SelectionMode.None,
+					ItemsSource = new[] { "First", "Second", "Third", "Fourth" },
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var grid = new Grid
+						{
+							ColumnDefinitions =
+							{
+								new ColumnDefinition(GridLength.Auto),
+								new ColumnDefinition(GridLength.Auto),
+								new ColumnDefinition(GridLength.Auto),
+								new ColumnDefinition(GridLength.Star),
+								new ColumnDefinition(GridLength.Auto),
+								new ColumnDefinition(GridLength.Auto),
+								new ColumnDefinition(GridLength.Auto)
+							}
+						};
+
+						for (int column = 0; column < 7; column++)
+						{
+							View child = column == 3
+								? new Button
+								{
+									LineBreakMode = LineBreakMode.WordWrap,
+									MaximumWidthRequest = maximumWidth,
+									Text = "A long button text that must wrap onto multiple lines. " +
+										"Changing the available width must recalculate the item height " +
+										"without leaving the space from the previous layout."
+								}
+								: new Label { Text = $"C{column + 1}" };
+							Grid.SetColumn(child, column);
+							grid.Children.Add(child);
+						}
+
+						return grid;
+					})
+				};
+
+				int MeasureAndLayout(RecyclerView recyclerView, int width, int height)
+				{
+					int pixelWidth = (int)recyclerView.Context.ToPixels(width);
+					int pixelHeight = (int)recyclerView.Context.ToPixels(height);
+					recyclerView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(pixelWidth, global::Android.Views.MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(pixelHeight, global::Android.Views.MeasureSpecMode.Exactly));
+					recyclerView.Layout(0, 0, pixelWidth, pixelHeight);
+
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+					var grid = Assert.IsType<Grid>(holder.View);
+					var button = Assert.IsType<Button>(grid.Children[3]);
+					var platformButton = Assert.IsAssignableFrom<IButtonHandler>(button.Handler).PlatformView;
+					Assert.NotNull(platformButton.Layout);
+
+					int contentHeight = System.Math.Max(platformButton.MinimumHeight,
+						platformButton.Layout.Height + platformButton.CompoundPaddingTop + platformButton.CompoundPaddingBottom);
+					Assert.InRange(platformButton.Height, contentHeight - 1, contentHeight + 1);
+					Assert.InRange(holder.ItemView.Height, contentHeight - 1, contentHeight + 1);
+					if (!double.IsPositiveInfinity(maximumWidth))
+					{
+						Assert.True(platformButton.Context.FromPixels(platformButton.Width) <= maximumWidth + 1);
+					}
+
+					return holder.ItemView.Height;
+				}
+
+				var collectionView = CreateCollectionView();
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				int portraitHeight = MeasureAndLayout(handler.PlatformView, 300, 600);
+				Assert.True(portraitHeight > 0);
+
+				for (int iteration = 0; iteration < 2; iteration++)
+				{
+					int landscapeHeight = MeasureAndLayout(handler.PlatformView, 600, 300);
+					Assert.True(landscapeHeight < portraitHeight, "Wider items should need less height for wrapped text.");
+
+					Assert.Equal(portraitHeight, MeasureAndLayout(handler.PlatformView, 300, 600));
+				}
+
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
@@ -490,6 +649,340 @@ namespace Microsoft.Maui.DeviceTests
 				MauiContext.Context.GetActivity().Window.DecorView.Post(() => nextLooperTurn.SetResult(true));
 				await nextLooperTurn.Task.WaitAsync(System.TimeSpan.FromSeconds(5));
 			});
+		}
+
+		[Theory(DisplayName = "ItemSpacing matches an up-front list after items are added, removed or replaced at runtime")]
+		[InlineData(false, "Append")]
+		[InlineData(false, "InsertAtStart")]
+		[InlineData(false, "RemoveFromEnd")]
+		[InlineData(false, "RemoveFromStart")]
+		[InlineData(false, "Replace")]
+		[InlineData(true, "Append")]
+		[InlineData(true, "InsertAtStart")]
+		[InlineData(true, "RemoveFromEnd")]
+		[InlineData(true, "RemoveFromStart")]
+		[InlineData(true, "Replace")]
+		public async Task ItemSpacingIsUpdatedWhenItemsChangeAtRuntime(bool grid, string change)
+		{
+			SetupBuilder();
+
+			var finalItems = grid ? new[] { "0", "1", "2", "3" } : new[] { "0", "1", "2" };
+
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = grid
+					? new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) { VerticalItemSpacing = 8 }
+					: new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 8 },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+			};
+
+			// The CollectionView sizes to its content here, so spacing left on an outer edge shows up in its height
+			var layout = new VerticalStackLayout { collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = (RecyclerView)collectionView.Handler.PlatformView;
+
+				collectionView.ItemsSource = new ObservableCollection<string>(finalItems);
+				var expected = await GetSettledItemLayout(recyclerView, finalItems.Length);
+
+				var items = new ObservableCollection<string>(change switch
+				{
+					"Append" => finalItems.Take(grid ? 2 : 1),
+					"InsertAtStart" => finalItems.Skip(1),
+					"RemoveFromEnd" => finalItems.Append("extra"),
+					"RemoveFromStart" => finalItems.Prepend("extra"),
+					_ => finalItems.Select((item, index) => index == 1 ? "replaced" : item),
+				});
+				collectionView.ItemsSource = items;
+				await GetSettledItemLayout(recyclerView, items.Count);
+
+				switch (change)
+				{
+					case "Append":
+						while (items.Count < finalItems.Length)
+						{
+							items.Add(finalItems[items.Count]);
+							await GetSettledItemLayout(recyclerView, items.Count);
+						}
+						break;
+					case "InsertAtStart":
+						items.Insert(0, finalItems[0]);
+						break;
+					case "RemoveFromEnd":
+						items.RemoveAt(items.Count - 1);
+						break;
+					case "RemoveFromStart":
+						items.RemoveAt(0);
+						break;
+					default:
+						items[1] = finalItems[1];
+						break;
+				}
+
+				Assert.Equal(expected, await GetSettledItemLayout(recyclerView, finalItems.Length));
+			});
+
+			static async Task<string> GetSettledItemLayout(RecyclerView recyclerView, int itemCount)
+			{
+				await AssertEventually(() => recyclerView.ChildCount == itemCount && !recyclerView.IsAnimating && !recyclerView.IsLayoutRequested, timeout: 5000);
+
+				var tops = new int[itemCount];
+				for (var i = 0; i < itemCount; i++)
+				{
+					var child = recyclerView.GetChildAt(i);
+					tops[recyclerView.GetChildAdapterPosition(child)] = child.Top;
+				}
+
+				return $"item tops [{string.Join(", ", tops)}], height {recyclerView.Height}";
+			}
+		}
+
+		[Fact(DisplayName = "Replacing an off-screen item does not recompute the spacing of the visible items")]
+		public async Task ReplacingAnItemDoesNotRecomputeOtherItemOffsets()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"{i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 8 },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = items,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var offsets = new ItemOffsetsCounter();
+				recyclerView.AddItemDecoration(offsets);
+				await AssertEventually(() => offsets.Count > 0 && !recyclerView.IsLayoutRequested);
+
+				offsets.Count = 0;
+				items[items.Count - 1] = "replaced";
+				await AssertEventually(() => !recyclerView.IsLayoutRequested);
+
+				// RecyclerView only recomputes the offsets of children whose decorations were invalidated
+				Assert.Equal(0, offsets.Count);
+			});
+		}
+
+		[Theory(DisplayName = "The ItemSpacing observer only reports insertions and removals in the last row")]
+		[InlineData("Insert", 0, 1, false)]
+		[InlineData("Insert", 98, 1, false)]
+		[InlineData("Insert", 99, 1, true)]
+		[InlineData("Remove", 0, 1, false)]
+		[InlineData("Remove", 99, 1, false)]
+		[InlineData("Remove", 100, 1, true)]
+		[InlineData("Change", 99, 1, false)]
+		[InlineData("Move", 99, 0, false)]
+		[InlineData("Reset", 0, 0, false)]
+		public void ItemSpacingObserverOnlyReportsLastRowChanges(string change, int positionStart, int itemCount, bool expected)
+		{
+			var calls = 0;
+
+			// ItemCount is the count at the last layout pass; the change leaves 100 items in a list, so the last row starts at 99
+			using var observer = new DataChangeObserver(_ => calls++, () => 1)
+			{
+				ItemCount = change switch { "Insert" => 100 - itemCount, "Remove" => 100 + itemCount, _ => 100 },
+			};
+
+			switch (change)
+			{
+				case "Insert":
+					observer.OnItemRangeInserted(positionStart, itemCount);
+					break;
+				case "Remove":
+					observer.OnItemRangeRemoved(positionStart, itemCount);
+					break;
+				case "Change":
+					observer.OnItemRangeChanged(positionStart, itemCount);
+					break;
+				case "Move":
+					observer.OnItemRangeMoved(positionStart, itemCount, 1);
+					break;
+				default:
+					observer.OnChanged();
+					break;
+			}
+
+			Assert.Equal(expected ? 1 : 0, calls);
+		}
+
+		[Fact(DisplayName = "The ItemSpacing observer applies every change since the last layout pass")]
+		public void ItemSpacingObserverAppliesChangesSinceLastLayout()
+		{
+			var calls = 0;
+
+			// One item at the last layout pass, then two appends dispatched before the next one
+			using var observer = new DataChangeObserver(_ => calls++, () => 1) { ItemCount = 1 };
+			observer.OnItemRangeInserted(1, 1);
+			observer.OnItemRangeInserted(2, 1);
+			Assert.Equal(2, calls);
+
+			observer.OnItemRangeInserted(0, 1);
+			observer.OnItemRangeRemoved(3, 1);
+			Assert.Equal(3, calls);
+			Assert.Equal(3, observer.ItemCount);
+
+			// A reset can change the count in any way, so changes are reported until the next layout pass sets it again
+			observer.OnChanged();
+			observer.OnItemRangeInserted(0, 1);
+			Assert.Equal(4, calls);
+		}
+
+		[Fact(DisplayName = "Inserting into the first group of a grouped CollectionView with item spacing does not count all groups")]
+		public async Task GroupedInsertWithItemSpacingDoesNotCountAllGroups()
+		{
+			SetupBuilder();
+
+			var groups = Enumerable.Range(0, 5).Select(g => new EnumerationCountingGroup(Enumerable.Range(0, 3).Select(i => $"{g}-{i}"))).ToList();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 8 },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = groups,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => recyclerView.ChildCount > 0 && !recyclerView.IsLayoutRequested);
+
+				var lastGroup = groups[groups.Count - 1];
+				lastGroup.Enumerations = 0;
+				groups[0].Add("new");
+
+				// The notification uses the count from the last layout pass instead of counting every group again
+				Assert.Equal(0, lastGroup.Enumerations);
+			});
+		}
+
+		[Theory(DisplayName = "Inserting or removing an off-screen middle item does not recompute the spacing of the visible items")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task OffscreenMiddleChangeDoesNotRecomputeOffsets(bool insert)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"{i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 8 },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = items,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var offsets = new ItemOffsetsCounter();
+				recyclerView.AddItemDecoration(offsets);
+				await AssertEventually(() => offsets.Count > 0 && !recyclerView.IsLayoutRequested);
+
+				offsets.Count = 0;
+				if (insert)
+					items.Insert(50, "new");
+				else
+					items.RemoveAt(50);
+				await AssertEventually(() => !recyclerView.IsLayoutRequested);
+
+				// The count from the last layout pass shows the change is far from the last row, so nothing is invalidated
+				Assert.Equal(0, offsets.Count);
+			});
+		}
+
+		[Fact(DisplayName = "Appending to a grid with only cross-axis spacing does not recompute the spacing of the visible items")]
+		public async Task AppendingToGridWithCrossAxisSpacingDoesNotRecomputeOffsets()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"{i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) { HorizontalItemSpacing = 8 },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = items,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var offsets = new ItemOffsetsCounter();
+				recyclerView.AddItemDecoration(offsets);
+				await AssertEventually(() => offsets.Count > 0 && !recyclerView.IsLayoutRequested);
+
+				offsets.Count = 0;
+				items.Add("new");
+				await AssertEventually(() => !recyclerView.IsLayoutRequested);
+
+				// HorizontalItemSpacing is the same for every row, so the off-screen append changes no visible item's spacing
+				Assert.Equal(0, offsets.Count);
+			});
+		}
+
+		[Theory(DisplayName = "Inserting into a grouped CollectionView without scrolling-axis spacing does not count all groups")]
+		[InlineData(0)]
+		[InlineData(8)]
+		public async Task GroupedInsertWithoutScrollingAxisSpacingDoesNotCountAllGroups(double crossAxisSpacing)
+		{
+			SetupBuilder();
+
+			var groups = Enumerable.Range(0, 5).Select(g => new EnumerationCountingGroup(Enumerable.Range(0, 3).Select(i => $"{g}-{i}"))).ToList();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) { HorizontalItemSpacing = crossAxisSpacing },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = groups,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => recyclerView.ChildCount > 0 && !recyclerView.IsLayoutRequested);
+
+				var lastGroup = groups[groups.Count - 1];
+				lastGroup.Enumerations = 0;
+				groups[0].Add("new");
+
+				// Counting the items (ItemsViewAdapter.ItemCount) walks every group, so it would enumerate the last group
+				Assert.Equal(0, lastGroup.Enumerations);
+			});
+		}
+
+		class EnumerationCountingGroup : IEnumerable<string>, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			readonly List<string> _items;
+
+			public EnumerationCountingGroup(IEnumerable<string> items) => _items = new List<string>(items);
+
+			public int Enumerations { get; set; }
+
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Add(string item)
+			{
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new System.Collections.Specialized.NotifyCollectionChangedEventArgs(
+					System.Collections.Specialized.NotifyCollectionChangedAction.Add, item, _items.Count - 1));
+			}
+
+			public IEnumerator<string> GetEnumerator()
+			{
+				Enumerations++;
+				return _items.GetEnumerator();
+			}
+
+			System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+		}
+
+		class ItemOffsetsCounter : RecyclerView.ItemDecoration
+		{
+			public int Count { get; set; }
+
+			public override void GetItemOffsets(global::Android.Graphics.Rect outRect, AView view, RecyclerView parent, RecyclerView.State state) => Count++;
 		}
 
 		[Fact]
