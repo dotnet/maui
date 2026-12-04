@@ -627,7 +627,9 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
 
-		if (generation != _itemsUpdateScrollGeneration || PlatformView is null || VirtualView is null)
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
 		{
 			return;
 		}
