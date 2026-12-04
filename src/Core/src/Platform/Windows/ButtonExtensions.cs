@@ -193,7 +193,23 @@ namespace Microsoft.Maui.Platform
 				// Bitmaps decoded before assignment do not raise ImageOpened again.
 				if (nativeImageSource is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } decodedBitmap)
 				{
-					nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+					if (platformButton.XamlRoot is not null)
+					{
+						nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+					}
+					else
+					{
+						// Wait for attachment so the cap uses the window's display scale.
+						platformButton.Loaded += OnButtonLoaded;
+						void OnButtonLoaded(object sender, RoutedEventArgs e)
+						{
+							platformButton.Loaded -= OnButtonLoaded;
+							if (ReferenceEquals(nativeImage.Source, decodedBitmap))
+							{
+								nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+							}
+						}
+					}
 				}
 				else if (nativeImageSource is BitmapImage bitmapImage)
 				{
