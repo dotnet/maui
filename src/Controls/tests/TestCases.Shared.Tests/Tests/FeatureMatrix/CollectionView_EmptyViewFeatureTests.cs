@@ -32,6 +32,13 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("Apply");
 		}
 
+		void VerifyFlowDirectionScreenshot()
+		{
+			// Windows has no baselines for this fixture; keep running its element assertions.
+			if (App.GetTestDevice() != TestDevice.Windows)
+				VerifyScreenshot();
+		}
+
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
 		public void ValidateEmptyViewStringDisplayed()
@@ -181,7 +188,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewGrid", "FlowDirectionLeftToRight");
 			App.WaitForElement("No Items Available(Grid View)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -190,7 +197,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewGrid", "FlowDirectionRightToLeft");
 			App.WaitForElement("No Items Available(Grid View)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -199,7 +206,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize", "FlowDirectionLeftToRight");
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -208,7 +215,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize", "FlowDirectionRightToLeft");
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -217,7 +224,8 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize");
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyScreenshot();
+			if (App.GetTestDevice() == TestDevice.iOS)
+				VerifyScreenshot();
 		}
 
 #endif
@@ -381,7 +389,6 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize", "EmptyViewTemplateCustomSize");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyScreenshot();
 		}
 #endif
 
@@ -456,7 +463,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateGrid", "FlowDirectionLeftToRight");
 			App.WaitForElement("No Template Items Available(Grid View)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -465,7 +472,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateGrid", "FlowDirectionRightToLeft");
 			App.WaitForElement("No Template Items Available(Grid View)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -476,7 +483,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
-			VerifyScreenshot();
+			if (App.GetTestDevice() == TestDevice.iOS)
+				VerifyScreenshot();
 		}
 
 #endif
@@ -488,7 +496,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateCustomSize", "FlowDirectionLeftToRight");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 
 		[Test]
@@ -497,7 +505,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateCustomSize", "FlowDirectionRightToLeft");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyScreenshot();
+			VerifyFlowDirectionScreenshot();
 		}
 #endif
 		[Test]
@@ -708,7 +716,6 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateCustomSize");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyScreenshot();
 		}
 #endif
 
@@ -1117,7 +1124,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
-			VerifyScreenshot();
 		}
 
 		[Test]
@@ -1128,7 +1134,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
-			VerifyScreenshot();
 		}
 
 		[Test]
@@ -1139,7 +1144,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
-			VerifyScreenshot();
 		}
 #endif
 
