@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Platform
 
 		bool _processingQueue;
 		bool _applyingNavigationRequest;
+		NavigationRequest? _pendingOffscreenNavigation;
 
 		internal IView? VirtualView { get; private set; }
 		internal IStackNavigation? NavigationView { get; private set; }
@@ -34,13 +35,6 @@ namespace Microsoft.Maui.Platform
 		internal bool IsInitialNavigation { get; private set; }
 		internal bool? IsPopping { get; private set; }
 		internal bool IsAnimated { get; set; } = true;
-
-		// The navigation's resolved transition (see NavigationTransitionHooks), until the navigation finishes.
-		object? _preparedTransition;
-
-		// The incoming page's transition animation: the navigation isn't finished until it has run.
-		Animation? _enteringAnimation;
-		int _navigationGeneration;
 		internal NavigationRequest? ActiveRequestedArgs { get; private set; }
 		internal NavigationRequest? OnResumeRequestedArgs { get; private set; }
 		public IReadOnlyList<IView> NavigationStack { get; private set; } = [];
@@ -179,18 +173,16 @@ namespace Microsoft.Maui.Platform
 
 			IsAnimated = animated;
 
-			// Resolve the transition once for the whole navigation; both fragments' animations come from it.
-			_preparedTransition = IsPopping is null || NavigationTransitionHooks.Current is not { } hooks
-				? null
-				: hooks.PrepareNavigation(
-					NavigationView as IView,
-					previousNavigationStack[previousNavigationStackCount - 1],
-					newPageStack[newPageStack.Count - 1],
-					IsPopping.Value,
-					animated);
-
 			var fragmentNavDestinations = new List<FragmentNavigator.Destination>();
 			navController.IterateBackStack(d => fragmentNavDestinations.Add(d));
+			bool offscreenPopToRoot = newPageStack.Count == 1 && IsPopping == true &&
+				fragmentNavDestinations.Count > 1 &&
+				VirtualView?.Parent is ITabbedView && !NavHost.IsResumed;
+			if (offscreenPopToRoot)
+			{
+				IsAnimated = false;
+				_pendingOffscreenNavigation = args;
+			}
 
 			// Current BackStack has less entries then incoming new page stack
 			// This will add Back Stack Entries until the back stack and the new stack 
@@ -224,6 +216,10 @@ namespace Microsoft.Maui.Platform
 				{
 					for (int i = newPageStack.Count; i < fragmentNavDestinations.Count; i++)
 						NavGraph.Remove(fragmentNavDestinations[i]);
+				}
+				else if (offscreenPopToRoot)
+				{
+					_pendingOffscreenNavigation = null;
 				}
 			}
 
@@ -300,21 +296,6 @@ namespace Microsoft.Maui.Platform
 		/// <returns>The animation to use, or null to skip animation.</returns>
 		public virtual Animation? OnCreateNavigationAnimation(Context context, bool isPopping, bool enter)
 		{
-			// Page transitions and navigation-transition providers. An override of this method that doesn't
-			// call the base keeps precedence over both.
-			if (_preparedTransition is { } prepared
-				&& NavigationTransitionHooks.Current is { } hooks
-				&& hooks.TryCreateAnimation(prepared, context, enter, out var transition))
-			{
-				// The navigation completes when the outgoing fragment goes, which can be before a longer entrance ends.
-				if (enter)
-				{
-					_enteringAnimation = transition;
-				}
-
-				return transition;
-			}
-
 			int id;
 			if (isPopping)
 			{
@@ -336,9 +317,7 @@ namespace Microsoft.Maui.Platform
 		{
 			IsInitialNavigation = false;
 			IsPopping = null;
-			_preparedTransition = null;
-			_enteringAnimation = null;
-			_navigationGeneration++;
+			_pendingOffscreenNavigation = null;
 			ActiveRequestedArgs = null;
 			navigationView?.NavigationFinished(NavigationStack);
 
@@ -592,42 +571,11 @@ namespace Microsoft.Maui.Platform
 		{
 			_ = NavigationView ?? throw new InvalidOperationException($"NavigationView cannot be null");
 
-			if (IsNavigating)
+			// Offscreen pops finish after the back stack transaction, even if no view is destroyed.
+			if (IsNavigating && _pendingOffscreenNavigation is null)
 			{
-				// A transition's entrance can outlast the outgoing page: finish when it has run, not before.
-				var remaining = RemainingEntranceMilliseconds();
-				if (remaining > 0 && _navHost?.View is { } host)
-				{
-					var generation = _navigationGeneration;
-					host.PostDelayed(() =>
-					{
-						if (generation == _navigationGeneration && IsNavigating)
-						{
-							NavigationFinished(NavigationView);
-						}
-					}, remaining);
-					return;
-				}
-
 				NavigationFinished(NavigationView);
 			}
-		}
-
-		long RemainingEntranceMilliseconds()
-		{
-			if (_enteringAnimation is not { } entrance)
-			{
-				return 0;
-			}
-
-			var length = entrance.ComputeDurationHint();
-			var started = entrance.StartTime;
-			var remaining = started <= 0
-				? length
-				: started + length - AnimationUtils.CurrentAnimationTimeMillis();
-
-			// Within a frame of the end is the end.
-			return remaining > 16 ? remaining : 0;
 		}
 
 		protected virtual void OnNavigationViewFragmentResumed(AndroidX.Fragment.App.FragmentManager fm, NavigationViewFragment navHostPageFragment)
@@ -725,7 +673,8 @@ namespace Microsoft.Maui.Platform
 
 		class Callbacks :
 			AndroidX.Fragment.App.FragmentManager.FragmentLifecycleCallbacks,
-			NavController.IOnDestinationChangedListener
+			NavController.IOnDestinationChangedListener,
+			FragmentManager.IOnBackStackChangedListener
 		{
 			StackNavigationManager? _stackNavigationManager;
 			NavController _navController;
@@ -739,6 +688,20 @@ namespace Microsoft.Maui.Platform
 
 				_navController.AddOnDestinationChangedListener(this);
 				_childFragmentManager?.RegisterFragmentLifecycleCallbacks(this, false);
+				_childFragmentManager?.AddOnBackStackChangedListener(this);
+			}
+
+			public void OnBackStackChanged()
+			{
+				if (_stackNavigationManager is not { } manager ||
+					manager._pendingOffscreenNavigation is not { } request ||
+					!ReferenceEquals(manager.ActiveRequestedArgs, request) ||
+					_childFragmentManager?.BackStackEntryCount != request.NavigationStack.Count - 1)
+				{
+					return;
+				}
+
+				manager.NavigationFinished(manager.NavigationView);
 			}
 
 			#region IOnDestinationChangedListener
@@ -827,6 +790,16 @@ namespace Microsoft.Maui.Platform
 			public override void OnFragmentStarted(FragmentManager fm, Fragment f)
 			{
 				base.OnFragmentStarted(fm, f);
+
+				// Inactive tabs can stay STARTED. Let the selected tab finish through the resume override.
+				if (f is NavigationViewFragment &&
+					_stackNavigationManager is { IsInitialNavigation: true, OnResumeRequestedArgs: null } manager &&
+					manager.VirtualView is { Parent: ITabbedNavigationHost { SelectedTab: { } selectedTab } } tab &&
+					!ReferenceEquals(tab, selectedTab) &&
+					ReferenceEquals(f, fm.PrimaryNavigationFragment))
+				{
+					manager.NavigationFinished(manager.NavigationView);
+				}
 			}
 
 			public override void OnFragmentAttached(FragmentManager fm, Fragment f, Context context)
@@ -854,6 +827,7 @@ namespace Microsoft.Maui.Platform
 					_navController.RemoveOnDestinationChangedListener(this);
 
 				_childFragmentManager?.UnregisterFragmentLifecycleCallbacks(this);
+				_childFragmentManager?.RemoveOnBackStackChangedListener(this);
 			}
 		}
 	}

@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Handlers
 
 #if MACCATALYST
 		UIAlertController? _pickerController;
-		int _defaultOpenGeneration;
+		MacIdiomMenuButton? _macIdiomMenuButton;
 #endif
 
 #if !MACCATALYST
@@ -41,8 +41,26 @@ namespace Microsoft.Maui.Handlers
 
 		void OnDone() => FinishSelectItem(_pickerView, PlatformView);
 #else
-		protected override MauiPicker CreatePlatformView() =>
-			new MauiPicker(null) { BorderStyle = UITextBorderStyle.RoundedRect };
+		protected override MauiPicker CreatePlatformView()
+		{
+			var platformPicker = new MauiPicker(null) { BorderStyle = UITextBorderStyle.RoundedRect };
+
+			// In the Mac idiom UIPickerView throws when it moves to a window, so show the items in a native menu instead.
+			if (OperatingSystem.IsMacCatalystVersionAtLeast(15) && MacIdiomExtensions.IsMacIdiom)
+			{
+				_macIdiomMenuButton = new MacIdiomMenuButton(this);
+				platformPicker.AddSubview(_macIdiomMenuButton);
+				NSLayoutConstraint.ActivateConstraints(
+				[
+					_macIdiomMenuButton.LeadingAnchor.ConstraintEqualTo(platformPicker.LeadingAnchor),
+					_macIdiomMenuButton.TrailingAnchor.ConstraintEqualTo(platformPicker.TrailingAnchor),
+					_macIdiomMenuButton.TopAnchor.ConstraintEqualTo(platformPicker.TopAnchor),
+					_macIdiomMenuButton.BottomAnchor.ConstraintEqualTo(platformPicker.BottomAnchor),
+				]);
+			}
+
+			return platformPicker;
+		}
 
 		void DisplayAlert(MauiPicker uITextField, int selectedIndex)
 		{
@@ -64,13 +82,27 @@ namespace Microsoft.Maui.Handlers
 
 			// The UIPickerView is displayed as a subview of the UIAlertController when an empty string is provided as the title, instead of using the VirtualView title. 
 			// This behavior deviates from the expected native macOS behavior.
-			var owner = VirtualView;
-			var controller = _pickerController = UIAlertController.Create("", "", UIAlertControllerStyle.ActionSheet);
-			controller.AddAction(CreateDoneAction(new(controller), new(this), new(owner), new(uITextField)));
+			_pickerController = UIAlertController.Create("", "", UIAlertControllerStyle.ActionSheet);
 
-			if (controller.View is { } container && pickerView != null)
+			// needs translation
+			// Handle picker dismissal directly in the Done action instead of using EditingDidEnd event
+			// This simplifies the cleanup logic, avoids duplicate dismiss calls, and prevents VoiceOver issues
+			// Note: EditingDidEnd event breaks VoiceOver accessibility when dismissing the picker, which is why it hasn't been used
+			_pickerController.AddAction(UIAlertAction.Create("Done",
+								UIAlertActionStyle.Default,
+								action =>
+								{
+									FinishSelectItem(pickerView, uITextField);
+									if (VirtualView is IPicker virtualView)
+										virtualView.IsFocused = virtualView.IsOpen = false;
+								}
+							));
+
+			if (_pickerController.View != null && pickerView != null)
 			{
-				container.AddSubview(pickerView);
+				_pickerController.View.AddSubview(pickerView);
+				
+				var container = _pickerController.View;
 				pickerView.TranslatesAutoresizingMaskIntoConstraints = false;
 				NSLayoutConstraint.ActivateConstraints(
 				[
@@ -81,11 +113,11 @@ namespace Microsoft.Maui.Handlers
 				]);
 
 				var doneButtonHeight = 90;
-				var height = NSLayoutConstraint.Create(container, NSLayoutAttribute.Height, NSLayoutRelation.Equal, null, NSLayoutAttribute.NoAttribute, 1, pickerHeight + doneButtonHeight);
-				container.AddConstraint(height);
+				var height = NSLayoutConstraint.Create(_pickerController.View, NSLayoutAttribute.Height, NSLayoutRelation.Equal, null, NSLayoutAttribute.NoAttribute, 1, pickerHeight + doneButtonHeight);
+				_pickerController.View.AddConstraint(height);
 			}
 
-			var popoverPresentation = controller.PopoverPresentationController;
+			var popoverPresentation = _pickerController.PopoverPresentationController;
 			if (popoverPresentation != null)
 			{
 				popoverPresentation.SourceView = uITextField;
@@ -98,51 +130,17 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
 			platformWindow.BeginInvokeOnMainThread(() =>
 			{
-				if (_pickerController != controller || VirtualView != owner || ((IElementHandler)this).PlatformView != uITextField ||
-					owner.PresentationMode == PickerPresentationMode.Menu)
-					return;
-
-				var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
 				if (currentViewController is not null)
 				{
-					currentViewController.PresentViewControllerAsync(controller, true)
-						.ContinueWith(_ =>
-						{
-							if (_pickerController == controller)
-								pickerView?.PostAccessibilityFocusNotification();
-						}, TaskScheduler.FromCurrentSynchronizationContext())
+					currentViewController.PresentViewControllerAsync(_pickerController, true)
+						.ContinueWith(_ => pickerView?.PostAccessibilityFocusNotification(), TaskScheduler.FromCurrentSynchronizationContext())
 						.FireAndForget();
 				}
 			});
 		}
-
-		// Keep the native alert's callback separate from the queued presentation's strong captures.
-		static UIAlertAction CreateDoneAction(WeakReference<UIAlertController> controller, WeakReference<PickerHandler> handler,
-			WeakReference<IPicker> owner, WeakReference<MauiPicker> field) =>
-			UIAlertAction.Create("Done", UIAlertActionStyle.Default, _ =>
-			{
-				if (!handler.TryGetTarget(out var activeHandler) || !controller.TryGetTarget(out var activeController) ||
-					activeHandler._pickerController != activeController || !owner.TryGetTarget(out var activeOwner) ||
-					((IElementHandler)activeHandler).VirtualView != activeOwner || !field.TryGetTarget(out var activeField) ||
-					!ReferenceEquals(((IElementHandler)activeHandler).PlatformView, activeField))
-					return;
-
-				activeHandler._pickerController = null;
-				if (activeController.View is { } container)
-				{
-					foreach (var subview in container.Subviews)
-					{
-						if (subview is UIPickerView pickerView)
-						{
-							activeHandler.FinishSelectItem(pickerView, activeField);
-							break;
-						}
-					}
-				}
-				activeHandler.ClearAlertState(activeOwner);
-			});
 
 		static UIViewController? GetCurrentViewController(UIViewController? viewController)
 		{
@@ -152,6 +150,152 @@ namespace Microsoft.Maui.Handlers
 			}
  
 			return viewController;
+		}
+
+		// These run from native menu callbacks, so they use the nullable accessors and locals: raising a picker event can
+		// disconnect the handler.
+		void SelectMacIdiomMenuItem(int index, string item)
+		{
+			if (((IElementHandler)this).VirtualView is not IPicker picker || ((IElementHandler)this).PlatformView is not MauiPicker platformPicker)
+				return;
+
+			// Ignore a menu that was showing while the items changed.
+			if (index >= picker.GetCount() || picker.GetItem(index) != item)
+				return;
+
+			platformPicker.Text = item;
+			picker.SelectedIndex = index;
+			platformPicker.UpdateCharacterSpacing(picker);
+		}
+
+		void OnMacIdiomMenuDisplayed()
+		{
+			if (((IElementHandler)this).VirtualView is IPicker picker)
+				picker.IsFocused = picker.IsOpen = true;
+		}
+
+		void OnMacIdiomMenuEnded()
+		{
+			var platformPicker = ((IElementHandler)this).PlatformView as MauiPicker;
+
+			if (((IElementHandler)this).VirtualView is IPicker picker)
+				picker.IsFocused = picker.IsOpen = false;
+
+			if (platformPicker?.IsFirstResponder == true)
+				platformPicker.ResignFirstResponder();
+		}
+
+		// An invisible button over the picker field that shows the items in a native menu when the app uses the Mac idiom.
+		sealed class MacIdiomMenuButton : UIButton
+		{
+			readonly WeakReference<PickerHandler> _handler;
+			bool _isDisconnected;
+
+			public MacIdiomMenuButton(PickerHandler handler)
+			{
+				_handler = new(handler);
+				TranslatesAutoresizingMaskIntoConstraints = false;
+				// Lets VoiceOver interact with the picker field itself, which opens the menu when it gets focus.
+				IsAccessibilityElement = false;
+
+				if (OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				{
+					// The Pad behavioral style keeps the Mac idiom from drawing a push button bezel over the field.
+					PreferredBehavioralStyle = UIBehavioralStyle.Pad;
+					ShowsMenuAsPrimaryAction = true;
+					// The items are built each time the menu opens, so they reflect the current items and selection.
+					var weakButton = new WeakReference<MacIdiomMenuButton>(this);
+					Menu = UIMenu.Create([UIDeferredMenuElement.CreateUncached(completion =>
+						completion(weakButton.TryGetTarget(out var button) ? button.CreateMenuItems() : []))]);
+				}
+			}
+
+			public bool IsMenuOpen { get; private set; }
+
+			public void UpdateIsOpen(bool isOpen)
+			{
+				if (isOpen && !IsMenuOpen)
+				{
+					// Presenting a control's menu programmatically needs Mac Catalyst 17.4; earlier versions open it on click only.
+					// When it's shown, WillDisplayMenu runs before PerformPrimaryAction returns.
+					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4) && Superview is UIControl { Enabled: true })
+						PerformPrimaryAction();
+
+					if (!IsMenuOpen)
+					{
+						// The menu couldn't be shown, so don't leave the picker focused and open. This runs after the current
+						// property change completes, so it can't be overwritten by the caller.
+						CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+						{
+							if (!IsMenuOpen)
+								Handler?.OnMacIdiomMenuEnded();
+						});
+					}
+				}
+				else if (!isOpen && IsMenuOpen)
+				{
+					// On Mac this may not close a menu that is already showing; the user closes it with a click or Escape.
+					ContextMenuInteraction?.DismissMenu();
+				}
+			}
+
+			PickerHandler? Handler => !_isDisconnected && _handler.TryGetTarget(out var handler) ? handler : null;
+
+			// A menu that is already showing can outlive the handler, so its callbacks must not reach the handler afterwards.
+			public void Disconnect()
+			{
+				_isDisconnected = true;
+				Menu = null;
+			}
+
+			UIMenuElement[] CreateMenuItems()
+			{
+				if (Handler is not PickerHandler handler || ((IElementHandler)handler).VirtualView is not IPicker picker)
+					return [];
+
+				var count = picker.GetCount();
+				var items = new UIMenuElement[count];
+
+				for (int i = 0; i < count; i++)
+				{
+					var index = i;
+					var item = picker.GetItem(i) ?? string.Empty;
+					var weakButton = new WeakReference<MacIdiomMenuButton>(this);
+					var action = UIAction.Create(item, null, null, _ =>
+					{
+						if (weakButton.TryGetTarget(out var button))
+							button.Handler?.SelectMacIdiomMenuItem(index, item);
+					});
+
+					action.State = i == picker.SelectedIndex ? UIMenuElementState.On : UIMenuElementState.Off;
+					items[i] = action;
+				}
+
+				return items;
+			}
+
+			public override UIView? HitTest(CoreGraphics.CGPoint point, UIEvent? uievent)
+			{
+				// MAUI disables the picker field (a UIControl) for IsEnabled = false, which doesn't stop its subviews receiving clicks.
+				if (Superview is UIControl { Enabled: false })
+					return null;
+
+				return base.HitTest(point, uievent);
+			}
+
+			public override void WillDisplayMenu(UIContextMenuInteraction interaction, UIContextMenuConfiguration configuration, IUIContextMenuInteractionAnimating? animator)
+			{
+				base.WillDisplayMenu(interaction, configuration, animator);
+				IsMenuOpen = true;
+				Handler?.OnMacIdiomMenuDisplayed();
+			}
+
+			public override void WillEnd(UIContextMenuInteraction interaction, UIContextMenuConfiguration configuration, IUIContextMenuInteractionAnimating? animator)
+			{
+				base.WillEnd(interaction, configuration, animator);
+				IsMenuOpen = false;
+				Handler?.OnMacIdiomMenuEnded();
+			}
 		}
 #endif
 
@@ -166,7 +310,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiPicker platformView)
 		{
-			RemoveMenuButton(platformView);
 			_proxy.Disconnect(platformView);
 			RemoveTouchDismissGesture();
 
@@ -175,6 +318,14 @@ namespace Microsoft.Maui.Handlers
 			{
 				_pickerController.DismissViewController(false, null);
 				_pickerController = null;
+			}
+
+			if (_macIdiomMenuButton is not null)
+			{
+				// Not disposed: a menu that is already showing on Mac can't be closed and still calls back into the button.
+				_macIdiomMenuButton.Disconnect();
+				_macIdiomMenuButton.RemoveFromSuperview();
+				_macIdiomMenuButton = null;
 			}
 #endif
 
@@ -195,11 +346,6 @@ namespace Microsoft.Maui.Handlers
 		static void Reload(IPickerHandler handler)
 		{
 			handler.PlatformView.UpdatePicker(handler.VirtualView);
-			if (handler is PickerHandler pickerHandler)
-			{
-				pickerHandler._menuButton?.ContextMenuInteraction?.DismissMenu();
-				pickerHandler.UpdateMenu();
-			}
 		}
 
 		[Obsolete("Use Microsoft.Maui.Handlers.PickerHandler.MapItems instead")]
@@ -207,72 +353,42 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
 
-		internal static void MapUnfocus(IPickerHandler handler, IPicker picker, object? args)
+#if MACCATALYST
+		// Handle programmatic unfocus on MacCatalyst by dismissing the picker dialog
+		// This allows external code to close the picker (e.g., clicking outside, navigation)
+		internal static async void MapUnfocus(IPickerHandler handler, IPicker picker, object? args)
 		{
-			if (handler is PickerHandler { _menuButton: not null } pickerHandler)
+			if (handler is PickerHandler { _macIdiomMenuButton: { } menuButton } macIdiomHandler)
 			{
-				pickerHandler.DismissMenu();
+				if (menuButton.IsMenuOpen)
+					menuButton.UpdateIsOpen(false);
+				else
+					macIdiomHandler.OnMacIdiomMenuEnded();
+
 				return;
 			}
-#if MACCATALYST
-			DismissAlertAsync(handler).FireAndForget(handler);
-#else
-			DefaultCommandMapper.Chained?.Invoke(handler, picker, nameof(IPicker.Unfocus), args);
-#endif
-		}
-
-#if MACCATALYST
-		static async Task DismissAlertAsync(IPickerHandler handler)
-		{
-			if (handler is PickerHandler defaultHandler)
-				defaultHandler._defaultOpenGeneration++;
 
 			if (handler is PickerHandler pickerHandler && 
-				pickerHandler._pickerController is { } controller)
+				pickerHandler._pickerController is not null)
 			{
-				var owner = handler.VirtualView;
-				if (controller.PresentingViewController is null)
-				{
-					pickerHandler.DismissPicker();
-					return;
-				}
-
 				try
 				{
-					await controller.DismissViewControllerAsync(true);
+					await pickerHandler._pickerController.DismissViewControllerAsync(true);
 				}
 				catch (ObjectDisposedException)
 				{
 					// Already dismissed - safe to ignore
 				}
 				
-				if (pickerHandler._pickerController == controller && handler.VirtualView == owner)
-				{
-					pickerHandler._pickerController = null;
-					pickerHandler.ClearAlertState(owner);
-				}
+				if (handler.VirtualView is IPicker virtualView)
+					virtualView.IsFocused = virtualView.IsOpen = false;
 			}
-		}
-
-		void ClearAlertState(IPicker? owner)
-		{
-			if (owner is null || ((IElementHandler)this).VirtualView != owner ||
-				owner.PresentationMode != PickerPresentationMode.Default || _pickerController is not null)
-				return;
-
-			// Default pickers historically raise Closed before Unfocused.
-			owner.IsOpen = false;
-			if (((IElementHandler)this).VirtualView == owner && owner.PresentationMode == PickerPresentationMode.Default &&
-				_pickerController is null && !owner.IsOpen)
-				owner.IsFocused = false;
 		}
 #endif
 
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateTitle(picker);
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler.UpdateMenuAccessibility();
 		}
 
 		public static void MapTitleColor(IPickerHandler handler, IPicker picker)
@@ -283,8 +399,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapSelectedIndex(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateSelectedIndex(picker);
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler.UpdateMenu();
 		}
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
@@ -316,46 +430,26 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapIsOpen(IPickerHandler handler, IPicker picker)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiPicker platformView)
-				return;
-
-			if (handler is PickerHandler { _menuButton: not null } pickerHandler)
-			{
-				if (picker.IsOpen && picker.IsEnabled && picker.GetCount() > 0)
-				{
-					if (!pickerHandler.TryOpenMenu())
-						picker.IsOpen = false;
-				}
-				else
-				{
-					pickerHandler.DismissMenu();
-					picker.IsOpen = false;
-				}
-				return;
-			}
 #if MACCATALYST
-			if (!picker.IsOpen && handler is PickerHandler defaultHandler)
+			if (handler is PickerHandler { _macIdiomMenuButton: { } menuButton })
 			{
-				defaultHandler.DismissPicker();
-				if (((IElementHandler)handler).PlatformView != platformView || handler.VirtualView != picker || defaultHandler._menuButton is not null)
-					return;
+				menuButton.UpdateIsOpen(picker.IsOpen);
+				return;
 			}
 #endif
-			platformView.UpdateIsOpen(picker);
+			handler.PlatformView?.UpdateIsOpen(picker);
 		}
 
 		void UpdatePickerFromPickerSource(PickerSource? pickerSource)
 		{
-			var elementHandler = (IElementHandler)this;
-			if (elementHandler.VirtualView is not IPicker picker || elementHandler.PlatformView is not MauiPicker field || pickerSource is null)
+			if (VirtualView == null || PlatformView == null || pickerSource == null)
 				return;
 
-			field.Text = picker.GetItem(pickerSource.SelectedIndex);
+			PlatformView.Text = VirtualView.GetItem(pickerSource.SelectedIndex);
 
-			picker.SelectedIndex = pickerSource.SelectedIndex;
+			VirtualView.SelectedIndex = pickerSource.SelectedIndex;
 			// Re-apply kern: plain Text assignment above clears iOS kern attributes.
-			if (elementHandler.PlatformView == field && elementHandler.VirtualView == picker)
-				field.UpdateCharacterSpacing(picker);
+			PlatformView.UpdateCharacterSpacing(VirtualView);
 		}
 
 		void UpdatePickerSelectedIndex(UIPickerView? pickerView, int formsIndex)
@@ -385,13 +479,13 @@ namespace Microsoft.Maui.Handlers
 			// Don't setup if window isn't available yet
 			if (PlatformView?.Window is null)
 			{
-				return;
+    			return;
 			}
 
 			// Don't setup if already configured
 			if (_tapGestureRecognizer is not null)
 			{
-				return;
+    			return;
 			}
 			var weakHandler = new WeakReference<PickerHandler>(this);
 			_tapGestureRecognizer = new UITapGestureRecognizer(() =>
@@ -404,29 +498,17 @@ namespace Microsoft.Maui.Handlers
 			_tapGestureRecognizer.CancelsTouchesInView = false;
 			PlatformView.Window.AddGestureRecognizer(_tapGestureRecognizer);
 		}
-
+		
 		void DismissPicker()
 		{
 #if MACCATALYST
-			_defaultOpenGeneration++;
 			// On MacCatalyst, dismiss the UIAlertController and clean up the tap gesture directly,
 			// since ResignFirstResponder is not called here and OnEnded will not fire.
-			if (_pickerController is { } controller)
+			if (_pickerController is not null)
 			{
-				var owner = VirtualView;
-				_pickerController = null;
-				if (controller.PresentingViewController is not null)
-					controller.DismissViewController(true, null);
-				if (owner?.PresentationMode == PickerPresentationMode.Menu)
-				{
-					owner.IsFocused = false;
-					if (((IElementHandler)this).VirtualView == owner && _menuButton is null)
-						owner.IsOpen = false;
-				}
-				else
-				{
-					ClearAlertState(owner);
-				}
+				_pickerController.DismissViewController(true, null);
+				if (VirtualView is IPicker virtualView)
+					virtualView.IsFocused = virtualView.IsOpen = false;
 			}
 			RemoveTouchDismissGesture();
 #else
@@ -434,7 +516,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView?.EndEditing(true);
 #endif
 		}
-
+  
 
 		void RemoveTouchDismissGesture()
 		{
@@ -473,14 +555,6 @@ namespace Microsoft.Maui.Handlers
 				platformView.EditingChanged -= OnEditing;
 			}
 
-			public static void AttachMenuEditingGuard(MauiPicker platformView) =>
-				platformView.ShouldBeginEditing += RejectMenuFieldEditing;
-
-			public static void DetachMenuEditingGuard(MauiPicker platformView) =>
-				platformView.ShouldBeginEditing -= RejectMenuFieldEditing;
-
-			static bool RejectMenuFieldEditing(UITextField textField) => false;
-
 #if !MACCATALYST
 			public void OnDone()
 			{
@@ -493,39 +567,45 @@ namespace Microsoft.Maui.Handlers
 
 			void OnStarted(object? sender, EventArgs eventArgs)
 			{
-				if (Handler is not PickerHandler handler || VirtualView is not IPicker owner ||
-					sender is not MauiPicker platformView)
-					return;
+				if (VirtualView is IPicker virtualView)
+					virtualView.IsFocused = virtualView.IsOpen = true;
 
-#if MACCATALYST
-				int generation = ++handler._defaultOpenGeneration;
-#endif
-				bool IsCurrent() => ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) &&
-					ReferenceEquals(handler.VirtualView, owner) && owner.PresentationMode != PickerPresentationMode.Menu
-#if MACCATALYST
-					&& handler._defaultOpenGeneration == generation
-#endif
-					;
-
-				owner.IsOpen = true;
-				if (!IsCurrent())
-					return;
-
-				owner.IsFocused = true;
-				if (!IsCurrent())
-					return;
-
-				if (platformView.InputView is not null)
+				// Notify VoiceOver that the picker popup has appeared
+				if (sender is MauiPicker platformView && platformView.InputView is not null)
+				{
 					platformView.PostAccessibilityFocusNotification(platformView.InputView);
+				}
 #if MACCATALYST
-				handler.DisplayAlert(platformView, owner.SelectedIndex);
+				if (Handler is not PickerHandler handler)
+					return;
+
+				// In the Mac idiom, setting IsOpen above usually opened the menu already; this also covers IsOpen having been
+				// true before. The menu closes itself on an outside click.
+				if (handler._macIdiomMenuButton is { } menuButton)
+				{
+					menuButton.UpdateIsOpen(true);
+					return;
+				}
+
+				int selectedIndex = handler.VirtualView?.SelectedIndex ?? 0;
+				handler.DisplayAlert(handler.PlatformView, selectedIndex);
 #endif
-				handler.SetupTouchDismissGesture();
+				Handler?.SetupTouchDismissGesture();
 			}
 
 			void OnEnded(object? sender, EventArgs eventArgs)
 			{
 				Handler?.RemoveTouchDismissGesture();
+
+#if MACCATALYST
+				// In the Mac idiom the field can lose focus without a menu showing (for example on Tab).
+				if (Handler is PickerHandler { _macIdiomMenuButton.IsMenuOpen: false } && VirtualView is IPicker macIdiomPicker)
+				{
+					macIdiomPicker.IsFocused = macIdiomPicker.IsOpen = false;
+					return;
+				}
+#endif
+
 				if (Handler is not PickerHandler handler || handler._pickerView is not UIPickerView pickerView)
 					return;
 

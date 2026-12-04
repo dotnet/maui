@@ -59,7 +59,7 @@ public partial class TestPage : ContentPage
 
 namespace Test;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
 public partial class TestPage
 {
 	private partial void InitializeComponent()
@@ -437,6 +437,39 @@ public partial class TestPage : ContentPage
 		// Should generate default(double) for the value since no matching platform
 		// The generated code should include: double double0 = default;
 		Assert.Contains("double double0 = default;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void OnPlatformCollectionWithoutMatchingPlatformAssignsNull()
+	{
+		var xaml = """
+			<Picker xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			        x:Class="Test.TestPicker">
+			    <Picker.ItemsSource>
+			        <OnPlatform x:TypeArguments="Grid" />
+			    </Picker.ItemsSource>
+			</Picker>
+			""";
+
+		var code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPicker : Picker
+			{
+				public TestPicker() => InitializeComponent();
+			}
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net11.0-android");
+
+		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.NotNull(generated);
+		Assert.Matches(@"global::Microsoft\.Maui\.Controls\.Grid (\w+) = default!;[\s\S]*\.SetValue\(global::Microsoft\.Maui\.Controls\.Picker\.ItemsSourceProperty, \(global::System\.Collections\.IList\)\1\);", generated);
 	}
 
 	[Fact]

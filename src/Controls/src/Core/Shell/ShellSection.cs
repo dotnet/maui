@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,30 +27,12 @@ namespace Microsoft.Maui.Controls
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	[TypeConverter(typeof(ShellSectionTypeConverter))]
 	[DebuggerTypeProxy(typeof(ShellSectionDebugView))]
-#if IOS || MACCATALYST
-	[ShellSectionHandler]
-#elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellSectionHandler))]
-#endif
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{
-#if IOS || MACCATALYST
-		/// <summary>
-		/// Declares the Apple ShellSectionHandler only when the <c>UseiOSShellHandler</c> feature switch is enabled. Otherwise the
-		/// compatibility Shell renderer manages sections itself, and the handler is trimmed.
-		/// </summary>
-		internal sealed class ShellSectionHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType() =>
-				RuntimeFeature.IsiOSShellHandlerEnabled ? typeof(Handlers.ShellSectionHandler) : null;
-		}
-#endif
-
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
-			BindableProperty<ShellContentCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(ShellSection), null,
+			BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellContentCollection), typeof(ShellSection), null,
 				defaultValueCreator: bo => new ShellContentCollection() { Inner = new ElementCollection<ShellContent>(((ShellSection)bo).DeclaredChildren) });
 
 		#endregion PropertyKeys
@@ -225,7 +206,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty<ShellContent>.CreateCompatible(nameof(CurrentItem), typeof(ShellSection), null, BindingMode.TwoWay,
+			BindableProperty.Create(nameof(CurrentItem), typeof(ShellContent), typeof(ShellSection), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
@@ -270,8 +251,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellContent CurrentItem
 		{
-			get { return GetValue((BindableProperty<ShellContent>)CurrentItemProperty); }
-			set { SetValue((BindableProperty<ShellContent>)CurrentItemProperty, value); }
+			get { return (ShellContent)GetValue(CurrentItemProperty); }
+			set { SetValue(CurrentItemProperty, value); }
 		}
 
 		/// <summary>
@@ -798,24 +779,7 @@ namespace Microsoft.Maui.Controls
 
 		void InvokeNavigationRequest(NavigationRequestedEventArgs args)
 		{
-			// A GoToAsync transition is tied to its own request (it flows with it); staged here, where the request and
-			// the page it moves are both known, it reaches a platform that applies the navigation later too.
-			var kind = args.RequestType switch
-			{
-				NavigationRequestType.Push => Animations.NavigationTransitionKind.Push,
-				NavigationRequestType.Pop or NavigationRequestType.PopToRoot => Animations.NavigationTransitionKind.Pop,
-				_ => (Animations.NavigationTransitionKind?)null,
-			};
-			var staged = kind is { } navigationKind ? Animations.PageTransitionResolver.StageShellOverride(Shell, args.Page, navigationKind) : null;
-
 			_navigationRequested?.Invoke(this, args);
-
-			if (staged is not null)
-			{
-				Task navigation = args.Task;
-				navigation ??= _handlerBasedNavigationCompletionSource?.Task;
-				Animations.PageTransitionResolver.ClearPendingWhenDone(args.Page, staged, navigation);
-			}
 		}
 
 		protected virtual void OnInsertPageBefore(Page page, Page before)
@@ -1056,15 +1020,15 @@ namespace Microsoft.Maui.Controls
 			if (this is IShellSectionController sectionController)
 			{
 				CurrentItem?.SendDisappearing();
-				var presentedPage = sectionController.PresentedPage;
-				if (presentedPage is not null)
+
+				if (IsVisibleSection)
 				{
-					// Don't send disappearing to a modal page if we're switching ShellItems
-					// The modal belongs to the new ShellItem, not the old one being disappeared
-					if (IsVisibleSection)
-					{
-						presentedPage.SendDisappearing();
-					}
+					sectionController.PresentedPage?.SendDisappearing();
+				}
+				else if (_navStack.Count > 1)
+				{
+					// PresentedPage can resolve to the new section's modal. Use this section's own stack instead.
+					_navStack[_navStack.Count - 1].SendDisappearing();
 				}
 			}
 		}

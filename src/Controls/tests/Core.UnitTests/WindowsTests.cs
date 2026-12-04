@@ -16,37 +16,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class WindowsTests : BaseTestFixture
 	{
 		[Fact]
-		public void VisualDiagnosticsOverlayIsCreatedOnAccess()
-		{
-			var window = new Window();
-			var overlayField = typeof(Window).GetField("_visualDiagnosticsOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
-				?? throw new InvalidOperationException("The visual diagnostics overlay should be stored lazily.");
-
-			Assert.Null(overlayField.GetValue(window));
-			var overlay = window.VisualDiagnosticsOverlay;
-			Assert.NotNull(overlayField.GetValue(window));
-			Assert.Same(overlay, window.VisualDiagnosticsOverlay);
-		}
-
-		[Fact]
-		public void VisualDiagnosticsOverlayDoesNotAddAdornersWhenDiagnosticsAreDisabled()
-		{
-			var enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", false);
-			try
-			{
-				var overlay = new Window().VisualDiagnosticsOverlay;
-				Assert.False(overlay.Initialize());
-				Assert.False(overlay.IsPlatformViewInitialized);
-				Assert.False(overlay.AddAdorner(new ContentPage(), false));
-			}
-			finally
-			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
-			}
-		}
-
-		[Fact]
 		public void WindowIsStyleableWithImplicitStyle()
 		{
 			var style = new Style(typeof(Window))
@@ -166,33 +135,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void AddAndRemoveVisualDiagnosticAdorner()
 		{
-			var enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
-			try
-			{
-				var app = new Application();
-				var contentPage = new ContentPage();
-				var wind1 = app.LoadPage(contentPage);
-				ValidateSetup(app);
-				var visualElement = contentPage as IVisualTreeElement;
-				Assert.True(wind1.VisualDiagnosticsOverlay.AddAdorner(visualElement, false));
-				Assert.True(wind1.VisualDiagnosticsOverlay.WindowElements.Count > 0);
-				// Can't add existing IVisualTreeElement twice.
-				Assert.False(wind1.VisualDiagnosticsOverlay.AddAdorner(visualElement, false));
+			var app = new Application();
+			var contentPage = new ContentPage();
+			var wind1 = app.LoadPage(contentPage);
+			ValidateSetup(app);
+			var visualElement = contentPage as IVisualTreeElement;
+			Assert.True(wind1.VisualDiagnosticsOverlay.AddAdorner(visualElement, false));
+			Assert.True(wind1.VisualDiagnosticsOverlay.WindowElements.Count > 0);
+			// Can't add existing IVisualTreeElement twice.
+			Assert.False(wind1.VisualDiagnosticsOverlay.AddAdorner(visualElement, false));
 
-				var adorner = wind1.VisualDiagnosticsOverlay.WindowElements.First() as IAdorner;
+			var adorner = wind1.VisualDiagnosticsOverlay.WindowElements.First() as IAdorner;
 
-				// Can't add existing Adorner twice.
-				Assert.False(wind1.VisualDiagnosticsOverlay.AddAdorner(adorner, false));
+			// Can't add existing Adorner twice.
+			Assert.False(wind1.VisualDiagnosticsOverlay.AddAdorner(adorner, false));
 
-				Assert.True(wind1.VisualDiagnosticsOverlay.RemoveAdorner(adorner));
+			Assert.True(wind1.VisualDiagnosticsOverlay.RemoveAdorner(adorner));
 
-				Assert.True(wind1.VisualDiagnosticsOverlay.WindowElements.Count == 0);
-			}
-			finally
-			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
-			}
+			Assert.True(wind1.VisualDiagnosticsOverlay.WindowElements.Count == 0);
 		}
 
 		[Fact]
@@ -925,6 +885,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// After disposal, the scope should be disposed
 			// We can't directly test if scope is disposed, but we can test that trying to use it throws
 			Assert.Throws<ObjectDisposedException>(() => scope.ServiceProvider.GetService<TestScopedService>());
+		}
+
+		[Fact]
+		public void DestroyingDisconnectsPageHandlersBeforeDisposingTheScope()
+		{
+			var scope = new ServiceCollection().BuildServiceProvider().CreateScope();
+			var mauiContext = new MauiContext(scope.ServiceProvider);
+			mauiContext.SetWindowScope(scope);
+
+			var label = new Label { Handler = new HandlerStub() };
+			var page = new ContentPage { Content = label, Handler = new HandlerStub() };
+			var window = new TestWindow(page);
+			var handler = new WindowHandlerStub();
+			handler.SetMauiContext(mauiContext);
+			window.Handler = handler;
+
+			bool scopeAliveWhenDisconnected = false;
+			label.HandlerChanged += (_, _) => scopeAliveWhenDisconnected = !mauiContext.IsWindowScopeDisposed;
+
+			((IWindow)window).Destroying();
+
+			Assert.Null(page.Handler);
+			Assert.Null(label.Handler);
+			Assert.True(scopeAliveWhenDisconnected);
+			Assert.True(mauiContext.IsWindowScopeDisposed);
 		}
 
 		class ViewModel

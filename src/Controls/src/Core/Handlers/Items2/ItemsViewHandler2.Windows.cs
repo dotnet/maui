@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WScrollPresenter = Microsoft.UI.Xaml.Controls.Primitives.ScrollPresenter;
@@ -516,14 +517,22 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// CV2 uses ItemContainer + ElementWrapper, not ItemContentControl.
-			// Check both types to handle CV1 and CV2 handlers correctly.
-			foreach (var itemContainer in PlatformView.GetChildren<ItemContainer>())
+			var itemsView = PlatformView;
+			DependencyObject? itemsHost = itemsView is MauiItemsView mauiItemsView
+				? mauiItemsView.ItemsRepeaterControl
+				: itemsView;
+
+			if (itemsHost is not null)
 			{
-				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+				foreach (var itemContainer in itemsHost.GetChildren<ItemContainer>())
 				{
-					mauiView.DisconnectHandlers();
-					VirtualView.RemoveLogicalChild(mauiView);
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
+						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
+					{
+						wrapper.ReleaseContent();
+						mauiView.DisconnectHandlers();
+						VirtualView.RemoveLogicalChild(mauiView);
+					}
 				}
 			}
 
@@ -536,6 +545,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 			}
 		}
+	}
+
+	static bool IsOwnedByItemsView(ItemContainer container, WItemsView itemsView)
+	{
+		// A custom template can host another ItemsView alongside its own repeater.
+		for (var parent = VisualTreeHelper.GetParent(container); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is WItemsView owner)
+				return ReferenceEquals(owner, itemsView);
+		}
+
+		return false;
 	}
 
 	void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -1748,31 +1769,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			platformView.Loaded += OnPlatformViewLoaded;
 		}
 
-	}
-
-	// Scrolls to the first or last item the view shows, for StructuredItemsView.ScrollToStart and ScrollToEnd: from the view's
-	// own list, which an items source that can be read only once doesn't give again, and whose groups needn't be lists.
-	internal bool ScrollToEdgeItem(bool end, bool animate)
-	{
-		if (_collectionViewSource?.View is not { } view)
-		{
-			return true;
-		}
-
-		var count = view.Count;
-		for (var step = 0; step < count; step++)
-		{
-			var index = end ? count - 1 - step : step;
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } and not ItemTemplateContext2 { IsFooter: true })
-			{
-				// A position in no group is an index into the view's own list, group headers and footers included.
-				var position = end ? ScrollToPosition.End : ScrollToPosition.Start;
-				ScrollToRequested(this, new ScrollToRequestEventArgs(index, -1, position, animate));
-				break;
-			}
-		}
-
-		return true;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)

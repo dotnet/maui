@@ -1,4 +1,5 @@
 ﻿using System;
+using Android.Views;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -13,11 +14,12 @@ namespace Microsoft.Maui.Handlers
 
 			var viewGroup = new ContentViewGroup(Context)
 			{
-				CrossPlatformLayout = VirtualView,
-				// Shapes whose clip path is built in .NET use a hardware layer, because it's quite
-				// likely the view will invalidate the Drawable (Draw) several times.
-				UseHardwareLayerForManagedClip = true,
+				CrossPlatformLayout = VirtualView
 			};
+
+			// We only want to use a hardware layer for the entering view because its quite likely
+			// the view will invalidate several times the Drawable (Draw).
+			viewGroup.SetLayerType(LayerType.Hardware, null);
 
 			return viewGroup;
 		}
@@ -64,7 +66,10 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(ContentViewGroup platformView)
 		{
 			// If we're being disconnected from the xplat element, then we should no longer be managing its children
-			platformView.RemoveAllViews();
+			if (!platformView.IsDisposed())
+			{
+				platformView.RemoveAllViews();
+			}
 
 			base.DisconnectHandler(platformView);
 		}

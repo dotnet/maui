@@ -79,33 +79,26 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal SafeAreaPadding CellSafeAreaOverride { get; set; } = SafeAreaPadding.Empty;
 
+		// The insets CrossPlatformArrange takes off this view's bounds before arranging its children
+		internal SafeAreaPadding ArrangeSafeArea => _appliesSafeAreaAdjustments ? _safeArea : CellSafeAreaOverride;
+
 		/// <summary>
 		/// Computes and applies per-cell safe area insets for a CollectionView cell.
 		/// Called from TemplatedCell/TemplatedCell2 LayoutSubviews before Arrange.
 		/// </summary>
-		/// <summary>
-		/// Finds the <see cref="MauiView"/> that applies a cell safe-area override for a cell's platform view,
-		/// looking through a <see cref="WrapperView"/> and a ContentButton's owned content container.
-		/// </summary>
-		internal static MauiView? GetCellSafeAreaView(UIView? platformView)
-		{
-			if (platformView is WrapperView wrapperView)
-			{
-				var subviews = wrapperView.Subviews;
-				platformView = subviews.Length > 0 ? subviews[0] : null;
-			}
-
-			return platformView switch
-			{
-				MauiView mauiView => mauiView,
-				MauiContentButton contentButton => contentButton.ContentContainerView,
-				_ => null,
-			};
-		}
-
 		internal static void ApplyCellSafeAreaOverride(UIView cell, IView virtualView, UIView platformView)
 		{
-			var mauiView = GetCellSafeAreaView(platformView);
+			var mauiView = platformView as MauiView;
+
+			if (mauiView is null && platformView is WrapperView wrapperView)
+			{
+				var subviews = wrapperView.Subviews;
+
+				if (subviews.Length > 0 && subviews[0] is MauiView wrappedMauiView)
+				{
+					mauiView = wrappedMauiView;
+				}
+			}
 
 			if (virtualView.UsesSafeAreaEdges() && mauiView is not null)
 			{
@@ -670,11 +663,8 @@ namespace Microsoft.Maui.Platform
 				bounds = CellSafeAreaOverride.InsetRect(bounds);
 			}
 
-			ArrangeAdjustedBounds(bounds);
-		}
-
-		internal virtual void ArrangeAdjustedBounds(CGRect bounds) =>
 			CrossPlatformLayout?.CrossPlatformArrange(bounds.ToRectangle());
+		}
 
 		/// <summary>
 		/// iOS method called to determine the size that fits within the given constraints.
@@ -702,14 +692,16 @@ namespace Microsoft.Maui.Platform
 				return crossPlatformSize.ToCGSize();
 			}
 
+			if (!HasBeenMeasured())
+			{
+				// Our last layout pass may have arranged children with stale sizes (e.g. a size request set in SizeChanged
+				// during an ancestor's arrange), and an unchanged frame won't trigger another one.
+				SetNeedsLayout();
+			}
+
 			crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);
 
 			CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
-
-			// Measuring descendants can invalidate them (for example when a BindableLayout adds items),
-			// which latches the flag again while the result above is cached as valid. Reset it, or the
-			// next invalidation that actually changes our size would stop here and never reach ancestors.
-			_measureInvalidatedPropagated = false;
 
 			return crossPlatformSize.ToCGSize();
 		}
@@ -883,35 +875,8 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			// A hidden view is skipped by its parent's measure and arrange, so SizeThatFits and
-			// LayoutSubviews would never run to reset the flag. Don't latch it while hidden,
-			// or the invalidation raised when the view becomes visible again would be swallowed.
-			if (!Hidden)
-			{
-				_measureInvalidatedPropagated = true;
-			}
-
+			_measureInvalidatedPropagated = true;
 			return true;
-		}
-
-		/// <summary>
-		/// Gets or sets whether the view is hidden.
-		/// Changing the value resets the measure invalidation propagation state, because a view
-		/// that was hidden (or collapsed) has not been measured or laid out by its parent since,
-		/// so the next measure invalidation must reach its ancestors.
-		/// </summary>
-		public override bool Hidden
-		{
-			get => base.Hidden;
-			set
-			{
-				if (base.Hidden != value)
-				{
-					_measureInvalidatedPropagated = false;
-				}
-
-				base.Hidden = value;
-			}
 		}
 
 		/// <summary>
