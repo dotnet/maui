@@ -6681,6 +6681,8 @@ Methods:
 	void Microsoft.Maui.Controls.FlexLayout:OnParentSet ()
 	void Microsoft.Maui.Controls.FlexLayout:OnWrapPropertyChanged (Microsoft.Maui.Controls.BindableObject,object,object)
 	void Microsoft.Maui.Controls.FlexLayout:PopulateLayout ()
+	void Microsoft.Maui.Controls.FlexLayout:PrepareMeasureHack ()
+	void Microsoft.Maui.Controls.FlexLayout:RestoreValues ()
 	void Microsoft.Maui.Controls.FlexLayout:SetFlexItem (Microsoft.Maui.IView,Microsoft.Maui.Layouts.Flex.Item)
 	void Microsoft.Maui.Controls.FlexLayout/<>c__DisplayClass77_0:<AddFlexItem>b__0 (Microsoft.Maui.Layouts.Flex.Item,single&,single&,bool)
 	void Microsoft.Maui.Controls.FlexLayout/<>c:.cctor ()

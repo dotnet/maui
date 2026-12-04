@@ -15,7 +15,6 @@ namespace Microsoft.Maui.Handlers
 	{
 		protected AppCompatAlertDialog? _dialog;
 		ColorStateList? _defaultHintTextColors;
-		PickerMenuPopup? _menuPopup;
 
 		protected override MauiPicker CreatePlatformView()
 		{
@@ -34,8 +33,6 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(MauiPicker platformView)
 		{
 			platformView.Click -= OnClick;
-			_menuPopup?.Dispose();
-			_menuPopup = null;
 
 			if (_dialog != null)
 			{
@@ -59,12 +56,6 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
 
-		public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
-		{
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler.DismissDialog();
-		}
-
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateTitle(picker);
@@ -85,8 +76,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapSelectedIndex(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateSelectedIndex(picker);
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler._menuPopup?.UpdateSelection(picker);
 		}
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
@@ -120,11 +109,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler.IsConnected() && handler is PickerHandler pickerHandler)
 			{
-				bool isOpen = picker.IsOpen;
-				if (pickerHandler._menuPopup?.ShouldMapIsOpen(isOpen) == false)
-					return;
-
-				if (isOpen)
+				if (picker.IsOpen)
 					pickerHandler.ShowDialog();
 				else
 					pickerHandler.DismissDialog();
@@ -143,8 +128,6 @@ namespace Microsoft.Maui.Handlers
 			// Ensure touch events propagate to parent views when disabled
 			platformView.Clickable = picker.IsEnabled;
 			platformView.Focusable = picker.IsEnabled;
-			if (!picker.IsEnabled && handler is PickerHandler pickerHandler)
-				pickerHandler._menuPopup?.Dismiss();
 		}
 
 		internal static void MapFocus(IPickerHandler handler, IPicker picker, object? args)
@@ -175,32 +158,11 @@ namespace Microsoft.Maui.Handlers
 
 		void DismissDialog()
 		{
-			_menuPopup?.Dismiss();
 			_dialog?.Dismiss();
 		}
 
-		internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
-
 		void OnClick(object? sender, EventArgs e)
 		{
-			if (VirtualView is not { } picker)
-				return;
-
-			if (picker.PresentationMode == PickerPresentationMode.Menu)
-			{
-				if (!picker.IsEnabled)
-				{
-					picker.IsOpen = false;
-					return;
-				}
-
-				(_menuPopup ??= new PickerMenuPopup(Context)).Show(picker, PlatformView);
-				return;
-			}
-
-			if (!picker.IsEnabled)
-				return;
-
 			if (_dialog == null && VirtualView != null)
 			{
 				using (var builder = new MaterialAlertDialogBuilder(Context))
@@ -282,14 +244,7 @@ namespace Microsoft.Maui.Handlers
 
 		static void Reload(IPickerHandler handler)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiPicker platformView || handler.VirtualView is not { } picker)
-				return;
-
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler._menuPopup?.DismissIfShowing();
-
-			if (ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) && ReferenceEquals(handler.VirtualView, picker))
-				platformView.UpdatePicker(picker);
+			handler.PlatformView.UpdatePicker(handler.VirtualView);
 		}
 	}
 }
