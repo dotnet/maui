@@ -310,6 +310,8 @@ namespace Microsoft.Maui.Controls
 		public void RemoveBinding(BindableProperty property)
 		{
 			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			if (this is Element element && element.AppThemeSetterValues?.RemoveBinding(property) == true)
+				return;
 
 			var specificity = SetterSpecificity.FromBinding;
 			if (context != null && context.Bindings.Count > 0)
@@ -346,6 +348,15 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var context = GetOrCreateContext(targetProperty);
+
+			if (this is Element element &&
+				element.AppThemeSetterValues is { } themeSetters &&
+				themeSetters.TryTakeBinding(targetProperty, out var themeBinding, out var themeSpecificity))
+			{
+				// The themed value is already set. Restore the binding entry without running property callbacks again.
+				context.Bindings.SetValue(themeSpecificity, themeBinding);
+				themeBinding.AttachToExistingValue(element, targetProperty, themeSpecificity);
+			}
 
 			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
 			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
@@ -439,6 +450,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void ApplyBindings()
 		{
+			(this as Element)?.AppThemeSetterValues?.Resume();
 			BindablePropertyContext bpContext = GetContext(BindingContextProperty);
 			var binding = bpContext?.Bindings.GetValue();
 			if (binding != null)
@@ -539,6 +551,7 @@ namespace Microsoft.Maui.Controls
 		{
 			foreach (var context in _properties.Values)
 				context.Bindings.GetValue()?.Unapply();
+			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
 
 		internal bool GetIsBound(BindableProperty targetProperty)
