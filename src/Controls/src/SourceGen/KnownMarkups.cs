@@ -1199,9 +1199,8 @@ internal class KnownMarkups
 				}
 			}
 
-			returnType = context.Compilation.ObjectType;
-			value = string.Empty;
-			return false;
+			// Not defined in this file (or not resolvable at compile time): look it up at runtime.
+			return TryProvideRuntimeStaticResource(eNode, key, context, out returnType, out value);
 		}
 
 		if (variable is ILocalValue localVar && !localVar.Type.Equals(context.Compilation.GetTypeByMetadataName("System.String")!, SymbolEqualityComparer.Default))
@@ -1275,6 +1274,164 @@ internal class KnownMarkups
 		returnType = context.Compilation.ObjectType;
 		value = string.Empty;
 		return false;
+	}
+
+	/// <summary>
+	/// Returns an expression that creates a <c>StaticResourceExtension</c> on demand, for a
+	/// <c>{StaticResource}</c> with a literal key. <see cref="ProvideValueForStaticResourceExtension"/>
+	/// resolves those without the extension instance, so allocating it up front is wasted.
+	/// </summary>
+	internal static bool TryGetDeferredStaticResourceExtension(ElementNode node, ITypeSymbol type, SourceGenContext context, out string accessor)
+	{
+		accessor = string.Empty;
+		var extensionType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
+		if (!type.Equals(extensionType, SymbolEqualityComparer.Default)
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver") is null)
+			return false;
+
+		INode? keyNode = null;
+		foreach (var property in node.Properties)
+		{
+			if (property.Key.LocalName != "Key" || keyNode is not null)
+				return false;
+			keyNode = property.Value;
+		}
+		if (node.CollectionItems.Count > 1 || node.CollectionItems.Count == 1 && keyNode is not null)
+			return false;
+		keyNode ??= node.CollectionItems.Count == 1 ? node.CollectionItems[0] : null;
+		if (keyNode is not ValueNode { Value: string key })
+			return false;
+
+		accessor = $"new {extensionType!.ToFQDisplayString()} {{ Key = {SymbolDisplay.FormatLiteral(key, true)} }}";
+		return true;
+	}
+
+	/// <summary>
+	/// The idioms <c>OnIdiom&lt;T&gt;</c>'s implicit operator checks, in its order. Properties not listed
+	/// here fall back to <c>Default</c>.
+	/// </summary>
+	static readonly string[] s_onIdiomIdioms = ["Tablet", "Desktop", "TV", "Watch", "Phone"];
+
+	/// <summary>
+	/// Selects the value of an <c>OnIdiom&lt;T&gt;</c> that <see cref="InferOnIdiomTypeArgumentsVisitor"/>
+	/// created from an <c>{OnIdiom}</c> property value, instead of allocating the wrapper and unwrapping
+	/// it when the property is set. The selection mirrors <c>OnIdiom&lt;T&gt;</c>'s implicit operator.
+	/// </summary>
+	internal static bool TryProvideValueForInferredOnIdiom(ElementNode node, ITypeSymbol type, SourceGenContext context, out ITypeSymbol valueType, out string value)
+	{
+		valueType = null!;
+		value = string.Empty;
+
+		// Only the inferred wrapper is replaced. An explicit <OnIdiom x:TypeArguments=...> can be a
+		// resource or an object-typed value whose consumers may observe the wrapper.
+		if (node.XmlType.TypeArguments is not { Count: 1 } typeArguments
+			|| typeArguments[0].NamespaceUri != InferOnIdiomTypeArgumentsVisitor.InferredTypeArgumentNamespace
+			|| type is not INamedTypeSymbol { IsGenericType: true } namedType
+			|| namedType.TypeArguments.Length != 1
+			|| !namedType.OriginalDefinition.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.OnIdiom`1"), SymbolEqualityComparer.Default)
+			|| node.CollectionItems.Count != 0
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Devices.DeviceInfo") is null)
+			return false;
+
+		// A shared style's setter selects its idiom when applied, not when created.
+		if (node.Parent is ElementNode parent
+			&& parent.XmlType.IsOfAnyType("Setter")
+			&& node.TryGetPropertyName(parent, out var propertyName)
+			&& propertyName.LocalName == "Value")
+			return false;
+
+		var targetType = namedType.TypeArguments[0];
+		var values = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
+		foreach (var property in node.Properties)
+		{
+			// Expressions must stay in the property-setting pass, after named fields have been assigned.
+			if (!InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(property.Key.LocalName) || property.Value is not ValueNode { Value: string } valueNode)
+				return false;
+			values[property.Key.LocalName] = valueNode;
+		}
+
+		var converter = targetType.GetAttributes()
+			.FirstOrDefault(attribute => attribute.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")
+			?.ConstructorArguments[0].Value as ITypeSymbol;
+		string Convert(ValueNode valueNode) => valueNode.ConvertTo(targetType, converter, context.Writer, context);
+
+		var arms = new List<string>();
+		foreach (var idiom in s_onIdiomIdioms)
+		{
+			if (values.TryGetValue(idiom, out var idiomValue))
+				arms.Add($"var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.{idiom} => {Convert(idiomValue)},");
+		}
+		var fallback = values.TryGetValue("Default", out var defaultValue)
+			? Convert(defaultValue)
+			: targetType.IsValueType ? "default" : "default!";
+
+		valueType = targetType;
+		value = arms.Count == 0
+			? fallback
+			: $"global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch {{ {string.Join(" ", arms)} _ => {fallback} }}";
+		return true;
+	}
+
+	/// <summary>
+	/// Emits a direct <c>StaticResourceResolver.Resolve</c> call. It walks the same objects as
+	/// <c>StaticResourceExtension.ProvideValue</c> without allocating a service provider, a value
+	/// target provider or the extension, and without reflecting over the target property.
+	/// </summary>
+	static bool TryProvideRuntimeStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
+	{
+		returnType = context.Compilation.ObjectType;
+		value = string.Empty;
+
+		// Incremental Hot Reload keeps the service provider path: edits must not add the synthesized
+		// lambdas and inline array types this emits to Edit-and-Continue deltas.
+		if (context.ProjectItem.EnableIncrementalHotReload)
+			return false;
+
+		var resolver = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver");
+		if (resolver is null)
+			return false;
+
+		var parents = node.ParentObjects(context).Select(v => v.ValueAccessor).ToList();
+		if (parents.Count == 0)
+			parents.Add("null");
+		// A collection expression lets the compiler pass the parents on the stack.
+		var parentsExpression = $"[{string.Join(", ", parents)}]";
+
+		string targetArguments;
+		var (bpFieldSymbol, propertySymbol, extensionProperty) = node.GetValueTargetMembers(context);
+		if (bpFieldSymbol is not null)
+			targetArguments = bpFieldSymbol.ToFQDisplayString();
+		else if (propertySymbol is not null && GetTypeOfExpression(propertySymbol.Type) is string propertyType)
+		{
+			var propertyInfo = extensionProperty is not null
+				? ServiceProviderExtensions.GetExtensionPropertyInfo(extensionProperty)
+				: $"typeof({propertySymbol.ContainingSymbol.ToFQDisplayString()}).GetProperty({SymbolDisplay.FormatLiteral(propertySymbol.Name, true)})";
+			targetArguments = $"{propertyType}, static () => {propertyInfo}";
+		}
+		else
+			targetArguments = "(global::System.Type?)null, null";
+
+		var rootVar = context.Variables.FirstOrDefault(kvp => kvp.Key is SGRootNode).Value;
+		var lineInfo = (IXmlLineInfo)node;
+		var (line, position) = lineInfo.HasLineInfo() ? (lineInfo.LineNumber, lineInfo.LinePosition) : (0, 0);
+
+		// Match the nullable-oblivious IMarkupExtension.ProvideValue path this replaces.
+		// A null result must still reach the target (for example, deferred Style.BasedOn).
+		value = $"{resolver.ToFQDisplayString()}.Resolve({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})!";
+		return true;
+
+		static string? GetTypeOfExpression(ITypeSymbol type)
+		{
+			if (type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.TypeParameter or TypeKind.Error || type.SpecialType == SpecialType.System_Void)
+				return null;
+			if (type.TypeKind == TypeKind.Dynamic)
+				return "typeof(object)";
+			if (type.IsReferenceType)
+				type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+			return $"typeof({type.ToFQDisplayString()})";
+		}
 	}
 
 	/// <summary>
