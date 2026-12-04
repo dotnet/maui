@@ -198,7 +198,9 @@ jobs:
     # Any path that doesn't hand back to the loop counts, including a failed threat detection that skips publishing.
     needs: [pre_activation, activation, agent, safe_outputs, complete_request, autopilot_next]
     if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.requested_by != '' && needs.autopilot_next.result != 'success'
-    runs-on: ubuntu-slim
+    # Not ubuntu-slim: it ends every job at 15 minutes, which cancels the 15-minute rate-limit and ghcr.io waits
+    # before they dispatch the next round, leaving the loop stuck.
+    runs-on: ubuntu-latest
     permissions:
       actions: write
       issues: write
