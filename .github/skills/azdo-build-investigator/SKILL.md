@@ -20,7 +20,8 @@ answering "why is CI red?" and "is this PR ready to merge?". Use it together wit
 The standalone `/review tests` command is retired. Use this skill for CI failure
 investigations; test verification integrated into the full `/review` is unchanged.
 
-> **No Helix or XHarness.** Since #40661, MAUI runs unit and device tests directly with
+> **No Helix or XHarness.** Since November 28, 2026, MAUI runs unit and device tests
+> directly with
 > `dotnet test` in Azure DevOps jobs, which publish TRX results and fail on test
 > failures. `ci-analysis` guidance about Helix jobs, work items and console logs, and
 > the `helix-investigation` skill, applies only to historical builds from before the

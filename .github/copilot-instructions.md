@@ -176,10 +176,11 @@ For other CI investigations or merge-readiness assessments, **always use the
 `ci-analysis` skill first for the core investigation workflow, then apply
 MAUI-specific corrections (correct pipeline names, direct `dotnet test` results, binlog guidance).
 
-MAUI no longer runs tests on Helix or with XHarness (#40661): unit and device tests
-run directly with `dotnet test` in Azure DevOps jobs and publish TRX results there.
+As of November 28, 2026, MAUI no longer runs tests on Helix or with XHarness: unit
+and device tests run directly with `dotnet test` in Azure DevOps jobs and publish
+TRX results there.
 Generic `ci-analysis` guidance about Helix jobs and work items, and the
-`helix-investigation` skill, apply only to historical builds from before the migration.
+`helix-investigation` skill, apply only to historical builds from before that date.
 
 Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` pass/fail counts.
 

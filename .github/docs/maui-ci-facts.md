@@ -296,9 +296,9 @@ resubmit those test runs.
 
 ### Direct device-test results
 
-Since #40661, `maui-pr-devicetests` (and unit tests in `maui-pr`) run directly with
-`dotnet test` on the pipeline agent — no Helix submission and no XHarness
-(`eng/pipelines/common/device-tests-steps.yml`). Each device-test job:
+Since November 28, 2026, `maui-pr-devicetests` (and unit tests in `maui-pr`) run
+directly with `dotnet test` on the pipeline agent — no Helix submission and no
+XHarness (`eng/pipelines/common/device-tests-steps.yml`). Each device-test job:
 
 - fails its **Require real nonempty successful TRX** step
   (`eng/scripts/Assert-TestResults.ps1`) when results are missing, empty or failing;
@@ -335,7 +335,8 @@ take focus while that same activity remains resumed.
 ### Historical: XHarness exit-0 blind spot
 
 > 🕰️ **Historical builds only.** Everything in this subsection describes device-test
-> builds from before the direct `dotnet test` migration (#40661), which ran on Helix with
+> builds from before the November 28, 2026 direct `dotnet test` migration, which ran on
+> Helix with
 > XHarness. Use it to read old results; current builds have no Helix jobs (see
 > [Direct device-test results](#direct-device-test-results)). The referenced
 > `eng/devices/run-windows-devicetests.cmd` was the Helix Windows runner.
@@ -624,8 +625,8 @@ error XAGRDL0000: Could not GET '...pkgs.dev.azure.com/.../maven/v1/...'
 | `Svg.Animation` / `Svg.SceneGraph` `NU1603`, or `SKPathBuilder` `CS0246` | `maui-pr` restore/build | Release merges can preserve old `eng/Versions.props` pins while importing Skia 4 source and packaging changes. Restore the coordinated SkiaSharp/HarfBuzz/SVG dependency versions, not just the first missing package. |
 | Required Xcode is missing / requested iOS runtime is unavailable | `maui-pr` macOS provisioning | Select an image or agents providing the branch's required Xcode. net11.0 retains Aces with Xcode 26.5; RC2 needs the MAUI pool's Xcode 27 RC agents. Do not fall back to an unrelated Xcode or purge runtimes to repair a version mismatch. The legacy Provisionator task is unavailable in `dnceng-public`; enabling it prevents pipeline startup. |
 | `iOS 27.0 (universal) is not available for download` | `maui-pr` simulator provisioning | Request the `arm64` runtime on Apple Silicon agents; retain `universal` on Intel. Keep all downloads version-pinned. An unavailable download can also return exit code 70, so do not treat every exit 70 as a wedged CoreSimulator or delete installed runtimes. |
-| Helix monitor cannot use `NetCore-Svc-Public` | Historical `maui-pr` release branches (pre-#40661) | The monitor must use the pipeline's selected Helix submission pool, with its Linux image demand, rather than independently selecting an unauthorized pool from the branch name. |
-| `XHarness timeout` | Historical `maui-pr-devicetests` Helix logs (pre-#40661) | Test killed by infrastructure; may be transient |
+| Helix monitor cannot use `NetCore-Svc-Public` | Historical `maui-pr` release branches (before November 28, 2026) | The monitor must use the pipeline's selected Helix submission pool, with its Linux image demand, rather than independently selecting an unauthorized pool from the branch name. |
+| `XHarness timeout` | Historical `maui-pr-devicetests` Helix logs (before November 28, 2026) | Test killed by infrastructure; may be transient |
 | `No test result files found` / **Require real nonempty successful TRX** fails | `maui-pr-devicetests` | Tests never ran or app crashed on launch; check the job's device logs artifact |
 | UI test screenshot diff | `maui-pr-uitests` | Visual regression; check baseline images |
 | Copilot PAT selection reports every model unavailable almost immediately | Skill evaluation | A failed CLI probe is not proof of missing model entitlement. Copilot CLI 1.0.105 rejects the removed `--no-remote` option before authentication or inference; `--no-remote-export` is still accepted. Verify parser compatibility before changing credentials or models. The evaluator runs its token selector from trusted `main`, not the PR's copy. |
