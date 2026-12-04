@@ -778,6 +778,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task DeferredPlatformDismissalKeepsTheSamePagePresentedAgain()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var sheet = new BottomSheetTestPage();
+			shell.RegisterPage("ReusedSheet", sheet);
+			await shell.GoToAsync("ReusedSheet");
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			Assert.Same(sheet, await window.ModalNavigationManager.PopModalAsync(false));
+			Assert.Empty(window.Navigation.ModalStack);
+			await shell.Navigation.PushModalAsync(sheet, false);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content/ReusedSheet");
+			window.ModalPopped += (_, _) => Assert.Fail("The stale dismissal popped the replacement sheet.");
+
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content/ReusedSheet");
+		}
+
+		[Fact]
 		public async Task CanceledPlatformDismissalKeepsTheModalNavigationStack()
 		{
 			Shell shell = new TestShell();
