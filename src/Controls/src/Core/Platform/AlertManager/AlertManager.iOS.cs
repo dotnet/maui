@@ -313,31 +313,43 @@ namespace Microsoft.Maui.Controls.Platform
 					presentingWindow = senderPageWindow;
 				}
 
-				if (UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad &&
-					arguments is not null &&
-					alert.PopoverPresentationController is not null &&
-					platformView.RootViewController?.View is not null)
-				{
-					var topViewController = GetTopUIViewController(presentingWindow);
-					UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
-					var observer = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
-						n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, topViewController.View.Bounds.Height, topViewController.View.Bounds.Width));
+				bool presentationStarted = false;
+				presentingWindow.BeginInvokeOnMainThread(PresentWhenReady);
 
-					arguments.Result.Task.ContinueWith(t =>
+				void PresentWhenReady()
+				{
+					if (presentationStarted)
+						return;
+
+					var presenter = GetTopUIViewController(presentingWindow);
+					if (presenter.GetTransitionCoordinator() is { } coordinator &&
+						coordinator.AnimateAlongsideTransition(_ => { }, _ => presentingWindow.BeginInvokeOnMainThread(PresentWhenReady)))
+						return;
+
+					// UIKit can call the transition completion even if it did not queue the animation.
+					presentationStarted = true;
+
+					if (UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad &&
+						arguments is not null &&
+						alert.PopoverPresentationController is not null &&
+						platformView.RootViewController?.View is not null)
 					{
-						NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
-						UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
-					}, TaskScheduler.FromCurrentSynchronizationContext());
+						UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
+						var observer = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
+							n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, presenter.View.Bounds.Height, presenter.View.Bounds.Width));
 
-					alert.PopoverPresentationController.SourceView = topViewController.View;
-					alert.PopoverPresentationController.SourceRect = topViewController.View.Bounds;
-					alert.PopoverPresentationController.PermittedArrowDirections = 0; // No arrow
-				}
+						arguments.Result.Task.ContinueWith(t =>
+						{
+							NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
+							UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
+						}, TaskScheduler.FromCurrentSynchronizationContext());
 
-				presentingWindow.BeginInvokeOnMainThread(() =>
-				{
-					var presentation = GetTopUIViewController(presentingWindow)
-						.PresentViewControllerAsync(alert, true);
+						alert.PopoverPresentationController.SourceView = presenter.View;
+						alert.PopoverPresentationController.SourceRect = presenter.View.Bounds;
+						alert.PopoverPresentationController.PermittedArrowDirections = 0; // No arrow
+					}
+
+					var presentation = presenter.PresentViewControllerAsync(alert, true);
 					presentation.ContinueWith(
 						task =>
 						{
@@ -351,7 +363,7 @@ namespace Microsoft.Maui.Controls.Platform
 						},
 						TaskScheduler.Default);
 					presentation.FireAndForget(virtualView?.Handler?.MauiContext?.CreateLogger<AlertManager>());
-				});
+				}
 			}
 
 			sealed class AlertRegistration : IDisposable
