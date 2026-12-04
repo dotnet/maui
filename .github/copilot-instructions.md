@@ -41,7 +41,6 @@ When performing a code review on PRs that change functional code, run the pr-fin
   - **`net11`**: .NET 11 servicing review branch. Historical `netN.0` branches are not a rule for choosing a PR base.
 - **Cake build system** for compilation and packaging (`dotnet cake`)
 - **MSBuild** with custom build tasks (must build `Microsoft.Maui.BuildTasks.slnf` first)
-- **XAML** - On `main`, the XAML source generator (XSG) compiles XAML to C# at build time; runtime inflation remains available when selected.
 - **Testing frameworks**:
   - **xUnit** - Unit tests (`*.UnitTests.csproj`)
   - **NUnit** - UI tests (`TestCases.Shared.Tests`)
@@ -53,11 +52,6 @@ This guidance assumes:
 - Repository is already cloned and tools are restored (`dotnet tool restore` completed)
 - Build tasks are compiled (`Microsoft.Maui.BuildTasks.slnf` built successfully)
 - Correct .NET SDK version installed (verify with `dotnet --version` against `global.json`)
-
-In a fresh worktree, or when a build fails with workload, SDK, MSIX, or stale-task
-errors, follow [docs/testing/LocalBuildAndTest.md](../docs/testing/LocalBuildAndTest.md)
-before improvising: provision `.dotnet` with `./build.sh -restore` (`.\build.cmd -restore` on Windows), rebuild BuildTasks,
-and never symlink packs from other worktrees or edit `global.json`.
 
 ### Platform-Specific Requirements
 
@@ -71,7 +65,6 @@ and never symlink packs from other worktrees or edit `global.json`.
 - `src/Core/` - Core MAUI framework code
 - `src/Controls/` - UI controls and components
 - `src/Essentials/` - Platform APIs and essentials
-- `src/ProfiledAot/` - Scenario code used for internal profile collection purposes. Do not remove it.
 - `src/TestUtils/` - Testing utilities and infrastructure
 - `docs/` - Development documentation
 - `eng/` - Build engineering and tooling
@@ -97,33 +90,10 @@ Platform-specific files use naming conventions to control compilation:
 
 **Example**: If you have both `CollectionView.ios.cs` and `CollectionView.maccatalyst.cs`, both will compile for MacCatalyst builds. The `.maccatalyst.cs` file won't compile for iOS, but the `.ios.cs` file will compile for both iOS and MacCatalyst.
 
-### Handlers and Mappers
-
-- Built-in controls declare their default handler with the internal `[ElementHandler]` attribute on the control class, not with DI registrations. `ConfigureMauiHandlers`/`AddHandler` are for app and library overrides.
-- Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
-- When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
-
-### Runtimes
-
-- The only supported runtimes are CoreCLR and Native AOT. Mono support was removed in .NET 11;
-  .NET 10 was the last release that supported it.
-- Do not introduce Mono-specific code, workarounds, build settings or optimizations (for example
-  `UseMonoRuntime` conditions or `.aotprofile` profiled AOT). Do not plan or ask about Mono
-  scenarios from general background knowledge; check the repository first.
-- Remove old Mono workarounds when you touch the code around them. Older servicing branches
-  (.NET 10 and earlier) still support Mono, so keep it there.
-
-### Memory Safety and Unsafe Code
-
-- Preserve `MemorySafetyRulesVersion=2`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
-- Prefer safe APIs and minimal contexts (`unsafe (expression)` for values; blocks for void/shared lifetimes); add `// SAFETY:` rationale.
-- Classify interop declarations `safe`/`unsafe`; document caller obligations in `<safety>`. A member modifier doesn't make its body unsafe.
-- Validate affected TFMs and source generators; see [full guidance](instructions/memory-safety.instructions.md).
-
 ### Sample Projects
 
-- `src/Controls/samples/Controls.Sample` - Full gallery sample with all controls and features
-- `src/Controls/samples/Controls.Sample.Sandbox` - Empty project for testing/reproduction (`Maui.Controls.Sample.Sandbox.csproj`)
+- `src/Controls/samples/Maui.Controls.Sample` - Full gallery sample with all controls and features
+- `src/Controls/samples/Maui.Controls.Sample.Sandbox` - Empty project for testing/reproduction
 - `src/Essentials/samples/Essentials.Sample` - Essentials API demonstrations (non-UI MAUI APIs)
 - `src/BlazorWebView/samples/` - BlazorWebView sample applications
 
@@ -138,35 +108,6 @@ Major test projects:
 - **XAML**: `src/Controls/tests/Xaml.UnitTests/Controls.Xaml.UnitTests.csproj`
 
 Find all tests: `find . -name "*.UnitTests.csproj"`
-
-#### Runtime async and GC/leak tests
-
-Runtime async is enabled for the current .NET TFM in `Directory.Build.targets`.
-An async test frame can retain its target through a continuation after an
-`await`; a `{ }` scope or assigning a local to `null` does not reliably remove
-all such roots. A live `WeakReference` alone is not proof of a product leak.
-
-- Create the target in a separate synchronous `[MethodImpl(MethodImplOptions.NoInlining)]`
-  helper returning only weak references. If setup must await, isolate it in a
-  helper that completes before collection; do not keep the target in the async
-  method performing the leak assertions.
-- Call `GC.KeepAlive` on intended long-lived sources/owners **after** the leak
-  assertions (e.g. commands, shared collections, or the containing window).
-  Otherwise, collecting the source can make a real leak test pass incorrectly.
-  Do not keep the target itself alive.
-- Pass mutable structs by `ref` when a setup helper must modify the caller's
-  instance. Assert setup/removal actually occurred; mutating a copy can produce
-  a vacuous passing test.
-- Validate with runtime async enabled in both Debug and Release. An opt-out is
-  a diagnostic comparison, not a fix or proof that production code cannot leak.
-  Do not mask failures with longer delays or more GC retries.
-- Verify the test catches the real retention path (e.g. fails without the
-  product fix or with a deliberately retained reference). For unexplained
-  failures, inspect GC roots to distinguish test-frame roots from product roots.
-
-Examples: [WeakEventProxyTests](../src/Controls/tests/Core.UnitTests/WeakEventProxyTests.cs),
-[SetterSpecificityListTests](../src/Controls/tests/Core.UnitTests/SetterSpecificityListTests.cs),
-and [NavigationUnitTest](../src/Controls/tests/Core.UnitTests/NavigationUnitTest.cs).
 
 ### CI Pipelines (Azure DevOps)
 
@@ -183,11 +124,11 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 ### Investigating CI Failures
 
 For other CI investigations or merge-readiness assessments, **always use the
-`azdo-build-investigator` skill**. It reads AzDO build evidence directly and applies
+`azdo-build-investigator` skill**. Its instructions direct you to invoke the
+`ci-analysis` skill first for the core investigation workflow, then apply
 MAUI-specific corrections (correct pipeline names, XHarness quirks, binlog guidance).
-The `ci-analysis` skill is not available in this repository.
 
-Do NOT rely solely on `gh pr checks` pass/fail counts.
+Do NOT default to manually querying AzDO APIs or rely solely on `gh pr checks` pass/fail counts.
 
 **When to use it:**
 - "How does CI look?" / "Is CI green?" / "Can we merge?"
@@ -197,7 +138,7 @@ Do NOT rely solely on `gh pr checks` pass/fail counts.
 
 **Verifying specific tests:** When asked "did test X pass?" or "did the new test run?", query the **actual AzDO test results** — do NOT infer whether a test ran by inspecting code attributes. Class-level traits, base class categories, and assembly-level attributes can all cause a test to run even when the method itself has no visible category. Check the evidence, not the code.
 
-**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. Follow the data sources, test-count deduplication and baseline comparison in `.github/docs/maui-ci-facts.md`.
+**Anti-pattern:** Writing ad-hoc scripts to parse AzDO build timelines. The skills handle Helix work item details, known issue cross-referencing, and test result aggregation that manual approaches miss.
 
 ### Gradle / Maven Dependency Failures (CFSClean)
 
@@ -243,14 +184,6 @@ When working with public API changes:
 - **Use `dotnet format analyzers`** if having trouble
 - **If files are incorrect**: Revert all changes, then add only the necessary new API entries
 
-### Trimming and Native AOT Warnings (IL2XXX / IL3XXX)
-
-MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX` and `IL3XXX` warnings flag code that may fail at runtime; suppressing them only hides the risk.
-
-- Suppression is almost always wrong. Never suppress these warnings or disable analyzers without explicit, informed developer guidance. Document why the specific code is safe in a `Justification`.
-- First seek a trim/AOT-safe approach, and propose it even if suppression is approved. Prefer analyzable code (generics, direct references, source generators), correct annotations, or feature switches; use `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when appropriate.
-- If no safe approach works, explain the warning and alternatives, then let the developer decide. Do not suppress as a workaround.
-
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
 - Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
@@ -294,67 +227,7 @@ git add .
 git commit -m "Fix: Description of the change"
 ```
 1. **STOP and ask the user** before pushing: "Changes are committed locally. Would you like me to push these changes to the PR?"
-2. Exception: If the user's instructions explicitly include pushing (for example "push and open a PR"), proceed without asking; this overrides every ask-before-pushing rule in this section.
-
-**Stacked branches:** before debugging a failure on a branch stacked on another PR, merge the latest base branch. The fix may already be there; do not re-fix it independently.
-
-**PR assessment:** after pushing new commits, refresh the Agent assessment's `Assessed revision` to the new head SHA (and reassess) rather than leaving a stale revision.
-
-### Agent tool tips
-
-- Verify a path exists (glob) before `view`ing it; don't guess paths from other docs. CI facts live in `.github/docs/maui-ci-facts.md`.
-- The default grep/ripgrep engine has no look-around; avoid `(?=`/`(?<=` or pass `-P`.
-- `write_agent`/`read_agent` work only with background agents; sync task results are final.
-- Respect tool limits: `read_bash` waits at most 600 seconds; stop processes with
-  `kill <numeric PID>`, never `pkill`/`killall`; the local session store uses SQLite syntax.
-- A shell tool can report success while its command exits nonzero. Check the exit code.
-- If a command or dependency is missing, probe once and change strategy; do not retry it.
-
-### Evidence before claims
-
-- Mark each non-trivial claim as **verified**, citing the command, test or link, or as a **hypothesis**.
-- "No behaviour change", "safe", "stuck" and "cannot pass" need a concrete check. If you cannot check, say so.
-- A clean diff, a quiet session or repeated idle notifications do not prove a stall. Check recent
-  activity and child sessions first. Ignore repeated idle notifications that contain nothing new.
-- Reproduce the behaviour before criticising code or a test, and verify a result where the user
-  will see it, against every stated requirement.
-
-### Performance measurements
-
-- Before an A/B comparison, record the experiment contract: baseline and candidate commits, build
-  configuration and arguments, SDK, workload, device serial and host load. Build the baseline from
-  the baseline commit.
-- Unless the user names another baseline, compare the change against current `main`. "Against the
-  previous version" means the previous released version, built from its release branch, not an
-  older `main` commit.
-- Compare builds that use the same code-generation mode, and record the mode in the contract.
-  Startup profiles (`.mibc`) are recorded from existing code, so they do not cover methods a change
-  adds; with partial ReadyToRun the candidate JIT-compiles those methods while the baseline does not.
-  Use the first of these modes that is possible, for both builds:
-  1. Matched profiles (preferred): record a startup profile on each build and build each with its
-     own profile. By default, profile the startup of the app being benchmarked, usually the
-     `dotnet new maui --sample-content` app.
-  2. Full ReadyToRun: every method precompiled.
-  3. JIT only (last resort): `PublishReadyToRun=false`; framework libraries keep their prebuilt
-     ReadyToRun code. We do not ship or optimise for this mode, so state it next to the results.
-
-  Do not compare partial ReadyToRun builds that share a profile recorded before the change.
-- Compare only runs whose contracts match; otherwise rerun. Measure the population or time window
-  the user requested, and ask before substituting another.
-- Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
-  idle, discard interrupted runs, and report inconclusive results as inconclusive.
-- On Android, select the device in every layer (`adb -s <serial>` and MSBuild `-p:Device=<serial>`, which sets `AdbTarget`;
-  `ADB_TARGET` alone is not enough), then verify which device ran.
-- Check free disk and emulator storage before long builds, traces or installs. Delete only outputs you created.
-- For allocation work, read [docs/design/MeasuringAllocations.md](../docs/design/MeasuringAllocations.md)
-  (trace pitfalls, regression tests) and the `controls-core-performance`, `performance-hotpaths`,
-  `android` and `sourcegen-performance` instructions.
-
-### Delegation
-
-- Quote the user's requirements and exclusions word for word in delegated prompts, and pass on
-  known failing-test names.
-- Before publishing a child's work, compare its diff with those exclusions and with sibling PRs.
+2. Exception: If the user's instructions explicitly include pushing, proceed without asking.
 
 ### Documentation
 - Update XML documentation for public APIs
@@ -485,7 +358,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 
 7. **write-xaml-tests** (`.github/skills/write-xaml-tests/SKILL.md`)
    - **Purpose**: Creates XAML unit tests for XAML parsing, compilation, and source generation
-   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XAML source generation", "reproduce XAML parsing bug"
+   - **Trigger phrases**: "write XAML tests for #XXXXX", "test XamlC behavior", "reproduce XAML parsing bug"
    - **Output**: Test files for Controls.Xaml.UnitTests
 
 9. **verify-tests-fail-without-fix** (`.github/skills/verify-tests-fail-without-fix/SKILL.md`)
@@ -502,7 +375,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 11. **dependency-flow** (`.github/skills/dependency-flow/SKILL.md`)
     - **Purpose**: MAUI-specific dependency flow rules, channel conventions, and feed lookup workflows
     - **Trigger phrases**: "feeds for .NET MAUI X.Y.Z", "where is MAUI build", "promote build to public feed", "what channels is MAUI on", "subscription health for MAUI"
-    - **Wraps**: `maestro-cli` skill (from `dotnet-codeflow@dotnet-arcade-skills` plugin) and maestro MCP tools
+    - **Wraps**: `maestro-cli` skill (from `dotnet-dnceng@dotnet-arcade-skills` plugin) and maestro MCP tools
     - **Note**: Provides MAUI-specific guardrails on top of core Maestro/darc operations — channel naming, safety deny-list, input validation, and prompt injection defense
 
 12. **release-readiness** (`.github/skills/release-readiness/SKILL.md`)
