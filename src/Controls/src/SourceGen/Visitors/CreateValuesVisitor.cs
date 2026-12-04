@@ -128,6 +128,14 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (BindingExtensionInlining.CanInline(node, type, Context))
+		{
+			// The binding is created from the property values in ProvideValueForBindingExtension.
+			variables[node] = new InlinedBindingExtensionValue(type, NamingHelpers.CreateUniqueVariableName(Context, type),
+				IsTemplateBinding: type.Name == "TemplateBindingExtension");
+			return;
+		}
+
 		if (NodeSGExtensions.GetKnownEarlyMarkupExtensions(Context).TryGetValue(type, out var provideValue)
 			&& provideValue(node, writer, Context, null, out var returnType, out var value))
 		{
