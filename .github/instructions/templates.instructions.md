@@ -33,20 +33,6 @@ Platform-specific `#if` directives (like `#if WINDOWS`, `#if ANDROID`, `#if IOS`
     builder.Logging.AddDebug();
 #endif
 //+:cnd:noEmit
-
-//-:cnd:noEmit
-#if IOS || MACCATALYST
-    handlers.AddHandler<CollectionView, CollectionViewHandler2>();
-#endif
-//+:cnd:noEmit
-
-//-:cnd:noEmit
-#if WINDOWS
-    Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2.Mapper.AppendToMapping(
-        "ConfigureCollectionView",
-        (handler, view) => { /* ... */ });
-#endif
-//+:cnd:noEmit
 ```
 
 ### Template-Time Directives (Template Parameters)

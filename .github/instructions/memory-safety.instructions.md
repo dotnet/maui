@@ -18,6 +18,7 @@ its body still needs an explicit unsafe context.
 - Preserve the opt-in and compiler feature; don't lower `LangVersion` or suppress diagnostics to
   make builds pass.
 - New repository-built C# projects should opt in; set `AllowUnsafeBlocks` only when needed.
+- Current opt-outs: Windows TFMs (CsWinRT, `Directory.Build.targets`), Core iOS/MacCatalyst. Code there must build under both rule sets.
 - Prefer safe APIs and helpers (`Span<T>`, safe `MemoryMarshal` overloads, `SafeHandle`). Interop
   annotations alone don't prove safety; measure unsafe optimizations.
 
