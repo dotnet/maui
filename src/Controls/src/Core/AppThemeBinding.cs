@@ -100,7 +100,11 @@ namespace Microsoft.Maui.Controls
 
 		void OnTargetResourcesChanged(object sender, ResourcesChangedEventArgs e)
 		{
-			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval || !ContainsAppThemeResource(e.Keys))
+			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval)
+				return;
+
+			// A parent change doesn't list its keys unless asked; building them would allocate the full key set.
+			if (e is ResourceScopeChangedEventArgs scopeChanged ? !scopeChanged.Reaches(AppThemeResource) : !ContainsAppThemeResource(e.Keys))
 				return;
 
 			if (e.Resolver(AppThemeResource) is not AppTheme theme || theme == _appliedTheme)
