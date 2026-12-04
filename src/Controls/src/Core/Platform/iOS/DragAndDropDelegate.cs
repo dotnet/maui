@@ -231,10 +231,25 @@ namespace Microsoft.Maui.Controls.Platform
 
 					if (args.PlatformArgs.DragItems is UIDragItem[] dragItems)
 					{
-						for (int i = 0; i < dragItems.Length; i++)
+#if MACCATALYST
+						if (args.PlatformArgs.PreserveDataAcrossWindows)
 						{
-							if (dragItems[i].LocalObject is null)
-								dragItems[i] = SetLocalObject(dragItems[i], handler, args.Data, session);
+							// Opt-in: return tagged copies in a new array so the caller's array, items and providers stay reusable.
+							var sessionItems = new UIDragItem[dragItems.Length];
+							for (int i = 0; i < dragItems.Length; i++)
+							{
+								sessionItems[i] = dragItems[i].LocalObject is null
+									? SetLocalObject(dragItems[i], handler, args.Data, session)
+									: dragItems[i];
+							}
+							returnValue = sessionItems;
+							return;
+						}
+#endif
+						foreach (var item in dragItems)
+						{
+							if (item.LocalObject is null)
+								AttachLocalState(item, handler, args.Data);
 						}
 						returnValue = dragItems;
 						return;
@@ -295,13 +310,7 @@ namespace Microsoft.Maui.Controls.Platform
 			dragItem = IsolateItemProvider(dragItem);
 #endif
 
-			var state = new CustomLocalStateData()
-			{
-				Handler = handler,
-				View = handler.VirtualView as View,
-				DataPackage = data
-			};
-			dragItem.LocalObject = state;
+			var state = AttachLocalState(dragItem, handler, data);
 #if MACCATALYST
 			state.SessionHandle = session.Handle;
 			var identifier = $"com.microsoft.maui.dragdrop.{Guid.NewGuid():N}";
@@ -314,6 +323,18 @@ namespace Microsoft.Maui.Controls.Platform
 			s_dragStates[identifier] = state;
 #endif
 			return dragItem;
+		}
+
+		static CustomLocalStateData AttachLocalState(UIDragItem dragItem, IPlatformViewHandler handler, DataPackage data)
+		{
+			var state = new CustomLocalStateData()
+			{
+				Handler = handler,
+				View = handler.VirtualView as View,
+				DataPackage = data
+			};
+			dragItem.LocalObject = state;
+			return state;
 		}
 
 #if MACCATALYST

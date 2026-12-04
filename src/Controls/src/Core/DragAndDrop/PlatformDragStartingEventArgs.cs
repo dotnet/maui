@@ -33,6 +33,7 @@ public class PlatformDragStartingEventArgs
 	internal Foundation.NSItemProvider? ItemProvider { get; private set; }
 	internal Func<UIKit.UIDragPreview?>? PreviewProvider { get; private set; }
 	internal UIKit.UIDragItem[]? DragItems { get; private set; }
+	internal bool PreserveDataAcrossWindows { get; private set; }
 	internal Func<UIKit.UIDragInteraction, UIKit.IUIDragSession, bool>? PrefersFullSizePreviews { get; private set; }
 
 	internal PlatformDragStartingEventArgs(UIKit.UIView? sender, UIKit.UIDragInteraction dragInteraction,
@@ -73,10 +74,33 @@ public class PlatformDragStartingEventArgs
 	/// <param name="dragItems">The custom drag items to use.</param>
 	/// <remarks>
 	/// These dragItems will be used in place of the MAUI generated dragItem.
+	/// The supplied array and native items are used as-is. Items with a null
+	/// <c>LocalObject</c> receive MAUI's local drag data; existing local objects are preserved.
+	/// To recover MAUI drag data when dropping into another Mac Catalyst window,
+	/// use <see cref="SetDragItems(UIKit.UIDragItem[], bool)"/>.
 	/// </remarks>
 	public void SetDragItems(UIKit.UIDragItem[] dragItems)
 	{
+		SetDragItems(dragItems, false);
+	}
+
+	/// <summary>
+	/// Sets the drag items when dragging begins, optionally preserving MAUI drag data across windows.
+	/// </summary>
+	/// <param name="dragItems">The custom drag items to use.</param>
+	/// <param name="preserveDataAcrossWindows">
+	/// <see langword="true"/> to let MAUI drag data be recovered when the drop happens in another Mac Catalyst window.
+	/// </param>
+	/// <remarks>
+	/// When <paramref name="preserveDataAcrossWindows"/> is <see langword="true"/> on Mac Catalyst, each item with a
+	/// null <c>LocalObject</c> is replaced in the drag session by a new <see cref="UIKit.UIDragItem"/> backed by a copy
+	/// of its current item provider. The supplied array, items and item providers are not modified, so they can be
+	/// reused for later drags. Items with an existing <c>LocalObject</c> are used as-is. On iOS this flag has no effect.
+	/// </remarks>
+	public void SetDragItems(UIKit.UIDragItem[] dragItems, bool preserveDataAcrossWindows)
+	{
 		DragItems = dragItems;
+		PreserveDataAcrossWindows = preserveDataAcrossWindows;
 	}
 
 	/// <summary>

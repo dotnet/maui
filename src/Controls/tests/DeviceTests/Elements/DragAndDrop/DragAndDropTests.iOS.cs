@@ -366,11 +366,9 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task ReusingItemProviderPreservesCurrentFormatsAndDragData(bool useCustomDragItems, bool concurrent)
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReusingItemProviderPreservesCurrentFormatsAndDragData(bool concurrent)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -391,21 +389,11 @@ namespace Microsoft.Maui.DeviceTests
 				using var secondSession = new DragSession(CGPoint.Empty);
 
 				var dragCount = 0;
-				var suppliedItems = new List<UIDragItem>();
 				var dragRecognizer = new DragGestureRecognizer();
 				dragRecognizer.DragStarting += (_, args) =>
 				{
 					args.Data.Properties.Add(key, ++dragCount == 1 ? firstPayload : secondPayload);
-					if (useCustomDragItems)
-					{
-						var item = new UIDragItem(sharedProvider);
-						suppliedItems.Add(item);
-						args.PlatformArgs.SetDragItems(new[] { item });
-					}
-					else
-					{
-						args.PlatformArgs.SetItemProvider(sharedProvider);
-					}
+					args.PlatformArgs.SetItemProvider(sharedProvider);
 				};
 				source.GestureRecognizers.Add(dragRecognizer);
 
@@ -492,14 +480,130 @@ namespace Microsoft.Maui.DeviceTests
 						foreach (var item in secondItems)
 							item.Dispose();
 					}
-					foreach (var item in suppliedItems)
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task ReusingCustomDragItemsPreservesIdentityAndLocalData(bool hasCustomLocalObject, bool preserveDataAcrossWindows)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string key = "dragged-object";
+				using var text = new NSString("custom item");
+				using var provider = new NSItemProvider(text);
+				using var originalItem = new UIDragItem(provider);
+				var cachedItems = new[] { originalItem };
+				var source = new Label { Text = "Drag source" };
+				var target = new Label { Text = "Drop target" };
+				var sourceHandler = CreateHandler<LabelHandler>(source);
+				var targetHandler = CreateHandler<LabelHandler>(target);
+				using var sourceDelegate = new DragAndDropDelegate(sourceHandler);
+				using var targetDelegate = new DragAndDropDelegate(targetHandler);
+				using var dragInteraction = new UIDragInteraction(sourceDelegate);
+				using var dropInteraction = new UIDropInteraction(targetDelegate);
+
+				object payload = null;
+				var dragRecognizer = new DragGestureRecognizer();
+				dragRecognizer.DragStarting += (_, args) =>
+				{
+					args.Data.Properties.Add(key, payload);
+					if (preserveDataAcrossWindows)
+						args.PlatformArgs.SetDragItems(cachedItems, true);
+					else
+						args.PlatformArgs.SetDragItems(cachedItems);
+				};
+				source.GestureRecognizers.Add(dragRecognizer);
+
+				DataPackage overData = null;
+				DataPackageView dropData = null;
+				var dropRecognizer = new DropGestureRecognizer();
+				dropRecognizer.DragOver += (_, args) => overData = args.Data;
+				dropRecognizer.Drop += (_, args) => dropData = args.Data;
+				target.GestureRecognizers.Add(dropRecognizer);
+
+				try
+				{
+					for (int drag = 0; drag < 2; drag++)
 					{
-						if ((firstItems is null || !Array.Exists(firstItems, dragItem => ReferenceEquals(dragItem, item))) &&
-							(secondItems is null || !Array.Exists(secondItems, dragItem => ReferenceEquals(dragItem, item))))
+						payload = new object();
+						originalItem.LocalObject = hasCustomLocalObject ? text : null;
+						using var dragSession = new DragSession(CGPoint.Empty);
+						var items = sourceDelegate.HandleDragStarting(source, sourceHandler, dragSession,
+							new PlatformDragStartingEventArgs(sourceHandler.PlatformView, dragInteraction, dragSession));
+						dragSession.Items = items;
+
+						var recovers = preserveDataAcrossWindows && !hasCustomLocalObject;
+
+						Assert.Same(originalItem, cachedItems[0]);
+						Assert.Same(provider, originalItem.ItemProvider);
+						Assert.Empty(Array.FindAll(provider.RegisteredTypeIdentifiers,
+							identifier => identifier.StartsWith("com.microsoft.maui.dragdrop.", StringComparison.Ordinal)));
+						if (preserveDataAcrossWindows)
+							Assert.NotSame(cachedItems, items);
+						else
+							Assert.Same(cachedItems, items);
+
+						if (hasCustomLocalObject)
 						{
-							item.Dispose();
+							Assert.Same(originalItem, items[0]);
+							Assert.Same(text, originalItem.LocalObject);
 						}
+						else if (recovers)
+						{
+							Assert.NotSame(originalItem, items[0]);
+							Assert.NotSame(provider, items[0].ItemProvider);
+							Assert.Null(originalItem.LocalObject);
+						}
+						else
+						{
+							Assert.NotNull(originalItem.LocalObject);
+						}
+
+						using var localDropSession = new DropSession(true, () => dragSession, items);
+						overData = null;
+						using (targetDelegate.SessionDidUpdate(dropInteraction, localDropSession))
+						{
+							if (hasCustomLocalObject)
+								Assert.Null(overData);
+							else
+								Assert.Same(payload, overData.Properties[key]);
+						}
+						targetDelegate.PerformDrop(dropInteraction, localDropSession);
+						if (hasCustomLocalObject)
+							Assert.Empty(dropData.Properties);
+						else
+							Assert.Same(payload, dropData.Properties[key]);
+
+						using var destinationProvider = (NSItemProvider)items[0].ItemProvider.Copy();
+						using var destinationItem = new UIDragItem(destinationProvider);
+						using var crossWindowSession = new DropSession(true, items: new[] { destinationItem });
+						overData = null;
+						using (targetDelegate.SessionDidUpdate(dropInteraction, crossWindowSession))
+						{
+							if (recovers)
+								Assert.Same(payload, overData.Properties[key]);
+							else
+								Assert.Null(overData);
+						}
+						targetDelegate.PerformDrop(dropInteraction, crossWindowSession);
+						if (recovers)
+							Assert.Same(payload, dropData.Properties[key]);
+						else
+							Assert.Empty(dropData.Properties);
+						sourceDelegate.SessionDidEnd(dragInteraction, dragSession, UIDropOperation.Copy);
 					}
+				}
+				finally
+				{
+					sourceDelegate.Disconnect();
+					targetDelegate.Disconnect();
+					((IElementHandler)sourceHandler).DisconnectHandler();
+					((IElementHandler)targetHandler).DisconnectHandler();
 				}
 			});
 		}
