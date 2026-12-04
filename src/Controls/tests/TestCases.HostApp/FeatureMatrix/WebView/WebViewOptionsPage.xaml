@@ -49,6 +49,10 @@
                                 Clicked="ClearCookies_Clicked"
                                 AutomationId="ClearCookiesButton"/>
                 </HorizontalStackLayout>
+                <Button Text="Add Cookie and Load Example.com"
+                        HorizontalOptions="Start"
+                        Clicked="AddExampleCookieAndLoad_Clicked"
+                        AutomationId="AddExampleCookieAndLoadButton"/>
                 <Label Text="Navigation Testing:"
                        FontSize="15"
                        FontAttributes="Bold"/>
