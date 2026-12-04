@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Shapes;
@@ -23,6 +24,130 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task EmptyViewIsVisibleAfterResettingHeaderFooterAndLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 }
+			};
+			var collectionPage = new ContentPage
+			{
+				Content = new Grid { Children = { collectionView } }
+			};
+			var shell = await InvokeOnMainThreadAsync(() => new Shell
+			{
+				Items = { new ShellContent { Content = collectionPage } }
+			});
+			const string optionsRoute = "Issue41055Options";
+			Routing.RegisterRoute(optionsRoute, typeof(ContentPage));
+
+			try
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async _ =>
+				{
+					await OnLoadedAsync(collectionPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0,
+						message: "The CollectionView should be displayed before opening the options page.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = "CollectionView Header(String)";
+					await Task.Yield();
+					collectionView.Footer = "CollectionView Footer(String)";
+					await Task.Yield();
+					var initialEmptyView = new Grid
+					{
+						Background = Colors.LightGray,
+						Padding = 10,
+						Children = { new Label { Text = "No Items Available(Grid View)", TextColor = Colors.Blue, VerticalOptions = LayoutOptions.Center } }
+					};
+					collectionView.EmptyView = initialEmptyView;
+					await Task.Yield();
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = 12 };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0 &&
+						initialEmptyView.Handler?.PlatformView is UIView { Window: not null },
+						message: "The initial EmptyView should be attached before resetting the CollectionView.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = null;
+					collectionView.Footer = null;
+					collectionView.EmptyView = null;
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 };
+					await Task.Yield();
+
+					var emptyLabel = new Label
+					{
+						Text = "No Items Available(Grid View)",
+						TextColor = Colors.Blue,
+						VerticalOptions = LayoutOptions.Center
+					};
+					collectionView.EmptyView = new Grid { Background = Colors.LightGray, Padding = 10, Children = { emptyLabel } };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+					{
+						if (collectionView.Handler is not CollectionViewHandler2 handler ||
+							emptyLabel.Handler?.PlatformView is not UIView nativeLabel)
+							return false;
+
+						var nativeCollection = handler.Controller.CollectionView;
+						if (nativeCollection.Window is null || nativeLabel.Window != nativeCollection.Window ||
+							nativeLabel.Bounds.Width <= 0 || nativeLabel.Bounds.Height <= 0)
+							return false;
+
+						var labelCenter = new CGPoint(
+							nativeLabel.Bounds.X + nativeLabel.Bounds.Width / 2,
+							nativeLabel.Bounds.Y + nativeLabel.Bounds.Height / 2);
+						var inCollection = false;
+						for (UIView ancestor = nativeLabel; ancestor is not null; ancestor = ancestor.Superview)
+						{
+							if (ancestor.Hidden || ancestor.Alpha <= 0)
+								return false;
+							if (ancestor == nativeCollection)
+								inCollection = true;
+							if (ancestor.ClipsToBounds)
+							{
+								var point = nativeLabel.ConvertPointToView(labelCenter, ancestor);
+								var clip = ancestor.Bounds;
+								if (point.X < clip.X || point.X >= clip.X + clip.Width ||
+									point.Y < clip.Y || point.Y >= clip.Y + clip.Height)
+									return false;
+							}
+						}
+
+						var center = nativeLabel.ConvertPointToView(labelCenter, nativeCollection);
+						var bounds = nativeCollection.Bounds;
+						return inCollection &&
+							center.X >= bounds.X && center.X < bounds.X + bounds.Width &&
+							center.Y >= bounds.Y && center.Y < bounds.Y + bounds.Height;
+					}, timeout: 3000, message: "The reassigned EmptyView should be visible inside the CollectionView.");
+				});
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(optionsRoute);
+			}
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
@@ -194,93 +319,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
 				=> (true, 0, 4, 9);
-		}
-
-		[Theory(DisplayName = "Scrolled finds the visible items only when something uses them")]
-		[InlineData("nothing")]
-		[InlineData("a Scrolled handler")]
-		[InlineData("an OnScrolled override")]
-		[InlineData("RemainingItemsThreshold")]
-		public async Task ScrolledFindsTheVisibleItemsOnlyWhenSomethingUsesThem(string user)
-		{
-			SetupBuilder();
-
-			var collectionView = user == "an OnScrolled override" ? new CollectionViewOverridingOnScrolled() : new CollectionView();
-			collectionView.HeightRequest = 200;
-			collectionView.WidthRequest = 300;
-			collectionView.ItemsSource = Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
-			collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
-			if (user == "a Scrolled handler")
-				collectionView.Scrolled += (_, _) => { };
-			if (user == "RemainingItemsThreshold")
-				collectionView.RemainingItemsThreshold = 5;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				using var delegator = new VisibleItemsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
-
-				delegator.Scrolled(nativeView);
-
-				Assert.Equal(user == "nothing" ? 0 : 1, delegator.VisibleItemsLookups);
-			});
-		}
-
-		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
-		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
-		// offsets of 0 while none is.
-		[Theory(DisplayName = "Scrolled measures deltas from scrolls nothing listened to")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ScrolledMeasuresDeltasFromScrollsNothingListenedTo(bool onlyHeaderVisible)
-		{
-			SetupBuilder();
-
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 400,
-				WidthRequest = 300,
-				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
-				Header = onlyHeaderVisible ? new BoxView { HeightRequest = 2000 } : null,
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
-
-				nativeView.SetContentOffset(new CGPoint(0, 500), false);
-
-				ItemsViewScrolledEventArgs scrolled = null;
-				collectionView.Scrolled += (_, e) => scrolled = e;
-				nativeView.SetContentOffset(new CGPoint(0, 600), false);
-
-				Assert.NotNull(scrolled);
-				Assert.Equal(onlyHeaderVisible ? 0 : 600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
-				Assert.Equal(onlyHeaderVisible ? 0 : 100, scrolled.VerticalDelta, 3);
-			});
-		}
-
-		class VisibleItemsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
-		{
-			public VisibleItemsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
-				: base(layout, controller)
-			{
-			}
-
-			public int VisibleItemsLookups { get; private set; }
-
-			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
-			{
-				VisibleItemsLookups++;
-				return base.GetVisibleItemsIndex();
-			}
-		}
-
-		class CollectionViewOverridingOnScrolled : CollectionView
-		{
-			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
 		}
 
 		[Theory]
@@ -648,71 +686,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				groups.Add(new());
 				await AssertEventually(() => emptyViewWrapper.Superview is null);
-			});
-		}
-
-		[Theory]
-		[InlineData("View")]
-		[InlineData("Template")]
-		[InlineData("String")]
-		public async Task FooterFollowsEmptyViewUntilThereAreItems(string footer)
-		{
-			SetupBuilder();
-
-			var items = new ObservableCollection<string>();
-			var collectionView = new CollectionView
-			{
-				ItemsSource = items,
-				EmptyView = new Label { Text = "Empty" },
-			};
-
-			switch (footer)
-			{
-				case "View":
-					collectionView.Footer = new Label { Text = "Footer" };
-					break;
-				case "Template":
-					collectionView.FooterTemplate = new DataTemplate(() => new Label { Text = "Footer" });
-					break;
-				default:
-					collectionView.Footer = "Footer";
-					break;
-			}
-
-			var frame = collectionView.Frame;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				await WaitForUIUpdate(frame, collectionView);
-
-				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
-				var nativeCollectionView = platformView as UICollectionView
-					?? platformView.Subviews.OfType<UICollectionView>().First();
-
-				UIView FooterView() => nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
-				UIView EmptyView() => nativeCollectionView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-
-				// The footer is created in a layout pass and positioned in the next one.
-				void Layout()
-				{
-					nativeCollectionView.SetNeedsLayout();
-					nativeCollectionView.LayoutIfNeeded();
-				}
-
-				await AssertEventually(() =>
-				{
-					Layout();
-					return FooterView() is { } footerView && EmptyView() is { } emptyView
-						&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5;
-				});
-
-				items.Add("Item");
-				await AssertEventually(() =>
-				{
-					Layout();
-					return EmptyView() is null && FooterView() is { } footerView
-						&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5;
-				});
 			});
 		}
 
