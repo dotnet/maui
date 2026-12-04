@@ -81,6 +81,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OutsideTapOnlyDismissesDismissibleSheet()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+			BottomSheet.SetIsDismissible(sheet, false);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(sheet.Content);
+				var dialog = RequireSheetDialog(sheet);
+				var outside = dialog.FindViewById(Controls.Resource.Id.touch_outside);
+				Assert.NotNull(outside);
+
+				Assert.True(outside.PerformClick());
+				Assert.True(dialog.IsShowing);
+				Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+
+				BottomSheet.SetIsDismissible(sheet, true);
+				Assert.True(outside.PerformClick());
+				await AssertEventually(() => !dialog.IsShowing && page.Navigation.ModalStack.Count == 0);
+			});
+		}
+
+		[Fact]
 		public async Task SolidBackgroundBrushColorsSheetSurfaceBeforeBackgroundColor()
 		{
 			SetupBuilder();
