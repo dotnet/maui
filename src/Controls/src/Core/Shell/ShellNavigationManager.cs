@@ -206,10 +206,15 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
+			bool deferGlobalRouteUntilMoreTabIsSelected =
+				nextActiveSection != currentShellSection &&
+				IsTargetInMoreTab(shellItem, nextActiveSection);
+
+			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
 			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
 				nextActiveSection != null &&
-				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
+				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
+				!deferGlobalRouteUntilMoreTabIsSelected)
 			{
 				modalStackPreBuilt = true;
 
@@ -283,12 +288,30 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				if (navigationRequest.Request.GlobalRoutes.Count > 0 && navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
+				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
+					(navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt ||
+					deferGlobalRouteUntilMoreTabIsSelected))
 				{
 					// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
+					bool? isAnimated = deferGlobalRouteUntilMoreTabIsSelected && nextActiveSection != currentShellSection
+						? false
+						: animate;
+					var destinationShellItem = shellItem;
+					var destinationSection = nextActiveSection;
 					await _shell.Dispatcher.DispatchAsync(() =>
 					{
-						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+						if (deferGlobalRouteUntilMoreTabIsSelected)
+						{
+							if (!ReferenceEquals(_shell.CurrentItem, destinationShellItem) ||
+								!ReferenceEquals(destinationShellItem.CurrentItem, destinationSection))
+							{
+								return Task.CompletedTask;
+							}
+
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+						}
+
+						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
 					});
 				}
 				else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
@@ -318,6 +341,19 @@ namespace Microsoft.Maui.Controls
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
 				HandleNavigated(_accumulatedEvent);
+		}
+
+		static bool IsTargetInMoreTab(ShellItem shellItem, ShellSection shellSection)
+		{
+#if IOS
+			if (shellItem is IShellItemController shellItemController && shellSection != null)
+			{
+				var sections = shellItemController.GetItems();
+				int sectionIndex = sections.IndexOf(shellSection);
+				return sections.Count > 5 && sectionIndex >= 4;
+			}
+#endif
+			return false;
 		}
 
 		ActionDisposable _waitingForWindow;
