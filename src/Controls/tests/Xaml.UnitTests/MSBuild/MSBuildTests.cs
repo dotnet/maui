@@ -470,12 +470,17 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
-		[InlineData(null, null, "SourceGen")]
-		[InlineData("SourceGen", null, "SourceGen")]
-		[InlineData("Runtime", null, "Legacy")]
-		[InlineData("SourceGen,Runtime", null, "Legacy")]
-		[InlineData("Runtime", "SourceGen", "SourceGen")]
-		public void MauiXamlHotReloadDefaultsToLegacyForNonSourceGenInflators(string inflator, string explicitHotReload, string expected)
+		[InlineData(null, null, null, "SourceGen")]
+		[InlineData("SourceGen", null, null, "SourceGen")]
+		[InlineData("Runtime", null, null, "Legacy")]
+		[InlineData("SourceGen,Runtime", null, null, "Legacy")]
+		[InlineData("Runtime", "SourceGen", null, "SourceGen")]
+		[InlineData("SourceGen", "Runtime", null, "Legacy")]
+		[InlineData("SourceGen", "SourceGen;Runtime", null, "Legacy")]
+		[InlineData("SourceGen", "Unrecognized", null, "Legacy")]
+		[InlineData("Runtime", null, "SourceGen", "SourceGen")]
+		[InlineData("Runtime", "SourceGen", "Legacy", "Legacy")]
+		public void MauiXamlHotReloadUsesEffectiveInflators(string inflator, string itemInflator, string explicitHotReload, string expected)
 		{
 			SetUp();
 			var project = NewElement("Project");
@@ -488,8 +493,14 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			project.Add(propertyGroup);
 
 			AddControlsTargetsImport(project);
+			if (itemInflator is not null)
+			{
+				var items = AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage);
+				items.Add(NewElement("MauiXaml").WithAttribute("Update", "**/*.xaml").WithAttribute("Inflator", itemInflator));
+				project.Add(items);
+			}
 
-			var target = NewElement("Target").WithAttribute("Name", "ReportMauiXamlHotReload");
+			var target = NewElement("Target").WithAttribute("Name", "ReportMauiXamlHotReload").WithAttribute("DependsOnTargets", "_MauiXamlComputeInflator");
 			target.Add(NewElement("Message").WithAttribute("Importance", "High").WithAttribute("Text", "MauiXamlHotReload=$(MauiXamlHotReload);"));
 			project.Add(target);
 
@@ -498,6 +509,37 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			var log = Build(projectFile, target: "ReportMauiXamlHotReload", command: "msbuild");
 
 			Assert.Contains($"MauiXamlHotReload={expected};", log, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GeneratedHotReloadMatchesEffectiveInflators(bool includeRuntimePage)
+		{
+			SetUp();
+			var project = NewProject();
+			var page = AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage);
+			page.Elements().Single().SetAttributeValue("Inflator", "SourceGen");
+			project.Add(page);
+			if (includeRuntimePage)
+				project.Add(AddFile("CustomView.xaml", "MauiXaml", Xaml.CustomView));
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+			Build(projectFile, additionalArgs: "-c Debug -p:MauiXamlInflator=Runtime -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated");
+
+			var generated = File.ReadAllText(IOPath.Combine(tempDirectory, "Generated", "Microsoft.Maui.Controls.SourceGen",
+				"Microsoft.Maui.Controls.SourceGen.XamlGenerator", "MainPage.xaml.xsg.cs"));
+			if (includeRuntimePage)
+			{
+				Assert.Contains("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.DoesNotContain("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+			else
+			{
+				Assert.DoesNotContain("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.Contains("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
 		}
 
 		[Theory]
