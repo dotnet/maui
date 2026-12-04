@@ -152,13 +152,14 @@ namespace Microsoft.Maui.DeviceTests
 							return;
 						}
 
-						await AssertHelpers.AssertEventually(() => picker.IsOpen && picker.IsFocused,
-							message: "The native Picker menu did not open.");
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						// UIKit can visibly present the menu before its animation completion publishes the Picker state.
+						await AssertHelpers.AssertEventually(() => button.Held && picker.IsOpen && picker.IsFocused,
+							timeout: 5000, message: "The native Picker menu did not finish opening.");
 						handler.Invoke(nameof(IPicker.Unfocus), null);
 						await AssertHelpers.AssertEventually(() => !picker.IsOpen,
 							message: "The native Picker menu did not close on Unfocus.");
 #if MACCATALYST
-						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 						await AssertHelpers.AssertEventually(() => !button.Held,
 							message: "The native Picker button still holds the menu after Unfocus.");
 #endif
