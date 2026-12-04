@@ -204,7 +204,7 @@ static class GeneratedBindablePropertyDeclarations
 
 	static string? GetStubDeclaration(SemanticModel semanticModel, AttributeSyntax attributeSyntax, List<ContractProblem> problems, CancellationToken cancellationToken)
 	{
-		if (attributeSyntax.Parent is not AttributeListSyntax { Parent: { } declaration } attributeList)
+		if (attributeSyntax.Parent is not AttributeListSyntax { Parent: SyntaxNode declaration } attributeList)
 			return null;
 
 		var constructorInfo = semanticModel.GetSymbolInfo(attributeSyntax, cancellationToken);
@@ -240,7 +240,7 @@ static class GeneratedBindablePropertyDeclarations
 		};
 
 		AttributeData? FindApplication(ISymbol symbol) => symbol.GetAttributes().FirstOrDefault(data =>
-			data.ApplicationSyntaxReference is { } reference
+			data.ApplicationSyntaxReference is SyntaxReference reference
 			&& reference.SyntaxTree == attributeSyntax.SyntaxTree
 			&& reference.Span == attributeSyntax.Span);
 	}
@@ -312,7 +312,7 @@ static class GeneratedBindablePropertyDeclarations
 
 		var fieldName = GeneratedBindablePropertyContract.Format(contract.FieldNameFormat, name);
 		var fieldAccessibility = contract.GetAccessibility(attribute, contract.FieldAccessibilityNamedArgument, reporter);
-		if (fieldName is { } field && fieldAccessibility is not null && host.GetMembers(field.ValueText).Length == 0)
+		if (fieldName is SyntaxToken field && fieldAccessibility is not null && host.GetMembers(field.ValueText).Length == 0)
 			members.Add($"{fieldAccessibility} static readonly global::Microsoft.Maui.Controls.BindableProperty {field.Text} = default!;");
 
 		if (contract.IsAttached && contract.GetValueType(attribute) is ITypeSymbol valueType)
@@ -322,12 +322,12 @@ static class GeneratedBindablePropertyDeclarations
 
 			var getterName = GeneratedBindablePropertyContract.Format(contract.GetterNameFormat, name);
 			var getterAccessibility = contract.GetAccessibility(attribute, contract.GetterAccessibilityNamedArgument, reporter);
-			if (getterName is { } getter && getterAccessibility is not null && !HasAccessorConflict(host, getter.ValueText, bindableType))
+			if (getterName is SyntaxToken getter && getterAccessibility is not null && !HasAccessorConflict(host, getter.ValueText, bindableType))
 				members.Add($"{getterAccessibility} static {type} {getter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable) => default!;");
 
 			var setterName = GeneratedBindablePropertyContract.Format(contract.SetterNameFormat, name);
 			var setterAccessibility = contract.GetAccessibility(attribute, contract.SetterAccessibilityNamedArgument, reporter);
-			if (!contract.GetIsReadOnly(attribute) && setterName is { } setter && setterAccessibility is not null && !HasAccessorConflict(host, setter.ValueText, bindableType, valueType))
+			if (!contract.GetIsReadOnly(attribute) && setterName is SyntaxToken setter && setterAccessibility is not null && !HasAccessorConflict(host, setter.ValueText, bindableType, valueType))
 				members.Add($"{setterAccessibility} static void {setter.Text}(global::Microsoft.Maui.Controls.BindableObject bindable, {type} value) {{ }}");
 		}
 
