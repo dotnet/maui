@@ -1098,6 +1098,9 @@ internal class KnownMarkups
 		ITypeSymbol? parentType = null;
 		if (context.Variables.TryGetValue(parent, out var parentVar))
 			parentType = parentVar.Type;
+		else if (beforeProperties && parent is RootNode)
+			// The root variable is registered after its children; the XML tag only names its base type.
+			parentType = context.RootType;
 		else if (beforeProperties && parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var resolvedType))
 			parentType = resolvedType;
 

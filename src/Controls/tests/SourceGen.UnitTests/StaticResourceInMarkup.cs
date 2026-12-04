@@ -459,18 +459,21 @@ namespace TestApp
 		}
 	}
 
-	[Fact]
-	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget(bool onRoot)
 	{
-		const string xaml = """
+		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             xmlns:local="clr-namespace:TestApp"
-			             x:Class="TestApp.TestPage">
-			    <local:ThemeLabel ThemeValue="{AppThemeBinding Light=red}" />
+			             x:Class="TestApp.TestPage" {{(onRoot ? """ThemeValue="{AppThemeBinding Default=red}" """ : "")}}>
+			    {{(onRoot ? "" : """<local:ThemeLabel ThemeValue="{AppThemeBinding Default=red}" />""")}}
 			</ContentPage>
 			""";
-		const string code = """
+		var targetClass = onRoot ? "TestPage" : "ThemeLabel";
+		var code = $$"""
 			using System;
 			using System.ComponentModel;
 			using Microsoft.Maui.Controls;
@@ -478,15 +481,14 @@ namespace TestApp
 
 			namespace TestApp;
 
-			public partial class TestPage : ContentPage
-			{
-				public TestPage() => InitializeComponent();
-			}
+			{{(onRoot ? "" : "public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }")}}
 
-			public class ThemeLabel : Label
+			public partial class {{targetClass}} : {{(onRoot ? "ContentPage" : "Label")}}
 			{
+				{{(onRoot ? "public TestPage() => InitializeComponent();" : "")}}
+
 				public static readonly BindableProperty ThemeValueProperty =
-					BindableProperty.Create(nameof(ThemeValue), typeof(object), typeof(ThemeLabel));
+					BindableProperty.Create(nameof(ThemeValue), typeof(object), typeof({{targetClass}}));
 
 				[TypeConverter(typeof(ThemeValueConverter))]
 				public object ThemeValue
@@ -499,14 +501,20 @@ namespace TestApp
 			[RequireService([typeof(IProvideValueTarget)])]
 			public class ThemeValueConverter : TypeConverter, IExtendedTypeConverter
 			{
-				public object ConvertFromInvariantString(string value, IServiceProvider serviceProvider) => value;
+				public object ConvertFromInvariantString(string value, IServiceProvider serviceProvider)
+				{
+					var target = (IProvideValueTarget)serviceProvider.GetService(typeof(IProvideValueTarget));
+					if (target.TargetObject is not AppThemeBindingExtension)
+						throw new InvalidOperationException("The converter must receive the AppThemeBindingExtension target.");
+					return value;
+				}
 			}
 			""";
-		var (result, generated) = RunGenerator(xaml, code);
-
-		Assert.Empty(result.Diagnostics);
-		Assert.NotNull(generated);
-		Assert.Contains("new object?[] {appThemeBindingExtension, themeLabel, __root}", generated, StringComparison.Ordinal);
+		AssertGeneratedPage(xaml, code, page =>
+		{
+			BindableObject target = onRoot ? page : Assert.IsAssignableFrom<Label>(page.Content);
+			Assert.Equal("red", target.GetType().GetProperty("ThemeValue")!.GetValue(target));
+		});
 	}
 
 	[Fact]
