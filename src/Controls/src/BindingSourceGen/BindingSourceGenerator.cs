@@ -312,20 +312,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var getterExpression = lambdaResult.Value.ExpressionBody;
-		ExpressionSyntax? observableExpression = null;
-		ITypeSymbol? observableType = null;
-		if (getterExpression is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 1 } observe
-			&& context.SemanticModel.GetSymbolInfo(observe, t).Symbol is IMethodSymbol
-			{
-				Name: "Observe",
-				ContainingType.Name: "BindingBase",
-				ContainingNamespace: { } observeNamespace,
-			} && observeNamespace.ToDisplayString() == "Microsoft.Maui.Controls")
-		{
-			observableExpression = observe.ArgumentList.Arguments[0].Expression;
-			observableType = context.SemanticModel.GetTypeInfo(observableExpression, t).Type;
-			getterExpression = observableExpression;
-		}
 		var bindBackValueType = hasBindBack
 			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
 			: null;
@@ -374,19 +360,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			GetterReturnType = hasBindBack && lambdaSymbol?.ReturnType is { TypeKind: not TypeKind.Error } returnType
 				? returnType.CreateTypeDescription(enabledNullable) : null,
 		};
-
-		var (asyncKind, asyncResultType) = AsyncBindingType.Get(observableType);
-		if (observableExpression is not null && asyncResultType is not null)
-		{
-			binding = binding with
-			{
-				AsyncKind = asyncKind,
-				AsyncResultType = asyncResultType.CreateTypeDescription(enabledNullable),
-				AsyncExpression = observableExpression.ToString(),
-				GetterParameterName = "@" + lambdaSymbol!.Parameters[0].Name,
-				SetterOptions = new SetterOptions(false),
-			};
-		}
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{

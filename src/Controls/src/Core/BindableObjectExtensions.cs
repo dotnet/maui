@@ -137,7 +137,7 @@ namespace Microsoft.Maui.Controls
 		///   re-evaluates the method. Synchronous getter paths do not support named arguments, omitted optional arguments, params parameters,
 		///   ref arguments, casts of argument paths, or computed argument expressions.</para>
 		///   <para>Explicit async getter lambdas support awaits within expressions and an optional final cancellation-token parameter.
-		///   A task-returning getter without an explicit await binds the task itself. Use <see cref="BindingBase.Observe{T}"/> to subscribe to an observable.</para>
+		///   A task-returning getter without an explicit await binds the task itself.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every

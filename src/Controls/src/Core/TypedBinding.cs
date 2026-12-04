@@ -711,7 +711,6 @@ namespace Microsoft.Maui.Controls.Internals
 		readonly Func<TSource, CancellationToken, Task<TProperty>> _asyncGetter;
 		readonly Func<TSource, AsyncBindingContext, CancellationToken, Task<TProperty>> _contextGetter;
 		readonly Func<TSource, TProperty, CancellationToken, Task> _asyncSetter;
-		readonly Func<TSource, IObservable<TProperty>> _observableGetter;
 		readonly int _asyncListenerCount;
 		AsyncBindingOperation<TProperty> _pendingValue;
 		AsyncBindingOperation<TProperty> _pendingSetter;
@@ -750,29 +749,6 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			_asyncGetter = asyncGetter ?? throw new ArgumentNullException(nameof(asyncGetter));
 			Mode = BindingMode.OneWay;
-		}
-
-		/// <summary>Creates a one-way binding to the values of an observable leaf.</summary>
-		/// <param name="observableGetter">Reads the observable, whose subscription is disposed when superseded or removed.</param>
-		/// <param name="listenerCount">The maximum number of observed objects in the source path.</param>
-		/// <param name="subscriber">Reports the observed objects and properties.</param>
-		public TypedBinding(Func<TSource, IObservable<TProperty>> observableGetter, int listenerCount, TypedBindingSubscriber<TSource> subscriber)
-			: this(observableGetter, listenerCount, subscriber, null)
-		{
-		}
-
-		/// <summary>Creates an observable binding with a cancellation-aware asynchronous source update.</summary>
-		/// <param name="observableGetter">Reads the observable, whose subscription is disposed when superseded or removed.</param>
-		/// <param name="listenerCount">The maximum number of observed objects in the source path.</param>
-		/// <param name="subscriber">Reports the observed objects and properties.</param>
-		/// <param name="asyncSetter">Writes a target edit, or null when the binding is read-only.</param>
-		public TypedBinding(Func<TSource, IObservable<TProperty>> observableGetter, int listenerCount, TypedBindingSubscriber<TSource> subscriber, Func<TSource, TProperty, CancellationToken, Task> asyncSetter)
-			: this(static _ => (default, false), null, listenerCount, subscriber)
-		{
-			_observableGetter = observableGetter ?? throw new ArgumentNullException(nameof(observableGetter));
-			_asyncSetter = asyncSetter;
-			if (asyncSetter == null)
-				Mode = BindingMode.OneWay;
 		}
 
 		/// <summary>Creates a binding that observes the objects returned by <paramref name="handlers"/>.</summary>
@@ -826,12 +802,11 @@ namespace Microsoft.Maui.Controls.Internals
 			_contextGetter = other._contextGetter;
 			_asyncSetter = other._asyncSetter;
 			_asyncListenerCount = other._asyncListenerCount;
-			_observableGetter = other._observableGetter;
 		}
 
 		private protected override Type SourceType => typeof(TSource);
 
-		internal override bool IsAsync => _asyncGetter != null || _contextGetter != null || _observableGetter != null;
+		internal override bool IsAsync => _asyncGetter != null || _contextGetter != null;
 
 		internal override void CancelPendingValue()
 		{
@@ -1016,7 +991,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (error != null && RuntimeFeature.EnableMauiDiagnostics)
 					BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
 				binding.UpdateTarget(value, null, currentSource, currentTarget, property, specificity, version, refresh);
-			}, oneTime);
+			});
 			_pendingValue = pending;
 			if (_contextGetter != null)
 			{
@@ -1040,19 +1015,16 @@ namespace Microsoft.Maui.Controls.Internals
 				});
 			}
 			Task<TProperty> task = null;
-			IObservable<TProperty> observable = null;
 			try
 			{
 				if (_contextGetter != null)
 					task = _contextGetter(source, pending.Context, pending.Token);
 				else if (_asyncGetter != null)
 					task = _asyncGetter(source, pending.Token);
-				else
-					observable = _observableGetter(source);
 			}
 			catch (Exception ex) when (IsPathException(ex))
 			{
-				pending.OnCompleted();
+				pending.Complete();
 				return;
 			}
 			catch (Exception ex)
@@ -1063,10 +1035,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			try
 			{
-				if (_asyncGetter != null || _contextGetter != null)
-					pending.Observe(task);
-				else
-					pending.Subscribe(observable);
+				pending.Observe(task);
 			}
 			catch (Exception ex)
 			{
@@ -1136,7 +1105,7 @@ namespace Microsoft.Maui.Controls.Internals
 					binding.ReportSetterException(error, currentSource, currentTarget, property);
 				else if (currentSource != null && binding.GetRealizedMode(property) == BindingMode.TwoWay)
 					binding.Apply();
-			}, oneTime: true);
+			});
 			_pendingSetter = pending;
 			try
 			{

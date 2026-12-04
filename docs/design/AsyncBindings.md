@@ -2,8 +2,8 @@
 
 This prototype requires explicit asynchronous expressions. A normal getter
 returning a `Task<T>`, `ValueTask<T>`, or `IObservable<T>` binds that object,
-not its eventual value. This preserves existing task-as-object and converter
-bindings. It is an experiment, not a finalized API proposal.
+not its eventual value. This preserves existing raw-task, raw-observable, and
+converter bindings. It is an experiment, not a finalized API proposal.
 
 ```csharp
 label.SetBinding(Label.TextProperty,
@@ -11,8 +11,6 @@ label.SetBinding(Label.TextProperty,
 label.SetBinding(Label.TextProperty,
     static async (ViewModel vm, CancellationToken ct) =>
         (await vm.GetUserDataAsync(ct)).Name);
-label.SetBinding(Label.TextProperty,
-    Binding.Create(static (ViewModel vm) => Binding.Observe(vm.NameChanges)));
 ```
 
 With `x:DataType` set and XAML source generation enabled, the corresponding
@@ -23,13 +21,11 @@ bindings have the same behavior:
 <Label Text="{Binding Path=(await GetUserDataAsync(ct)).Name}" />
 <Label Text="{= await NameTask}" />
 <Label Text="{= (await GetUserDataAsync(ct)).Name}" />
-<Label Text="{= Binding.Observe(NameChanges)}" />
 ```
 
 `await` accepts both `Task<T>` and `ValueTask<T>` and can occur inside an
 expression, not just at its leaf. XAML injects `ct` into explicit asynchronous
-binding expressions. `Binding.Observe` is an explicit stream subscription
-marker, not an await: an observable represents multiple values.
+binding expressions.
 
 All three compiled syntaxes use the `TypedBinding<TSource, TValue>` runtime.
 Initialization and hot reload use the same semantics. Reflection bindings
@@ -41,12 +37,10 @@ and XamlC are out of scope.
   targets such as `Entry.Text` that ordinarily default to `TwoWay`. Explicit
   `TwoWay` and `OneWayToSource` require a `setter`; the awaited expression is
   never implicitly assigned to.
-- `OneTime` awaits a task or accepts the first observable value, then releases
-  the observable subscription. The source path is not observed for changes.
-- Pending work, a null task/observable, and errors use `FallbackValue`, or
-  the target property's default. Each refresh resets to that pending value.
-  Observable completion keeps the last delivered value.
-- Delivered values, not tasks or observables, pass through `Converter`,
+- `OneTime` awaits a task, then stops observing the source path for changes.
+- Pending work and errors use `FallbackValue`, or the target property's default.
+  Each refresh resets to that pending value.
+- Awaited values, not tasks, pass through `Converter`,
   `TargetNullValue`, `StringFormat`, and normal target type conversion.
 - The generator instruments property and method receivers read by an async
   expression, including the objects returned by an await. A `Name` notification
@@ -54,18 +48,17 @@ and XamlC are out of scope.
   reevaluate the **whole** expression; awaited results are not memoized.
   Methods refresh on notifications named for the method, or an all-properties
   notification. Listening never invokes an async method a second time.
-- Rebinding, refreshing, or unapplying cancels the previous wait and disposes
-  its observable subscription. Operation identity plus binding version and
+- Rebinding, refreshing, or unapplying cancels the previous wait. Operation
+  identity plus binding version and
   refresh checks reject stale values, including deliveries already queued
   on the UI dispatcher. Misbehaving producers cannot update a removed binding.
 - Result conversion, diagnostics, and target updates run through the
   **target's dispatcher**, not a captured `SynchronizationContext`.
-- Task faults (including a task's own cancellation), observable errors, and
-  getter failures produce binding diagnostics and fallback. Missing source
+- Task faults (including a task's own cancellation) and getter failures
+  produce binding diagnostics and fallback. Missing source
   paths retain normal fallback behavior without an error. Cancellation
   requested by the binding itself is normal teardown, not a failure.
-  Discarded tasks' later faults are observed. Subscription disposal failures
-  are reported rather than silently swallowed.
+  Discarded tasks' later faults are observed.
 - Pending operations hold weak references to the binding, target, and source.
   A producer or the task's own implementation can still retain its own state.
 
@@ -107,7 +100,7 @@ not return the same single-consumption `ValueTask<T>` on successive reads.
 ## Generated-code API
 
 Editor-hidden typed-binding constructors accept instrumented asynchronous
-getters, asynchronous setters, and observable getters. `AsyncBindingContext`
+getters and asynchronous setters. `AsyncBindingContext`
 collects weak property-change dependencies during evaluation, including after
 an await, and refuses new subscriptions after cancellation. These technical
 APIs are recorded in every platform's `PublicAPI.Unshipped.txt`.
@@ -124,20 +117,14 @@ bindings should omit `setter` rather than pass null.
 2. **Reevaluation:** a property notification after an await currently reruns
    the whole getter, including the request. Memoizing completed stages would
    need an explicit invalidation and ownership design.
-3. **Expression scope:** getters use expression bodies, not statement blocks.
-   `Binding.Observe` must be the whole getter expression; composing paths
-   inside observed values or mixing several streams is not implemented.
-4. **Observable contract:** notifications should be serialized as required by
-   the observable contract. No throttling, backpressure, scheduler selection,
-   or shared/replayed subscriptions are supplied.
-5. **Pending UX:** resetting to fallback is simple but may flicker. Retaining
+3. **Pending UX:** resetting to fallback is simple but may flicker. Retaining
    the previous value, exposing loading/error state, and independent pending
    and error placeholders require an API decision. C# expressions currently
    have no syntax for supplying binding options; use `{Binding ..., FallbackValue=...}`
    or `Binding.Create(..., fallbackValue: ...)` for that customization.
-6. **Repeated reads:** a getter creating a fresh request on every read will
+4. **Repeated reads:** a getter creating a fresh request on every read will
    restart requests on every relevant notification. Cache task properties or
    deliberately use an async method; there is no implicit request deduplication.
-7. **Scope:** validation covers the platform-neutral runtime and both
+5. **Scope:** validation covers the platform-neutral runtime and both
    generators. Platform-specific targets and real device dispatcher integration
    still require validation before considering production use.

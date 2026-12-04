@@ -13,37 +13,20 @@ public class AsyncBindingTests
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Value", false)]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Read()", true)]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "vm.Value", true)]
-	[InlineData("IObservable<string>", "new Values()", "vm.Value", false)]
-	[InlineData("Values", "new Values()", "vm.Value", true)]
-	[InlineData("StructValues", "new StructValues()", "vm.Value", false)]
-	[InlineData("StructValues", "new StructValues()", "vm.Value", true)]
 	[InlineData("Task<string>?", "Task.FromResult(\"ready\")", "vm.Value", false)]
-	public void GeneratedBindingRequiresExplicitAsyncOrObserve(string type, string value, string path, bool create)
+	public void GeneratedAsyncBindingAwaitsTaskValues(string type, string value, string path, bool create)
 	{
-		var isTask = type.StartsWith("Task", StringComparison.Ordinal) || type.StartsWith("ValueTask", StringComparison.Ordinal);
-		var getter = isTask
-			? $"static async (VM vm) => await {path}!"
-			: $"static (VM vm) => Binding.Observe({path})";
+		var getter = $"static async (VM vm) => await {path}!";
 		var expression = create
 			? $"label.SetBinding(Label.TextProperty, Binding.Create({getter}));"
 			: $"label.SetBinding(Label.TextProperty, {getter});";
 		var source = $$"""
-			using System;
-			{{(type.StartsWith("Task", StringComparison.Ordinal) || type.StartsWith("ValueTask", StringComparison.Ordinal) ? "using System.Threading.Tasks;" : "")}}
+			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public class VM
 			{
 				public {{type}} Value => {{value}};
 				public {{type}} Read() => Value;
-			}
-			public sealed class Values : IObservable<string>, IDisposable
-			{
-				public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
-				public void Dispose() { }
-			}
-			public readonly struct StructValues : IObservable<string>
-			{
-				public IDisposable Subscribe(IObserver<string> observer) => new Values().Subscribe(observer);
 			}
 			public static class Scenario
 			{
@@ -69,7 +52,7 @@ public class AsyncBindingTests
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")")]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")")]
 	[InlineData("IObservable<string>", "new Values()")]
-	public void RawTaskAndStreamBindingsPreserveTheirValues(string type, string value)
+	public void RawTaskAndObservableBindingsPreserveTheirValues(string type, string value)
 	{
 		var source = $$"""
 			using System;

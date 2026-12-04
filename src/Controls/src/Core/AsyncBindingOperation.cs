@@ -7,26 +7,23 @@ using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Internals;
 
-// Each read owns an operation. Disposing an old operation also invalidates its queued UI deliveries.
-internal sealed class AsyncBindingOperation<T> : IObserver<T>
+// Each read owns an operation. Stopping an old operation also invalidates its queued UI deliveries.
+internal sealed class AsyncBindingOperation<T>
 {
 	readonly Action<AsyncBindingOperation<T>, T, Exception?> _publish;
 	readonly IDispatcher _dispatcher;
-	readonly bool _oneTime;
 	readonly CancellationTokenSource _cancellation = new();
 	readonly CancellationToken _token;
 	readonly object _gate = new();
-	IDisposable? _subscription;
 	bool _completed;
 	bool _stopped;
 	Queue<(T Value, Exception? Error)>? _deliveries;
 	internal AsyncBindingContext? Context { get; set; }
 
-	internal AsyncBindingOperation(IDispatcher dispatcher, Action<AsyncBindingOperation<T>, T, Exception?> publish, bool oneTime)
+	internal AsyncBindingOperation(IDispatcher dispatcher, Action<AsyncBindingOperation<T>, T, Exception?> publish)
 	{
 		_dispatcher = dispatcher;
 		_publish = publish;
-		_oneTime = oneTime;
 		_token = _cancellation.Token;
 	}
 
@@ -100,23 +97,6 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		}
 	}
 
-	internal void Subscribe(IObservable<T>? observable)
-	{
-		if (observable is null || IsStopped)
-			return;
-
-		var subscription = observable.Subscribe(this);
-		bool dispose;
-		lock (_gate)
-		{
-			dispose = _completed || _stopped;
-			if (!dispose)
-				_subscription = subscription;
-		}
-		if (dispose)
-			DisposeSubscription(subscription);
-	}
-
 	// Like other binding callbacks, delivery exceptions surface on the dispatcher rather than in an unobserved Task.
 	internal async void Observe(Task<T>? task)
 	{
@@ -144,10 +124,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		{
 			error = ex;
 		}
-		if (error is null)
-			OnNext(value);
-		else
-			OnError(error);
+		Publish(value, error);
 	}
 
 	static void ObserveDiscardedFault(Task task) =>
@@ -162,27 +139,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		return default!;
 	}
 
-	public void OnNext(T value)
-	{
-		lock (_gate)
-		{
-			if (_completed || _stopped)
-				return;
-			if (_oneTime)
-				_completed = true;
-		}
-		try
-		{
-			EnqueueDelivery(value, null);
-		}
-		finally
-		{
-			if (_oneTime)
-				OnCompleted();
-		}
-	}
-
-	public void OnError(Exception error)
+	void Publish(T value, Exception? error)
 	{
 		lock (_gate)
 		{
@@ -190,47 +147,16 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 				return;
 			_completed = true;
 		}
-		Fail(error);
+		EnqueueDelivery(value, error);
 	}
 
-	internal void Fail(Exception error)
+	internal void Complete()
 	{
-		try
-		{
-			EnqueueDelivery(default!, error);
-		}
-		finally
-		{
-			OnCompleted();
-		}
-	}
-
-	public void OnCompleted()
-	{
-		IDisposable? subscription;
 		lock (_gate)
-		{
 			_completed = true;
-			subscription = _subscription;
-			_subscription = null;
-		}
-		if (subscription != null)
-			DisposeSubscription(subscription);
 	}
 
-	void DisposeSubscription(IDisposable subscription)
-	{
-		try
-		{
-			subscription.Dispose();
-		}
-		catch (Exception ex)
-		{
-			if (IsStopped)
-				throw;
-			EnqueueDelivery(default!, ex);
-		}
-	}
+	internal void Fail(Exception error) => Publish(default!, error);
 
 	internal Exception? Stop()
 	{
@@ -239,6 +165,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 			if (_stopped)
 				return null;
 			_stopped = true;
+			_completed = true;
 			_deliveries?.Clear();
 		}
 		Exception? error = null;
@@ -259,18 +186,7 @@ internal sealed class AsyncBindingOperation<T> : IObserver<T>
 		{
 			error ??= ex;
 		}
-		try
-		{
-			OnCompleted();
-		}
-		catch (Exception ex)
-		{
-			error ??= ex;
-		}
-		finally
-		{
-			_cancellation.Dispose();
-		}
+		_cancellation.Dispose();
 		return error;
 	}
 }

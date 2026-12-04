@@ -129,8 +129,6 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await Deferred}", "asyncGetter:")]
 	[InlineData("{= await Loader.Load(Value)}", "asyncGetter:")]
 	[InlineData("{= await (this.Cached ?? Value)}", "asyncGetter:")]
-	[InlineData("{Binding Path=Binding.Observe(Changes)}", "observableGetter:")]
-	[InlineData("{= Binding.Observe(Changes)}", "observableGetter:")]
 	public void ExplicitAsyncSyntaxProducesValues(string expression, string expected)
 	{
 		var (page, output, _) = Compile(expression);
@@ -148,11 +146,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= ((Value))}", "Value")]
 	[InlineData("{Binding Changes}", "Changes")]
 	[InlineData("{= Changes}", "Changes")]
-	public void RawTaskAndObservableRemainRaw(string expression, string member)
+	public void RawTaskAndObservableValuesRemainRaw(string expression, string member)
 	{
 		var (page, output, model) = Compile(expression, raw: true);
 		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("observableGetter:", output, StringComparison.Ordinal);
 		Assert.Same(model.GetType().GetProperty(member)!.GetValue(model), page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content));
 	}
 
@@ -239,12 +236,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await (this.Cached ?? Value)}")]
 	[InlineData("{= (await GetUserDataAsync(ct)).Name}")]
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
-	[InlineData("{= Binding.Observe(Changes)}")]
-	[InlineData("{Binding Path=Binding.Observe(Changes)}")]
 	[InlineData("{= (await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
-	[InlineData("{= Binding.Observe(Changes), BindBack=SaveAsyncWithToken}")]
-	[InlineData("{Binding Path=Binding.Observe(Changes), BindBack=SaveAsyncWithToken}")]
 	public void HotReloadUsesExplicitAsyncBindingContract(string expression)
 	{
 		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadUsesExplicitAsyncBindingContract), "Test.TestPage", ModelCode);
@@ -269,10 +262,6 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("{= await Name}")]
 	[InlineData("{Binding Path=await Name}")]
-	[InlineData("{= Binding.Observe(Value)}")]
-	[InlineData("{Binding Path=Binding.Observe(Value)}")]
-	[InlineData("{= Binding.Observe(Changes).Length}")]
-	[InlineData("{Binding Path=Binding.Observe(Changes).Length}")]
 	public void InvalidExplicitAsyncExpressionsReportDiagnostic(string expression)
 	{
 		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);

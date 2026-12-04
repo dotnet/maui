@@ -1267,28 +1267,12 @@ static class SetPropertyHelpers
 	internal static bool IsExplicitAsyncBinding(string expression)
 	{
 		var syntax = ParseBindingExpression(expression);
-		return syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax)
-			|| syntax.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(static node => IsObserveExpression(node, out _));
+		return syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
 	}
 
 	internal static ExpressionSyntax ParseBindingExpression(string expression)
 		=> (SyntaxFactory.ParseExpression("async () => " + expression) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody
 			?? SyntaxFactory.ParseExpression(expression);
-
-	static bool IsObserveExpression(ExpressionSyntax syntax, out ExpressionSyntax? stream)
-	{
-		stream = null;
-		if (syntax is InvocationExpressionSyntax
-			{
-				Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Binding" }, Name.Identifier.ValueText: "Observe" },
-				ArgumentList.Arguments.Count: 1
-			} invocation)
-		{
-			stream = invocation.ArgumentList.Arguments[0].Expression;
-			return true;
-		}
-		return false;
-	}
 
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error)
@@ -1298,39 +1282,25 @@ static class SetPropertyHelpers
 		analysis = default;
 		var syntax = ParseBindingExpression(expression);
 		var isAsync = syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
-		var isObservable = IsObserveExpression(syntax, out var stream);
-		var hasObserve = syntax.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(static node => IsObserveExpression(node, out _));
 		IMethodSymbol? setter = null;
 		if (bindBack is not null)
 			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out setter);
 		var needsAsyncSetter = setter is not null && (!setter.ReturnsVoid || setter.Parameters.Length == 2);
-		if (!isAsync && !hasObserve && !needsAsyncSetter)
+		if (!isAsync && !needsAsyncSetter)
 			return false;
-		if (hasObserve && (!isObservable || isAsync))
-		{
-			error = "Binding.Observe must be the root of a synchronous stream expression; awaiting observables is not supported.";
-			return true;
-		}
 
-		var code = isObservable ? stream!.ToString() : expression;
-		code = CSharpExpressionHelpers.TransformQuotesWithSemantics(code, compilation, dataType, rootType);
+		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
 		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);
 		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
-		if (isObservable)
-		{
-			var (kind, itemType) = CSharpExpressionHelpers.GetAsyncExpressionLeaf(resultType);
-			resultType = kind == "Observable" ? itemType : null;
-		}
 		if (resultType is null)
 		{
-			error = "The explicit binding expression could not be resolved. Await a Task or ValueTask, or use root Binding.Observe with an IObservable<T>.";
+			error = "The explicit binding expression could not be resolved. Await a Task or ValueTask.";
 			return true;
 		}
 
 		var sourceTypeName = dataType.ToFQDisplayString();
 		var getter = isAsync
 			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"
-			: isObservable ? $"observableGetter: __source => {analysis.TransformedExpression}"
 			: $"getter: __source => ({analysis.TransformedExpression}, true)";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
 		var subscriber = listeners.Count == 0 ? "null"
@@ -1343,7 +1313,7 @@ static class SetPropertyHelpers
 				? $", asyncSetter: (__source, __value, ct) => {{ {call}; return global::System.Threading.Tasks.Task.CompletedTask; }}"
 				: $", asyncSetter: (__source, __value, ct) => {call}";
 		}
-		else if (!isAsync && !isObservable)
+		else if (!isAsync)
 		{
 			binding += ", asyncSetter: null";
 		}

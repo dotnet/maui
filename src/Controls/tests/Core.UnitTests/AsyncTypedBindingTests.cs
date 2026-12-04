@@ -146,30 +146,6 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
-	public void ObservableDeliveryAndConversionUseTheTargetDispatcher()
-	{
-		var target = new MockBindable { BindingContext = new Model() };
-		var currentDispatcher = new QueueDispatcher();
-		DispatcherProvider.SetCurrent(currentDispatcher);
-		var values = new Values();
-		var converter = new Converter();
-		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null)
-		{
-			Converter = converter,
-			FallbackValue = "pending",
-		});
-
-		values.Next("ready");
-		currentDispatcher.Drain();
-		Assert.Equal("pending", target.GetValue(ValueProperty));
-		Assert.Equal(0, converter.Calls);
-
-		_dispatcher.Drain();
-		Assert.Equal("converted ready", target.GetValue(ValueProperty));
-		Assert.Equal(1, converter.Calls);
-	}
-
-	[Fact]
 	public async Task QueuedCompletionCannotResurrectAnUnappliedBinding()
 	{
 		var task = new TaskCompletionSource<string>();
@@ -185,111 +161,6 @@ public class AsyncTypedBindingTests : IDisposable
 		target.SetValue(ValueProperty, "manual");
 		_dispatcher.Drain();
 		Assert.Equal("manual", target.GetValue(ValueProperty));
-	}
-
-	[Fact]
-	public void ObservableRebindDisposesAndRejectsLateAndQueuedValues()
-	{
-		var old = new Values();
-		var current = new Values();
-		var model = new Model { Stream = old };
-		var binding = new TypedBinding<Model, string>(observableGetter: source => source.Stream, 1, Listen);
-		var target = new MockBindable { BindingContext = model };
-		target.SetBinding(ValueProperty, binding);
-		old.Next("queued");
-		target.BindingContext = new Model { Stream = current };
-		Assert.Equal(1, old.Disposals);
-		old.Next("late");
-		current.Next("current");
-		Assert.Equal("default", target.GetValue(ValueProperty));
-		_dispatcher.Drain();
-		Assert.Equal("current", target.GetValue(ValueProperty));
-		target.RemoveBinding(ValueProperty);
-		Assert.Equal(1, current.Disposals);
-		current.Next("removed");
-		_dispatcher.Drain();
-		Assert.Equal("current", target.GetValue(ValueProperty));
-	}
-
-	[Fact]
-	public void ObservableDisposalCanMoveBindingToAnotherTarget()
-	{
-		var old = new Values();
-		var current = new Values { Initial = "current" };
-		var replacement = new Values { Initial = "replacement" };
-		var model = new Model { Stream = current };
-		var first = new MockBindable { BindingContext = new Model { Stream = old } };
-		var second = new MockBindable { BindingContext = model };
-		var binding = new TypedBinding<Model, string>(observableGetter: source => source.Stream, 1,
-			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Stream)));
-		old.OnDispose = () => second.SetBinding(ValueProperty, binding);
-		first.SetBinding(ValueProperty, binding);
-
-		first.RemoveBinding(ValueProperty);
-		_dispatcher.Drain();
-		Assert.Equal("current", second.GetValue(ValueProperty));
-
-		model.Stream = replacement;
-		model.Raise(nameof(Model.Stream));
-		_dispatcher.Drain();
-		Assert.Equal(1, current.Disposals);
-		Assert.Equal("replacement", second.GetValue(ValueProperty));
-	}
-
-	[Fact]
-	public void OneTimeDisposesEvenWhenSubscribePublishesSynchronously()
-	{
-		var values = new Values { Initial = "first" };
-		var binding = new TypedBinding<Model, string>(observableGetter: _ => values, 0, null) { Mode = BindingMode.OneTime };
-		var target = new MockBindable { BindingContext = new Model() };
-		target.SetBinding(ValueProperty, binding);
-		Assert.Equal(1, values.Disposals);
-		values.Next("second");
-		_dispatcher.Drain();
-		Assert.Equal("first", target.GetValue(ValueProperty));
-	}
-
-	[Fact]
-	public void CompletedStreamKeepsLastValueAndIgnoresLaterNotifications()
-	{
-		var values = new Values();
-		var target = new MockBindable { BindingContext = new Model() };
-		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null));
-		values.Next("last");
-		values.Observer.OnCompleted();
-		values.Next("invalid");
-		_dispatcher.Drain();
-		Assert.Equal("last", target.GetValue(ValueProperty));
-		Assert.Equal(1, values.Disposals);
-	}
-
-	[Theory]
-	[InlineData(false, "new")]
-	[InlineData(true, "fallback")]
-	public void ObservableNotificationsKeepOrderAcrossDispatcherModes(bool fail, string last)
-	{
-		var values = new Values();
-		var target = new MockBindable { BindingContext = new Model() };
-		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(observableGetter: _ => values, 0, null)
-		{
-			FallbackValue = "fallback",
-		});
-		var delivered = new List<string>();
-		target.PropertyChanged += (_, args) =>
-		{
-			if (args.PropertyName == ValueProperty.PropertyName)
-				delivered.Add((string)target.GetValue(ValueProperty));
-		};
-
-		values.Next("old");
-		_dispatcher.IsDispatchRequired = false;
-		if (fail)
-			values.Observer.OnError(new InvalidOperationException("stream failed"));
-		else
-			values.Next("new");
-		_dispatcher.Drain();
-
-		Assert.Equal(new[] { "old", last }, delivered);
 	}
 
 	[Theory]
@@ -314,21 +185,16 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(false, FailureKind.MissingPath)]
-	[InlineData(true, FailureKind.MissingPath)]
-	[InlineData(false, FailureKind.Asynchronous)]
-	[InlineData(true, FailureKind.Asynchronous)]
-	[InlineData(false, FailureKind.Getter)]
-	[InlineData(true, FailureKind.Getter)]
-	public void MissingPathsUseFallbackWhileAsyncFailuresReportDiagnostics(bool observable, FailureKind failureKind)
+	[InlineData(FailureKind.MissingPath)]
+	[InlineData(FailureKind.Asynchronous)]
+	[InlineData(FailureKind.Getter)]
+	public void MissingPathsUseFallbackWhileAsyncFailuresReportDiagnostics(FailureKind failureKind)
 	{
-		var values = new Values();
 		var error = failureKind == FailureKind.Getter
 			? (Exception)new InvalidOperationException("getter failure")
 			: new NullReferenceException("async failure");
-		var binding = observable
-			? new TypedBinding<Model, string>(observableGetter: _ => failureKind == FailureKind.Asynchronous ? values : throw error, 0, null)
-			: new TypedBinding<Model, string>(asyncGetter: (_, _) => failureKind == FailureKind.Asynchronous ? Task.FromException<string>(error) : throw error, 0, null);
+		var binding = new TypedBinding<Model, string>(
+			asyncGetter: (_, _) => failureKind == FailureKind.Asynchronous ? Task.FromException<string>(error) : throw error, 0, null);
 		binding.FallbackValue = "fallback";
 		string message = null;
 		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) =>
@@ -343,13 +209,9 @@ public class AsyncTypedBindingTests : IDisposable
 		{
 			var target = new MockBindable { BindingContext = new Model() };
 			target.SetBinding(ValueProperty, binding);
-			if (observable && failureKind == FailureKind.Asynchronous)
-				values.Observer.OnError(error);
 			_dispatcher.Drain();
 			Assert.Equal("fallback", target.GetValue(ValueProperty));
 			Assert.Equal(failureKind == FailureKind.MissingPath ? null : $"Exception thrown from asynchronous binding: {error.Message}", message);
-			if (observable && failureKind == FailureKind.Asynchronous)
-				Assert.Equal(1, values.Disposals);
 		}
 		finally
 		{
@@ -411,27 +273,6 @@ public class AsyncTypedBindingTests : IDisposable
 			BindingDiagnostics.BindingFailed -= onFailure;
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 		}
-	}
-
-	[Fact]
-	public void ClonesHaveIndependentSubscriptions()
-	{
-		var first = new Values();
-		var second = new Values();
-		var binding = new TypedBinding<Model, string>(observableGetter: model => model.Stream, 0, null);
-		var clone = binding.Clone();
-		var left = new MockBindable { BindingContext = new Model { Stream = first } };
-		var right = new MockBindable { BindingContext = new Model { Stream = second } };
-		left.SetBinding(ValueProperty, binding);
-		right.SetBinding(ValueProperty, clone);
-		left.RemoveBinding(ValueProperty);
-		second.Next("second");
-		_dispatcher.Drain();
-		Assert.Equal(1, first.Disposals);
-		Assert.Equal(0, second.Disposals);
-		Assert.Equal("second", right.GetValue(ValueProperty));
-		right.RemoveBinding(ValueProperty);
-		Assert.Equal(1, second.Disposals);
 	}
 
 	[Fact]
@@ -694,10 +535,8 @@ public class AsyncTypedBindingTests : IDisposable
 		}
 	}
 
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task SuccessfulSetterNotificationsRefreshWithoutRestartingTheWrite(bool observable)
+	[Fact]
+	public async Task SuccessfulSetterNotificationsRefreshWithoutRestartingTheWrite()
 	{
 		var completion = new TaskCompletionSource();
 		var writes = 0;
@@ -711,9 +550,7 @@ public class AsyncTypedBindingTests : IDisposable
 			return completion.Task;
 		}
 		TypedBindingSubscriber<Model> subscriber = static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name));
-		var binding = observable
-			? new TypedBinding<Model, string>(source => new Values { Initial = source.Name }, 1, subscriber, Setter)
-			: new TypedBinding<Model, string>((source, context, token) => Task.FromResult(source.Name), 1, subscriber, Setter);
+		var binding = new TypedBinding<Model, string>((source, context, token) => Task.FromResult(source.Name), 1, subscriber, Setter);
 		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };
 		target.SetBinding(ValueProperty, binding);
 		_dispatcher.Drain();
@@ -863,7 +700,6 @@ public class AsyncTypedBindingTests : IDisposable
 	{
 		public string Name { get; set; }
 		public Task<string> Value { get; set; }
-		public IObservable<string> Stream { get; set; }
 		PropertyChangedEventHandler _propertyChanged;
 		public Action OnSubscribe;
 		public int SubscriberCount => _propertyChanged?.GetInvocationList().Length ?? 0;
@@ -873,27 +709,6 @@ public class AsyncTypedBindingTests : IDisposable
 			remove { _propertyChanged -= value; }
 		}
 		public void Raise(string propertyName = nameof(Value)) => _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-	}
-
-	sealed class Values : IObservable<string>, IDisposable
-	{
-		public IObserver<string> Observer;
-		public int Disposals;
-		public string Initial;
-		public Action OnDispose;
-		public IDisposable Subscribe(IObserver<string> observer)
-		{
-			Observer = observer;
-			if (Initial != null)
-				observer.OnNext(Initial);
-			return this;
-		}
-		public void Next(string value) => Observer.OnNext(value);
-		public void Dispose()
-		{
-			Disposals++;
-			OnDispose?.Invoke();
-		}
 	}
 
 	sealed class Converter : IValueConverter

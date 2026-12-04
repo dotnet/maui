@@ -7,10 +7,6 @@ namespace Microsoft.Maui.Controls;
 
 partial class BindingBase
 {
-	/// <summary>Observes the values of a stream in a compiled binding. The call must be the binding's complete getter expression.</summary>
-	public static T Observe<T>(IObservable<T> source)
-		=> throw new InvalidOperationException("Binding.Observe must be used as the complete expression of a compiled binding.");
-
 	/// <summary>Creates a compiled binding from an explicitly async getter.</summary>
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, Task<TProperty>> getter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,

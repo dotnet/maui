@@ -459,13 +459,9 @@ public static class BindingCodeWriter
 			}
 			else
 			{
-				var getter = binding.AsyncKind switch
-				{
-					"Observable" when binding.AsyncExpression is not null => $"observableGetter: {binding.GetterParameterName} => {binding.AsyncExpression}",
-					"Observable" => "observableGetter: source => getter(source)",
-					"ValueTask" => "asyncGetter: (source, cancellationToken) => getter(source).AsTask()",
-					_ => "asyncGetter: (source, cancellationToken) => getter(source)",
-				};
+				var getter = binding.AsyncKind == "ValueTask"
+					? "asyncGetter: (source, cancellationToken) => getter(source).AsTask()"
+					: "asyncGetter: (source, cancellationToken) => getter(source)";
 				if (!binding.HasBindBack)
 					AppendLines("""
 						if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)

@@ -50,17 +50,7 @@ members read before **and after** an await are observed. A dependency notificati
 cancels the previous evaluation and reevaluates the whole getter; awaited results
 are not memoized.
 
-Subscription to an `IObservable<T>` is also explicit, using root
-`Binding.Observe(streamExpression)`:
-
-```xml
-<Label Text="{= Binding.Observe(Changes)}" />
-<Label Text="{Binding Path=Binding.Observe(Changes)}" />
-```
-
-Composition after `Observe` is not supported. An observable is never implicitly
-awaited. Without `await` or root `Binding.Observe`, tasks and observables remain
-ordinary raw binding values.
+Without `await`, tasks and observables remain ordinary raw binding values.
 
 Getter-only asynchronous bindings default to `OneWay`, use fallback while pending,
 and discard results after refresh or removal. A named `BindBack` enables writes
