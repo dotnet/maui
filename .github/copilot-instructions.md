@@ -319,14 +319,15 @@ git commit -m "Fix: Description of the change"
 - Compare builds that use the same code-generation mode, and record the mode in the contract.
   Startup profiles (`.mibc`) are recorded from existing code, so they do not cover methods a change
   adds; with partial ReadyToRun the candidate JIT-compiles those methods while the baseline does not.
-  Use one of these modes for both builds:
-  1. JIT only: ReadyToRun disabled completely.
+  Use the first of these modes that is possible, for both builds:
+  1. Matched profiles (preferred): record a startup profile on each build and build each with its
+     own profile. By default, profile the startup of the app being benchmarked, usually the
+     `dotnet new maui --sample-content` app.
   2. Full ReadyToRun: every method precompiled.
-  3. Matched custom profiles: record a startup profile for the tested app on each branch, and build
-     each branch with its own profile.
+  3. JIT only (last resort): `PublishReadyToRun=false`; framework libraries keep their prebuilt
+     ReadyToRun code. We do not ship or optimise for this mode, so state it next to the results.
 
-  Do not compare partial ReadyToRun builds that share a profile recorded before the change. If the
-  modes cannot be matched, report the result as inconclusive.
+  Do not compare partial ReadyToRun builds that share a profile recorded before the change.
 - Compare only runs whose contracts match; otherwise rerun. Measure the population or time window
   the user requested, and ask before substituting another.
 - Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
