@@ -1470,7 +1470,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			}
 
-			public event PropertyChangedEventHandler? PropertyChanged;
+			public event PropertyChangedEventHandler PropertyChanged;
 		}
 
 		class Issue30481ProgressView : ContentView
@@ -1496,7 +1496,7 @@ namespace Microsoft.Maui.DeviceTests
 				set => SetValue(ValueProperty, value);
 			}
 
-			protected override void OnPropertyChanged(string? propertyName = null)
+			protected override void OnPropertyChanged(string propertyName = null)
 			{
 				base.OnPropertyChanged(propertyName);
 				if (propertyName == nameof(Width))
