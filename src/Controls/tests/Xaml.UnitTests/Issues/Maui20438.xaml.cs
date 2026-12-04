@@ -1,3 +1,4 @@
+#if NET6_0_OR_GREATER
 using System;
 using System.ComponentModel;
 using Xunit;
@@ -77,3 +78,4 @@ public class Issue20438ViewModel
     public DateOnly SelectedDate { get; set; } = new DateOnly(2025, 3, 15);
     public TimeOnly SelectedTime { get; set; } = new TimeOnly(14, 30, 0);
 }
+#endif
