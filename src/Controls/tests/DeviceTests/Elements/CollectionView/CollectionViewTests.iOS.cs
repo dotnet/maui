@@ -248,6 +248,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Changing Grid Span Only Binds Visible Items")]
+		public async Task ChangingGridSpanOnlyBindsVisibleItems()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+
+			const double itemHeight = 200;
+			const double collectionViewHeight = 600;
+			int maxBoundIndex = -1;
+
+			var layout = new GridItemsLayout(1, ItemsLayoutOrientation.Vertical);
+			var collectionView = new CollectionView
+			{
+				HeightRequest = collectionViewHeight,
+				WidthRequest = 300,
+				ItemsLayout = layout,
+				ItemsSource = Enumerable.Range(0, 200).ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight };
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (label.BindingContext is int index)
+							maxBoundIndex = Math.Max(maxBoundIndex, index);
+					};
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.Controller.CollectionView.VisibleCells.Length > 0,
+					message: "The CollectionView did not render any cells.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					maxBoundIndex = -1;
+					layout.Span = 3;
+				});
+
+				await Task.Delay(500);
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					// Only the visible rows (plus a small buffer) should be bound. With the previous
+					// hardcoded 30pt estimate UIKit bound ~collectionViewHeight / 30 rows of items.
+					var visibleRows = (int)Math.Ceiling(collectionViewHeight / itemHeight);
+					var maxAllowedIndex = (visibleRows + 2) * layout.Span;
+
+					Assert.InRange(maxBoundIndex, 0, maxAllowedIndex - 1);
+				});
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
