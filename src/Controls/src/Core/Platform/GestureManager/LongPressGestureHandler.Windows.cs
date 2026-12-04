@@ -72,7 +72,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (container.XamlRoot is { Content: UIElement rootContent } xamlRoot)
 			{
 				var windowPoint = container.TransformToVisual(rootContent).TransformPoint(_startPosition);
-				getPosition = CreatePositionLookup(_handler, windowPoint, xamlRoot, rootContent);
+				WinPoint? sourcePoint = null;
+				if (_handler.PlatformView is UIElement sourcePlatformView &&
+					ReferenceEquals(sourcePlatformView.XamlRoot, xamlRoot))
+				{
+					sourcePoint = container.TransformToVisual(sourcePlatformView).TransformPoint(_startPosition);
+				}
+
+				getPosition = CreatePositionLookup(_handler, windowPoint, sourcePoint, xamlRoot, rootContent);
 			}
 
 			StartTimers(view, getPosition);
@@ -157,6 +164,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static Func<IElement?, MauiPoint?> CreatePositionLookup(
 			IPlatformViewHandler handler,
 			WinPoint windowPoint,
+			WinPoint? sourcePoint,
 			XamlRoot xamlRoot,
 			UIElement rootContent)
 		{
@@ -181,6 +189,13 @@ namespace Microsoft.Maui.Controls.Platform
 				if (relativeTo is null)
 				{
 					return new MauiPoint(windowPoint.X, windowPoint.Y);
+				}
+
+				if (ReferenceEquals(relativeTo, currentHandler.VirtualView))
+				{
+					return sourcePoint is { } sourcePosition
+						? new MauiPoint(sourcePosition.X, sourcePosition.Y)
+						: null;
 				}
 
 				if (relativeTo.Handler?.PlatformView is not UIElement element ||
