@@ -1,17 +1,155 @@
 #nullable enable
+using System;
+using System.IO;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Storage;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonHandlerTests
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DecodedButtonImageIsCappedAtNaturalHeight(bool useStream)
+		{
+			const int imageSize = 32;
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.png");
+
+			try
+			{
+				var button = new ButtonStub { Text = "Test" };
+				await AttachAndRun(button, async handler =>
+				{
+					BaseImageSourceServiceTests.CreateBitmapFile(imageSize, imageSize, Colors.Red, path);
+					button.ImageSource = useStream
+						? new StreamImageSourceStub(() => File.OpenRead(path))
+						: new FileImageSourceStub(path);
+					handler.UpdateValue(nameof(IImage.Source));
+
+					var image = Assert.IsType<Image>(handler.PlatformView.GetContent<Image>());
+					await AssertEventually(() => image.Source is BitmapImage { PixelHeight: imageSize },
+						timeout: 5000, message: "The Button image did not decode.");
+
+					double expectedHeight = imageSize / handler.PlatformView.GetDisplayDensity();
+					Assert.Equal(expectedHeight, image.MaxHeight);
+				});
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DecodedButtonImageAssignedBeforeAttachmentUsesCurrentSource(bool replaceWithFont) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const int imageWidth = 37;
+				const int imageHeight = 43;
+				using var stream = BaseImageSourceServiceTests.CreateBitmapStream(imageWidth, imageHeight, Colors.Red);
+				using var randomAccessStream = stream.AsRandomAccessStream();
+				var bitmap = new BitmapImage();
+				await bitmap.SetSourceAsync(randomAccessStream);
+				Assert.Equal(imageWidth, bitmap.PixelWidth);
+				Assert.Equal(imageHeight, bitmap.PixelHeight);
+
+				var button = new MauiButton();
+				var image = Assert.IsType<Image>(button.GetContent<Image>());
+				Assert.Null(button.XamlRoot);
+				button.UpdateImageSource(bitmap);
+				Assert.Same(bitmap, image.Source);
+				Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+
+				var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+				using var fontResult = replaceWithFont ? await fontService.GetImageSourceAsync(new FontImageSourceStub
+				{
+					Glyph = "\uE711",
+					Font = Font.OfSize("Segoe MDL2 Assets", 24),
+					Color = Colors.Red
+				}) : null;
+
+				UI.Xaml.Media.ImageSource expectedSource = bitmap;
+				if (replaceWithFont)
+				{
+					var fontImage = Assert.IsType<CanvasImageSource>(fontResult?.Value);
+					button.UpdateImageSource(fontImage);
+					Assert.Same(fontImage, image.Source);
+					expectedSource = fontImage;
+				}
+
+				await AttachAndRun(button, () =>
+				{
+					var xamlRoot = button.XamlRoot;
+					Assert.NotNull(xamlRoot);
+					Assert.Same(expectedSource, image.Source);
+					double expectedHeight = replaceWithFont
+						? double.PositiveInfinity
+						: imageHeight / (float)xamlRoot.RasterizationScale;
+					Assert.Equal(expectedHeight, image.MaxHeight);
+				});
+			});
+
+		[Fact]
+		public Task StaleButtonBitmapImageOpenedDoesNotCapFontImage() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var button = new MauiButton();
+				await AttachAndRun(button, async () =>
+				{
+					var image = Assert.IsType<Image>(button.GetContent<Image>());
+					var bitmap = new BitmapImage();
+					Assert.Equal(0, bitmap.PixelHeight);
+					button.UpdateImageSource(bitmap);
+					Assert.Same(bitmap, image.Source);
+
+					var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+					using var fontResult = await fontService.GetImageSourceAsync(new FontImageSourceStub
+					{
+						Glyph = "\uE711",
+						Font = Font.OfSize("Segoe MDL2 Assets", 24),
+						Color = Colors.Red
+					});
+					var fontImage = Assert.IsType<CanvasImageSource>(fontResult?.Value);
+					button.UpdateImageSource(fontImage);
+					Assert.Same(fontImage, image.Source);
+					Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+
+					var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnOpened(object sender, UI.Xaml.RoutedEventArgs args) => opened.TrySetResult();
+					bitmap.ImageOpened += OnOpened;
+					try
+					{
+						using var stream = BaseImageSourceServiceTests.CreateBitmapStream(37, 43, Colors.Red);
+						using var randomAccessStream = stream.AsRandomAccessStream();
+						var timeout = TimeSpan.FromSeconds(10);
+						await bitmap.SetSourceAsync(randomAccessStream).AsTask().WaitAsync(timeout);
+						await opened.Task.WaitAsync(timeout);
+
+						Assert.Equal(43, bitmap.PixelHeight);
+						Assert.Same(fontImage, image.Source);
+						Assert.Equal(double.PositiveInfinity, image.MaxHeight);
+					}
+					finally
+					{
+						bitmap.ImageOpened -= OnOpened;
+					}
+				});
+			});
+
 		[Theory]
 		[InlineData("#00000000", "#B2F9F9F9")]
 		[InlineData("#00000000", "#B21A7F37")]

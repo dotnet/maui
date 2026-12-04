@@ -11,9 +11,6 @@ namespace Microsoft.Maui.Controls
 	/// <summary>Contains convenience extension methods for <see cref="Microsoft.Maui.Controls.BindableObject"/>.</summary>
 	public static class BindableObjectExtensions
 	{
-		internal static void RefreshPropertyValue(this BindableObject self, BindableProperty property, bool value)
-			=> RefreshPropertyValue(self, property, Internals.BooleanBoxes.Box(value));
-
 		internal static void RefreshPropertyValue(this BindableObject self, BindableProperty property, object value)
 		{
 			var ctx = self.GetContext(property);
@@ -27,14 +24,6 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				// With nothing stored, a value that coerces to the default changes nothing (the set would raise no
-				// notification and reach no handler): don't create a context just to hold it. Elements refresh IsEnabled
-				// and InputTransparent on every parent change, so this keeps two contexts off most elements.
-				if (ctx is null && property.DefaultValueCreator is null && !property.HasInstanceDefault
-					&& (property.ValidateValue is null || property.ValidateValue(self, value))
-					&& Equals(property.CoerceValue is null ? value : property.CoerceValue(self, value), property.DefaultValue))
-					return;
-
 				// support normal/code properties
 				self.SetValue(property, value, SetterSpecificity.FromHandler);
 			}
@@ -130,12 +119,6 @@ namespace Microsoft.Maui.Controls
 		///      static (PersonViewModel vm) => $"Name: {vm.Name}";
 		///  ]]></code>
 		///   </example>
-		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
-		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
-		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every
-		///   read, write and value-type copy-back that the generated binding performs on them, including deferred calls made later when the source or
-		///   target changes. Only members lexically inside the <c>unsafe(...)</c> expression are covered; an enclosing <c>unsafe</c> block does not extend
-		///   to the generated code. Generated setters never write into readonly fields.</para>
 		/// </remarks>
 		/// <typeparam name="TSource">The source type.</typeparam>
 		/// <typeparam name="TProperty">The property type.</typeparam>
