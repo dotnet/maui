@@ -4,6 +4,7 @@ namespace Maui.Controls.Sample;
 
 public partial class WebViewOptionsPage : ContentPage
 {
+	static readonly Uri ExampleUri = new("https://example.com");
 	private WebViewViewModel _viewModel;
 	public WebViewOptionsPage(WebViewViewModel viewModel)
 	{
@@ -56,13 +57,16 @@ public partial class WebViewOptionsPage : ContentPage
 			Url = "https://webview-test-invalid.invalid/"
 		};
 	}
-	private void OnGithubUrlClicked(object sender, EventArgs e)
+	private void OnGithubUrlClicked(object sender, EventArgs e) => LoadExamplePage();
+
+	private void AddExampleCookieAndLoad_Clicked(object sender, EventArgs e)
 	{
-		_viewModel.Source = new UrlWebViewSource
-		{
-			Url = "https://example.com"
-		};
+		_viewModel.AddTestCookies(ExampleUri.Host);
+		LoadExamplePage();
 	}
+
+	void LoadExamplePage() => _viewModel.Source = new UrlWebViewSource { Url = ExampleUri.OriginalString };
+
 	private void LoadMultiplePages_Clicked(object sender, EventArgs e)
 	{
 		_viewModel.Source = new HtmlWebViewSource

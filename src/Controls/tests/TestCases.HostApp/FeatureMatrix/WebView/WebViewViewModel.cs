@@ -391,9 +391,10 @@ public class WebViewViewModel : INotifyPropertyChanged
 			}
 		}
 	}
-	public void AddTestCookies()
+	public void AddTestCookies() => AddTestCookies(GetCookieDomain());
+
+	internal void AddTestCookies(string domain)
 	{
-		var domain = GetCookieDomain();
 		if (string.IsNullOrEmpty(domain))
 			return;
 		var cookieContainer = Cookies ?? new CookieContainer();

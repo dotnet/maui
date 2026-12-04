@@ -123,6 +123,20 @@ public class WebViewFeatureTests : _GalleryUITest
 		WaitForText(CookieStatusMainLabel, $"Domain: {domain}\nCount: 1\nDotNetMAUICookie = My cookie");
 	}
 
+	void LoadExamplePageWithTestCookie()
+	{
+		App.WaitForElement(Options);
+		App.Tap(Options);
+		App.WaitForElement("AddExampleCookieAndLoadButton");
+		App.Tap("AddExampleCookieAndLoadButton");
+		TapApplyAndWaitForMainPage(waitForNavigation: false);
+		WaitForText(NavigatingStatusLabel, "Navigating to: example.com");
+		WaitForText(NavigatedStatusLabel, "Navigated: Success");
+		VerifyCookieContainer("example.com");
+		VerifyJavaScriptTitle("Example Domain");
+		WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
+	}
+
 	[Test, Order(1)]
 	public void WebView_ValidateDefaultValues_VerifyInitialState()
 	{
@@ -335,17 +349,7 @@ public class WebViewFeatureTests : _GalleryUITest
 	[Test, Order(9)]
 	public void WebView_TestCookieManagement_VerifyAddCookieWithUrlSource()
 	{
-		App.WaitForElement(Options);
-		App.Tap(Options);
-		App.WaitForElement(GithubUrlButton);
-		App.Tap(GithubUrlButton);
-		App.WaitForElement(AddTestCookieButton);
-		App.Tap(AddTestCookieButton);
-		TapApplyAndWaitForMainPage();
-		VerifyCookieContainer("example.com");
-		NavigateAndWait("ReloadButton");
-		VerifyJavaScriptTitle("Example Domain");
-		WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
+		LoadExamplePageWithTestCookie();
 	}
 
 	[Test, Order(10)]
@@ -365,17 +369,7 @@ public class WebViewFeatureTests : _GalleryUITest
 	[Test, Order(11)]
 	public void WebView_TestClearCookies_VerifyCookiesCleared()
 	{
-		App.WaitForElement(Options);
-		App.Tap(Options);
-		App.WaitForElement(GithubUrlButton);
-		App.Tap(GithubUrlButton);
-		App.WaitForElement(AddTestCookieButton);
-		App.Tap(AddTestCookieButton);
-		TapApplyAndWaitForMainPage();
-		VerifyCookieContainer("example.com");
-		NavigateAndWait("ReloadButton");
-		VerifyJavaScriptTitle("Example Domain");
-		WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
+		LoadExamplePageWithTestCookie();
 		App.WaitForElement("ClearBrowserCookiesButton");
 		App.Tap("ClearBrowserCookiesButton");
 		WaitForText(CookieStatusMainLabel, "No cookies available.");
@@ -463,17 +457,7 @@ public class WebViewFeatureTests : _GalleryUITest
 	[Test, Order(18)]
 	public void WebView_CombineUrlSourceCookieAndReload_VerifyCookiePersistsAfterReload()
 	{
-		App.WaitForElement(Options);
-		App.Tap(Options);
-		App.WaitForElement(GithubUrlButton);
-		App.Tap(GithubUrlButton);
-		App.WaitForElement(AddTestCookieButton);
-		App.Tap(AddTestCookieButton);
-		TapApplyAndWaitForMainPage();
-		VerifyCookieContainer("example.com");
-		NavigateAndWait("ReloadButton");
-		VerifyJavaScriptTitle("Example Domain");
-		WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
+		LoadExamplePageWithTestCookie();
 		NavigateAndWait("ReloadButton");
 		VerifyJavaScriptTitle("Example Domain");
 		WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
