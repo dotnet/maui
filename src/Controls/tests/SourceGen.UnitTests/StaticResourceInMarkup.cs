@@ -282,11 +282,11 @@ namespace TestApp
 	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 	x:Class="TestApp.TestPage">
 	<Label>
-		<Label.Background>
+		<Label.BackgroundColor>
 			<AppThemeBinding Dark="{x:Null}">
-				<SolidColorBrush Color="Red" />
+				<StaticResource Key="LightColor" />
 			</AppThemeBinding>
-		</Label.Background>
+		</Label.BackgroundColor>
 	</Label>
 </ContentPage>
 """;
@@ -295,8 +295,32 @@ namespace TestApp
 
 		Assert.False(result.Diagnostics.Any());
 		Assert.NotNull(generated);
-		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = nullExtension, Default = solidColorBrush }", generated, StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = nullExtension, Default = object", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("""BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource DarkColor}}" """)]
+	[InlineData("""BackgroundColor="{AppThemeBinding Light={x:Static g:Colors.White}, Dark={StaticResource DarkColor}}" """)]
+	public void AppThemeBindingWithOtherValues_KeepsTheExtension(string attribute)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:g="clr-namespace:Microsoft.Maui.Graphics;assembly=Microsoft.Maui.Graphics"
+			             x:Class="TestApp.TestPage">
+			    <Label {{attribute}}/>
+			</ContentPage>
+			""";
+
+		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		// Only {StaticResource} and {x:Null} values are known not to observe the extension.
+		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
+		Assert.Contains("[appThemeBindingExtension, label, __root]", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -530,37 +554,6 @@ namespace TestApp
 			BindableObject target = onRoot ? page : Assert.IsAssignableFrom<Label>(page.Content);
 			Assert.Equal("converted:red", target.GetType().GetProperty("ThemeValue")!.GetValue(target));
 		});
-	}
-
-	[Fact]
-	public void AppThemeBindingWithFactoryReturnTypeWithoutExtendedConverter_DoesNotCreateTheExtension()
-	{
-		const string xaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             xmlns:local="clr-namespace:TestApp"
-			             x:Class="TestApp.TestPage">
-			    <local:LabelFactory x:FactoryMethod="Create" TextColor="{AppThemeBinding Default=Red}" />
-			</ContentPage>
-			""";
-		const string code = """
-			using Microsoft.Maui.Controls;
-
-			namespace TestApp;
-
-			public partial class TestPage : ContentPage { }
-
-			public class LabelFactory
-			{
-				public static Label Create() => new();
-			}
-			""";
-		var (result, generated) = RunGenerator(xaml, code);
-
-		Assert.Empty(result.Diagnostics);
-		Assert.NotNull(generated);
-		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Default = global::Microsoft.Maui.Graphics.Colors.Red }", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

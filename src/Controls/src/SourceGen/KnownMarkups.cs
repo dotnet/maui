@@ -1014,11 +1014,11 @@ internal class KnownMarkups
 	/// Whether <paramref name="node"/> is an <c>{AppThemeBinding}</c> that
 	/// <see cref="ProvideValueForAppThemeBindingExtension"/> builds directly, so the
 	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
-	/// Only elide when the direct generation path applies, skipping the assignments
-	/// doesn't change expression evaluation, and no theme value needs the instance
-	/// as its XAML service target.
 	/// </summary>
 	/// <remarks>
+	/// Only <c>{StaticResource}</c> with a literal key and <c>{x:Null}</c> values qualify: neither runs user
+	/// code that could observe the extension as its service target, and neither is a value that a type
+	/// converter or an expression evaluates. Every other value keeps the extension.
 	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
 	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
 	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
@@ -1034,108 +1034,33 @@ internal class KnownMarkups
 			|| node.CollectionItems.Count > 1)
 			return false;
 
-		// Literal theme values are converted for the outer property. An extended
-		// converter receives services for the literal, whose parent is this extension.
-		if (node.Properties.Values.Any(v => v is ValueNode) || node.CollectionItems.Any(v => v is ValueNode))
-		{
-			// The XML type may not expose the converter used by the factory return type.
-			// If we can't infer the return type before overload resolution, keep the extension.
-			ITypeSymbol? factoryReturnType = null;
-			if (node.Parent is ElementNode parent and not RootNode
-				&& parent.Properties.ContainsKey(XmlName.xFactoryMethod)
-				&& !context.Variables.ContainsKey(parent)
-				&& !XDataTypeResolver.TryGetConstructedValueType(parent, context, out factoryReturnType))
-				return false;
-
-			var (propertyType, bpField) = GetAppThemeBindingTarget(node, context, beforeProperties: true, factoryReturnType: factoryReturnType);
-			var converter = bpField is not null
-				? bpField.GetBPTypeAndConverter(context)?.converter
-				: propertyType.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
-			if (converter is not null
-				&& !NodeSGExtensions.GetKnownSGTypeConverters(context).ContainsKey(converter)
-				&& converter.Implements(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IExtendedTypeConverter")!))
-				return false;
-		}
-
 		var hasValue = false;
 		foreach (var property in node.Properties)
 		{
 			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
 				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
-				|| !CanElideAppThemeBindingTargetForValue(property.Value, context))
+				|| !IsResourceOrNull(property.Value))
 				return false;
 			hasValue = true;
 		}
 		if (node.CollectionItems.Count == 1)
 		{
-			if (!CanElideAppThemeBindingTargetForValue(node.CollectionItems[0], context))
+			if (!IsResourceOrNull(node.CollectionItems[0]))
 				return false;
 			hasValue = true;
 		}
 		return hasValue;
-	}
 
-	static bool CanElideAppThemeBindingTargetForValue(INode value, SourceGenContext context)
-	{
-		// Keep the extension assignment for expressions so their evaluation count stays unchanged.
-		if (value is ValueNode literal)
-			return literal.Value is not Expression;
-		if (value is not ElementNode element
-			|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
-			|| type is null)
-			return false;
-
-		// Unknown elements can invoke user code through markup extensions or converters,
-		// including on descendants that can see the binding extension in the parent stack.
-		if (TryGetDeferredStaticResourceExtension(element, type, context, out _))
-			return true;
-		if (element.CollectionItems.Count != 0)
-			return false;
-		if (type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.NullExtension"), SymbolEqualityComparer.Default))
-			return element.Properties.Count == 0;
-		return type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.SolidColorBrush"), SymbolEqualityComparer.Default)
-			&& element.Properties.All(p => string.IsNullOrEmpty(p.Key.NamespaceURI)
-				&& p.Key.LocalName == "Color"
-				&& p.Value is ValueNode { Value: not Expression });
-	}
-
-	static (ITypeSymbol PropertyType, IFieldSymbol? BindableProperty) GetAppThemeBindingTarget(ElementNode node, SourceGenContext context,
-		bool beforeProperties = false, ITypeSymbol? factoryReturnType = null)
-	{
-		if (node.Parent is not ElementNode parent || !node.TryGetPropertyName(parent, out var propertyName))
-			return (context.Compilation.ObjectType, null);
-
-		ITypeSymbol? parentType = null;
-		if (context.Variables.TryGetValue(parent, out var parentVar))
-			parentType = parentVar.Type;
-		else if (beforeProperties && parent is RootNode)
-			// The root variable is registered after its children; the XML tag only names its base type.
-			parentType = context.RootType;
-		else if (factoryReturnType is not null)
-			parentType = factoryReturnType;
-		else if (beforeProperties && parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var resolvedType))
-			parentType = resolvedType;
-
-		if (parentType is null)
-			return (context.Compilation.ObjectType, null);
-
-		var localName = propertyName.LocalName;
-		ITypeSymbol? propertyType = null;
-		IFieldSymbol? bpFieldSymbol = null;
-		if (parent.XmlType.IsOfAnyType("Setter")
-			&& localName == "Value"
-			&& parent.Properties.TryGetValue("Property", out var setterPropertyNode)
-			&& setterPropertyNode is ValueNode bindablePropertyNode)
+		bool IsResourceOrNull(INode value)
 		{
-			bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
+			if (value is not ElementNode element
+				|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var valueType)
+				|| valueType is null)
+				return false;
+			if (valueType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.NullExtension"), SymbolEqualityComparer.Default))
+				return element.Properties.Count == 0 && element.CollectionItems.Count == 0;
+			return TryGetDeferredStaticResourceExtension(element, valueType, context, out _);
 		}
-		else
-		{
-			bpFieldSymbol = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, beforeProperties ? null : node as IXmlLineInfo);
-		}
-		var propertySymbol = parentType.GetAllProperties(localName, context).FirstOrDefault();
-		propertyType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? propertySymbol?.Type;
-		return (propertyType ?? context.Compilation.ObjectType, bpFieldSymbol);
 	}
 
 	/// <summary>
@@ -1157,11 +1082,36 @@ internal class KnownMarkups
 
 		if (getNodeValue is null)
 		{
+			// Fallback when we don't have getNodeValue - shouldn't happen in normal flow
 			value = string.Empty;
 			return false;
 		}
 
-		var (propertyType, bpFieldSymbol) = GetAppThemeBindingTarget(node, context);
+		// Get the target property type for type conversion
+		ITypeSymbol? propertyType = null;
+		IFieldSymbol? bpFieldSymbol = null;
+		if (node.TryGetPropertyName(node.Parent, out XmlName propertyName) && context.Variables.TryGetValue(node.Parent, out ILocalValue parentVar))
+		{
+			var localName = propertyName.LocalName;
+			if (node.Parent is ElementNode setter && setter.XmlType.IsOfAnyType("Setter")
+				&& localName == "Value"
+				&& setter.Properties.TryGetValue("Property", out var setterPropertyNode)
+				&& setterPropertyNode is ValueNode bindablePropertyNode)
+			{
+				bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
+			}
+			else
+			{
+				bpFieldSymbol = parentVar.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, node as IXmlLineInfo);
+			}
+			var propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault();
+			var typeandconverter = bpFieldSymbol?.GetBPTypeAndConverter(context);
+			propertyType = typeandconverter?.type ?? propertySymbol?.Type;
+		}
+
+		// Default to object if we can't determine property type
+		if (propertyType is null)
+			propertyType = context.Compilation.ObjectType;
 
 		// Helper to get value from node - handles both ValueNode (direct conversion) and ElementNode (via getNodeValue)
 		string? GetNodeValueString(INode? targetNode)
@@ -1174,8 +1124,10 @@ internal class KnownMarkups
 				// For ValueNode, convert directly using the property type
 				if (bpFieldSymbol is not null)
 					return vn.ConvertTo(bpFieldSymbol, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
-				else
+				else if (propertyType is not null)
 					return vn.ConvertTo(propertyType, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
+				else
+					return NodeSGExtensions.ValueForLanguagePrimitive(vn.Value as string ?? string.Empty, context.Compilation.ObjectType, context, vn);
 			}
 			else if (targetNode is ElementNode)
 			{
