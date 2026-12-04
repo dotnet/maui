@@ -23,6 +23,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		public async Task WrappedButtonPreservesContentSizedLayout(bool useAutoColumn, bool nestStarGrid)
 		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Layout, LayoutHandler>();
+					handlers.AddHandler<Button, ButtonHandler>();
+				});
+			});
+
 			var button = new Button
 			{
 				LineBreakMode = LineBreakMode.WordWrap,
