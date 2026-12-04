@@ -294,6 +294,14 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
 				shell.FlyoutHeader = new Label { Text = "Header", BackgroundColor = Colors.Black };
+				shell.SetBinding(Shell.FlyoutBackgroundColorProperty,
+					new AppThemeBinding
+					{
+						Light = Colors.White,
+						Dark = Colors.Black,
+						Mode = BindingMode.OneWay
+					},
+					new SetterSpecificity());
 				Shell.SetTitleColor(shell, Colors.White);
 				shell.Items.Add(new FlyoutItem { Items = { new ContentPage() } });
 			});
@@ -303,6 +311,7 @@ namespace Microsoft.Maui.DeviceTests
 				var navigationView = handler.PlatformView;
 				var rootView = GetWindowRootView(handler);
 				var previousTheme = rootView.RequestedTheme;
+				var previousTitleBar = rootView.TitleBar;
 				rootView.RequestedTheme = theme;
 				try
 				{
@@ -327,7 +336,17 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					AssertColors(Colors.White, Colors.White);
+					rootView.SetTitleBar(new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.White, ForegroundColor = Colors.Black }, handler.MauiContext);
+					Assert.Same(DependencyProperty.UnsetValue, navigationView.TogglePaneButton.ReadLocalValue(Control.ForegroundProperty));
 					Shell.SetTitleColor(shell, Colors.Blue);
+					Assert.Same(DependencyProperty.UnsetValue, navigationView.TogglePaneButton.ReadLocalValue(Control.ForegroundProperty));
+					Shell.SetForegroundColor(shell, Colors.Yellow);
+					Assert.Equal(Colors.Yellow.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(navigationView.TogglePaneButton.Foreground).Color);
+					shell.ClearValue(Shell.ForegroundColorProperty);
+					Assert.Same(DependencyProperty.UnsetValue, navigationView.TogglePaneButton.ReadLocalValue(Control.ForegroundProperty));
+					rootView.SetTitleBar(null, handler.MauiContext);
+					AssertColors(Colors.Blue, Colors.Blue);
+
 					Shell.SetForegroundColor(shell, Colors.Yellow);
 					AssertColors(Colors.Blue, Colors.Yellow);
 
@@ -354,6 +373,15 @@ namespace Microsoft.Maui.DeviceTests
 						rootView.WindowTitleForeground is UI.Xaml.Media.SolidColorBrush titleBrush &&
 						titleBrush.Color == Colors.Blue.ToWindowsColor());
 					AssertColors(Colors.Blue, Colors.Blue);
+					shell.ClearValue(Shell.FlyoutBackgroundColorProperty);
+					AssertSystemColors();
+					shell.FlyoutIsPresented = false;
+					await AssertEventually(() => !navigationView.IsPaneOpen);
+					shell.FlyoutIsPresented = true;
+					await AssertEventually(() => navigationView.IsPaneOpen);
+					AssertSystemColors();
+					shell.FlyoutBackgroundColor = Colors.DarkGreen;
+					AssertColors(Colors.Blue, Colors.Blue);
 					shell.FlyoutBackgroundColor = null;
 					AssertSystemColors();
 					shell.FlyoutBackground = new SolidColorBrush(Colors.DarkGreen);
@@ -363,6 +391,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					rootView.SetTitleBar(previousTitleBar, handler.MauiContext);
 					rootView.RequestedTheme = previousTheme;
 				}
 			});

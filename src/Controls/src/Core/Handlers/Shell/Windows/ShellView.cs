@@ -363,8 +363,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (Element?.Handler?.MauiContext is not IMauiContext context)
 				return;
 
+			var backgroundSpecificity = Element.GetContext(Shell.FlyoutBackgroundColorProperty)?.Values.GetSpecificity()
+				?? SetterSpecificity.DefaultValue;
+			// Shell's built-in theme binding uses the lowest non-default specificity.
 			var hasCustomBackground = !Brush.IsNullOrEmpty(Element.FlyoutBackground) ||
-				(Element.FlyoutBackgroundColor != null && Element.IsSetExplicitly(Shell.FlyoutBackgroundColorProperty)) ||
+				(Element.FlyoutBackgroundColor != null && backgroundSpecificity > new SetterSpecificity()) ||
 				Element.FlyoutBackgroundImage != null;
 			var titleColor = IsLoaded && IsPaneOpen && hasCustomBackground ? _appearance?.TitleColor : null;
 			var iconColor = IsLoaded && IsPaneOpen && hasCustomBackground ? _appearance?.ForegroundColor ?? titleColor : null;

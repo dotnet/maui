@@ -488,7 +488,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Defines the title color for Shell. On Windows, this also colors the default window title over an open flyout with a custom background.
-		/// If <see cref="ForegroundColorProperty"/> is unset, it also colors the flyout toggle in that state.
+		/// If <see cref="ForegroundColorProperty"/> is unset, it also colors the flyout toggle in that state when there is no custom title bar.
 		/// </summary>
 		public static readonly BindableProperty TitleColorProperty =
 			BindableProperty.CreateAttached("TitleColor", typeof(Color), typeof(Shell), null,
