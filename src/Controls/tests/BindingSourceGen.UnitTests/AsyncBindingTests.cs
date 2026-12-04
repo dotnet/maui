@@ -216,7 +216,7 @@ public class AsyncBindingTests
 		{
 			foreach (var create in new[] { false, true })
 			{
-				var arguments = $"{getter}, {setter}, mode: BindingMode.TwoWay";
+				var arguments = $"getter: {getter}, setter: {setter}, mode: BindingMode.TwoWay";
 				var binding = create ? $"Binding.Create({arguments})" : arguments;
 				var source = $$"""
 					using System.Threading;

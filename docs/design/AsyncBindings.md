@@ -37,9 +37,9 @@ and XamlC are out of scope.
 
 ## Semantics
 
-- Without an explicit `bindBack`, implicit/default mode is `OneWay`, including
+- Without an explicit `setter`, implicit/default mode is `OneWay`, including
   targets such as `Entry.Text` that ordinarily default to `TwoWay`. Explicit
-  `TwoWay` and `OneWayToSource` require a `bindBack`; the awaited expression is
+  `TwoWay` and `OneWayToSource` require a `setter`; the awaited expression is
   never implicitly assigned to.
 - `OneTime` awaits a task or accepts the first observable value, then releases
   the observable subscription. The source path is not observed for changes.
@@ -74,14 +74,14 @@ and XamlC are out of scope.
 The cancellation token is optional in the getter or setter's parameter list.
 When present it is always last: `(source, ct)` for a getter and
 `(source, value, ct)` for a setter. Existing `(source, value)` synchronous
-`bindBack` delegates continue to work. A view-model method may declare its own
+`setter` delegates continue to work. A view-model method may declare its own
 token optional, for example `GetUserDataAsync(CancellationToken ct = default)`.
 
 ```csharp
 entry.SetBinding(Entry.TextProperty,
     static async (ViewModel vm, CancellationToken ct) =>
         (await vm.GetUserDataAsync(ct)).Name,
-    bindBack: static async (vm, value, ct) =>
+    setter: static async (vm, value, ct) =>
         await vm.SetNameAsync(value, ct),
     mode: BindingMode.TwoWay);
 ```
@@ -114,7 +114,7 @@ APIs are recorded in every platform's `PublicAPI.Unshipped.txt`.
 
 Adding asynchronous setter overloads makes an untyped `null` setter ambiguous;
 cast it to the desired delegate type when testing argument validation. Normal
-bindings should omit `bindBack` rather than pass null.
+bindings should omit `setter` rather than pass null.
 
 ## Trade-offs and open questions
 

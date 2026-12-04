@@ -115,7 +115,7 @@ internal static class DiagnosticsFactory
 	static readonly DiagnosticDescriptor AsyncGetterRequiresAwaitDescriptor = new(
 		id: "BSG0013",
 		title: "Asynchronous getter requires explicit await",
-		messageFormat: "A task-returning getter with a value-typed bindBack must explicitly await its result. Use an async getter lambda.",
+		messageFormat: "A task-returning getter with a value-typed setter must explicitly await its result. Use an async getter lambda.",
 		category: "Usage",
 		defaultSeverity: DiagnosticSeverity.Error,
 		isEnabledByDefault: true);

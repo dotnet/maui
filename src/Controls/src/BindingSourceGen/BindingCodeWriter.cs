@@ -377,7 +377,7 @@ public static class BindingCodeWriter
 
 			if (binding.HasBindBack)
 			{
-				AppendLine("global::System.ArgumentNullException.ThrowIfNull(bindBack);");
+				AppendLine("global::System.ArgumentNullException.ThrowIfNull(setter);");
 				AppendBlankLine();
 			}
 
@@ -397,13 +397,14 @@ public static class BindingCodeWriter
 
 			var contextualGetter = binding.AsyncKind == "Task" && binding.AsyncExpression is not null;
 			var asyncSetter = binding.HasBindBack && (binding.AsyncKind is not null || binding.BindBackReturnsTask || binding.BindBackHasCancellationToken);
+			var setterName = binding.HasBindBack ? "bindingSetter" : "setter";
 			if (binding.AsyncKind is null)
 			{
 				if (!asyncSetter)
 				{
 					// Initialize setter
 					AppendLines($$"""
-				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
+				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? {{setterName}} = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
@@ -411,10 +412,10 @@ public static class BindingCodeWriter
 					Indent();
 					Indent();
 
-					Append("setter = ");
+					Append($"{setterName} = ");
 					if (binding.HasBindBack)
 					{
-						AppendLine("bindBack;");
+						AppendLine("setter;");
 					}
 					else if (binding.SetterOptions.IsWritable)
 					{
@@ -443,7 +444,7 @@ public static class BindingCodeWriter
 					getter: source => (getter(source), true),
 				""");
 				if (!asyncSetter)
-					AppendLine("setter,");
+					AppendLine($"{setterName},");
 			}
 			else if (contextualGetter)
 			{
@@ -485,8 +486,8 @@ public static class BindingCodeWriter
 				AppendLine(",");
 				Append("asyncSetter: (source, value, cancellationToken) => ");
 				Append(binding.BindBackReturnsTask
-					? $"bindBack({arguments})"
-					: $"{{ bindBack({arguments}); return global::System.Threading.Tasks.Task.CompletedTask; }}");
+					? $"setter({arguments})"
+					: $"{{ setter({arguments}); return global::System.Threading.Tasks.Task.CompletedTask; }}");
 			}
 			Append(")");
 			Unindent();
@@ -539,7 +540,7 @@ public static class BindingCodeWriter
 			AppendLine($"global::System.Func<{binding.SourceType}, {token}{binding.GetterReturnType ?? binding.PropertyType}> getter,");
 			if (binding.HasBindBack)
 			{
-				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {binding.PropertyType}>"} bindBack,");
+				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {binding.PropertyType}>"} setter,");
 			}
 
 			AppendLines($$"""

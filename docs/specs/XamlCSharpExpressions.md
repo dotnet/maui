@@ -402,7 +402,7 @@ and `OneWayToSource` bindings. For example:
 Both `Task SaveNameAsync(string value)` and
 `Task SaveNameAsync(string value, CancellationToken ct)` are supported, as are
 their synchronous `void` equivalents. The token belongs to the binding lifecycle.
-Compiled `SetBinding`/`Binding.Create` lambdas accept an equivalent `bindBack`
+Compiled `SetBinding`/`Binding.Create` lambdas accept an equivalent `setter`
 delegate; its optional token is the last lambda parameter, after the value.
 
 `{Binding ..., BindBack=...}` requires a compiled binding (`x:DataType`); a runtime binding reports MAUIX2026 and throws when the XAML is inflated at runtime.

@@ -247,7 +247,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		if (hasBindBack)
 		{
 			var method = context.SemanticModel.GetSymbolInfo(invocation, t).Symbol as IMethodSymbol;
-			bindBackType = method?.Parameters.FirstOrDefault(p => p.Name == InvocationParser.BindBackParameterName)?.Type as INamedTypeSymbol;
+			bindBackType = method?.Parameters.FirstOrDefault(p => p.Name == InvocationParser.SetterParameterName)?.Type as INamedTypeSymbol;
 			if (bindBackType is null && InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value) is { } argument)
 				bindBackType = context.SemanticModel.GetTypeInfo(argument.Expression, t).ConvertedType as INamedTypeSymbol;
 		}
@@ -347,7 +347,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
 		if (hasBindBack)
 		{
-			// The bindBack delegate writes the value; the getter's path is never assigned.
+			// The setter delegate writes the value; the getter's path is never assigned.
 			setterOptions = setterOptions with { IsWritable = false };
 		}
 		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
