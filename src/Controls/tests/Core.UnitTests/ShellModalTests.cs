@@ -495,6 +495,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(shell.Navigation.ModalStack);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CanceledModalPopDoesNotRetryWithPageUnderModal(bool useRelativeRoute)
+		{
+			var shell = new TestShell(CreateShellItem());
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			await shell.Navigation.PushAsync(page);
+			await shell.Navigation.PushModalAsync(modal);
+
+			var location = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int modalPoppingCount = 0;
+			// Allow a second event so a regression fails the assertions instead of hanging the test.
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++modalPoppingCount == 1;
+
+			await PopAsync();
+
+			Assert.Equal(1, modalPoppingCount);
+			Assert.Same(modal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Same(page, shell.Navigation.NavigationStack.Last());
+			Assert.Equal(location, shell.CurrentState.Location);
+			Assert.Equal(navigatedCount, shell.NavigatedCount);
+
+			await PopAsync();
+
+			Assert.Equal(2, modalPoppingCount);
+			Assert.Empty(shell.Navigation.ModalStack);
+
+			Task PopAsync() => useRelativeRoute ? shell.GoToAsync("..") : shell.Navigation.PopModalAsync();
+		}
+
 		[Fact]
 		public async Task CanCancelPushModalAsync()
 		{

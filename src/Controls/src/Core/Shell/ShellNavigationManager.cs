@@ -214,7 +214,11 @@ namespace Microsoft.Maui.Controls
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+				if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
+				{
+					DiscardNavigatedEvents();
+					return;
+				}
 			}
 
 			if (shellItem != null)
@@ -302,9 +306,10 @@ namespace Microsoft.Maui.Controls
 					});
 				}
 			}
-			else
+			else if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping))
 			{
-				await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+				DiscardNavigatedEvents();
+				return;
 			}
 
 			// Setting the current item isn't an async operation but it triggers an async
@@ -318,6 +323,12 @@ namespace Microsoft.Maui.Controls
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
 				HandleNavigated(_accumulatedEvent);
+
+			void DiscardNavigatedEvents()
+			{
+				_accumulateNavigatedEvents = false;
+				_accumulatedEvent = null;
+			}
 		}
 
 		ActionDisposable _waitingForWindow;
