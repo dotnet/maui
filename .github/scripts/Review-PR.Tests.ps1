@@ -425,7 +425,7 @@ Describe 'Reviewer pipeline timeout containment' {
         $copilotStepBlock = $analysisJobBlock.Substring(
             $analysisJobBlock.IndexOf('# This task holds only the Copilot token'))
 
-        $analysisJobBlock | Should -Match 'vmImage:\s*ubuntu-22\.04'
+        $analysisJobBlock | Should -Match 'vmImage:\s*ubuntu-24\.04'
         $analysisJobBlock | Should -Match 'clean:\s*true'
         $analysisJobBlock | Should -Match 'persistCredentials:\s*false'
         $analysisJobBlock | Should -Match 'artifact:\s*''uifail-analysis'''
@@ -433,7 +433,7 @@ Describe 'Reviewer pipeline timeout containment' {
         $copilotStepBlock | Should -Not -Match '(?m)^\s+GH_TOKEN:'
 
         $postJobBlock | Should -Match 'dependsOn:\s*AnalyzeUIFailures'
-        $postJobBlock | Should -Match 'vmImage:\s*ubuntu-22\.04'
+        $postJobBlock | Should -Match 'vmImage:\s*ubuntu-24\.04'
         $postJobBlock | Should -Match 'clean:\s*true'
         $postJobBlock | Should -Match 'persistCredentials:\s*false'
         $postJobBlock | Should -Match ([regex]::Escape(

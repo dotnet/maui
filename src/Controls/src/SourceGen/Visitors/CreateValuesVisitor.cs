@@ -74,7 +74,7 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 					n.Accept(visitor, cn);
 			}
 
-			if (!node.Properties.TryGetValue(new XmlName("", "Type"), out var typeNode))
+			if (!KnownMarkups.TryGetMarkupProperty(node, "Type", out var typeNode))
 				throw new XamlParseException("Type argument mandatory for x:Array extension", node);
 			if (!Context.Types.TryGetValue(typeNode, out var arrayType) && typeNode is ValueNode { Value: string typeName } typeValueNode)
 			{
@@ -128,12 +128,51 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (BindingExtensionInlining.CanInline(node, type, Context))
+		{
+			// The binding is created from the property values in ProvideValueForBindingExtension.
+			variables[node] = new InlinedBindingExtensionValue(type, NamingHelpers.CreateUniqueVariableName(Context, type),
+				IsTemplateBinding: type.Name == "TemplateBindingExtension");
+			return;
+		}
+
 		if (NodeSGExtensions.GetKnownEarlyMarkupExtensions(Context).TryGetValue(type, out var provideValue)
 			&& provideValue(node, writer, Context, null, out var returnType, out var value))
 		{
 			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
 			writer.WriteLine($"var {variableName} = {value};");
 			variables[node] = new LocalVariable(returnType!, variableName);
+			node.RegisterSourceInfo(Context, writer);
+
+			//skip the node as it has been fully exhausted
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			node.CollectionItems.Clear();
+
+			return;
+		}
+
+		if (KnownMarkups.TryGetDeferredStaticResourceExtension(node, type, Context, out var deferredExtension))
+		{
+			// The value is normally resolved without the extension, so only create it where a
+			// fallback actually uses it.
+			variables[node] = new DirectValue(type, deferredExtension);
+			foreach (var prop in node.Properties)
+				if (!node.SkipProperties.Contains(prop.Key))
+					node.SkipProperties.Add(prop.Key);
+			// {StaticResource Key} sets the content property from a collection item.
+			var keyName = new XmlName(node.NamespaceURI, "Key");
+			if (!node.SkipProperties.Contains(keyName))
+				node.SkipProperties.Add(keyName);
+			return;
+		}
+
+		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
+		{
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
+			writer.WriteLine($"{onIdiomType.ToFQDisplayString()} {variableName} = {onIdiomValue};");
+			variables[node] = new LocalVariable(onIdiomType, variableName);
 			node.RegisterSourceInfo(Context, writer);
 
 			//skip the node as it has been fully exhausted

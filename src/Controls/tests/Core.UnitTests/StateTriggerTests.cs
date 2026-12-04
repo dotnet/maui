@@ -55,6 +55,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(context, trigger.BindingContext);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InvalidateStateTriggersHandlesLazyAndReimplementedGroupLists(bool reimplemented)
+		{
+			var trigger = new StateTrigger();
+			var state = new VisualState { Name = GreenStateName, StateTriggers = { trigger } };
+			var group = new VisualStateGroup { States = { state } };
+			VisualStateGroupList groups = reimplemented ? new ReimplementedGroupList() : new VisualStateGroupList();
+			((System.Collections.Generic.IList<VisualStateGroup>)groups).Add(group);
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+
+			Assert.False(trigger.IsAttached);
+			label.InvalidateStateTriggers(true);
+			Assert.True(trigger.IsAttached);
+
+			label.InvalidateStateTriggers(false);
+			Assert.False(trigger.IsAttached);
+		}
+
 		// Keeps its groups in its own storage, invisible to the base VisualStateGroupList.
 		class ReimplementedGroupList : VisualStateGroupList, System.Collections.Generic.IList<VisualStateGroup>
 		{
