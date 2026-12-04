@@ -1,6 +1,6 @@
 ---
 name: azdo-build-investigator
-description: "Investigate CI failures for dotnet/maui PRs and the nightly/official signed build — build errors, Helix test logs, and binlog analysis. Use when asked about failing checks, CI status, test failures, 'why is CI red', 'build failed', 'what's failing on PR', 'is this PR ready to merge', Helix failures, device test failures, or 'nightly is broken', 'nightly build failing', 'inflight feed stale', 'dogfood feed stopped updating', 'official build failed'."
+description: "Investigate CI failures for dotnet/maui PRs and the nightly/official signed build — build errors, test failures, and binlog analysis. Use when asked about failing checks, CI status, test failures, 'why is CI red', 'build failed', 'what's failing on PR', 'is this PR ready to merge', device test failures, or 'nightly is broken', 'nightly build failing', 'inflight feed stale', 'dogfood feed stopped updating', 'official build failed'."
 metadata:
   author: dotnet-maui
   version: "3.0"
@@ -19,6 +19,11 @@ anonymous AzDO REST APIs in `.github/docs/maui-ci-facts.md`.
 The standalone `/review tests` command is retired. Use this skill for CI failure
 investigations; test verification integrated into the full `/review` is unchanged.
 
+> **No Helix or XHarness.** Since November 28, 2026, MAUI runs unit and device tests
+> directly with `dotnet test` in Azure DevOps jobs, which publish TRX results and
+> fail on test failures. Use the retained log readers only for historical builds
+> from before that date. Do not look for Helix jobs in current builds.
+
 ## MAUI CI facts (canonical)
 
 All MAUI-specific facts live in **`.github/docs/maui-ci-facts.md`** — read it. It covers:
@@ -27,8 +32,8 @@ All MAUI-specific facts live in **`.github/docs/maui-ci-facts.md`** — read it.
   `maui-pr-uitests` 313), org/project, and investigation priority order.
 - **AzDO data sources** (anonymous public build/timeline/log REST APIs; `_apis/test` is
   optional enrichment).
-- **XHarness exit-0 blind spot**, Helix work items, and actual result files for
-  hidden device-test failures.
+- **Direct device-test results** (job logs, published TRX), plus how to read Helix work
+  items and the XHarness exit-0 blind spot in **historical** builds.
 - **Container artifact binlogs** (Bearer token + File Container API; `mcp-binlog-tool`).
 - **Test count deduplication** (group by test name + OS platform).
 - **Baseline comparison** (is the failure already red on the base branch?).
@@ -47,11 +52,10 @@ Do not restate those facts from memory; change them in the canonical doc only.
    provide the evidence, report `Insufficient data`; a `gh pr checks` pass/fail count
    is not a CI investigation.
 2. Apply the MAUI corrections from `.github/docs/maui-ci-facts.md` — especially the
-   correct pipeline names, the XHarness exit-0 cross-check on `maui-pr-devicetests`, and
-   test-count deduplication.
+   correct pipeline names, direct device-test results, and test-count deduplication.
 3. When asked whether a PR is ready to merge, compare failures against the base branch
    and apply the merge-readiness criteria from the canonical doc.
-4. For historical Helix logs from before Helix submission was retired, use the log
+4. For historical Helix logs from before November 28, 2026, use the log
    readers described in `.github/skills/run-helix-tests/SKILL.md`.
 
 **When CI hasn't run:** community PRs require a maintainer to trigger builds — see the
