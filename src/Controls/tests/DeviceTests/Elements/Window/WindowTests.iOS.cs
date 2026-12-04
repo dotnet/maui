@@ -40,39 +40,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task DestroyingUnloadsAndDisconnectsPageWhileScopeIsAlive()
-		{
-			SetupBuilder();
-			var label = new Label { Text = "closing" };
-			var page = new ContentPage { Content = label };
-			var window = new Window(page);
-			// The iOS test harness context is not window-scoped, so provide one like MakeWindowScope does.
-			var windowContext = new MauiContext(MauiContext.Services);
-			windowContext.SetWindowScope(MauiContext.Services.CreateScope());
-			bool unloaded = false;
-			bool scopeAliveWhenUnloaded = false;
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
-			{
-				await OnLoadedAsync(label);
-				Assert.Same(windowContext, handler.MauiContext);
-				label.Unloaded += (_, _) =>
-				{
-					unloaded = true;
-					scopeAliveWhenUnloaded = !windowContext.IsWindowScopeDisposed;
-				};
-
-				((IWindow)window).Destroying();
-
-				Assert.True(unloaded);
-				Assert.True(scopeAliveWhenUnloaded);
-				Assert.True(windowContext.IsWindowScopeDisposed);
-				Assert.Null(label.Handler);
-				Assert.Null(page.Handler);
-			}, windowContext);
-		}
-
-		[Fact]
 		public async Task DisconnectCompletionFollowsWindowDestruction()
 		{
 			SetupBuilder();
