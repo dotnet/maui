@@ -149,9 +149,25 @@ internal static class SafeAreaExtensions
 					return windowInsets;
 				}
 
-				// Get view's position on screen
+				// Window insets are relative to the window that hosts the view, and that window doesn't
+				// always cover the whole screen: on Android 14 and earlier a landscape window doesn't extend
+				// into the display cutout, and dialog or multi-window windows can sit anywhere on screen.
+				// Measure the view against its window's frame when it has one, so that an inset on the
+				// side the window is offset from isn't mistaken for one the view already clears.
+				var rootView = view.RootView;
+				var hasWindowFrame = rootView is not null && rootView != view && rootView.Width > 0 && rootView.Height > 0;
+
+				// Get view's position in its window, or on screen if it has no window frame
 				var viewLocation = new int[2];
-				view.GetLocationOnScreen(viewLocation);
+				if (hasWindowFrame)
+				{
+					view.GetLocationInWindow(viewLocation);
+				}
+				else
+				{
+					view.GetLocationOnScreen(viewLocation);
+				}
+
 				var viewLeft = viewLocation[0];
 				var viewTop = viewLocation[1];
 				var viewRight = viewLeft + viewWidth;
@@ -165,8 +181,8 @@ internal static class SafeAreaExtensions
 				{
 					var realMetrics = new global::Android.Util.DisplayMetrics();
 					windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
-					var screenWidth = realMetrics.WidthPixels;
-					var screenHeight = realMetrics.HeightPixels;
+					var screenWidth = hasWindowFrame ? rootView!.Width : realMetrics.WidthPixels;
+					var screenHeight = hasWindowFrame ? rootView!.Height : realMetrics.HeightPixels;
 
 					// Detect if view is off-screen BEFORE margin adjustment clamps negative positions
 					// to zero via Math.Max, destroying the animation signal.
