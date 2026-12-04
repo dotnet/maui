@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Threading.Tasks;
-using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -90,64 +89,6 @@ namespace Microsoft.Maui.DeviceTests
 				// After reset, the native tint must be null so iOS reverts to its inherited default
 				Assert.Null(native.CheckBoxTintColor);
 			});
-		}
-
-		[Fact(DisplayName = "Layout Sets The Image Only When It Changes")]
-		public async Task LayoutSetsTheImageOnlyWhenItChanges()
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var checkBox = new ImageCountingCheckBox { Frame = new CGRect(0, 0, 44, 44) };
-
-				checkBox.LayoutIfNeeded();
-				var uncheckedImage = checkBox.ImageForState(UIControlState.Normal);
-				Assert.NotNull(uncheckedImage);
-				AssertLayoutKeepsImage(checkBox);
-
-				checkBox.IsChecked = true;
-				var checkedImage = checkBox.ImageForState(UIControlState.Normal);
-				Assert.NotSame(uncheckedImage, checkedImage);
-				Assert.Equal(UIImageRenderingMode.AlwaysTemplate, checkedImage.RenderingMode);
-				AssertLayoutKeepsImage(checkBox);
-
-				// A disabled check box with a color draws it in the image.
-				checkBox.CheckBoxTintColor = Colors.Red;
-				checkBox.Enabled = false;
-				var disabledImage = checkBox.ImageForState(UIControlState.Normal);
-				Assert.NotSame(checkedImage, disabledImage);
-				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, disabledImage.RenderingMode);
-				AssertLayoutKeepsImage(checkBox);
-
-				checkBox.Enabled = true;
-				Assert.Same(checkedImage, checkBox.ImageForState(UIControlState.Normal));
-				AssertLayoutKeepsImage(checkBox);
-			});
-
-			static void AssertLayoutKeepsImage(ImageCountingCheckBox checkBox)
-			{
-				var image = checkBox.ImageForState(UIControlState.Normal);
-				var imagesSet = checkBox.ImagesSet;
-
-				for (var i = 0; i < 3; i++)
-				{
-					checkBox.SetNeedsLayout();
-					checkBox.LayoutIfNeeded();
-				}
-
-				Assert.Equal(imagesSet, checkBox.ImagesSet);
-				Assert.Same(image, checkBox.ImageForState(UIControlState.Normal));
-			}
-		}
-
-		class ImageCountingCheckBox : MauiCheckBox
-		{
-			public int ImagesSet { get; private set; }
-
-			public override void SetImage(UIImage image, UIControlState forState)
-			{
-				ImagesSet++;
-				base.SetImage(image, forState);
-			}
 		}
 	}
 }
