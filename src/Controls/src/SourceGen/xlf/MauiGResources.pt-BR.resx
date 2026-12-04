@@ -186,9 +186,6 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>Não é possível converter "{0}" em List&lt;string&gt;, o formato esperado é "x, y, z".</value>
   </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>Não é possível converter "{0}" em Forma (ou descendente).</value>
-  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>Não é possível converter "{0}" em ColumnDefinitionCollection, os valores esperados são "*", "n*", "Auto" ou "n" (ou uma combinação desses separados por vírgulas), em que n é um valor numérico.</value>
   </data>
@@ -286,6 +283,13 @@
   <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
     <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
     <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementTitle" xml:space="preserve">
+    <value>RelativeSource binding target is not an Element</value>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" uses a RelativeSource binding, but "{1}" is not an Element and has no parent to resolve the source from; the binding throws at runtime. Use Source={{x:Reference}} or set the BindingContext explicitly.</value>
+    <comment>0 is the property name (e.g., "Command"), 1 is the type name (e.g., "EventToCommandBehavior")</comment>
   </data>
   <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
     <value>Style TargetType is not compatible with the element</value>

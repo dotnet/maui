@@ -427,19 +427,20 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 		[Fact]
 		public async Task SlowDownloadsThatKeepProgressingDoNotTimeOut()
 		{
+			var readDelay = TimeSpan.FromMilliseconds(60);
 			_handler.Respond(_ =>
 			{
-				var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(Png, TimeSpan.FromMilliseconds(40))) };
+				var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(Png, readDelay)) };
 				response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
 				return response;
 			});
 			var loader = CreateLoader(o =>
 			{
-				o.RequestTimeout = TimeSpan.FromMilliseconds(150);
+				o.RequestTimeout = TimeSpan.FromMilliseconds(500);
 				o.MaxRetryCount = 0;
 			});
 
-			// 12 bytes, one byte per read, 40 ms each: about 500 ms in total, but never 150 ms without progress.
+			// 12 one-byte reads take about 720 ms, exceeding the idle timeout while leaving room for scheduler delays between reads.
 			Assert.Equal(Png, await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1)));
 		}
 
