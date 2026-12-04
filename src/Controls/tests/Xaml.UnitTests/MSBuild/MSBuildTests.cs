@@ -449,10 +449,11 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
-		[InlineData("Runtime", null, true)]
-		[InlineData("Runtime", "SourceGen", false)]
-		[InlineData("SourceGen", null, false)]
-		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool useLegacy)
+		[InlineData("Runtime", null, true, true)]
+		[InlineData("Runtime", null, false, true)]
+		[InlineData("Runtime", "SourceGen", true, false)]
+		[InlineData("SourceGen", null, true, false)]
+		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool enableDiagnostics, bool useLegacy)
 		{
 			SetUp();
 			var project = NewProject();
@@ -464,7 +465,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			project.Save(projectFile);
 
 			var hotReloadOverride = explicitHotReload is null ? "" : $" -p:MauiXamlHotReload={explicitHotReload}";
-			Build(projectFile, additionalArgs: $"-c Debug -p:MauiXamlInflator={projectInflator} -p:WarningsNotAsErrors=MAUI1001 -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated{hotReloadOverride}");
+			Build(projectFile, additionalArgs: $"-c Debug -p:MauiXamlInflator={projectInflator} -p:EnableMauiXamlDiagnostics={enableDiagnostics} -p:WarningsNotAsErrors=MAUI1001 -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated{hotReloadOverride}");
 
 			var generatorDirectory = IOPath.Combine(tempDirectory, "Generated", "Microsoft.Maui.Controls.SourceGen", "Microsoft.Maui.Controls.SourceGen.XamlGenerator");
 			var generated = File.ReadAllText(IOPath.Combine(generatorDirectory, "MainPage.xaml.xsg.cs"));
@@ -472,6 +473,8 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			{
 				Assert.Contains("ResourceProvider2", generated, StringComparison.Ordinal);
 				Assert.DoesNotContain("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+				if (!enableDiagnostics)
+					Assert.DoesNotContain("VisualDiagnostics.RegisterSourceInfo", generated, StringComparison.Ordinal);
 			}
 			else
 			{
