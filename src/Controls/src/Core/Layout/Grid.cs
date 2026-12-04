@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 				var colDef = new ColumnDefinitionCollection();
 				colDef.TryAttachOwner((Grid)bindable);
 				return colDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
 		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions),
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls
 				var rowDef = new RowDefinitionCollection();
 				rowDef.TryAttachOwner((Grid)bindable);
 				return rowDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowSpacing"/>.</summary>
 		public static readonly BindableProperty RowSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(RowSpacing),
@@ -391,15 +391,22 @@ namespace Microsoft.Maui.Controls
 					oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 
+			// A default collection restored by ClearValue was already subscribed by its creator: subscribe once.
 			if (newValue is ColumnDefinitionCollection newColDefs)
 			{
 				if (!newColDefs.TryAttachOwner(gridLayout))
+				{
+					newColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 					newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				}
 			}
 			else if (newValue is RowDefinitionCollection newRowDefs)
 			{
 				if (!newRowDefs.TryAttachOwner(gridLayout))
+				{
+					newRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 					newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				}
 			}
 
 			gridLayout.DefinitionsChanged(bindable, EventArgs.Empty);

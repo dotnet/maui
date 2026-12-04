@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -13,6 +14,9 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		// UIKit can visibly present the menu before its animation completion raises Opened.
+		const int MenuPresentationTimeout = 5000;
+
 #if MACCATALYST
 		[Fact]
 		public Task DefaultAlertUnfocusRaisesClosedBeforeUnfocused() => InvokeOnMainThreadAsync(async () =>
@@ -64,13 +68,20 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 				return;
 
-			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = true };
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = changeMode };
 			IViewHandler handler = CreateHandler<PickerHandler>(picker);
+			var field = (UIView)handler.PlatformView;
+			// Give UIKit a menu anchor before the pending open runs on attachment.
+			field.Frame = new CGRect(20, 20, 160, 44);
 			try
 			{
-				await ((UIView)handler.PlatformView).AttachAndRun(async () =>
+				await field.AttachAndRun(async () =>
 				{
-					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					var button = Assert.Single(field.Subviews.OfType<UIButton>());
+					if (!changeMode)
+						picker.IsOpen = true;
+					await AssertHelpers.AssertEventually(() => button.Held && picker.IsFocused && picker.IsOpen,
+						timeout: MenuPresentationTimeout, message: "The Picker menu did not finish opening after attachment.");
 					if (changeMode)
 					{
 						picker.Closed += (_, _) => handler.DisconnectHandler();
@@ -175,13 +186,19 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			var handler = CreateHandler<PickerHandler>(picker);
+			handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
 			try
 			{
 				await handler.PlatformView.AttachAndRun(async () =>
 				{
 					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
 					button.PerformPrimaryAction();
-					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen,
+						timeout: MenuPresentationTimeout, message: "The Picker menu did not open and close from the Opened callback.");
+#if MACCATALYST
+					await AssertHelpers.AssertEventually(() => !button.Held,
+						message: "The native Picker button still holds the menu after Unfocus from Opened.");
+#endif
 					Assert.True(focusedWhenOpened == true);
 					Assert.False(picker.IsFocused);
 				});
