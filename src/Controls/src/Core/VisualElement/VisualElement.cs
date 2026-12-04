@@ -1665,8 +1665,15 @@ namespace Microsoft.Maui.Controls
 		internal override void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
 			// Our own resources take precedence over the new ancestors' for this subtree.
-			if (((IResourcesProvider)this).IsResourcesCreated && Resources.Count != 0)
-				e = e.ShadowedBy(Resources);
+			if (!e.IsMergedStyleClassPhase && ((IResourcesProvider)this).IsResourcesCreated && Resources.Count != 0)
+			{
+				var resources = Resources;
+				var merged = e.TakeMergedStyleClasses(resources, out var mergedKeys);
+				e = e.ShadowedBy(resources, mergedKeys);
+				// Deliver merged classes to the entire subtree before any ordinary resource updates.
+				if (merged is not null)
+					base.OnParentResourceScopeChanged(merged);
+			}
 
 			base.OnParentResourceScopeChanged(e);
 		}

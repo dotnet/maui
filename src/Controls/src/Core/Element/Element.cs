@@ -868,8 +868,6 @@ namespace Microsoft.Maui.Controls
 					}
 
 					e.SortInMergedResourceKeyOrder(keys, count);
-					if (this is VisualElement && this is IResourcesProvider { IsResourcesCreated: true } provider)
-						PrioritizeMergedStyleClasses(keys, count, provider.Resources);
 
 					var start = previousKey is null ? 0 : Array.IndexOf(keys, previousKey, 0, count) + 1;
 					previousKey = null;
@@ -901,21 +899,6 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 			while (previousKey is not null && _dynamicResources != null);
-		}
-
-		static void PrioritizeMergedStyleClasses(string[] keys, int count, ResourceDictionary resources)
-		{
-			int nextStyle = 0;
-			for (var i = 0; i < count; i++)
-			{
-				var key = keys[i];
-				if (!key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) || !resources.KeysContains(key))
-					continue;
-
-				if (i > nextStyle)
-					Array.Copy(keys, nextStyle, keys, nextStyle + 1, i - nextStyle);
-				keys[nextStyle++] = key;
-			}
 		}
 
 		/// <summary>

@@ -491,14 +491,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Pink, button.TextColor);
 		}
 
-		[Fact]
-		public void ParentSetMergesLocalStyleClassBeforeUpdatingText()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetMergesLocalStyleClassBeforeUpdatingText(bool resourcesOnWrapper)
 		{
+			var resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } };
 			var label = new Label
 			{
-				Resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } },
 				StyleClass = new[] { "accent" }
 			};
+			VisualElement subtree = label;
+			if (resourcesOnWrapper)
+				subtree = new ContentView { Resources = resources, Content = label };
+			else
+				label.Resources = resources;
+
 			label.SetDynamicResource(Label.TextProperty, "text");
 			var parent = new ContentView
 			{
@@ -519,9 +527,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					observedColor = label.TextColor;
 			};
 
-			label.Parent = parent;
+			subtree.Parent = parent;
 
 			Assert.Equal("TEXT", label.Text);
+			Assert.Equal(Colors.Red, observedColor);
+		}
+
+		[Fact]
+		public void ParentSetDeliversMergedStyleToAllSiblingsBeforeUpdatingText()
+		{
+			var text = new Label();
+			text.SetDynamicResource(Label.TextProperty, "text");
+			var styled = new Label { StyleClass = new[] { "accent" } };
+			var subtree = new StackLayout
+			{
+				Resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } },
+				Children = { text, styled }
+			};
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			Color observedColor = null;
+			text.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = styled.TextColor;
+			};
+
+			subtree.Parent = parent;
+
+			Assert.Equal("TEXT", text.Text);
 			Assert.Equal(Colors.Red, observedColor);
 		}
 

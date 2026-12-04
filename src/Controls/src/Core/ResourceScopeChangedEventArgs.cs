@@ -21,14 +21,16 @@ namespace Microsoft.Maui.Controls
 		// ancestors' keys for its subtree, as they did when it filtered the eager key set.
 		readonly ResourceDictionary _shadowingResources;
 		readonly ResourceScopeChangedEventArgs _outer;
+		readonly string[] _mergedStyleClasses;
 
-		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer)
+		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses = null)
 			: base(keys, resolver)
 		{
 			keys.Owner = this;
 			_scope = scope;
 			_shadowingResources = shadowingResources;
 			_outer = outer;
+			_mergedStyleClasses = mergedStyleClasses;
 		}
 
 		/// <param name="scope">The new parent.</param>
@@ -37,15 +39,44 @@ namespace Microsoft.Maui.Controls
 			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null);
 
 		/// <summary>Returns the notification as seen below an element that defines <paramref name="resources"/>.</summary>
-		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this);
+		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses)
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses);
+
+		public bool IsMergedStyleClassPhase => _shadowingResources is null && _mergedStyleClasses is not null;
+
+		public ResourceScopeChangedEventArgs TakeMergedStyleClasses(ResourceDictionary resources, out string[] keys)
+		{
+			List<string> matches = null;
+			foreach (var key in resources.Keys)
+			{
+				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) && Reaches(key))
+					(matches ??= new List<string>()).Add(key);
+			}
+
+			keys = matches?.ToArray();
+			if (keys is null)
+				return null;
+
+			_scope.SortInMergedResourceKeyOrder(keys, keys.Length);
+			return new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, null, null, keys);
+		}
 
 		/// <summary>Returns whether <paramref name="key"/> is in <see cref="ResourcesChangedEventArgs.Keys"/>.</summary>
 		public bool Reaches(string key)
 		{
-			// Style classes merge across levels instead of being shadowed; an element that also defines one
-			// combines its own styles with the ancestors'.
-			if (!key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+			if (IsMergedStyleClassPhase)
+				return Array.IndexOf(_mergedStyleClasses, key) >= 0;
+
+			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+			{
+				// Classes that were already merged have been sent in an earlier phase.
+				for (var e = this; e._shadowingResources is not null; e = e._outer)
+				{
+					if (e.WasMergedHere(key))
+						return false;
+				}
+			}
+			else
 			{
 				for (var e = this; e._shadowingResources is not null; e = e._outer)
 				{
@@ -57,18 +88,45 @@ namespace Microsoft.Maui.Controls
 			return _scope.DefinesResourceKey(key);
 		}
 
+		bool WasMergedHere(string key) => _mergedStyleClasses is not null && Array.IndexOf(_mergedStyleClasses, key) >= 0;
+
 		/// <summary>Sorts keys the receiver reached in <see cref="ResourcesChangedEventArgs.Keys"/> order.</summary>
-		public void SortInMergedResourceKeyOrder(string[] keys, int count) => _scope.SortInMergedResourceKeyOrder(keys, count);
+		public void SortInMergedResourceKeyOrder(string[] keys, int count)
+		{
+			if (!IsMergedStyleClassPhase)
+			{
+				_scope.SortInMergedResourceKeyOrder(keys, count);
+				return;
+			}
+
+			// A style-only phase has a fixed order even if a callback changes the resource scope.
+			int next = 0;
+			foreach (var key in _mergedStyleClasses)
+			{
+				if (next == count)
+					break;
+
+				var index = Array.IndexOf(keys, key, next, count - next);
+				if (index >= 0)
+				{
+					(keys[next], keys[index]) = (keys[index], keys[next]);
+					next++;
+				}
+			}
+		}
 
 		IEnumerable<string> BuildKeys()
 		{
+			if (IsMergedStyleClassPhase)
+				return _mergedStyleClasses;
+
 			if (_shadowingResources is null)
 				return _scope.GetMergedResourceKeySet();
 
 			var keys = new List<string>();
 			foreach (var key in _outer.Keys)
 			{
-				if (!_shadowingResources.KeysContains(key))
+				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) ? !WasMergedHere(key) : !_shadowingResources.KeysContains(key))
 					keys.Add(key);
 			}
 
