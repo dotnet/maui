@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler is PickerHandler ph1)
 				ph1.SetUpdatingItemSource(true);
 
-			handler.PlatformView.ItemsSource = new ItemDelegateList<string>(handler.VirtualView);
+			handler.PlatformView.ItemsSource = new PickerItemDelegateList(handler.VirtualView);
 
 			if (handler is PickerHandler ph2)
 				ph2.SetUpdatingItemSource(false);
@@ -61,12 +61,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapReload(IPickerHandler handler, IPicker picker, object? args) => Reload(handler);
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
-
-		// ComboBox already presents an anchored dropdown in both modes.
-		public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
-		{
-			handler.PlatformView.IsDropDownOpen = false;
-		}
 
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
@@ -91,7 +85,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
 		{
-			handler.PlatformView?.UpdateCharacterSpacing(picker);
+			if (handler.PlatformView is ComboBox comboBox)
+			{
+				comboBox.UpdateCharacterSpacing(picker);
+				comboBox.RefreshPickerHeader(picker);
+			}
 		}
 
 		public static void MapFont(IPickerHandler handler, IPicker picker)
@@ -192,6 +190,13 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			VirtualView.IsOpen = false;
+		}
+
+		sealed partial class PickerItemDelegateList : ItemDelegateList<string>
+		{
+			public PickerItemDelegateList(IItemDelegate<string> itemDelegate) : base(itemDelegate)
+			{
+			}
 		}
 	}
 }
