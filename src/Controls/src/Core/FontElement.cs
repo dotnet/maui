@@ -17,7 +17,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public static readonly BindableProperty FontSizeProperty = BindableProperty<double>.CreateCompatible("FontSize", typeof(IFontElement), 0d,
 			propertyChanged: (bindable, oldValue, newValue) => ((IFontElement)bindable).OnFontSizeChanged(oldValue, newValue),
-			defaultValueCreator: bindable => ((IFontElement)bindable).FontSizeDefaultValueCreator());
+			defaultValueCreator: bindable => ((IFontElement)bindable).FontSizeDefaultValueCreator())
+			// Writing the computed default itself now raises a (harmless) change: the font is handled again.
+			.WithDeferredDefaultValueCreation();
 
 		/// <summary>
 		/// The backing store for the <see cref="IFontElement.FontAttributes" /> bindable property.
