@@ -26,6 +26,8 @@ using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AAnimation = Android.Views.Animations.Animation;
+using AFragment = AndroidX.Fragment.App.Fragment;
+using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -440,6 +442,162 @@ namespace Microsoft.Maui.DeviceTests
 			public Issue21749FlowEndPage()
 			{
 				Title = "Step 2";
+			}
+		}
+
+		[Fact]
+		public async Task NestedShellRendersAfterReturningToItsShellContent()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Content = new Label { Text = "First tab" } };
+			var secondPage = new ContentPage { Content = new Label { Text = "Second tab" } };
+			var firstTab = new Tab { Title = "First", Items = { new ShellContent { Content = firstPage } } };
+			var secondTab = new Tab { Title = "Second", Items = { new ShellContent { Content = secondPage } } };
+			var nestedShell = new Shell
+			{
+				FlyoutBehavior = FlyoutBehavior.Disabled,
+				Items = { new TabBar { Items = { firstTab, secondTab } } }
+			};
+			var mainPage = new ContentPage();
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(mainPage);
+				for (int i = 0; i < 3; i++)
+				{
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage) &&
+						(nestedShell.Handler?.PlatformView as ViewGroup)?.GetFirstChildOfType<BottomNavigationView>() is { IsAttachedToWindow: true });
+
+					nestedShell.CurrentItem.CurrentItem = secondTab;
+					await AssertEventually(() => nestedShell.CurrentPage == secondPage && IsRendered(secondPage));
+					nestedShell.CurrentItem.CurrentItem = firstTab;
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage));
+
+					await shell.GoToAsync("//MainPage");
+					await AssertEventually(() => IsRendered(mainPage));
+				}
+			});
+
+			static bool IsRendered(Page page) =>
+				page.Handler?.PlatformView is AView { IsAttachedToWindow: true, Width: > 0, Height: > 0 };
+		}
+
+		[Fact]
+		public async Task NestedShellWithManualDisconnectPolicyKeepsHandlerWhenHostViewIsDestroyed()
+		{
+			SetupBuilder();
+
+			var mainPage = new ContentPage();
+			var nestedPage = new ContentPage();
+			var nestedShell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { nestedPage } };
+			HandlerProperties.SetDisconnectPolicy(nestedShell, HandlerDisconnectPolicy.Manual);
+
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				try
+				{
+					await OnLoadedAsync(mainPage);
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == nestedPage &&
+						nestedPage.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+
+					var handler = Assert.IsAssignableFrom<IElementHandler>(nestedShell.Handler);
+					var platformView = Assert.IsAssignableFrom<AView>(handler.PlatformView);
+					var host = FindHostFragment(shell.Handler.MauiContext.GetFragmentManager(), platformView);
+					Assert.NotNull(host);
+
+					// Observe OnDestroyView completion, not just removal of the nested view from the window.
+					var manager = host.ParentFragmentManager;
+					using var observer = new HostViewDestructionObserver(host);
+					manager.RegisterFragmentLifecycleCallbacks(observer, false);
+					try
+					{
+						await shell.GoToAsync("//MainPage");
+						await AssertEventually(() => observer.ViewDestroyed, timeout: 3000,
+							message: "The Dashboard host fragment did not destroy its view.");
+
+						Assert.Same(handler, nestedShell.Handler);
+						Assert.Same(platformView, handler.PlatformView);
+					}
+					finally
+					{
+						manager.UnregisterFragmentLifecycleCallbacks(observer);
+					}
+				}
+				finally
+				{
+					nestedShell.Handler?.DisconnectHandler();
+				}
+
+				Assert.Null(nestedShell.Handler);
+			});
+
+			static AFragment FindHostFragment(AFragmentManager manager, AView nestedView)
+			{
+				foreach (var fragment in manager.Fragments)
+				{
+					if (fragment.View is not { } fragmentView)
+						continue;
+
+					for (var view = nestedView; view is not null; view = view.Parent as AView)
+					{
+						if (view != fragmentView)
+							continue;
+
+						if (fragment is ShellFragmentContainer or Controls.Handlers.ShellContentNavigationFragment)
+							return fragment;
+
+						var host = FindHostFragment(fragment.ChildFragmentManager, nestedView);
+						if (host is not null)
+							return host;
+
+						break;
+					}
+				}
+
+				return null;
+			}
+		}
+
+		sealed class HostViewDestructionObserver(AFragment host) : AFragmentManager.FragmentLifecycleCallbacks
+		{
+			public bool ViewDestroyed { get; private set; }
+
+			public override void OnFragmentViewDestroyed(AFragmentManager manager, AFragment fragment)
+			{
+				if (fragment == host)
+					ViewDestroyed = true;
 			}
 		}
 
