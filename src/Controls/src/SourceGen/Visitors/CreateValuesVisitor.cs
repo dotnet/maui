@@ -74,7 +74,7 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 					n.Accept(visitor, cn);
 			}
 
-			if (!KnownMarkups.TryGetMarkupProperty(node, "Type", out var typeNode))
+			if (!node.Properties.TryGetValue(new XmlName("", "Type"), out var typeNode))
 				throw new XamlParseException("Type argument mandatory for x:Array extension", node);
 			if (!Context.Types.TryGetValue(typeNode, out var arrayType) && typeNode is ValueNode { Value: string typeName } typeValueNode)
 			{
@@ -125,14 +125,6 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			writer.WriteLine($"{type.ToFQDisplayString()} {variableName} = {ValueForLanguagePrimitive(type, node, Context)};");
 			variables[node] = new LocalVariable(type, variableName);
 			node.RegisterSourceInfo(Context, writer);
-			return;
-		}
-
-		if (BindingExtensionInlining.CanInline(node, type, Context))
-		{
-			// The binding is created from the property values in ProvideValueForBindingExtension.
-			variables[node] = new InlinedBindingExtensionValue(type, NamingHelpers.CreateUniqueVariableName(Context, type),
-				IsTemplateBinding: type.Name == "TemplateBindingExtension");
 			return;
 		}
 

@@ -186,6 +186,9 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>"{0}"을(를) List&lt;string&gt;(으)로 변환할 수 없습니다. 필요한 형식은 "x, y, z"입니다.</value>
   </data>
+  <data name="StrokeShapeConversionFailed" xml:space="preserve">
+    <value>"{0}"을(를) 도형(또는 하위 항목)으로 변환할 수 없습니다.</value>
+  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>"{0}"을(를) ColumnDefinitionCollection으로 변환할 수 없습니다. 필요한 값은 "*", "n*", "Auto" 또는 "n"(쉼표로 구분된 조합 가능)이며, 여기서 n은 숫자입니다.</value>
   </data>

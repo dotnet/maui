@@ -16,15 +16,6 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 internal class KnownMarkups
 {
-	/// <summary>
-	/// Looks up a markup property by local name. Attributes and markup-extension arguments are keyed with an empty
-	/// or null namespace; property elements (e.g. <c>&lt;AppThemeBinding.Light&gt;</c>) are keyed with the element's namespace.
-	/// </summary>
-	internal static bool TryGetMarkupProperty(ElementNode node, string localName, out INode value)
-		=> node.Properties.TryGetValue(new XmlName("", localName), out value)
-			|| node.Properties.TryGetValue(new XmlName(null, localName), out value)
-			|| (!IsNullOrEmpty(node.NamespaceURI) && node.Properties.TryGetValue(new XmlName(node.NamespaceURI, localName), out value));
-
 	public static bool ProvideValueForNullExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		returnType = context.Compilation.ObjectType;
@@ -35,7 +26,8 @@ internal class KnownMarkups
 	public static bool ProvideValueForStaticExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		returnType = context.Compilation.ObjectType;
-		if (!TryGetMarkupProperty(markupNode, "Member", out INode? ntype))
+		if (!markupNode.Properties.TryGetValue(new XmlName("", "Member"), out INode ntype)
+			&& !markupNode.Properties.TryGetValue(new XmlName(null, "Member"), out ntype))
 		{
 			if (markupNode.CollectionItems.Count == 0)
 				throw new XamlParseException("Syntax for x:Static is [Member=][prefix:]typeName.staticMemberName", markupNode as IXmlLineInfo);
@@ -136,7 +128,7 @@ internal class KnownMarkups
 	{
 		returnType = context.Compilation.GetTypeByMetadataName("System.Type")!;
 
-		if (!TryGetMarkupProperty(node, "TypeName", out INode? typeNameNode)
+		if (!node.Properties.TryGetValue(new XmlName("", "TypeName"), out INode? typeNameNode)
 			&& !node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "TypeName"), out typeNameNode)
 			&& node.CollectionItems.Count == 1)
 			typeNameNode = node.CollectionItems[0];
@@ -416,11 +408,6 @@ internal class KnownMarkups
 
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
 
-		// When the extension isn't instantiated, convert its property values once and pass them directly.
-		var inlinedValues = extVariable is InlinedBindingExtensionValue inlinedExtension
-			? BindingExtensionInlining.GetPropertyExpressions(markupNode, inlinedExtension, writer, context)
-			: null;
-
 		if (extVariable is not null)
 		{
 			// Determine the source type for compiled binding based on the binding's Source configuration:
@@ -500,7 +487,6 @@ internal class KnownMarkups
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
-					InlinedValues = inlinedValues,
 				};
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
@@ -533,12 +519,7 @@ internal class KnownMarkups
 			: "null";
 
 		string expression;
-		if (inlinedValues is not null)
-		{
-			value = CreateBindingFromInlinedValues(inlinedValues, isTemplateBinding);
-			return true;
-		}
-		else if (extVariable != null)
+		if (extVariable != null)
 		{
 			var source = isTemplateBinding
 			? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
@@ -624,31 +605,6 @@ internal class KnownMarkups
 		}
 
 
-		static string CreateBindingFromInlinedValues(Dictionary<string, string> values, bool isTemplateBinding)
-		{
-			string Get(string name, string defaultValue) => values.TryGetValue(name, out var v) ? v : defaultValue;
-
-			var source = isTemplateBinding
-				? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
-				: Get("Source", "null");
-			var expression = new StringBuilder("new global::Microsoft.Maui.Controls.Binding(")
-				.Append(Get("Path", "global::Microsoft.Maui.Controls.Binding.SelfPath")).Append(", ")
-				.Append(Get("Mode", "global::Microsoft.Maui.Controls.BindingMode.Default")).Append(", ")
-				.Append(Get("Converter", "null")).Append(", ")
-				.Append(Get("ConverterParameter", "null")).Append(", ")
-				.Append(Get("StringFormat", "null")).Append(", ")
-				.Append(source).Append(')');
-
-			var initializers = new[] { "UpdateSourceEventName", "ConverterCulture", "FallbackValue", "TargetNullValue" }
-				.Where(values.ContainsKey)
-				.Select(name => $"{name} = {values[name]}")
-				.ToList();
-			if (initializers.Count > 0)
-				expression.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
-
-			return expression.ToString();
-		}
-
 		static string GetBindingPath(ElementNode node)
 		{
 			// Try to find Path property - check both null and empty string namespaces
@@ -709,7 +665,8 @@ internal class KnownMarkups
 				return null;
 
 			// Extract the Name from the x:Reference markup
-			if (!TryGetMarkupProperty(refNode, "Name", out INode? refNameNode))
+			if (!refNode.Properties.TryGetValue(new XmlName("", "Name"), out INode? refNameNode)
+				&& !refNode.Properties.TryGetValue(new XmlName(null, "Name"), out refNameNode))
 			{
 				refNameNode = refNode.CollectionItems.Count > 0 ? refNode.CollectionItems[0] : null;
 			}
@@ -980,7 +937,7 @@ internal class KnownMarkups
 	{
 		returnType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.DataTemplate")!;
 
-		if (!TryGetMarkupProperty(markupNode, "TypeName", out INode? typeNameNode)
+		if (!markupNode.Properties.TryGetValue(new XmlName("", "TypeName"), out INode? typeNameNode)
 			&& !markupNode.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "TypeName"), out typeNameNode)
 			&& markupNode.CollectionItems.Count == 1)
 			typeNameNode = markupNode.CollectionItems[0];
@@ -1024,7 +981,8 @@ internal class KnownMarkups
 	{
 		// should be possible to return the right value, as soon as we no longer use the namescope
 		returnType = context.Compilation.ObjectType;
-		if (!TryGetMarkupProperty(markupNode, "Name", out INode refNameNode))
+		if (!markupNode.Properties.TryGetValue(new XmlName("", "Name"), out INode refNameNode)
+			&& !markupNode.Properties.TryGetValue(new XmlName(null, "Name"), out refNameNode))
 			refNameNode = markupNode.CollectionItems[0];
 		var name = ((ValueNode)refNameNode).Value as string;
 
@@ -1134,20 +1092,23 @@ internal class KnownMarkups
 		string? defaultValue = null;
 
 		// Check for Default property (can be in CollectionItems as it's the ContentProperty)
-		if (TryGetMarkupProperty(node, "Default", out INode? defaultNode)
+		if (node.Properties.TryGetValue(new XmlName("", "Default"), out INode? defaultNode)
+			|| node.Properties.TryGetValue(new XmlName(null, "Default"), out defaultNode)
 			|| (node.CollectionItems.Count == 1 && (defaultNode = node.CollectionItems[0]) != null))
 		{
 			defaultValue = GetNodeValueString(defaultNode);
 		}
 
 		// Check for Light property
-		if (TryGetMarkupProperty(node, "Light", out INode? lightNode))
+		if (node.Properties.TryGetValue(new XmlName("", "Light"), out INode? lightNode)
+			|| node.Properties.TryGetValue(new XmlName(null, "Light"), out lightNode))
 		{
 			lightValue = GetNodeValueString(lightNode);
 		}
 
 		// Check for Dark property
-		if (TryGetMarkupProperty(node, "Dark", out INode? darkNode))
+		if (node.Properties.TryGetValue(new XmlName("", "Dark"), out INode? darkNode)
+			|| node.Properties.TryGetValue(new XmlName(null, "Dark"), out darkNode))
 		{
 			darkValue = GetNodeValueString(darkNode);
 		}
@@ -1183,7 +1144,9 @@ internal class KnownMarkups
 		// If the resource is defined locally, we can return the value directly
 		var eNode = (node as ElementNode)!;
 
-		if (!TryGetMarkupProperty(eNode, "Key", out INode? keyNode) && eNode.CollectionItems.Count != 0)
+		if (!eNode.Properties.TryGetValue(new XmlName(null, "Key"), out INode keyNode) && eNode.CollectionItems.Count != 0)
+			keyNode = eNode.CollectionItems[0];
+		if (keyNode == null && !eNode.Properties.TryGetValue(new XmlName("", "Key"), out keyNode) && eNode.CollectionItems.Count != 0)
 			keyNode = eNode.CollectionItems[0];
 
 		if (keyNode is not ValueNode keyValueNode)

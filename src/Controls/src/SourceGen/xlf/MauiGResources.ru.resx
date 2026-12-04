@@ -186,6 +186,9 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>Не удается преобразовать "{0}" в List&lt;string&gt;. Ожидаемый формат: "x, y, z".</value>
   </data>
+  <data name="StrokeShapeConversionFailed" xml:space="preserve">
+    <value>Не удается преобразовать "{0}" в Shape (или в потомка).</value>
+  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>Не удается преобразовать "{0}" в ColumnDefinitionCollection. Ожидаемые значения: "*", "n*", "Auto" или "n" (или их сочетание, разделенное запятыми), где n — числовое значение.</value>
   </data>

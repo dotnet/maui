@@ -76,32 +76,10 @@ static class NodeSGExtensions
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.TypeTypeConverter")!, (CreateLazyConverter<TypeTypeConverter>(), context.Compilation.GetTypeByMetadataName("System.Type")!) },
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.ConstraintTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.Compatibility.Constraint"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.Constraint")!) },
 		// TODO: PathFigureCollectionConverter (used for PathGeometry and StrokeShape) is very complex, skipping for now, apart from that one all other shapes work though.
-		// StrokeShapeTypeConverter, BrushTypeConverter and VisibilityConverter values are compiled by GetKnownSGTryTypeConverters when possible.
+		// Add StrokeShapeConverter's numeric RoundRectangle fallback before registering it here.
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PathGeometryConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Geometry"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Geometry")!) },
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Shape"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Shape")!) },
 		};
-
-	/// <summary>
-	/// Converters that compile only the values they can convert exactly like the runtime type converter.
-	/// Other values keep using the runtime type converter. They are not used for <c>OnIdiom</c> type inference.
-	/// </summary>
-	public static Dictionary<ITypeSymbol, ISGTryTypeConverter> GetKnownSGTryTypeConverters(SourceGenContext context)
-	{
-		if (context.knownSGTryTypeConverters is { } converters)
-			return converters;
-
-		converters = new(SymbolEqualityComparer.Default);
-		Add("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter", new StrokeShapeLiteralConverter());
-		Add("Microsoft.Maui.Controls.BrushTypeConverter", new BrushConverter());
-		Add("Microsoft.Maui.Controls.VisualElement+VisibilityConverter", new VisibilityConverter());
-		return context.knownSGTryTypeConverters = converters;
-
-		void Add(string converterTypeName, ISGTryTypeConverter converter)
-		{
-			if (context.Compilation.GetTypeByMetadataName(converterTypeName) is { } converterType)
-				converters[converterType] = converter;
-		}
-	}
 
 	public static Dictionary<ITypeSymbol, IKnownMarkupValueProvider> GetKnownValueProviders(SourceGenContext context)
 		=> context.knownSGValueProviders ??= new(SymbolEqualityComparer.Default)
@@ -476,11 +454,6 @@ static class NodeSGExtensions
 				context.ReportDiagnostic(Diagnostic.Create(Descriptors.MemberResolution, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, valueString), $"Cannot convert {returntype} to {toType}"));
 			return converterAndReturnType.converter.Invoke(valueString, valueNode, toType, writer, context, parentVar);
 		}
-
-		if (typeConverter is not null
-			&& GetKnownSGTryTypeConverters(context).TryGetValue(typeConverter, out var tryConverter)
-			&& tryConverter.TryConvert(valueString, toType, context, out var convertedValue))
-			return convertedValue;
 
 		if (typeConverter is not null)
 			return serviceProviderNode is not null

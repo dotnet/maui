@@ -186,6 +186,9 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>Não é possível converter "{0}" em List&lt;string&gt;, o formato esperado é "x, y, z".</value>
   </data>
+  <data name="StrokeShapeConversionFailed" xml:space="preserve">
+    <value>Não é possível converter "{0}" em Forma (ou descendente).</value>
+  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>Não é possível converter "{0}" em ColumnDefinitionCollection, os valores esperados são "*", "n*", "Auto" ou "n" (ou uma combinação desses separados por vírgulas), em que n é um valor numérico.</value>
   </data>

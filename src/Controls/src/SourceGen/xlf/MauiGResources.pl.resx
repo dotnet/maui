@@ -186,6 +186,9 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>Nie można przekonwertować wartości „{0}” na wartość Lista&lt;ciąg&gt;. Oczekiwany format to „x, y, z”.</value>
   </data>
+  <data name="StrokeShapeConversionFailed" xml:space="preserve">
+    <value>Nie można przekonwertować wartości „{0}” na wartość Kształt (lub element podrzędny).</value>
+  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>Nie można przekonwertować wartości „{0}” na wartość ColumnDefinitionCollection. Oczekiwane wartości to „*”, „n*”, „Auto” lub „n” (lub kombinacja tych oddzielonych przecinkami), gdzie n jest wartością liczbową.</value>
   </data>

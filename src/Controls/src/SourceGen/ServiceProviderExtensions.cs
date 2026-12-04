@@ -141,8 +141,7 @@ static class ServiceProviderExtensions
 			var n = node.Parent;
 			while (n is not null)
 			{
-				if (n is ElementNode en && currentCtx.Variables.TryGetValue(en, out var parentVariable)
-					&& parentVariable is not InlinedBindingExtensionValue)
+				if (n is ElementNode en && currentCtx.Variables.TryGetValue(en, out var parentVariable))
 					yield return parentVariable;
 				n = n.Parent;
 			}
