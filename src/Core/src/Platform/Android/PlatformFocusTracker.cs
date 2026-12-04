@@ -11,7 +11,9 @@ namespace Microsoft.Maui.Platform
 	/// </summary>
 	/// <remarks>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
-	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>.
+	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
+	/// after the view's own listener when the focus is lost, so platform views that MAUI owns call
+	/// <see cref="OnFocusChanged"/> to update <see cref="IView.IsFocused"/> before their listeners run.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
@@ -34,13 +36,25 @@ namespace Microsoft.Maui.Platform
 		{
 			// A detached view returns a temporary observer that is merged into the window's one when it is attached
 			if (!view.IsAttachedToWindow || view.ViewTreeObserver is not ViewTreeObserver observer ||
-				s_windows.TryGetValue(observer, out _))
+				view.RootView is not AView root || s_windows.TryGetValue(observer, out _))
 				return;
 
-			var state = new WindowState(observer);
+			var state = new WindowState(observer, root);
 			s_windows.Add(observer, state);
 			observer.GlobalFocusChange += state.OnGlobalFocusChange;
+			root.ViewDetachedFromWindow += state.OnRootDetached;
 		}
+
+		/// <summary>
+		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change, before its listeners are notified.
+		/// </summary>
+		internal static void OnFocusChanged(AView view, bool hasFocus)
+		{
+			if (GetHandler(view) is IViewHandler handler)
+				SetIsFocused(handler, hasFocus);
+		}
+
+		internal static bool IsObserving(ViewTreeObserver observer) => s_windows.TryGetValue(observer, out _);
 
 		static IViewHandler? GetHandler(AView? view) =>
 			view is not null && s_handlers.TryGetValue(view, out var handler) ? handler : null;
@@ -53,12 +67,26 @@ namespace Microsoft.Maui.Platform
 
 		sealed class WindowState
 		{
-			// Keeps the observer's peer alive, so that looking it up again returns the same instance
-			public ViewTreeObserver Observer { get; }
-
+			// Kept alive while the window is attached, so that looking the observer up again returns the same peer
+			readonly ViewTreeObserver _observer;
+			readonly AView _root;
 			WeakReference<IViewHandler>? _focused;
 
-			public WindowState(ViewTreeObserver observer) => Observer = observer;
+			public WindowState(ViewTreeObserver observer, AView root)
+			{
+				_observer = observer;
+				_root = root;
+			}
+
+			// The window was closed: its observer is discarded, so stop listening and release it
+			public void OnRootDetached(object? sender, AView.ViewDetachedFromWindowEventArgs e)
+			{
+				_root.ViewDetachedFromWindow -= OnRootDetached;
+				if (_observer.IsAlive)
+					_observer.GlobalFocusChange -= OnGlobalFocusChange;
+				s_windows.Remove(_observer);
+				_focused = null;
+			}
 
 			public void OnGlobalFocusChange(object? sender, ViewTreeObserver.GlobalFocusChangeEventArgs e)
 			{

@@ -70,6 +70,13 @@ namespace Microsoft.Maui.Platform
 
 		internal bool ForceBottomIconGravity { get; private set; }
 
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			// Before the base call, which notifies the focus listeners
+			PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		}
+
 		protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
 			// calculate the icon size based on the remaining space

@@ -184,6 +184,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "IsFocused Is Current In Button Focus Listeners")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IsFocusedIsCurrentInButtonFocusListeners(bool imageButton)
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				Microsoft.Maui.Controls.View button = imageButton ? new ImageButton { HeightRequest = 50, WidthRequest = 50 } : new Button { Text = "Button" };
+				var other = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { button, other };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+				{
+					var platformButton = MakeFocusable(button);
+					var otherPlatformView = MakeFocusable(other);
+					var seen = new List<(bool HasFocus, bool IsFocused)>();
+					platformButton.FocusChange += (_, e) => seen.Add((e.HasFocus, button.IsFocused));
+
+					Assert.True(button.Focus());
+					await AssertHelpers.AssertEventually(() => button.IsFocused);
+					Assert.True(otherPlatformView.RequestFocus());
+					await AssertHelpers.AssertEventually(() => other.IsFocused && !button.IsFocused);
+
+					// Listeners of the button see the new value on focus loss too, as before
+					Assert.Equal(new[] { (true, true), (false, false) }, seen);
+				});
+			});
+		}
+
 		void EnsureFocusHandlersCreated() =>
 			EnsureHandlerCreated(builder =>
 			{
@@ -191,6 +222,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler<ContentView, ContentViewHandler>();
 					handlers.AddHandler<Layout, LayoutHandler>();
+					handlers.AddHandler<Button, ButtonHandler>();
+					handlers.AddHandler<ImageButton, ImageButtonHandler>();
 				});
 			});
 
