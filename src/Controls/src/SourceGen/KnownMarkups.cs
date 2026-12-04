@@ -413,6 +413,7 @@ internal class KnownMarkups
 	{
 		returnType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindingBase")!;
 		ITypeSymbol? dataTypeSymbol = null;
+		bool bindBackErrorReported = false;
 
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
 
@@ -507,6 +508,7 @@ internal class KnownMarkups
 					value = newBindingExpression;
 					return true;
 				}
+				bindBackErrorReported = compiledBindingMarkup.ReportedBindBackError;
 
 				// Emit property-not-found diagnostic when the source type was known at compile time
 				// but the binding path doesn't exist on that type. Specifically:
@@ -525,6 +527,13 @@ internal class KnownMarkups
 					context.ReportDiagnostic(propertyNotFoundDiagnostic);
 				}
 			}
+		}
+
+		// BindBack only exists on compiled bindings; a string-based Binding would silently ignore it
+		if (!isTemplateBinding && !bindBackErrorReported && markupNode.Properties.TryGetValue("BindBack", out var bindBackNode))
+		{
+			var bindBackName = bindBackNode is ValueNode { Value: string bindBackLiteral } ? bindBackLiteral.Trim() : "BindBack";
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackRequiresBinding, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindBackNode, "BindBack"), bindBackName, $"{{Binding {GetBindingPath(markupNode)}}}"));
 		}
 
 		// fallback to the string-based binding
@@ -1050,6 +1059,59 @@ internal class KnownMarkups
 		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"ReferenceExtension: Name '{name}' not found in any NameScope"));
 		value = string.Empty;
 		return false; // or throw an exception?
+	}
+
+	/// <summary>
+	/// Whether <paramref name="node"/> is an <c>{AppThemeBinding}</c> that
+	/// <see cref="ProvideValueForAppThemeBindingExtension"/> builds directly, so the
+	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
+	/// </summary>
+	/// <remarks>
+	/// Only <c>{StaticResource}</c> with a literal key and <c>{x:Null}</c> values qualify: neither runs user
+	/// code that could observe the extension as its service target, and neither is a value that a type
+	/// converter or an expression evaluates. Every other value keeps the extension.
+	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
+	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
+	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
+	/// <c>null</c> target object (with the <c>AppThemeBindingExtension</c> target property) instead of
+	/// an extension instance that nothing else can reach.
+	/// </remarks>
+	internal static bool CanElideAppThemeBindingExtension(ElementNode node, ITypeSymbol type, SourceGenContext context)
+	{
+		if (!type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension"), SymbolEqualityComparer.Default)
+			// Incremental Hot Reload output stays unchanged.
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.ProjectItem.TargetFramework?.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase) == true
+			|| node.CollectionItems.Count > 1)
+			return false;
+
+		var hasValue = false;
+		foreach (var property in node.Properties)
+		{
+			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
+				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
+				|| !IsResourceOrNull(property.Value))
+				return false;
+			hasValue = true;
+		}
+		if (node.CollectionItems.Count == 1)
+		{
+			if (!IsResourceOrNull(node.CollectionItems[0]))
+				return false;
+			hasValue = true;
+		}
+		return hasValue;
+
+		bool IsResourceOrNull(INode value)
+		{
+			if (value is not ElementNode element
+				|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var valueType)
+				|| valueType is null)
+				return false;
+			if (valueType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.NullExtension"), SymbolEqualityComparer.Default))
+				return element.Properties.Count == 0 && element.CollectionItems.Count == 0;
+			return TryGetDeferredStaticResourceExtension(element, valueType, context, out _);
+		}
 	}
 
 	/// <summary>

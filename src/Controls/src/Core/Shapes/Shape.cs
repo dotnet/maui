@@ -23,12 +23,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
-		~Shape()
-		{
-			_fillProxy?.Unsubscribe();
-			_strokeProxy?.Unsubscribe();
-		}
-
 		int IVersionedShape.Version => _version;
 
 		protected override void OnPropertyChanged(string? propertyName = null)
@@ -267,6 +261,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(fill, BindingContext);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
+				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -302,6 +297,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(stroke, BindingContext);
 				_strokeChanged ??= (sender, e) => OnPropertyChanged(nameof(Stroke));
 				_strokeProxy ??= new();
+				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
