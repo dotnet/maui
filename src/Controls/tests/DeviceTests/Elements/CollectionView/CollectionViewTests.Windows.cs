@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -189,8 +190,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CollectionView2AnimatedScrollToItemAfterAppendOverridesKeepItemsInView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2AnimatedScrollToItemAfterAppendOverridesKeepItemsInView(bool queueAutomaticScroll)
 		{
 			SetupBuilderCollectionView2();
 
@@ -214,6 +217,8 @@ namespace Microsoft.Maui.DeviceTests
 					await ScrollAndWaitForSettle(handler.PlatformView, scrollViewer, () =>
 					{
 						items.Add(item);
+						if (queueAutomaticScroll)
+							ForceCollectionLayout(handler.PlatformView);
 						collectionView.ScrollTo(item, position: ScrollToPosition.End, animate: true);
 					});
 
@@ -227,8 +232,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CollectionView2AnimatedScrollToNonLastItemAfterAppendOverridesKeepLastItemInView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2AnimatedScrollToNonLastItemAfterAppendOverridesKeepLastItemInView(bool queueAutomaticScroll)
 		{
 			SetupBuilderCollectionView2();
 
@@ -252,6 +259,8 @@ namespace Microsoft.Maui.DeviceTests
 					await ScrollAndWaitForSettle(handler.PlatformView, scrollViewer, () =>
 					{
 						items.Add($"Added before {targetIndex}");
+						if (queueAutomaticScroll)
+							ForceCollectionLayout(handler.PlatformView);
 						collectionView.ScrollTo(items[targetIndex], position: ScrollToPosition.Start, animate: true);
 					});
 
@@ -262,6 +271,52 @@ namespace Microsoft.Maui.DeviceTests
 					var top = target.TransformToVisual(scrollViewer).TransformPoint(new global::Windows.Foundation.Point()).Y;
 					Assert.True(Math.Abs(top) <= 1, $"Target {targetIndex}: expected it at the top, but it was at {top}.");
 				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2CanceledKeepLastItemInViewDoesNotConsumeNewerScroll()
+		{
+			SetupBuilderCollectionView2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 30).Select(i => $"Item {i}"));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView,
+				HeightRequest = 200
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				await AssertEventually(() => platformView.IsLoaded);
+				await WaitForUIQueueIdle(platformView);
+				var scrollViewer = platformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>()!;
+				var pendingIndex = typeof(ItemsViewHandler2<ReorderableItemsView>)
+					.GetField("_pendingScrollToIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(pendingIndex);
+
+				var indexAfterCanceledScroll = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+				await ScrollAndWaitForSettle(platformView, scrollViewer, () =>
+				{
+					items.Add("Canceled target");
+					ForceCollectionLayout(platformView);
+					Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
+					collectionView.ScrollTo(15, position: ScrollToPosition.Start, animate: false);
+
+					// Observe the pending target between the two callbacks: scrolling to the end alone
+					// cannot tell which callback consumed it.
+					Assert.True(collectionView.Dispatcher.Dispatch(() => indexAfterCanceledScroll.SetResult(pendingIndex.GetValue(handler))));
+
+					items.Add("New target");
+					ForceCollectionLayout(platformView);
+					Assert.Equal(items.Count - 1, Assert.IsType<int>(pendingIndex.GetValue(handler)));
+				});
+
+				Assert.Equal(items.Count - 1, Assert.IsType<int>(await indexAfterCanceledScroll.Task.WaitAsync(TimeSpan.FromSeconds(5))));
+				Assert.True(scrollViewer.ScrollableHeight > 0 && scrollViewer.VerticalOffset >= scrollViewer.ScrollableHeight - 1,
+					$"Expected the newer automatic scroll to reach the end, but offset was {scrollViewer.VerticalOffset} of {scrollViewer.ScrollableHeight}.");
 			});
 		}
 
@@ -287,8 +342,8 @@ namespace Microsoft.Maui.DeviceTests
 				var repeater = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()!;
 				const int targetIndex = 15;
 
-				// Subscribed before the add, so this runs ahead of the handler's own LayoutUpdated callback in the
-				// same layout pass; the handler's already-dispatched callback must not override this ScrollTo.
+				// Subscribed before the add, so this runs before the handler's own LayoutUpdated callback
+				// has a chance to queue an automatic scroll.
 				void OnLayoutUpdated(object sender, object e)
 				{
 					handler.PlatformView.LayoutUpdated -= OnLayoutUpdated;
@@ -306,6 +361,25 @@ namespace Microsoft.Maui.DeviceTests
 				var top = target.TransformToVisual(scrollViewer).TransformPoint(new global::Windows.Foundation.Point()).Y;
 				Assert.True(Math.Abs(top) <= 1, $"Expected item {targetIndex} at the top, but it was at {top}.");
 			});
+		}
+
+		static void ForceCollectionLayout(FrameworkElement platformView)
+		{
+			bool layoutUpdated = false;
+			void OnLayoutUpdated(object sender, object args) => layoutUpdated = true;
+
+			platformView.LayoutUpdated += OnLayoutUpdated;
+			try
+			{
+				platformView.InvalidateMeasure();
+				platformView.UpdateLayout();
+			}
+			finally
+			{
+				platformView.LayoutUpdated -= OnLayoutUpdated;
+			}
+
+			Assert.True(layoutUpdated, "Expected a synchronous layout pass before calling ScrollTo or yielding to the dispatcher.");
 		}
 
 		// Runs the action, then waits until a scroll has completed and a full UI-queue and layout pass
