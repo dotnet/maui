@@ -19,10 +19,10 @@ internal static class LayoutFactory2
 			: CreateHorizontalList(linearItemsLayout, groupingInfo, headerFooterInfo);
 
 	public static UICollectionViewLayout CreateGrid(GridItemsLayout gridItemsLayout,
-	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, CGSize estimatedItemSize = default)
 		=> gridItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
-			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo)
-			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo);
+			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, estimatedItemSize.Height > 0 ? (double)estimatedItemSize.Height : 30)
+			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, estimatedItemSize.Width > 0 ? (double)estimatedItemSize.Width : 30);
 
 	static NSCollectionLayoutBoundarySupplementaryItem[] CreateSupplementaryItems(LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? layoutHeaderFooterInfo,
 		UICollectionViewScrollDirection scrollDirection, NSCollectionLayoutDimension width, NSCollectionLayoutDimension height)
@@ -310,7 +310,7 @@ internal static class LayoutFactory2
 			linearItemsLayout);
 
 	public static UICollectionViewLayout CreateVerticalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemHeight = 30)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Vertical,
 			groupingInfo,
 			headerFooterInfo,
@@ -318,11 +318,11 @@ internal static class LayoutFactory2
 			// Width is the number of columns
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f / gridItemsLayout.Span),
 			// Height is dynamic, estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
 			// Group spans all columns, full width for vertical
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Group is dynamic height for vertical
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
 			gridItemsLayout.VerticalItemSpacing,
 			gridItemsLayout.HorizontalItemSpacing,
 			gridItemsLayout.Span,
@@ -330,17 +330,17 @@ internal static class LayoutFactory2
 
 
 	public static UICollectionViewLayout CreateHorizontalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemWidth = 30)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Horizontal,
 			groupingInfo,
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = gridItemsLayout.SnapPointsType, SnapAligment = gridItemsLayout.SnapPointsAlignment },
 			// Item width is estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
 			// Item height is number of rows
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f / gridItemsLayout.Span),
 			// Group width is dynamic for horizontal
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
 			// Group spans all rows, full height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			gridItemsLayout.VerticalItemSpacing,
