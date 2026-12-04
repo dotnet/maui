@@ -26,7 +26,9 @@ namespace Microsoft.Maui.Platform
 		IShape? _clipShape;
 		int _clipShapeVersion;
 		double _clipStrokeThickness;
-		bool _hasHardwareLayerForClip;
+		bool _hasManagedClip;
+		bool _hasTranslucentWrapper;
+		bool _hasHardwareLayer;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -213,7 +215,8 @@ namespace Microsoft.Maui.Platform
 				// NOTE: calls Invalidate()
 				SetClipShape(value is not null, (int)kind, (float)(strokeThickness * density), cornerRadius, shapeStrokeThickness, versionedShape is not null);
 
-				UpdateClipLayer(shape is not null && kind == NativeShapeKind.None);
+				_hasManagedClip = shape is not null && kind == NativeShapeKind.None;
+				UpdateHardwareLayer();
 			}
 		}
 
@@ -223,15 +226,24 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal bool UseHardwareLayerForManagedClip { get; set; }
 
-		void UpdateClipLayer(bool hasManagedClip)
+		internal void SetTranslucentWrapper(bool value)
 		{
-			var useHardwareLayer = UseHardwareLayerForManagedClip && hasManagedClip;
-			if (useHardwareLayer == _hasHardwareLayerForClip)
+			if (value == _hasTranslucentWrapper)
+				return;
+
+			_hasTranslucentWrapper = value;
+			UpdateHardwareLayer();
+		}
+
+		void UpdateHardwareLayer()
+		{
+			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
+			if (useHardwareLayer == _hasHardwareLayer)
 			{
 				return;
 			}
 
-			_hasHardwareLayerForClip = useHardwareLayer;
+			_hasHardwareLayer = useHardwareLayer;
 			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
 		}
 
