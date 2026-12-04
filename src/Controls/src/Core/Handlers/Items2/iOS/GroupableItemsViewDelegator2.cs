@@ -30,12 +30,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ViewController?.HandleScrollAnimationEnded();
 		}
 
-		public override void DraggingStarted(UIScrollView scrollView)
-		{
-			ViewController?.CancelGroupHeaderScroll();
-			base.DraggingStarted(scrollView);
-		}
-
 		// public override UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout, nint section)
 		// {
 		// 	if (ItemsViewLayout == null)

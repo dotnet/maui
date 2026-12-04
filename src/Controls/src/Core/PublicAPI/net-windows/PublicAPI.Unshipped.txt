@@ -8,6 +8,8 @@ Microsoft.Maui.Controls.StructuredItemsView.AnchorMode.set -> void
 Microsoft.Maui.Controls.StructuredItemsView.IsAnchored.get -> bool
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToEnd(bool animate = true) -> void
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToStart(bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(int groupIndex, bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(object! group, bool animate = true) -> void
 ~static readonly Microsoft.Maui.Controls.StructuredItemsView.AnchorModeProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.StructuredItemsView.IsAnchoredProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ContentButton

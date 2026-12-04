@@ -358,6 +358,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				&& CollectionView.ScrollAnimating;
 		}
 
+		internal void StopScrollAnimation(int request)
+		{
+			using var scrollRequest = new NativeScrollRequestScope(this, request);
+			CollectionView.SetContentOffset(CollectionView.ContentOffset, false);
+		}
+
+		internal bool ScrollToGroupHeaderOffset(CGPoint offset, bool animated, int request)
+		{
+			using var scrollRequest = new NativeScrollRequestScope(this, request);
+			var scrollAnchor = _scrollAnchor;
+			var animationsEnded = _scrollAnimationsEnded;
+			bool animating = false;
+			scrollAnchor?.ScrollRequesting();
+			try
+			{
+				CollectionView.SetContentOffset(offset, animated);
+				animating = animated && (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4)
+					? CollectionView.ScrollAnimating
+					: animationsEnded == _scrollAnimationsEnded);
+				return animating;
+			}
+			finally
+			{
+				scrollAnchor?.ScrollRequested(CollectionView, IsLatestScrollRequest(request), animating);
+			}
+		}
+
 		/// <summary>
 		/// Called once a <c>ScrollTo</c> request's scroll returned and the request isn't the latest: scrolls to the edge the app
 		/// requested meanwhile, if that's still the latest request.

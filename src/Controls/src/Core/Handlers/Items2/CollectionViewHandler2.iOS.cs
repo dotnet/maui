@@ -108,8 +108,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// Groupable
 		protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
-			(Controller as GroupableItemsViewController2<ReorderableItemsView>)?.CancelGroupHeaderScroll();
-			
 			// Scrolling to an item measures the rows it brings into view, which can move the item: a grouped list that measures
 			// all its items scrolls to it again once they're measured. Not when the app made a newer request from the Scrolled
 			// event the first scroll raised, nor for an item the view doesn't have: that scrolls nowhere, and leaves what an
