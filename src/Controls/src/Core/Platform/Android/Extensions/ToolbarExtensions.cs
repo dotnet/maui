@@ -191,24 +191,37 @@ namespace Microsoft.Maui.Controls.Platform
 				if (barBackground is SolidColorBrush solidColor)
 				{
 					var tintColor = solidColor.Color;
+
+					var background = nativeToolbar.Background?.Mutate();
+
 					if (tintColor == null)
 					{
-						nativeToolbar.BackgroundTintMode = null;
+						nativeToolbar.ClearViewBackgroundTint();
+						background?.SetTintList(null);
 					}
 					else
 					{
-						nativeToolbar.BackgroundTintMode = PorterDuff.Mode.Src;
-						nativeToolbar.BackgroundTintList = ColorStateList.ValueOf(tintColor.ToPlatform());
+						background?.SetTintMode(PorterDuff.Mode.Src);
+						background?.SetTintList(ColorStateList.ValueOf(tintColor.ToPlatform()));
 					}
 				}
 				else
 				{
-					nativeToolbar.BackgroundTintMode = null;
-					nativeToolbar.BackgroundTintList = null;
+					nativeToolbar.ClearViewBackgroundTint();
+					nativeToolbar.Background?.Mutate()?.SetTintList(null);
 					nativeToolbar.UpdateBackground(barBackground);
 				}
 			}
 			nativeToolbar.UpdateBarTextColor(toolbar);
+		}
+
+		static void ClearViewBackgroundTint(this AToolbar nativeToolbar)
+		{
+			if (nativeToolbar.BackgroundTintList is not null)
+				nativeToolbar.BackgroundTintList = null;
+
+			if (nativeToolbar.BackgroundTintMode is not null)
+				nativeToolbar.BackgroundTintMode = null;
 		}
 
 		public static void UpdateIconColor(this AToolbar nativeToolbar, Toolbar toolbar)
@@ -483,43 +496,6 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			// Installed by the ToolbarItem constructor: without any ToolbarItem there are no menu items to update.
-			MenuItemsUpdater?.Invoke(
-				toolbar,
-				sortedToolbarItems,
-				mauiContext,
-				tintColor,
-				toolbarItemChanged,
-				previousMenuItems,
-				previousToolBarItems,
-				updateMenuItemIcon,
-				nativeElementRegistrations);
-		}
-
-		internal delegate void UpdateMenuItemsDelegate(
-			AToolbar toolbar,
-			IEnumerable<ToolbarItem> sortedToolbarItems,
-			IMauiContext mauiContext,
-			Color? tintColor,
-			PropertyChangedEventHandler toolbarItemChanged,
-			List<IMenuItem> previousMenuItems,
-			List<ToolbarItem> previousToolBarItems,
-			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations);
-
-		internal static UpdateMenuItemsDelegate? MenuItemsUpdater { get; set; }
-
-		internal static void UpdateMenuItemsCore(
-			AToolbar toolbar,
-			IEnumerable<ToolbarItem> sortedToolbarItems,
-			IMauiContext mauiContext,
-			Color? tintColor,
-			PropertyChangedEventHandler toolbarItemChanged,
-			List<IMenuItem> previousMenuItems,
-			List<ToolbarItem> previousToolBarItems,
-			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations)
-		{
 			var currentToolbarItems = sortedToolbarItems?.ToList() ?? new List<ToolbarItem>();
 			foreach (var previousToolbarItem in previousToolBarItems)
 			{

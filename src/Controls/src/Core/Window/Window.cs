@@ -13,84 +13,82 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	[ContentProperty(nameof(Page))]
-	[ElementHandler(typeof(WindowHandler))]
 	public partial class Window : NavigableElement, IWindow, IToolbarElement, IMenuBarElement, IFlowDirectionController, IWindowController
 	{
 		static readonly BindablePropertyKey IsActivatedPropertyKey =
-			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsActivated), typeof(Window), false, propertyChanged: OnIsActivatedPropertyChanged);
+			BindableProperty.CreateReadOnly(nameof(IsActivated), typeof(bool), typeof(Window), false, propertyChanged: OnIsActivatedPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IsActivated"/>.</summary>
 		public static readonly BindableProperty IsActivatedProperty = IsActivatedPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty<string?>.CreateCompatible(
-			nameof(Title), typeof(Window), default(string?));
+		public static readonly BindableProperty TitleProperty = BindableProperty.Create(
+			nameof(Title), typeof(string), typeof(Window), default(string?));
 
 		/// <summary>Bindable property for <see cref="Page"/>.</summary>
-		public static readonly BindableProperty PageProperty = BindableProperty<Page?>.CreateCompatible(
-			nameof(Page), typeof(Window), default(Page?),
+		public static readonly BindableProperty PageProperty = BindableProperty.Create(
+			nameof(Page), typeof(Page), typeof(Window), default(Page?),
 			propertyChanging: OnPageChanging,
-			propertyChanged: (b, o, n) => ((Window)b).OnPageChanged(o, n));
+			propertyChanged: (b, o, n) => ((Window)b).OnPageChanged(o as Page, n as Page));
 
 		/// <summary>Bindable property for <see cref="FlowDirection"/>.</summary>
 		public static readonly BindableProperty FlowDirectionProperty =
-			BindableProperty<FlowDirection>.CreateCompatible(nameof(FlowDirection), typeof(Window), FlowDirection.MatchParent, propertyChanging: FlowDirectionChanging, propertyChanged: FlowDirectionChanged);
+			BindableProperty.Create(nameof(FlowDirection), typeof(FlowDirection), typeof(Window), FlowDirection.MatchParent, propertyChanging: FlowDirectionChanging, propertyChanged: FlowDirectionChanged);
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
-		public static readonly BindableProperty XProperty = BindableProperty<double>.CreateCompatible(
-			nameof(X), typeof(Window), Primitives.Dimension.Unset);
+		public static readonly BindableProperty XProperty = BindableProperty.Create(
+			nameof(X), typeof(double), typeof(Window), Primitives.Dimension.Unset);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
-		public static readonly BindableProperty YProperty = BindableProperty<double>.CreateCompatible(
-			nameof(Y), typeof(Window), Primitives.Dimension.Unset);
+		public static readonly BindableProperty YProperty = BindableProperty.Create(
+			nameof(Y), typeof(double), typeof(Window), Primitives.Dimension.Unset);
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
-		public static readonly BindableProperty WidthProperty = BindableProperty<double>.CreateCompatible(
-			nameof(Width), typeof(Window), Primitives.Dimension.Unset,
+		public static readonly BindableProperty WidthProperty = BindableProperty.Create(
+			nameof(Width), typeof(double), typeof(Window), Primitives.Dimension.Unset,
 			propertyChanged: OnSizePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
-		public static readonly BindableProperty HeightProperty = BindableProperty<double>.CreateCompatible(
-			nameof(Height), typeof(Window), Primitives.Dimension.Unset,
+		public static readonly BindableProperty HeightProperty = BindableProperty.Create(
+			nameof(Height), typeof(double), typeof(Window), Primitives.Dimension.Unset,
 			propertyChanged: OnSizePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="MaximumWidth"/>.</summary>
-		public static readonly BindableProperty MaximumWidthProperty = BindableProperty<double>.CreateCompatible(
-			nameof(MaximumWidth), typeof(Window), Primitives.Dimension.Maximum);
+		public static readonly BindableProperty MaximumWidthProperty = BindableProperty.Create(
+			nameof(MaximumWidth), typeof(double), typeof(Window), Primitives.Dimension.Maximum);
 
 		/// <summary>Bindable property for <see cref="MaximumHeight"/>.</summary>
-		public static readonly BindableProperty MaximumHeightProperty = BindableProperty<double>.CreateCompatible(
-			nameof(MaximumHeight), typeof(Window), Primitives.Dimension.Maximum);
+		public static readonly BindableProperty MaximumHeightProperty = BindableProperty.Create(
+			nameof(MaximumHeight), typeof(double), typeof(Window), Primitives.Dimension.Maximum);
 
 		/// <summary>Bindable property for <see cref="MinimumWidth"/>.</summary>
-		public static readonly BindableProperty MinimumWidthProperty = BindableProperty<double>.CreateCompatible(
-			nameof(MinimumWidth), typeof(Window), Primitives.Dimension.Minimum);
+		public static readonly BindableProperty MinimumWidthProperty = BindableProperty.Create(
+			nameof(MinimumWidth), typeof(double), typeof(Window), Primitives.Dimension.Minimum);
 
 		/// <summary>Bindable property for <see cref="MinimumHeight"/>.</summary>
-		public static readonly BindableProperty MinimumHeightProperty = BindableProperty<double>.CreateCompatible(
-			nameof(MinimumHeight), typeof(Window), Primitives.Dimension.Minimum);
+		public static readonly BindableProperty MinimumHeightProperty = BindableProperty.Create(
+			nameof(MinimumHeight), typeof(double), typeof(Window), Primitives.Dimension.Minimum);
 
 		/// <summary>Bindable property for <see cref="TitleBar"/>.</summary>
-		public static readonly BindableProperty TitleBarProperty = BindableProperty<ITitleBar?>.CreateCompatible(
-			nameof(TitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
+		public static readonly BindableProperty TitleBarProperty = BindableProperty.Create(
+			nameof(TitleBar), typeof(TitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
 
 		/// <summary>Bindable property for <see cref="IsMinimizable"/>.</summary>
-		public static readonly BindableProperty IsMinimizableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsMinimizable),
-			typeof(Window), defaultValue: true);
+		public static readonly BindableProperty IsMinimizableProperty = BindableProperty.Create(nameof(IsMinimizable),
+			typeof(bool), typeof(Window), defaultValue: true);
 
 		/// <summary>Bindable property for <see cref="IsMaximizable"/>.</summary>
-		public static readonly BindableProperty IsMaximizableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsMaximizable),
-			typeof(Window), defaultValue: true);
+		public static readonly BindableProperty IsMaximizableProperty = BindableProperty.Create(nameof(IsMaximizable),
+			typeof(bool), typeof(Window), defaultValue: true);
 
 		/// <summary>Bindable property for <see cref="StatusBarTheme"/>.</summary>
-		public static readonly BindableProperty StatusBarThemeProperty = BindableProperty<StatusBarTheme>.CreateCompatible(
-			nameof(StatusBarTheme), typeof(Window), StatusBarTheme.Default);
+		public static readonly BindableProperty StatusBarThemeProperty = BindableProperty.Create(
+			nameof(StatusBarTheme), typeof(StatusBarTheme), typeof(Window), StatusBarTheme.Default);
 
 		HashSet<IWindowOverlay> _overlays = new HashSet<IWindowOverlay>();
 		List<IVisualTreeElement> _visualChildren;
 		Toolbar? _toolbar;
 		MenuBarTracker _menuBarTracker;
-		IVisualDiagnosticsOverlay? _visualDiagnosticsOverlay;
 
 		IToolbar? IToolbarElement.Toolbar => Toolbar;
 		internal Toolbar? Toolbar
@@ -103,22 +101,7 @@ namespace Microsoft.Maui.Controls
 
 		public IReadOnlyCollection<IWindowOverlay> Overlays => _overlays.ToList().AsReadOnly();
 
-		public IVisualDiagnosticsOverlay VisualDiagnosticsOverlay
-		{
-			get
-			{
-				if (_visualDiagnosticsOverlay is null)
-				{
-#pragma warning disable CA1416 // TODO: VisualDiagnosticsOverlay is supported on android 23.0 and above
-					_visualDiagnosticsOverlay = RuntimeFeature.EnableMauiDiagnostics
-						? new VisualDiagnosticsOverlay(this)
-						: new DisabledVisualDiagnosticsOverlay(this);
-#pragma warning restore CA1416
-				}
-
-				return _visualDiagnosticsOverlay;
-			}
-		}
+		public IVisualDiagnosticsOverlay VisualDiagnosticsOverlay { get; }
 
 		public Window()
 		{
@@ -126,6 +109,9 @@ namespace Microsoft.Maui.Controls
 			AlertManager = new AlertManager(this);
 			ModalNavigationManager = new ModalNavigationManager(this);
 			Navigation = new NavigationImpl(this);
+#pragma warning disable CA1416 // TODO: VisualDiagnosticsOverlay is supported on android 23.0 and above
+			VisualDiagnosticsOverlay = new VisualDiagnosticsOverlay(this);
+#pragma warning restore CA1416
 			_menuBarTracker = new MenuBarTracker(this, "MenuBar");
 		}
 
@@ -139,76 +125,76 @@ namespace Microsoft.Maui.Controls
 
 		public string? Title
 		{
-			get => GetValue((BindableProperty<string?>)TitleProperty);
-			set => SetValue((BindableProperty<string?>)TitleProperty, value);
+			get => (string?)GetValue(TitleProperty);
+			set => SetValue(TitleProperty, value);
 		}
 
 		public bool IsActivated
 		{
-			get => GetValue((BindableProperty<bool>)IsActivatedProperty);
-			private set => SetValueTyped<bool>(IsActivatedPropertyKey, value);
+			get => (bool)GetValue(IsActivatedProperty);
+			private set => SetValue(IsActivatedPropertyKey, value);
 		}
 
 		string? ITitledElement.Title => Title ?? (Page as Shell)?.GetUserSetTitle();
 
 		public Page? Page
 		{
-			get => GetValue((BindableProperty<Page?>)PageProperty);
-			set => SetValue((BindableProperty<Page?>)PageProperty, value);
+			get => (Page?)GetValue(PageProperty);
+			set => SetValue(PageProperty, value);
 		}
 
 		public double X
 		{
-			get => GetValue((BindableProperty<double>)XProperty);
-			set => SetValue((BindableProperty<double>)XProperty, value);
+			get => (double)GetValue(XProperty);
+			set => SetValue(XProperty, value);
 		}
 
 		public double Y
 		{
-			get => GetValue((BindableProperty<double>)YProperty);
-			set => SetValue((BindableProperty<double>)YProperty, value);
+			get => (double)GetValue(YProperty);
+			set => SetValue(YProperty, value);
 		}
 
 		public double Width
 		{
-			get => GetValue((BindableProperty<double>)WidthProperty);
-			set => SetValue((BindableProperty<double>)WidthProperty, value);
+			get => (double)GetValue(WidthProperty);
+			set => SetValue(WidthProperty, value);
 		}
 
 		public double Height
 		{
-			get => GetValue((BindableProperty<double>)HeightProperty);
-			set => SetValue((BindableProperty<double>)HeightProperty, value);
+			get => (double)GetValue(HeightProperty);
+			set => SetValue(HeightProperty, value);
 		}
 
 		public double MaximumWidth
 		{
-			get => GetValue((BindableProperty<double>)MaximumWidthProperty);
-			set => SetValue((BindableProperty<double>)MaximumWidthProperty, value);
+			get => (double)GetValue(MaximumWidthProperty);
+			set => SetValue(MaximumWidthProperty, value);
 		}
 
 		public double MaximumHeight
 		{
-			get => GetValue((BindableProperty<double>)MaximumHeightProperty);
-			set => SetValue((BindableProperty<double>)MaximumHeightProperty, value);
+			get => (double)GetValue(MaximumHeightProperty);
+			set => SetValue(MaximumHeightProperty, value);
 		}
 
 		public double MinimumWidth
 		{
-			get => GetValue((BindableProperty<double>)MinimumWidthProperty);
-			set => SetValue((BindableProperty<double>)MinimumWidthProperty, value);
+			get => (double)GetValue(MinimumWidthProperty);
+			set => SetValue(MinimumWidthProperty, value);
 		}
 
 		public double MinimumHeight
 		{
-			get => GetValue((BindableProperty<double>)MinimumHeightProperty);
-			set => SetValue((BindableProperty<double>)MinimumHeightProperty, value);
+			get => (double)GetValue(MinimumHeightProperty);
+			set => SetValue(MinimumHeightProperty, value);
 		}
 
 		public ITitleBar? TitleBar
 		{
-			get => GetValue((BindableProperty<ITitleBar?>)TitleBarProperty);
-			set => SetValue((BindableProperty<ITitleBar?>)TitleBarProperty, value);
+			get => (ITitleBar?)GetValue(TitleBarProperty);
+			set => SetValue(TitleBarProperty, value);
 		}
 
 		/// <summary>
@@ -218,8 +204,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public StatusBarTheme StatusBarTheme
 		{
-			get => GetValue((BindableProperty<StatusBarTheme>)StatusBarThemeProperty);
-			set => SetValue((BindableProperty<StatusBarTheme>)StatusBarThemeProperty, value);
+			get => (StatusBarTheme)GetValue(StatusBarThemeProperty);
+			set => SetValue(StatusBarThemeProperty, value);
 		}
 
 		double IWindow.X => GetPositionCoordinate(XProperty);
@@ -260,7 +246,7 @@ namespace Microsoft.Maui.Controls
 
 		int _batchFrameUpdate = 0;
 
-		static void OnSizePropertyChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnSizePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var window = (Window)bindable;
 			// Only trigger SizeChanged if not being updated from platform (FrameChanged)
@@ -312,22 +298,86 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<ModalPushingEventArgs>? ModalPushing;
 		public event EventHandler? PopCanceled;
 
+		/// <summary>
+		/// Occurs after the native window has been created. Maps to <c>Activity.OnPostCreate</c> on Android, <c>UIApplicationDelegate.FinishedLaunching</c> on iOS and Mac Catalyst, and <c>MauiWinUIWindow.Created</c> on Windows.
+		/// </summary>
 		public event EventHandler? Created;
+
+		/// <summary>
+		/// Occurs when the app is resumed after having been stopped; not raised when the app first launches. Maps to <c>Activity.OnRestart</c> on Android, <c>UIApplicationDelegate.WillEnterForeground</c> on iOS and Mac Catalyst, and <c>MauiWinUIWindow.Resumed</c> on Windows.
+		/// </summary>
 		public event EventHandler? Resumed;
+
+		/// <summary>
+		/// Occurs when the window has been activated and is, or will become, the focused window. Maps to <c>Activity.OnResume</c> on Android, <c>UIApplicationDelegate.OnActivated</c> on iOS and Mac Catalyst, and <c>Window.Activated</c> with <c>CodeActivated</c> or <c>PointerActivated</c> on Windows.
+		/// </summary>
 		public event EventHandler? Activated;
+
+		/// <summary>
+		/// Occurs when the window is no longer the focused window; the window might still be visible. Maps to <c>Activity.OnPause</c> on Android, <c>UIApplicationDelegate.OnResignActivation</c> on iOS and Mac Catalyst, and <c>Window.Activated</c> with the <c>Deactivated</c> state on Windows.
+		/// </summary>
 		public event EventHandler? Deactivated;
+
+		/// <summary>
+		/// Occurs when the window is no longer visible; the operating system may terminate the app from this state. Maps to <c>Activity.OnStop</c> on Android, <c>UIApplicationDelegate.DidEnterBackground</c> on iOS and Mac Catalyst, and <c>Window.VisibilityChanged</c> on Windows.
+		/// </summary>
 		public event EventHandler? Stopped;
+
+		/// <summary>
+		/// Occurs when the native window is being destroyed and deallocated. Maps to <c>Activity.OnDestroy</c> on Android, <c>UIApplicationDelegate.WillTerminate</c> on iOS and Mac Catalyst, and <c>Window.Closed</c> on Windows.
+		/// </summary>
 		public event EventHandler? Destroying;
+
+		/// <summary>
+		/// Occurs when the window is entering a background state. Raised on iOS and Mac Catalyst only.
+		/// </summary>
 		public event EventHandler<BackgroundingEventArgs>? Backgrounding;
+
+		/// <summary>
+		/// Occurs when the display density of the window changes.
+		/// </summary>
 		public event EventHandler<DisplayDensityChangedEventArgs>? DisplayDensityChanged;
 
+		/// <summary>
+		/// Raises the <see cref="Created"/> event. Override to run code when the native window has been created.
+		/// </summary>
 		protected virtual void OnCreated() { }
+
+		/// <summary>
+		/// Raises the <see cref="Resumed"/> event. Override to run code when the app resumes after having been stopped.
+		/// </summary>
 		protected virtual void OnResumed() { }
+
+		/// <summary>
+		/// Raises the <see cref="Activated"/> event. Override to run code when the window becomes the focused window.
+		/// </summary>
 		protected virtual void OnActivated() { }
+
+		/// <summary>
+		/// Raises the <see cref="Deactivated"/> event. Override to run code when the window is no longer the focused window.
+		/// </summary>
 		protected virtual void OnDeactivated() { }
+
+		/// <summary>
+		/// Raises the <see cref="Stopped"/> event. Override to run code when the window is no longer visible.
+		/// </summary>
 		protected virtual void OnStopped() { }
+
+		/// <summary>
+		/// Raises the <see cref="Destroying"/> event. Override to run code when the native window is being destroyed.
+		/// </summary>
 		protected virtual void OnDestroying() { }
+
+		/// <summary>
+		/// Raises the <see cref="Backgrounding"/> event. Override to persist state when the window enters a background state (iOS and Mac Catalyst only).
+		/// </summary>
+		/// <param name="state">The state to persist for restoration when the window resumes.</param>
 		protected virtual void OnBackgrounding(IPersistedState state) { }
+
+		/// <summary>
+		/// Raises the <see cref="DisplayDensityChanged"/> event.
+		/// </summary>
+		/// <param name="displayDensity">The new display density.</param>
 		protected virtual void OnDisplayDensityChanged(float displayDensity) { }
 
 		protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
@@ -386,8 +436,8 @@ namespace Microsoft.Maui.Controls
 
 		public FlowDirection FlowDirection
 		{
-			get { return GetValue((BindableProperty<FlowDirection>)FlowDirectionProperty); }
-			set { SetValue((BindableProperty<FlowDirection>)FlowDirectionProperty, value); }
+			get { return (FlowDirection)GetValue(FlowDirectionProperty); }
+			set { SetValue(FlowDirectionProperty, value); }
 		}
 
 		EffectiveFlowDirection _effectiveFlowDirection = default(EffectiveFlowDirection);
@@ -411,18 +461,18 @@ namespace Microsoft.Maui.Controls
 
 		}
 
-		static void FlowDirectionChanging(BindableObject bindable, FlowDirection oldValue, FlowDirection newValue)
+		static void FlowDirectionChanging(BindableObject bindable, object oldValue, object newValue)
 		{
 			var self = (IFlowDirectionController)bindable;
 
 			if (self.EffectiveFlowDirection.IsExplicit() && oldValue == newValue)
 				return;
 
-			var newFlowDirection = newValue.ToEffectiveFlowDirection(isExplicit: true);
+			var newFlowDirection = ((FlowDirection)newValue).ToEffectiveFlowDirection(isExplicit: true);
 			self.EffectiveFlowDirection = newFlowDirection;
 		}
 
-		static void FlowDirectionChanged(BindableObject bindable, FlowDirection oldValue, FlowDirection newValue)
+		static void FlowDirectionChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			PropertyPropagationExtensions.PropagatePropertyChanged(
 				FlowDirectionProperty.PropertyName,
@@ -430,7 +480,7 @@ namespace Microsoft.Maui.Controls
 				((IVisualTreeElement)bindable).GetVisualChildren());
 		}
 
-		static void TitleBarChanged(BindableObject bindable, object? oldValue, object? newValue)
+		static void TitleBarChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var self = (Window)bindable;
 			if (self != null)
@@ -562,7 +612,6 @@ namespace Microsoft.Maui.Controls
 				throw new InvalidOperationException("Window was already activated");
 
 			IsActivated = true;
-			ResumeAnimations();
 			Activated?.Invoke(this, EventArgs.Empty);
 			OnActivated();
 		}
@@ -579,7 +628,6 @@ namespace Microsoft.Maui.Controls
 
 		void IWindow.Stopped()
 		{
-			SuspendAnimations();
 			Stopped?.Invoke(this, EventArgs.Empty);
 			OnStopped();
 			Application?.SendSleep();
@@ -592,7 +640,6 @@ namespace Microsoft.Maui.Controls
 
 			IsDestroyed = true;
 			IsCreated = false;
-			DestroyAnimationClock();
 
 			SendWindowDisppearing();
 			Destroying?.Invoke(this, EventArgs.Empty);
@@ -616,7 +663,6 @@ namespace Microsoft.Maui.Controls
 
 		void IWindow.Resumed()
 		{
-			ResumeAnimations();
 			Resumed?.Invoke(this, EventArgs.Empty);
 			OnResumed();
 			Application?.SendResume();
@@ -665,15 +711,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets whether the window can be minimized.</summary>
 		public bool IsMinimizable
 		{
-			get { return GetValue((BindableProperty<bool>)IsMinimizableProperty); }
-			set { SetValue((BindableProperty<bool>)IsMinimizableProperty, value); }
+			get { return (bool)GetValue(IsMinimizableProperty); }
+			set { SetValue(IsMinimizableProperty, value); }
 		}
 
 		/// <summary>Gets or sets whether the window can be maximized.</summary>
 		public bool IsMaximizable
 		{
-			get { return GetValue((BindableProperty<bool>)IsMaximizableProperty); }
-			set { SetValue((BindableProperty<bool>)IsMaximizableProperty, value); }
+			get { return (bool)GetValue(IsMaximizableProperty); }
+			set { SetValue(IsMaximizableProperty, value); }
 		}
 
 		private protected override void OnHandlerChangingCore(HandlerChangingEventArgs args)
@@ -688,7 +734,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static void OnPageChanging(BindableObject bindable, object? oldValue, object? newValue)
+		static void OnPageChanging(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (oldValue is Page oldPage)
 			{
@@ -736,10 +782,10 @@ namespace Microsoft.Maui.Controls
 		}
 #endif
 
-		static void OnIsActivatedPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
+		static void OnIsActivatedPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var window = (Window)bindable;
-			if (newValue)
+			if ((bool)newValue)
 			{
 				window.SendWindowAppearing();
 			}
@@ -983,52 +1029,6 @@ namespace Microsoft.Maui.Controls
 			protected override Task OnPushModal(Page modal, bool animated)
 			{
 				return _owner.ModalNavigationManager.PushModalAsync(modal, animated);
-			}
-		}
-
-		sealed class DisabledVisualDiagnosticsOverlay : WindowOverlay, IVisualDiagnosticsOverlay
-		{
-			public DisabledVisualDiagnosticsOverlay(IWindow window)
-				: base(window)
-			{
-			}
-
-			public override bool Initialize() => false;
-
-			public bool ScrollToElement { get; set; }
-
-			public bool EnableElementSelector { get; set; }
-
-			public Point Offset => default;
-
-			public IReadOnlyCollection<IScrollView> ScrollViews => Array.Empty<IScrollView>();
-
-			public bool AddAdorner(IAdorner adorner, bool scrollToElement = false) => false;
-
-			public bool AddAdorner(IVisualTreeElement visualElement, bool scrollToElement = false) => false;
-
-			public bool RemoveAdorner(IAdorner adorner) => false;
-
-			public void RemoveAdorners()
-			{
-			}
-
-			public bool RemoveAdorners(IVisualTreeElement visualElement) => false;
-
-			public void AddScrollableElementHandlers()
-			{
-			}
-
-			public void AddScrollableElementHandler(IScrollView view)
-			{
-			}
-
-			public void RemoveScrollableElementHandler()
-			{
-			}
-
-			public void ScrollToView(IVisualTreeElement element)
-			{
 			}
 		}
 	}

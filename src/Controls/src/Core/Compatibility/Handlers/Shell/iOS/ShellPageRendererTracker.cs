@@ -79,12 +79,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		SearchHandler? _searchHandler;
 		Page? _page;
 		NSCache _nSCache;
-		IShellSearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
+		SearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
 		IFontManager _fontManager;
-
-		// Installed by the SearchHandler constructor so apps without Shell search can trim the search UI.
-		internal static Func<UISearchBar, SearchHandler, IFontManager, IShellSearchHandlerAppearanceTracker>? SearchHandlerAppearanceTrackerFactory { get; set; }
-
 		bool _isVisiblePage;
 		NSObject? _keyboardWillHideObserver;
 		bool _pendingKeyboardNavigation;
@@ -639,8 +635,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			foreach (var item in rightItems)
 			{
 				item.TintColor = platformColor;
+
+				// A bar button item with a null tint draws in the label color, but a UIView with a null tint
+				// inherits the navigation bar's tint. Give custom views (such as the secondary items' overflow
+				// button) the label color in that case so they match the items next to them.
 				if (item.CustomView is UIView customView)
-					customView.TintColor = platformColor;
+					customView.TintColor = platformColor ?? UIColor.Label;
 			}
 		}
 
@@ -1308,7 +1308,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			searchBar.ShowsBookmarkButton = SearchHandler.ClearPlaceholderEnabled;
 
-			_searchHandlerAppearanceTracker = SearchHandlerAppearanceTrackerFactory?.Invoke(searchBar, SearchHandler, _fontManager);
+			_searchHandlerAppearanceTracker = new SearchHandlerAppearanceTracker(searchBar, SearchHandler, _fontManager);
 
 			UpdateFlowDirection();
 			UpdateAutomationId();

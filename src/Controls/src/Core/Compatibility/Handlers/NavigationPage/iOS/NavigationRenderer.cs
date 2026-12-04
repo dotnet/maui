@@ -377,9 +377,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (renderer == null || renderer.ViewController == null)
 				return false;
 
-			var task = GetAppearedOrDisappearedTask(page);
+			// An inactive tab will not send appearance callbacks for this pop.
+			bool isOnscreen = ViewIfLoaded?.Window is not null;
+			var task = isOnscreen ? GetAppearedOrDisappearedTask(page) : Task.FromResult(false);
 
-			var poppedControllers = PopToRootViewController(animated);
+			var poppedControllers = PopToRootViewController(animated && isOnscreen);
 
 			_ignorePopCall = false;
 			var success = !await task;
@@ -452,12 +454,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			return shown;
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
+#pragma warning disable CA1422 // Validate platform compatibility
 			base.TraitCollectionDidChange(previousTraitCollection);
+#pragma warning restore CA1422 // Validate platform compatibility
 			// Make sure the control adheres to changes in UI theme
 			if (OperatingSystem.IsIOSVersionAtLeast(13) && previousTraitCollection?.UserInterfaceStyle != TraitCollection.UserInterfaceStyle)
 				UpdateBackgroundColor();
@@ -1814,9 +1815,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
-			[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 			public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 			{
 				base.TraitCollectionDidChange(previousTraitCollection);

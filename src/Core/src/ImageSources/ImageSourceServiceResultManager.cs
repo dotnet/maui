@@ -12,7 +12,7 @@ using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformImage = System.Object;
 using PlatformView = System.Object;
 #endif
@@ -21,93 +21,14 @@ namespace Microsoft.Maui
 {
 	internal class ImageSourceServiceResultManager
 	{
-		sealed class Load
-		{
-			readonly object _lock = new();
-			readonly CancellationTokenSource _cancellation = new();
-			readonly CancellationToken _token;
-			bool _cancellationRequested;
-			bool _cancelling;
-			bool _completed;
-			bool _disposed;
-
-			public Load()
-			{
-				_token = _cancellation.Token;
-			}
-
-			public CancellationToken Token => _token;
-
-			public void Cancel()
-			{
-				lock (_lock)
-				{
-					if (_cancellationRequested || _completed || _disposed)
-						return;
-
-					_cancellationRequested = true;
-					_cancelling = true;
-				}
-
-				try
-				{
-					_cancellation.Cancel();
-				}
-				finally
-				{
-					bool dispose;
-					lock (_lock)
-					{
-						_cancelling = false;
-						dispose = _completed && !_disposed;
-						_disposed |= dispose;
-					}
-
-					if (dispose)
-						_cancellation.Dispose();
-				}
-			}
-
-			public void Complete()
-			{
-				bool dispose;
-				lock (_lock)
-				{
-					if (_completed)
-						return;
-
-					_completed = true;
-					dispose = !_cancelling && !_disposed;
-					_disposed |= dispose;
-				}
-
-				if (dispose)
-					_cancellation.Dispose();
-			}
-		}
-
-		readonly object _lock = new();
-		readonly Dictionary<CancellationToken, Load> _loads = new();
-		Load? _sourceLoad;
+		CancellationTokenSource? _sourceCancellation;
 		IDisposable? _sourceResult;
+		List<IDisposable>? _supersededResults;
+		readonly object _lock = new();
 
-		public bool IsLoading
-		{
-			get
-			{
-				lock (_lock)
-					return _sourceLoad is not null;
-			}
-		}
-
-		public CancellationToken Token
-		{
-			get
-			{
-				lock (_lock)
-					return _sourceLoad?.Token ?? default;
-			}
-		}
+		public bool IsLoading => _sourceCancellation is not null;
+		public CancellationToken Token =>
+			_sourceCancellation?.Token ?? default;
 
 		public bool IsResolutionDependent { get; private set; }
 
@@ -115,149 +36,97 @@ namespace Microsoft.Maui
 
 		public CancellationToken BeginLoad()
 		{
-			Load load = new();
-			Load? previousLoad;
-			IDisposable? previousResult;
+			IDisposable? sourceResult;
+			List<IDisposable>? supersededResults;
+			CancellationTokenSource? previousCancellation;
+			CancellationToken token;
+
 			lock (_lock)
 			{
-				previousLoad = _sourceLoad;
-				previousResult = _sourceResult;
-				_sourceLoad = load;
+				sourceResult = _sourceResult;
 				_sourceResult = null;
-				_loads.Add(load.Token, load);
+				supersededResults = _supersededResults;
+				_supersededResults = null;
+				previousCancellation = _sourceCancellation;
+				_sourceCancellation = new CancellationTokenSource();
+				token = _sourceCancellation.Token;
 			}
 
-			try
+			sourceResult?.Dispose();
+
+			if (supersededResults is not null)
 			{
-				try
+				foreach (var supersededResult in supersededResults)
 				{
-					previousResult?.Dispose();
+					supersededResult.Dispose();
 				}
-				finally
-				{
-					previousLoad?.Cancel();
-				}
-			}
-			catch
-			{
-				CompleteLoad(null, load.Token);
-				throw;
 			}
 
-			return load.Token;
+			previousCancellation?.Cancel();
+
+			return token;
 		}
 
-		public void CompleteLoad<T>(
-			IImageSourceServiceResult<T>? result,
-			PlatformView uiContext,
-			CancellationToken token)
+		public void CompleteLoad<T>(IImageSourceServiceResult<T>? result, PlatformView uiContext)
 		{
-			bool isResolutionDependent = result?.IsResolutionDependent ?? false;
-			float currentResolution = 1.0f;
+			CompleteLoad((IDisposable?)result);
+
+			IsResolutionDependent = result?.IsResolutionDependent ?? false;
+
 #if IOS || MACCATALYST || WINDOWS
-			if (result is not null)
-				currentResolution = uiContext.GetDisplayDensity();
+			CurrentResolution = uiContext.GetDisplayDensity();
 #endif
-
-			CompleteLoad(result, token, isResolutionDependent, currentResolution);
-		}
-
-		public void CompleteLoad(IDisposable? result, CancellationToken token) =>
-			CompleteLoad(result, token, false, 1.0f);
-
-		void CompleteLoad(
-			IDisposable? result,
-			CancellationToken token,
-			bool isResolutionDependent,
-			float currentResolution)
-		{
-			Load? load = null;
-			bool isCurrent = false;
-			lock (_lock)
-			{
-				if (_loads.Remove(token, out load) &&
-					ReferenceEquals(_sourceLoad, load))
-				{
-					isCurrent = true;
-					_sourceLoad = null;
-					if (result is not null)
-						_sourceResult = result;
-					IsResolutionDependent = isResolutionDependent;
-					CurrentResolution = currentResolution;
-				}
-			}
-
-			load?.Complete();
-
-			if (!isCurrent)
-				result?.Dispose();
 		}
 
 		public bool RequiresReload(PlatformView uiContext)
 		{
-			bool isResolutionDependent;
-			float currentResolution;
-			lock (_lock)
-			{
-				isResolutionDependent = IsResolutionDependent;
-				currentResolution = CurrentResolution;
-			}
-
-			if (!isResolutionDependent)
+			if (!IsResolutionDependent)
 				return false;
 
 #if IOS || MACCATALYST || WINDOWS
 			if (uiContext is not null)
 			{
 				var newResolution = uiContext.GetDisplayDensity();
-				return currentResolution != newResolution;
+				return CurrentResolution != newResolution;
 			}
 #endif
 
 			return false;
 		}
 
-		/// <summary>
-		/// Records the result of the load that is in progress as soon as its image is shown, so that a load that is
-		/// started before it completes releases (or keeps) it.
-		/// </summary>
-		public bool TrySetResult(IDisposable result, CancellationToken token)
+		public void CompleteLoad(IDisposable? result, CancellationToken token)
 		{
 			lock (_lock)
 			{
-				if (_sourceLoad?.Token != token)
-					return false;
+				if (_sourceCancellation is null || token != _sourceCancellation.Token)
+				{
+					if (result is not null)
+					{
+						(_supersededResults ??= new List<IDisposable>()).Add(result);
+					}
 
-				_sourceResult = result;
-				return true;
+					return;
+				}
+
+				CompleteLoad(result);
 			}
 		}
 
-		/// <summary>
-		/// Takes the result of the completed load, so that starting the next load does not release it.
-		/// </summary>
-		public IDisposable? DetachResult()
+		public void CompleteLoad(IDisposable? result)
 		{
-			lock (_lock)
-			{
-				var result = _sourceResult;
-				_sourceResult = null;
-				return result;
-			}
-		}
+			CancellationTokenSource? sourceCancellation;
 
-		/// <summary>
-		/// Replaces the result of the completed load with another image of the same source (for example decoded at a larger size).
-		/// </summary>
-		public void ReplaceResult(IDisposable result)
-		{
-			IDisposable? previous;
 			lock (_lock)
 			{
-				previous = _sourceResult;
 				_sourceResult = result;
+				sourceCancellation = _sourceCancellation;
+				_sourceCancellation = null;
 			}
-			previous?.Dispose();
+
+			sourceCancellation?.Dispose();
+
+			IsResolutionDependent = false;
+			CurrentResolution = 1.0f;
 		}
 
 		public void Reset()

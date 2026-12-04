@@ -10,7 +10,6 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -19,7 +18,6 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Children))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(LayoutHandler))]
 	public abstract partial class Layout : View, Maui.ILayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
 	{
 		protected ILayoutManager _layoutManager;
@@ -80,7 +78,7 @@ namespace Microsoft.Maui.Controls
 
 				if (value is Element newElement)
 				{
-					InsertLogicalChild(index, newElement);
+					InsertLogicalChild(GetLogicalInsertIndex(index), newElement);
 				}
 
 				OnUpdate(index, value, old);
@@ -89,7 +87,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
 		public static readonly BindableProperty IsClippedToBoundsProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsClippedToBounds), typeof(Layout), false,
+			BindableProperty.Create(nameof(IsClippedToBounds), typeof(bool), typeof(Layout), BooleanBoxes.FalseBox,
 				propertyChanged: IsClippedToBoundsPropertyChanged);
 
 		/// <summary>
@@ -98,11 +96,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsClippedToBounds
 		{
-			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
-			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
+			get => (bool)GetValue(IsClippedToBoundsProperty);
+			set => SetValue(IsClippedToBoundsProperty, BooleanBoxes.Box(value));
 		}
 
-		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, bool oldValue, bool newValue)
+		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, object oldValue, object newValue)
 		{
 			if (bindableObject is IView view)
 			{
@@ -122,8 +120,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>The padding is the space between the bounds of a layout and the bounding region into which its children should be arranged into.</remarks>
 		public Thickness Padding
 		{
-			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
-			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
+			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
+			set => SetValue(PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
@@ -140,8 +138,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		/// <inheritdoc cref="ISafeAreaView.IgnoreSafeArea"/>
@@ -255,10 +253,46 @@ namespace Microsoft.Maui.Controls
 
 			if (child is Element element)
 			{
-				InsertLogicalChild(index, element);
+				InsertLogicalChild(GetLogicalInsertIndex(index), element);
 			}
 
 			OnInsert(index, child);
+		}
+
+		int GetLogicalInsertIndex(int index)
+		{
+			var logicalChildren = LogicalChildrenInternalBackingStore;
+			var logicalIndex = Math.Min(index, logicalChildren.Count);
+
+			// Keep the original index when possible, while ordering view elements correctly
+			// around non-Element views and independently added logical children.
+			for (var i = index - 1; i >= 0; i--)
+			{
+				if (_children[i] is Element previous)
+				{
+					var previousIndex = logicalChildren.IndexOf(previous);
+					if (previousIndex >= 0)
+					{
+						logicalIndex = Math.Max(logicalIndex, previousIndex + 1);
+						break;
+					}
+				}
+			}
+
+			for (var i = index + 1; i < _children.Count; i++)
+			{
+				if (_children[i] is Element next)
+				{
+					var nextIndex = logicalChildren.IndexOf(next);
+					if (nextIndex >= 0)
+					{
+						logicalIndex = Math.Min(logicalIndex, nextIndex);
+						break;
+					}
+				}
+			}
+
+			return logicalIndex;
 		}
 
 		/// <summary>
@@ -401,8 +435,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public bool CascadeInputTransparent
 		{
-			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
-			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
+			get => (bool)GetValue(CascadeInputTransparentProperty);
+			set => SetValue(CascadeInputTransparentProperty, BooleanBoxes.Box(value));
 		}
 
 		private protected override string GetDebuggerDisplay()
