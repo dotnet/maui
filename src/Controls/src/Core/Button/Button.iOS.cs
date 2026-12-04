@@ -263,9 +263,10 @@ namespace Microsoft.Maui.Controls
 			{
 				legacyHandler.UpdateConfiguredContentInsets(platformButton, null);
 			}
-			bool alignStack = imageGroup && HasExplicitTextAlignment &&
-				layout.Position is ButtonContentLayout.ImagePosition.Top or ButtonContentLayout.ImagePosition.Bottom;
-			if (imageGroup && !alignStack)
+			bool alignImageGroup = imageGroup && HasExplicitTextAlignment;
+			bool stacked = layout.Position is ButtonContentLayout.ImagePosition.Top or ButtonContentLayout.ImagePosition.Bottom;
+			bool alignStack = alignImageGroup && stacked;
+			if (imageGroup)
 			{
 				var padding = button.Padding;
 				if (padding.IsNaN)
@@ -282,10 +283,11 @@ namespace Microsoft.Maui.Controls
 					var titleAlignment = platformButton.TitleLabel?.TextAlignment;
 					if (titleAlignment == UITextAlignment.Justified)
 					{
-						titleWidth = (nfloat)Math.Max(0, size.Width - padding.HorizontalThickness - borderWidth * 2 - image.Size.Width - layout.Spacing);
+						var imageSpace = stacked ? 0 : (double)image.Size.Width + layout.Spacing;
+						titleWidth = (nfloat)Math.Max(0, size.Width - padding.HorizontalThickness - borderWidth * 2 - imageSpace);
 						justifiedTitleWidth = titleWidth;
 					}
-					else if (titleAlignment is UITextAlignment.Left or UITextAlignment.Right)
+					else if (!stacked && titleAlignment is UITextAlignment.Left or UITextAlignment.Right)
 					{
 						leadingTitleWidth = titleWidth;
 					}
@@ -353,6 +355,15 @@ namespace Microsoft.Maui.Controls
 
 #pragma warning disable CA1416, CA1422
 			var alignmentHandler = button.Handler as ButtonHandler;
+			var unalignedImageInsets = imageInsets;
+			var unalignedTitleInsets = titleInsets;
+			if (alignStack)
+			{
+				// Keep the legacy insets for restoration, but measure the aligned stack without them.
+				imageInsets = default;
+				titleInsets = default;
+			}
+
 			if (platformButton.ImageEdgeInsets != imageInsets ||
 				platformButton.TitleEdgeInsets != titleInsets)
 			{
@@ -366,13 +377,12 @@ namespace Microsoft.Maui.Controls
 				var nativeTitleRect = platformButton.TitleRectForContentRect(contentRect);
 				titleInsets.Right += nativeTitleRect.Width - textWidth;
 				platformButton.TitleEdgeInsets = titleInsets;
+				if (!alignStack)
+					unalignedTitleInsets = titleInsets;
 			}
 
-			if (image is not null && !string.IsNullOrEmpty(platformButton.CurrentTitle) &&
-				(button.IsSetExplicitly(HorizontalTextAlignmentProperty) || button.IsSetExplicitly(VerticalTextAlignmentProperty)))
+			if (alignImageGroup)
 			{
-				var unalignedImageInsets = imageInsets;
-				var unalignedTitleInsets = titleInsets;
 				if (alignStack)
 					AlignStackedImageAndTitle(platformButton, size, ref imageInsets, ref titleInsets);
 				else
@@ -420,14 +430,17 @@ namespace Microsoft.Maui.Controls
 				_ => 0.5
 			});
 			var imageOnTop = layout.Position == ButtonContentLayout.ImagePosition.Top;
-			imageInsets = Offset(imageRect, left + (width - imageRect.Width) / 2, imageOnTop ? top : top + titleRect.Height + layout.Spacing);
-			titleInsets = Offset(titleRect, left + (width - titleRect.Width) / 2, imageOnTop ? top + imageRect.Height + layout.Spacing : top);
+			Offset(ref imageInsets, imageRect, left + (width - imageRect.Width) / 2, imageOnTop ? top : top + titleRect.Height + layout.Spacing);
+			Offset(ref titleInsets, titleRect, left + (width - titleRect.Width) / 2, imageOnTop ? top + imageRect.Height + layout.Spacing : top);
 
-			static UIEdgeInsets Offset(CGRect rect, double x, double y)
+			static void Offset(ref UIEdgeInsets insets, CGRect rect, double x, double y)
 			{
 				var dx = (nfloat)(x - rect.X);
 				var dy = (nfloat)(y - rect.Y);
-				return new UIEdgeInsets(dy, dx, -dy, -dx);
+				insets.Top += dy;
+				insets.Left += dx;
+				insets.Bottom -= dy;
+				insets.Right -= dx;
 			}
 		}
 
