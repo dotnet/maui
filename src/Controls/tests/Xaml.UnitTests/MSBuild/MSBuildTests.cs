@@ -421,6 +421,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		[InlineData("XamlC", null, "Legacy")]
 		[InlineData("Runtime", null, "Legacy")]
 		[InlineData("SourceGen,XamlC", null, "Legacy")]
+		[InlineData("SourceGen,Runtime", null, "Legacy")]
 		[InlineData("XamlC", "SourceGen", "SourceGen")]
 		public void MauiXamlHotReloadDefaultsToLegacyForNonSourceGenInflators(string inflator, string explicitHotReload, string expected)
 		{
