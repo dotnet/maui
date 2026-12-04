@@ -24,7 +24,7 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
 			try
 			{
-				await ((Android.Views.View)handler.PlatformView).AttachAndRun(async () =>
+				await ((global::Android.Views.View)handler.PlatformView).AttachAndRun(async () =>
 				{
 					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
 					if (disconnectOnClose)
@@ -48,9 +48,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task MenuCanUnfocusFromOpened(bool material) => InvokeOnMainThreadAsync(async () =>
 		{
 			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			int openedCount = 0;
 			bool? focusedWhenOpened = null;
 			picker.Opened += (_, _) =>
 			{
+				if (++openedCount != 1)
+					return;
+
 				focusedWhenOpened = picker.IsFocused;
 				picker.Unfocus();
 			};
@@ -58,14 +62,66 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
 			try
 			{
-				var platform = (Android.Views.View)handler.PlatformView;
+				var platform = (global::Android.Views.View)handler.PlatformView;
 				await platform.AttachAndRun(async () =>
 				{
 					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
 					Assert.True(anchor.CallOnClick());
 					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen);
+					Assert.Equal(1, openedCount);
 					Assert.True(focusedWhenOpened == true);
 					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuCanCloseFromOpenedAndReopenFromClosed(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			int openedCount = 0;
+			int closedCount = 0;
+			int unfocusedCount = 0;
+			picker.Opened += (_, _) =>
+			{
+				if (++openedCount == 1)
+					picker.IsOpen = false;
+			};
+			picker.Closed += (_, _) =>
+			{
+				if (++closedCount == 1)
+					picker.IsOpen = true;
+			};
+			picker.Unfocused += (_, _) => unfocusedCount++;
+
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			bool IsNativeMenuShowing() => handler is PickerHandler2 materialHandler
+				? materialHandler.IsMenuPopupShowing
+				: ((PickerHandler)handler).IsMenuPopupShowing;
+
+			try
+			{
+				var platform = (global::Android.Views.View)handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					var anchor = platform is MauiMaterialPickerTextInputLayout materialPicker ? materialPicker.Picker : platform;
+					Assert.True(anchor.CallOnClick());
+					await AssertHelpers.AssertEventually(() => openedCount >= 2 && picker.IsOpen && IsNativeMenuShowing(),
+						message: "The Picker menu did not reopen with a live native popup.");
+					Assert.Equal(2, openedCount);
+					Assert.Equal(1, closedCount);
+					Assert.Equal(1, unfocusedCount);
+					Assert.True(picker.IsFocused);
+
+					picker.IsOpen = false;
+					await AssertHelpers.AssertEventually(() => !IsNativeMenuShowing() && !picker.IsFocused,
+						message: "The reopened native Picker menu did not dismiss.");
 				});
 			}
 			finally
