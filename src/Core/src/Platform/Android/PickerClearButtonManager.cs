@@ -1,0 +1,263 @@
+using System;
+using Android.Content;
+using Android.Graphics.Drawables;
+using Android.Views;
+using AndroidX.AppCompat.Widget;
+using AndroidX.Core.Content;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
+using AView = Android.Views.View;
+using AppCompatAlertDialog = AndroidX.AppCompat.App.AlertDialog;
+
+namespace Microsoft.Maui.Platform
+{
+	internal sealed class PickerClearButtonManager : IDisposable
+	{
+		readonly AppCompatEditText _view;
+		readonly Action _clearSelection;
+		readonly Action _refreshClearButton;
+		readonly PickerClearButtonClickListener _clickListener;
+		PickerClearAccessibilityCommand? _accessibilityCommand;
+		int _accessibilityActionId = AView.NoId;
+		Drawable? _drawable;
+		Drawable?[]? _originalDrawables;
+		IPicker? _picker;
+		AppCompatAlertDialog? _dialog;
+		bool _visible;
+		bool _trackingTouch;
+		float _touchDownX;
+		float _touchDownY;
+		readonly int _touchSlop;
+
+		internal PickerClearButtonManager(AppCompatEditText view, Action clearSelection, Action refreshClearButton)
+		{
+			_view = view;
+			_clearSelection = clearSelection;
+			_refreshClearButton = refreshClearButton;
+			_clickListener = new PickerClearButtonClickListener(this);
+			var context = view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
+			_touchSlop = Math.Max(1, ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 0);
+		}
+
+		internal void Update(IPicker picker)
+		{
+			_picker = picker;
+			var visible = picker.ShouldShowClearButton();
+
+			if (visible)
+			{
+				_drawable ??= ContextCompat.GetDrawable(_view.Context, Resource.Drawable.abc_ic_clear_material)?.Mutate();
+				if (_drawable is null)
+					throw new InvalidOperationException("The picker clear-button drawable could not be loaded.");
+
+				if (!_visible)
+					_originalDrawables = _view.GetCompoundDrawablesRelative();
+
+				var density = _view.Resources?.DisplayMetrics?.Density ?? 1;
+				// Keep the icon within the text line so toggling it cannot increase the field height.
+				var size = Math.Max(1, (int)Math.Min(20 * density, _view.LineHeight));
+				_drawable.SetBounds(0, 0, size, size);
+				_view.UpdateClearButtonColor(picker.TextColor, _drawable);
+				_view.SetCompoundDrawablesRelative(
+					_originalDrawables?[0], _originalDrawables?[1], _drawable, _originalDrawables?[3]);
+			}
+			else if (_visible)
+			{
+				_view.SetCompoundDrawablesRelative(
+					_originalDrawables?[0], _originalDrawables?[1], _originalDrawables?[2], _originalDrawables?[3]);
+				_originalDrawables = null;
+			}
+
+			_visible = visible;
+			UpdateAccessibilityAction(visible && picker.IsEnabled && _view.Enabled);
+			if (!visible || !picker.IsEnabled)
+				_trackingTouch = false;
+
+			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
+			{
+				button.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+				button.Enabled = picker.IsEnabled;
+			}
+
+			if (picker is IPickerClearButton { IsClearButtonVisible: true } &&
+				_dialog?.ListView is { } list && list.CheckedItemPosition != picker.SelectedIndex)
+			{
+				list.ClearChoices();
+				if (picker.SelectedIndex >= 0)
+					list.SetItemChecked(picker.SelectedIndex, true);
+				list.InvalidateViews();
+			}
+		}
+
+		internal void SetDialog(AppCompatAlertDialog? dialog)
+		{
+			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } previousButton)
+				previousButton.SetOnClickListener(null);
+
+			_dialog = dialog;
+
+			// Replace AlertDialog's default listener so clearing does not dismiss the dialog.
+			_dialog?.GetButton((int)DialogButtonType.Neutral)?.SetOnClickListener(_clickListener);
+			if (_picker is not null)
+				_refreshClearButton();
+		}
+
+		internal void ClearSelection()
+		{
+			if (_picker is { IsEnabled: true } picker && picker.ShouldShowClearButton())
+				_clearSelection();
+		}
+
+		bool TryClearFromAccessibility()
+		{
+			if (!_visible ||
+				!_view.Enabled ||
+				_picker is not { IsEnabled: true } picker ||
+				!picker.ShouldShowClearButton())
+			{
+				return false;
+			}
+
+			_clearSelection();
+			return true;
+		}
+
+		void UpdateAccessibilityAction(bool available)
+		{
+			if (available == (_accessibilityActionId != AView.NoId))
+				return;
+
+			if (available)
+			{
+				var context = _view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
+				using var label = new Java.Lang.String(context.GetString(Resource.String.maui_picker_clear_selection));
+				_accessibilityActionId = ViewCompat.AddAccessibilityAction(
+					_view,
+					label,
+					_accessibilityCommand ??= new PickerClearAccessibilityCommand(this));
+			}
+			else
+			{
+				ViewCompat.RemoveAccessibilityAction(_view, _accessibilityActionId);
+				_accessibilityActionId = AView.NoId;
+			}
+		}
+
+		bool TryConsumeClearTouch(MotionEvent? motion)
+		{
+			if (!_visible || _picker is not { IsEnabled: true } || !_view.Enabled || motion is null)
+			{
+				_trackingTouch = false;
+				return false;
+			}
+
+			switch (motion.ActionMasked)
+			{
+				case MotionEventActions.Down:
+					_trackingTouch = IsInClearTarget(motion);
+					if (_trackingTouch)
+					{
+						_touchDownX = motion.GetX();
+						_touchDownY = motion.GetY();
+					}
+					break;
+				case MotionEventActions.Move:
+					if (_trackingTouch && HasExceededTouchSlop(motion))
+						_trackingTouch = false;
+					break;
+				case MotionEventActions.Up:
+					if (_trackingTouch)
+					{
+						_trackingTouch = false;
+						return !HasExceededTouchSlop(motion) && IsInClearTarget(motion);
+					}
+					break;
+				case MotionEventActions.Cancel:
+				case MotionEventActions.PointerDown:
+					_trackingTouch = false;
+					break;
+			}
+			return false;
+		}
+
+		internal bool DispatchClearTouch(MotionEvent? motion)
+		{
+			if (!TryConsumeClearTouch(motion))
+				return false;
+
+			// Let existing touch listeners and the native view reset their DOWN state,
+			// but never give them the UP that could also open the picker.
+			using var cancel = MotionEvent.Obtain(motion!);
+			if (cancel is not null)
+			{
+				cancel.Action = MotionEventActions.Cancel;
+				_view.DispatchTouchEvent(cancel);
+			}
+
+			ClearSelection();
+			return true;
+		}
+
+		bool HasExceededTouchSlop(MotionEvent motion) =>
+			Math.Max(Math.Abs(motion.GetX() - _touchDownX), Math.Abs(motion.GetY() - _touchDownY)) >= _touchSlop;
+
+		bool IsInClearTarget(MotionEvent motion)
+		{
+			var x = motion.GetX();
+			var y = motion.GetY();
+			if (x < 0 || x > _view.Width || y < 0 || y > _view.Height)
+				return false;
+
+			var targetWidth = Math.Max(_drawable?.IntrinsicWidth ?? 0,
+				48 * (_view.Resources?.DisplayMetrics?.Density ?? 1));
+			return _view.LayoutDirection == LayoutDirection.Rtl
+				? x <= _view.PaddingLeft + targetWidth
+				: x >= _view.Width - _view.PaddingRight - targetWidth;
+		}
+
+		public void Dispose()
+		{
+			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
+			{
+				button.SetOnClickListener(null);
+			}
+			_dialog = null;
+			UpdateAccessibilityAction(false);
+			if (_visible)
+			{
+				_view.SetCompoundDrawablesRelative(
+					_originalDrawables?[0], _originalDrawables?[1], _originalDrawables?[2], _originalDrawables?[3]);
+			}
+			_picker = null;
+			_drawable?.Dispose();
+			_drawable = null;
+			_clickListener.Dispose();
+			_accessibilityCommand?.Dispose();
+			_accessibilityCommand = null;
+		}
+
+		sealed class PickerClearAccessibilityCommand(PickerClearButtonManager manager) : Java.Lang.Object, IAccessibilityViewCommand
+		{
+			readonly WeakReference<PickerClearButtonManager> _manager = new(manager);
+
+			public bool Perform(AView? view, AccessibilityViewCommandCommandArguments? arguments) =>
+				_manager.TryGetTarget(out var manager) && manager.TryClearFromAccessibility();
+		}
+	}
+
+	internal sealed class PickerClearButtonClickListener : Java.Lang.Object, AView.IOnClickListener
+	{
+		readonly WeakReference<PickerClearButtonManager> _manager;
+
+		public PickerClearButtonClickListener(PickerClearButtonManager manager)
+		{
+			_manager = new WeakReference<PickerClearButtonManager>(manager);
+		}
+
+		public void OnClick(AView? view)
+		{
+			if (_manager.TryGetTarget(out var manager))
+				manager.ClearSelection();
+		}
+	}
+}

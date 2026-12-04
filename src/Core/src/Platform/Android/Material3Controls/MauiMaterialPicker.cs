@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Platform;
 
 public class MauiMaterialPicker : MauiMaterialPickerBase
 {
+	internal PickerClearButtonManager? ClearButtonManager { get; set; }
+
 	public MauiMaterialPicker(Context context) : base(context)
 	{
 		PickerManager.Init(this);
@@ -18,6 +20,9 @@ public class MauiMaterialPicker : MauiMaterialPickerBase
 		Clickable = true;
 		LongClickable = false;
 	}
+
+	public override bool DispatchTouchEvent(MotionEvent? e) =>
+		ClearButtonManager?.DispatchClearTouch(e) == true || base.DispatchTouchEvent(e);
 
 	protected override void Dispose(bool disposing)
 	{

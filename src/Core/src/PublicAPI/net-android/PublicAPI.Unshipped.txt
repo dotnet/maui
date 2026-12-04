@@ -81,3 +81,9 @@ static Microsoft.Maui.Handlers.PickerHandler2.MapPresentationMode(Microsoft.Maui
 override Microsoft.Maui.Platform.MauiMaterialButton.Dispose(bool disposing) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canvas! canvas) -> void
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.IPickerClearButton
+Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
+override Microsoft.Maui.Platform.MauiMaterialPicker.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
+override Microsoft.Maui.Platform.MauiPicker.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
+static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.PickerHandler2.MapIsClearButtonVisible(Microsoft.Maui.Handlers.PickerHandler2! handler, Microsoft.Maui.IPicker! picker) -> void

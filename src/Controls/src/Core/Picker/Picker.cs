@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(PickerHandler))]
 #endif
-	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker
+	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton
 	{
 #if ANDROID
 		internal sealed class PickerHandlerAttribute : ElementHandlerAttribute
@@ -45,6 +45,23 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 #endif
+
+		/// <summary>Bindable property for <see cref="IsClearButtonVisible"/>.</summary>
+		public static readonly BindableProperty IsClearButtonVisibleProperty =
+			BindableProperty.Create(nameof(IsClearButtonVisible), typeof(bool), typeof(Picker), false);
+
+		/// <summary>Gets or sets whether a clear button is shown when an item is selected. This is a bindable property.</summary>
+		/// <remarks>
+		/// Defaults to <see langword="false"/>. Supported on Android, iOS, Mac Catalyst, and Windows.
+		/// Clearing resets <see cref="SelectedIndex"/> to -1 without closing an open picker.
+		/// On Windows, this option is not supported with custom templates that place the
+		/// <c>ContentPresenter</c> template part directly inside a <c>RelativePanel</c>.
+		/// </remarks>
+		public bool IsClearButtonVisible
+		{
+			get => (bool)GetValue(IsClearButtonVisibleProperty);
+			set => SetValue(IsClearButtonVisibleProperty, value);
+		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
@@ -635,6 +652,11 @@ namespace Microsoft.Maui.Controls
 			//FIXME use the specificity of the caller
 
 			ClearPendingSelectedIndex();
+
+			if (selectedItem is null && SelectedIndex == -1)
+			{
+				return;
+			}
 
 			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
 
