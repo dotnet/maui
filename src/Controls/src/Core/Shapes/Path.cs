@@ -3,14 +3,12 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
-	[ElementHandler(typeof(PathHandler))]
 	public sealed partial class Path : Shape, IShape
 	{
 		WeakGeometryChangedProxy _dataProxy;
@@ -38,7 +36,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
 		public static readonly BindableProperty DataProperty =
-			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
+			 BindableProperty.Create(nameof(Data), typeof(Geometry), typeof(Path), null,
 				 propertyChanging: (bindable, oldValue, newValue) =>
 				 {
 					 if (oldValue != null)
@@ -52,7 +50,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
 		public static readonly BindableProperty RenderTransformProperty =
-			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
+			BindableProperty.Create(nameof(RenderTransform), typeof(Transform), typeof(Path), null,
 				propertyChanging: (bindable, oldValue, newValue) =>
 				{
 					if (oldValue != null)
@@ -70,8 +68,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Data
 		{
-			set { SetValue((BindableProperty<Geometry>)DataProperty, value); }
-			get { return GetValue((BindableProperty<Geometry>)DataProperty); }
+			set { SetValue(DataProperty, value); }
+			get { return (Geometry)GetValue(DataProperty); }
 		}
 
 		/// <summary>
@@ -79,8 +77,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Transform RenderTransform
 		{
-			set { SetValue((BindableProperty<Transform>)RenderTransformProperty, value); }
-			get { return GetValue((BindableProperty<Transform>)RenderTransformProperty); }
+			set { SetValue(RenderTransformProperty, value); }
+			get { return (Transform)GetValue(RenderTransformProperty); }
 		}
 
 		void NotifyDataChanges()
