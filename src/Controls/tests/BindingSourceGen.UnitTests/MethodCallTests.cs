@@ -17,6 +17,7 @@ public class MethodCallTests
 	[InlineData("vm.ReadValue().FirstName", false)]
 	[InlineData("vm?.ReadValue().FirstName", false)]
 	[InlineData("vm.ReadValue().Person.FirstName", true)]
+	[InlineData("vm.ReadValue().Nested.Person.FirstName", false)]
 	[InlineData("vm.ReadPeople()[0].FirstName", true)]
 	[InlineData("vm.ReadName().ReadName().FirstName", true)]
 	[InlineData("(vm.ReadObject() as Person)?.FirstName", true)]
@@ -38,6 +39,11 @@ public class MethodCallTests
 			public struct Name
 			{
 				public string FirstName { get; set; }
+				public Person Person { get; set; }
+				public Nested Nested { get; set; }
+			}
+			public struct Nested
+			{
 				public Person Person { get; set; }
 			}
 			""";
@@ -150,6 +156,30 @@ public class MethodCallTests
 
 				public static void Bind<T>(Label label)
 					=> label.SetBinding(Label.TextProperty, static (Person vm) => {{path}});
+			}
+			""");
+
+		var diagnostic = Assert.Single(result.SourceGeneratorDiagnostics);
+		Assert.Equal("BSG0001", diagnostic.Id);
+	}
+
+	[Fact]
+	public void RejectsTypeArgumentsNestedInOpenGenericTypes()
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			public class Person
+			{
+				public string Read<T>() => "";
+			}
+
+			public class Outer<T>
+			{
+				public class Inner { }
+
+				public static void Bind(Label label)
+					=> label.SetBinding(Label.TextProperty, static (Person vm) => vm.Read<Inner>());
 			}
 			""");
 
@@ -512,6 +542,7 @@ public class MethodCallTests
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay);")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, getter: static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay);")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(getter: static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.Name, static (vm, name) => vm.SetName(name));")]
@@ -534,7 +565,7 @@ public class MethodCallTests
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.NotNull(result.Binding);
 		Assert.True(result.Binding.HasBindBack);
-		var code = result.GeneratedFiles.Values.Single(file => file.Contains("setter", StringComparison.Ordinal));
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains("ThrowIfNull(setter)", StringComparison.Ordinal));
 		Assert.Contains("global::System.Action<global::Person, string> setter,", code, StringComparison.Ordinal);
 		Assert.Contains("bindingSetter = setter;", code, StringComparison.Ordinal);
 		Assert.DoesNotContain("Cannot set value on the source object.", code, StringComparison.Ordinal);
@@ -568,6 +599,8 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0});")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (p, name) => p.SetName(name), BindingMode.{0}));")]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), setter: static (p, name) => p.SetName(name), mode: BindingMode.{0});")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), setter: static (p, name) => p.SetName(name), mode: BindingMode.{0}));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0});")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person p) => p.GetName(), static (Person p, object name) => p.SetName((string)name), BindingMode.{0}));")]
 	public void BindBackWritesTargetValuesThroughSetter(string call)
@@ -612,10 +645,12 @@ public class MethodCallTests
 		Assert.Equal(["Initial", "Edited", "FromSource", "Pushed"], values);
 	}
 
-	[Fact]
-	public void BindBackRejectsNullDelegate()
+	[Theory]
+	[InlineData("Binding.Create(static (Person p) => p.GetName(), setter: (System.Action<Person, string>)null!);")]
+	[InlineData("new Label().SetBinding(Label.TextProperty, static (Person p) => p.GetName(), setter: (System.Action<Person, string>)null!);")]
+	public void BindBackRejectsNullDelegate(string call)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			using Microsoft.Maui.Controls;
 
 			public class Person
@@ -628,7 +663,7 @@ public class MethodCallTests
 				{
 					try
 					{
-						Binding.Create(static (Person p) => p.GetName(), (System.Action<Person, string>)null!);
+						{{call}}
 						return new string?[] { "no exception" };
 					}
 					catch (System.ArgumentNullException e)

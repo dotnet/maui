@@ -113,14 +113,6 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
 
-		public static DiagnosticDescriptor StrokeShapeConversionFailed = new DiagnosticDescriptor(
-			id: "MAUIG1010",
-			title: new LocalizableResourceString(nameof(MauiGResources.ConversionFailedTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			messageFormat: new LocalizableResourceString(nameof(MauiGResources.StrokeShapeConversionFailed), MauiGResources.ResourceManager, typeof(MauiGResources)),
-			category: "XamlParsing",
-			defaultSeverity: DiagnosticSeverity.Error,
-			isEnabledByDefault: true);
-
 		public static DiagnosticDescriptor ColumnDefinitionCollectionConversionFailed = new DiagnosticDescriptor(
 			id: "MAUIG1010",
 			title: new LocalizableResourceString(nameof(MauiGResources.ConversionFailedTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
@@ -247,6 +239,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.BindingSourceNotWritable), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor TemplateDataTypeMismatch = new DiagnosticDescriptor(
+			id: "MAUIG2047",
+			title: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatchTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.TemplateDataTypeMismatch), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
 		// Binding warnings (MAUIG2024 matching XC0024)
@@ -422,8 +422,24 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
-		public static DiagnosticDescriptor BindBackRequiresBinding = new DiagnosticDescriptor(
+		public static DiagnosticDescriptor ReadOnlyBindableProperty = new DiagnosticDescriptor(
 			id: "MAUIX2026",
+			title: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor RelativeSourceBindingOnNonElement = new DiagnosticDescriptor(
+			id: "MAUIX2027",
+			title: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.RelativeSourceBindingOnNonElementMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor BindBackRequiresBinding = new DiagnosticDescriptor(
+			id: "MAUIX2028",
 			title: "BindBack requires a compiled binding",
 			messageFormat: "BindBack '{0}' can only be used on a compiled binding to a bindable property with an x:DataType. '{1}' is not compiled to a binding.",
 			category: "XamlParsing",
@@ -431,7 +447,7 @@ namespace Microsoft.Maui.Controls.SourceGen
 			isEnabledByDefault: true);
 
 		public static DiagnosticDescriptor BindBackMethodNotFound = new DiagnosticDescriptor(
-			id: "MAUIX2027",
+			id: "MAUIX2029",
 			title: "BindBack method not found",
 			messageFormat: "BindBack method '{0}' was not found on '{1}'. It must be an accessible, non-generic instance method returning void or Task, with a value parameter and an optional second CancellationToken parameter.",
 			category: "XamlParsing",

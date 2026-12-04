@@ -12,59 +12,59 @@ namespace Microsoft.Maui.Controls
 		public override bool IsEmpty => string.IsNullOrEmpty(Glyph);
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
-		public static readonly BindableProperty ColorProperty = BindableProperty.Create(nameof(Color), typeof(Color), typeof(FontImageSource), default(Color),
+		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(nameof(Color), typeof(FontImageSource), default(Color),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
 		/// <summary>Gets or sets the color of the font glyph. This is a bindable property.</summary>
 		public Color Color
 		{
-			get => (Color)GetValue(ColorProperty);
-			set => SetValue(ColorProperty, value);
+			get => GetValue((BindableProperty<Color>)ColorProperty);
+			set => SetValue((BindableProperty<Color>)ColorProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
-		public static readonly BindableProperty FontFamilyProperty = BindableProperty.Create(nameof(FontFamily), typeof(string), typeof(FontImageSource), default(string),
+		public static readonly BindableProperty FontFamilyProperty = BindableProperty<string>.CreateCompatible(nameof(FontFamily), typeof(FontImageSource), default(string),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
 		/// <summary>Gets or sets the font family name. This is a bindable property.</summary>
 		public string FontFamily
 		{
-			get => (string)GetValue(FontFamilyProperty);
-			set => SetValue(FontFamilyProperty, value);
+			get => GetValue((BindableProperty<string>)FontFamilyProperty);
+			set => SetValue((BindableProperty<string>)FontFamilyProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Glyph"/>.</summary>
-		public static readonly BindableProperty GlyphProperty = BindableProperty.Create(nameof(Glyph), typeof(string), typeof(FontImageSource), default(string),
+		public static readonly BindableProperty GlyphProperty = BindableProperty<string>.CreateCompatible(nameof(Glyph), typeof(FontImageSource), default(string),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
 		/// <summary>Gets or sets the font glyph character. This is a bindable property.</summary>
 		public string Glyph
 		{
-			get => (string)GetValue(GlyphProperty);
-			set => SetValue(GlyphProperty, value);
+			get => GetValue((BindableProperty<string>)GlyphProperty);
+			set => SetValue((BindableProperty<string>)GlyphProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Size"/>.</summary>
-		public static readonly BindableProperty SizeProperty = BindableProperty.Create(nameof(Size), typeof(double), typeof(FontImageSource), 30d,
+		public static readonly BindableProperty SizeProperty = BindableProperty<double>.CreateCompatible(nameof(Size), typeof(FontImageSource), 30d,
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
 		/// <summary>Gets or sets the font size in device-independent units. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double Size
 		{
-			get => (double)GetValue(SizeProperty);
-			set => SetValue(SizeProperty, value);
+			get => GetValue((BindableProperty<double>)SizeProperty);
+			set => SetValue((BindableProperty<double>)SizeProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
 		public static readonly BindableProperty FontAutoScalingEnabledProperty =
-			BindableProperty.Create(nameof(FontAutoScalingEnabled), typeof(bool), typeof(FontImageSource), BooleanBoxes.FalseBox,
+			BindableProperty<bool>.CreateCompatible(nameof(FontAutoScalingEnabled), typeof(FontImageSource), false,
 				propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 	}
 }

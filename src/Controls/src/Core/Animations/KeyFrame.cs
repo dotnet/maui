@@ -22,25 +22,25 @@ namespace Microsoft.Maui.Controls.Animations
 	{
 		/// <summary>Bindable property for <see cref="Cue"/>.</summary>
 		public static readonly BindableProperty CueProperty =
-			BindableProperty.Create(nameof(Cue), typeof(Cue), typeof(KeyFrame), Cue.Unspecified);
+			BindableProperty<Cue>.CreateCompatible(nameof(Cue), typeof(KeyFrame), Cue.Unspecified);
 
 		/// <summary>Bindable property for <see cref="Easing"/>.</summary>
 		public static readonly BindableProperty EasingProperty =
-			BindableProperty.Create(nameof(Easing), typeof(Easing), typeof(KeyFrame), null);
+			BindableProperty<Easing?>.CreateCompatible(nameof(Easing), typeof(KeyFrame), null);
 
 		/// <summary>Where the keyframe sits. Unspecified keyframes are spread evenly between their neighbours.</summary>
 		public Cue Cue
 		{
-			get => (Cue)GetValue(CueProperty);
-			set => SetValue(CueProperty, value);
+			get => GetValue((BindableProperty<Cue>)CueProperty);
+			set => SetValue((BindableProperty<Cue>)CueProperty, value);
 		}
 
 		/// <summary>The curve of the segment arriving at this keyframe. When unset, the storyboard's
 		/// <see cref="Storyboard.Easing"/> applies, and failing that <see cref="Easing.Linear"/>.</summary>
 		public Easing? Easing
 		{
-			get => (Easing?)GetValue(EasingProperty);
-			set => SetValue(EasingProperty, value);
+			get => GetValue((BindableProperty<Easing?>)EasingProperty);
+			set => SetValue((BindableProperty<Easing?>)EasingProperty, value);
 		}
 
 		/// <summary>The values reached at this keyframe.</summary>

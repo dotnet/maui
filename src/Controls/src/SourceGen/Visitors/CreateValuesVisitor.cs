@@ -10,11 +10,9 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 using static LocationHelpers;
 
-class CreateValuesVisitor : IXamlNodeVisitor
+class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = null, string? runtimeStyleTarget = null) : IXamlNodeVisitor
 {
-	public CreateValuesVisitor(SourceGenContext context) => Context = context;
-
-	SourceGenContext Context { get; }
+	SourceGenContext Context { get; } = context;
 	IndentedTextWriter Writer => Context.Writer;
 
 	public TreeVisitingMode VisitingMode => TreeVisitingMode.BottomUp;
@@ -76,7 +74,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 					n.Accept(visitor, cn);
 			}
 
-			if (!node.Properties.TryGetValue(new XmlName("", "Type"), out var typeNode))
+			if (!KnownMarkups.TryGetMarkupProperty(node, "Type", out var typeNode))
 				throw new XamlParseException("Type argument mandatory for x:Array extension", node);
 			if (!Context.Types.TryGetValue(typeNode, out var arrayType) && typeNode is ValueNode { Value: string typeName } typeValueNode)
 			{
@@ -127,6 +125,14 @@ class CreateValuesVisitor : IXamlNodeVisitor
 			writer.WriteLine($"{type.ToFQDisplayString()} {variableName} = {ValueForLanguagePrimitive(type, node, Context)};");
 			variables[node] = new LocalVariable(type, variableName);
 			node.RegisterSourceInfo(Context, writer);
+			return;
+		}
+
+		if (BindingExtensionInlining.CanInline(node, type, Context))
+		{
+			// The binding is created from the property values in ProvideValueForBindingExtension.
+			variables[node] = new InlinedBindingExtensionValue(type, NamingHelpers.CreateUniqueVariableName(Context, type),
+				IsTemplateBinding: type.Name == "TemplateBindingExtension");
 			return;
 		}
 
@@ -207,7 +213,7 @@ class CreateValuesVisitor : IXamlNodeVisitor
 		//does it has a default parameterless ctor ?
 		ctor ??= type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
 
-		//is there an implicit operator from a string ? (XamlC only supports from string, but this could be extended)
+		// Look for a conversion operator from a string.
 		var implicitOperator = type.GetMembers().OfType<IMethodSymbol>().Where(m => m.MethodKind == MethodKind.Conversion && m.Parameters.Length == 1 && m.Parameters[0].Type.SpecialType == SpecialType.System_String).FirstOrDefault();
 
 		bool isColor = type.Equals(compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Color"), SymbolEqualityComparer.Default);
@@ -367,6 +373,16 @@ class CreateValuesVisitor : IXamlNodeVisitor
 
 	public void Visit(ElementNode node, INode parentNode)
 	{
+		if (node == runtimeStyle && runtimeStyleTarget is not null)
+		{
+			var styleType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")!;
+			var variableName = NamingHelpers.CreateUniqueVariableName(Context, styleType);
+			Writer.WriteLine($"var {variableName} = new {styleType.ToFQDisplayString()}({runtimeStyleTarget});");
+			Context.Variables[node] = new LocalVariable(styleType, variableName);
+			node.RegisterSourceInfo(Context, Writer);
+			return;
+		}
+
 		// Skip lazy RD resources - they will be created inside lambda in SetPropertiesVisitor
 		if (node.IsLazyResource(parentNode, Context))
 			return;

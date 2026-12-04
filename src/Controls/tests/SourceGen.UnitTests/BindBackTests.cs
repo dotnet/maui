@@ -129,7 +129,7 @@ $"""
 		if (found)
 			Assert.Contains("(__source, __value) => __source.SetName(__value)", output!, StringComparison.Ordinal);
 		else
-			Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+			Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2029");
 	}
 
 	[Theory]
@@ -204,7 +204,7 @@ $"""
 	{
 		var (result, output) = RunGenerator(Page($"<Entry Text=\"{{GetName(), BindBack={method}}}\" />"), CodeBehind, assertNoCompilationErrors: false);
 
-		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2029");
 		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
 		Assert.Contains(method, diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
@@ -214,7 +214,7 @@ $"""
 	{
 		var (result, _) = RunGenerator(Page("<local:PlainView Plain=\"{GetName(), BindBack=SetName}\" />"), CodeBehind, assertNoCompilationErrors: false);
 
-		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2028");
 	}
 
 	[Theory]
@@ -244,8 +244,8 @@ $"""
 	{
 		var (result, _) = RunGenerator(Page("<Entry Text=\"{Binding Name, BindBack=Missing}\" />"), CodeBehind, assertNoCompilationErrors: false);
 
-		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2027");
-		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2029");
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2028");
 	}
 
 	[Fact]
@@ -262,6 +262,6 @@ $"""
 """;
 		var (result, _) = RunGenerator(xaml, CodeBehind, assertNoCompilationErrors: false);
 
-		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2026");
+		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2028");
 	}
 }

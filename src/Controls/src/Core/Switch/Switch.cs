@@ -51,30 +51,30 @@ namespace Microsoft.Maui.Controls
 		public const string SwitchOffVisualState = "Off";
 
 		/// <summary>Bindable property for <see cref="IsToggled"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty IsToggledProperty = BindableProperty.Create(nameof(IsToggled), typeof(bool), typeof(Switch), BooleanBoxes.FalseBox, propertyChanged: (bindable, oldValue, newValue) =>
+		public static readonly BindableProperty IsToggledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsToggled), typeof(Switch), false, propertyChanged: (bindable, oldValue, newValue) =>
 		{
-			((Switch)bindable).Toggled?.Invoke(bindable, new ToggledEventArgs((bool)newValue));
+			((Switch)bindable).Toggled?.Invoke(bindable, new ToggledEventArgs(newValue));
 			((Switch)bindable).ChangeVisualState();
 			((IView)bindable)?.Handler?.UpdateValue(nameof(ISwitch.TrackColor));
 
 		}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="OnColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty OnColorProperty = BindableProperty.Create(nameof(OnColor), typeof(Color), typeof(Switch), null,
+		public static readonly BindableProperty OnColorProperty = BindableProperty<Color>.CreateCompatible(nameof(OnColor), typeof(Switch), null,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				((IView)bindable)?.Handler?.UpdateValue(nameof(ISwitch.TrackColor));
 			});
 
 		/// <summary>Bindable property for <see cref="OffColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty OffColorProperty = BindableProperty.Create(nameof(OffColor), typeof(Color), typeof(Switch), null,
+		public static readonly BindableProperty OffColorProperty = BindableProperty<Color>.CreateCompatible(nameof(OffColor), typeof(Switch), null,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				((IView)bindable)?.Handler?.UpdateValue(nameof(ISwitch.TrackColor));
 			});
 
 		/// <summary>Bindable property for <see cref="ThumbColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ThumbColorProperty = BindableProperty.Create(nameof(ThumbColor), typeof(Color), typeof(Switch), null);
+		public static readonly BindableProperty ThumbColorProperty = BindableProperty<Color>.CreateCompatible(nameof(ThumbColor), typeof(Switch), null);
 
 		/// <summary>
 		/// Gets or sets the color of the switch track when it is in the on position.
@@ -83,8 +83,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the track when on. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color OnColor
 		{
-			get { return (Color)GetValue(OnColorProperty); }
-			set { SetValue(OnColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)OnColorProperty); }
+			set { SetValue((BindableProperty<Color>)OnColorProperty, value); }
 		}
 
 		/// <summary>
@@ -94,8 +94,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the track when off. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color OffColor
 		{
-			get { return (Color)GetValue(OffColorProperty); }
-			set { SetValue(OffColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)OffColorProperty); }
+			set { SetValue((BindableProperty<Color>)OffColorProperty, value); }
 		}
 
 
@@ -106,8 +106,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the thumb. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color ThumbColor
 		{
-			get { return (Color)GetValue(ThumbColorProperty); }
-			set { SetValue(ThumbColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)ThumbColorProperty); }
+			set { SetValue((BindableProperty<Color>)ThumbColorProperty, value); }
 		}
 
 		readonly Lazy<PlatformConfigurationRegistry<Switch>> _platformConfigurationRegistry;
@@ -127,8 +127,8 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the switch is on; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
 		public bool IsToggled
 		{
-			get { return (bool)GetValue(IsToggledProperty); }
-			set { SetValue(IsToggledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsToggledProperty); }
+			set { SetValue((BindableProperty<bool>)IsToggledProperty, value); }
 		}
 
 		protected internal override void ChangeVisualState()

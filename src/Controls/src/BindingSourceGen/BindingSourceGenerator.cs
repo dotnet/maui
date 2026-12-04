@@ -312,11 +312,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		var getterExpression = lambdaResult.Value.ExpressionBody;
-		var bindBackValueType = hasBindBack
+		var setterValueType = hasBindBack
 			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
 			: null;
-		var lambdaReturnTypeResult = bindBackValueType is not null
-			? Result<ITypeSymbol>.Success(bindBackValueType)
+		var lambdaReturnTypeResult = setterValueType is not null
+			? Result<ITypeSymbol>.Success(setterValueType)
 			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{

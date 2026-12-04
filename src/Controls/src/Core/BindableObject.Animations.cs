@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void ClearAnimationValue(BindableProperty property, IAnimationHoldOwner owner)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
@@ -89,6 +89,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			var animated = context.Values.GetValue();
+			var animatedVersion = context.AnimationVersion;
 			var shown = context.Values.GetClearedValue();
 			try
 			{
@@ -105,7 +106,7 @@ namespace Microsoft.Maui.Controls
 				// Exception-safe: a throwing coercion or PropertyChanging callback must not leave an animated value that no
 				// owner can release (it would hide every later write). A run that claimed the property meanwhile keeps its
 				// ownership; the released value is still removed.
-				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && ReferenceEquals(context.Values.GetValue(), animated))
+				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && context.AnimationVersion == animatedVersion)
 					context.Values.Remove(SetterSpecificity.Animation);
 			}
 		}
@@ -118,7 +119,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void CommitAnimationValue(BindableProperty property, object value, IAnimationHoldOwner owner)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
@@ -224,7 +225,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Whether an animation currently shows a value on the property.</summary>
 		internal bool HasAnimationValue(BindableProperty property)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			return context is not null && context.Values.GetSpecificity() == SetterSpecificity.Animation;
 		}
 
@@ -238,7 +239,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal bool IsExcludedFromAnimation(BindableProperty property)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			return context is not null && IsExcludedFromAnimation(context, context.Values.GetSpecificity());
 		}
 

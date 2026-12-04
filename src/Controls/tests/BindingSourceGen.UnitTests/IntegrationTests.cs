@@ -2333,6 +2333,7 @@ public class IntegrationTests
 	[InlineData("static (Slider s, object value) => s.Value = (double)value")]
 	[InlineData("setter: (static (Slider s, object value) => s.Value = (double)value)")]
 	[InlineData("write")]
+	[InlineData("setter: write")]
 	public void GenerateSetBindingWithWiderBindBackOnXamlGeneratedReceiver(string setter)
 	{
 		var source = $$"""
@@ -2344,7 +2345,7 @@ public class IntegrationTests
 				{
 					public void CreateBinding()
 					{
-						{{(setter == "write" ? "System.Action<Slider, object> write = static (s, value) => s.Value = (double)value;" : "")}}
+						{{(setter is "write" or "setter: write" ? "System.Action<Slider, object> write = static (s, value) => s.Value = (double)value;" : "")}}
 						slider.SetBinding(Slider.ValueProperty, static (Slider s) => s.Value, {{setter}});
 					}
 				}

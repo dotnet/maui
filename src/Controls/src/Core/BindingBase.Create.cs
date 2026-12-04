@@ -31,10 +31,10 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <typeparam name="TSource">The source type.</typeparam>
 		/// <typeparam name="TProperty">The property type.</typeparam>
-		/// <param name="getter">An getter method used to retrieve the source property.</param>
+		/// <param name="getter">A getter method used to retrieve the source property.</param>
 		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="F:Microsoft.Maui.Controls.BindingMode.Default" />.</param>
 		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
-		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">A user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Controls
 		///   <para>Like the <c>BindBack</c> function of WinUI <c>x:Bind</c> function bindings, <paramref name="setter"/> makes
 		///   a <see cref="BindingMode.TwoWay"/> or <see cref="BindingMode.OneWayToSource"/> binding possible when the getter
 		///   path ends in a method call, for example
-		///   <c>Binding.Create(static (MyViewModel vm) =&gt; vm.GetName(), static (vm, name) =&gt; vm.SetName(name), BindingMode.TwoWay)</c>.</para>
+		///   <c>Binding.Create(static (MyViewModel vm) =&gt; vm.GetName(), setter: static (vm, name) =&gt; vm.SetName(name), mode: BindingMode.TwoWay)</c>.</para>
 		///   <para>The getter supports the same expressions as
 		///   <see cref="Create{TSource, TProperty}(Func{TSource, TProperty}, BindingMode, IValueConverter?, object?, string?, object?, object?, object?)"/>
 		///   and is observed the same way. The binding never assigns the getter's path: whenever it writes a value to the

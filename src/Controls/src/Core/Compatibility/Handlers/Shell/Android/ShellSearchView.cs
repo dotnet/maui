@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					}
 					else
 					{
-						searchHandler.SetValue(SearchHandler.QueryProperty, text);
+						searchHandler.SetValue((BindableProperty<string>)SearchHandler.QueryProperty, text);
 					}
 				}
 			}

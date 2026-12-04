@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
 		public static readonly BindableProperty IsClippedToBoundsProperty =
-			BindableProperty.Create(nameof(IsClippedToBounds), typeof(bool), typeof(Layout), BooleanBoxes.FalseBox,
+			BindableProperty<bool>.CreateCompatible(nameof(IsClippedToBounds), typeof(Layout), false,
 				propertyChanged: IsClippedToBoundsPropertyChanged);
 
 		/// <summary>
@@ -98,11 +98,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsClippedToBounds
 		{
-			get => (bool)GetValue(IsClippedToBoundsProperty);
-			set => SetValue(IsClippedToBoundsProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
+			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
 		}
 
-		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, object oldValue, object newValue)
+		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, bool oldValue, bool newValue)
 		{
 			if (bindableObject is IView view)
 			{
@@ -122,8 +122,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>The padding is the space between the bounds of a layout and the bounding region into which its children should be arranged into.</remarks>
 		public Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
-			set => SetValue(PaddingElement.PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
@@ -140,8 +140,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		/// <inheritdoc cref="ISafeAreaView.IgnoreSafeArea"/>
@@ -401,8 +401,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public bool CascadeInputTransparent
 		{
-			get => (bool)GetValue(CascadeInputTransparentProperty);
-			set => SetValue(CascadeInputTransparentProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
+			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
 		}
 
 		private protected override string GetDebuggerDisplay()

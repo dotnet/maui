@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public static readonly DependencyProperty IsGroupHeaderProperty = DependencyProperty.Register("IsGroupHeader", typeof(bool), typeof(CellControl), null);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty.Create("MeasuredEstimate", typeof(double), typeof(ListView), -1d);
+		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty<double>.CreateCompatible("MeasuredEstimate", typeof(ListView), -1d);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
 		readonly Lazy<ListView> _listView;
@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					if (lv.HasUnevenRows)
 					{
-						var estimate = (double)lv.GetValue(MeasuredEstimateProperty);
+						var estimate = lv.GetValue((BindableProperty<double>)MeasuredEstimateProperty);
 						if (estimate > -1)
 							return new global::Windows.Foundation.Size(availableSize.Width, estimate);
 					}
@@ -148,7 +148,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// Children still need measure called on them
 			global::Windows.Foundation.Size result = base.MeasureOverride(availableSize);
 
-			lv?.SetValue(MeasuredEstimateProperty, result.Height);
+			lv?.SetValue((BindableProperty<double>)MeasuredEstimateProperty, result.Height);
 
 			SetDefaultSwitchColor();
 

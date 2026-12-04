@@ -26,7 +26,66 @@ internal struct CompiledBindingMarkup
 		_node = node;
 		_path = path;
 		_bindingExtension = bindingExtension;
+		ReferencedBindingContextType = null;
+		InlinedValues = null;
 	}
+
+	/// <summary>
+	/// The expressions of the properties set on a binding extension that isn't instantiated, keyed by property name.
+	/// When set, the generated helper takes these values as parameters instead of the extension instance.
+	/// </summary>
+	public IReadOnlyDictionary<string, string>? InlinedValues { get; set; }
+
+	static readonly (string Name, string Parameter, string Type)[] InlinedParameters =
+	[
+		("Mode", "mode", "global::Microsoft.Maui.Controls.BindingMode"),
+		("Converter", "converter", "global::Microsoft.Maui.Controls.IValueConverter?"),
+		("ConverterParameter", "converterParameter", "global::System.Object?"),
+		("ConverterCulture", "converterCulture", "global::System.Globalization.CultureInfo?"),
+		("StringFormat", "stringFormat", "global::System.String?"),
+		("Source", "bindingSource", "global::System.Object?"),
+		("FallbackValue", "fallbackValue", "global::System.Object?"),
+		("TargetNullValue", "targetNullValue", "global::System.Object?"),
+	];
+
+	string Access(string propertyName)
+	{
+		if (InlinedValues is null)
+			return $"extension.{propertyName}";
+
+		foreach (var (name, parameter, _) in InlinedParameters)
+			if (name == propertyName)
+				return parameter;
+
+		throw new InvalidOperationException($"Unexpected binding property {propertyName}");
+	}
+
+	IEnumerable<(string Name, string Parameter, string Type)> GetUsedInlinedParameters(BindingPropertyFlags flags, bool hasConverterCulture, bool isTemplateBinding, bool readsMode)
+	{
+		foreach (var parameter in InlinedParameters)
+		{
+			var used = parameter.Name switch
+			{
+				"Mode" => flags.HasFlag(BindingPropertyFlags.Mode) || readsMode,
+				"Converter" => flags.HasFlag(BindingPropertyFlags.Converter),
+				"ConverterParameter" => flags.HasFlag(BindingPropertyFlags.ConverterParameter),
+				"ConverterCulture" => hasConverterCulture,
+				"StringFormat" => flags.HasFlag(BindingPropertyFlags.StringFormat),
+				"Source" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.Source),
+				"FallbackValue" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.FallbackValue),
+				"TargetNullValue" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.TargetNullValue),
+				_ => false,
+			};
+			if (used)
+				yield return parameter;
+		}
+	}
+
+	/// <summary>
+	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c>, if known. When set, a leading
+	/// <c>BindingContext</c> path part is followed by a cast to this type so the rest of the path can be compiled.
+	/// </summary>
+	public ITypeSymbol? ReferencedBindingContextType { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -204,19 +263,38 @@ internal struct CompiledBindingMarkup
 			}
 			var explicitMethodName = $"CreateTypedBindingFrom_{_bindingExtension.ValueAccessor}";
 			var extensionType = isTemplateBinding ? "TemplateBindingExtension" : "BindingExtension";
-			var statements = new StringBuilder($"static global::Microsoft.Maui.Controls.BindingBase {explicitMethodName}(global::Microsoft.Maui.Controls.Xaml.{extensionType} extension) {{ var binding = {explicitBinding};");
-			foreach (var property in new[] { "Converter", "ConverterParameter", "ConverterCulture", "StringFormat", "Source", "FallbackValue", "TargetNullValue" })
-				if (_node.HasProperty(property) && (!isTemplateBinding || property != "ConverterCulture"))
-					statements.Append($" binding.{property} = extension.{property};");
+			var node = _node;
+			var inlined = InlinedValues is not null;
+			var setProperties = new[] { "Mode", "Converter", "ConverterParameter", "ConverterCulture", "StringFormat", "Source", "FallbackValue", "TargetNullValue" }
+				.Where(property => node.HasProperty(property) && !(isTemplateBinding && (property == "ConverterCulture"
+					// Inlined template bindings don't pass these values (see GetUsedInlinedParameters).
+					|| (inlined && property is "Source" or "FallbackValue" or "TargetNullValue"))))
+				.ToList();
+			string explicitParameters, explicitArguments;
+			if (InlinedValues is { } explicitInlinedValues)
+			{
+				var used = InlinedParameters.Where(parameter => setProperties.Contains(parameter.Name)).ToList();
+				explicitParameters = string.Join(", ", used.Select(p => $"{p.Type} {p.Parameter}"));
+				explicitArguments = string.Join(", ", used.Select(p => explicitInlinedValues[p.Name]));
+			}
+			else
+			{
+				explicitParameters = $"global::Microsoft.Maui.Controls.Xaml.{extensionType} extension";
+				explicitArguments = _bindingExtension.ValueAccessor;
+			}
+			var statements = new StringBuilder($"static global::Microsoft.Maui.Controls.BindingBase {explicitMethodName}({explicitParameters}) {{ var binding = {explicitBinding};");
+			foreach (var property in setProperties)
+				if (property != "Mode")
+					statements.Append($" binding.{property} = {Access(property)};");
 			if (isTemplateBinding)
 				statements.Append(" binding.Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent;");
-			if (_node.HasProperty("Mode"))
+			if (setProperties.Contains("Mode"))
 				statements.Append(bindBack is null
-					? " binding.Mode = extension.Mode == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : extension.Mode;"
-					: " binding.Mode = extension.Mode;");
+					? $" binding.Mode = {Access("Mode")} == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : {Access("Mode")};"
+					: $" binding.Mode = {Access("Mode")};");
 			statements.Append(" return binding; }");
 			_context.AddLocalMethod(statements.ToString());
-			newBindingExpression = $"{explicitMethodName}({_bindingExtension.ValueAccessor})";
+			newBindingExpression = $"{explicitMethodName}({explicitArguments})";
 			return true;
 		}
 
@@ -284,7 +362,8 @@ internal struct CompiledBindingMarkup
 		using var stringWriter = new StringWriter();
 		using var code = new IndentedTextWriter(stringWriter, "\t");
 
-		code.WriteLine($"static global::Microsoft.Maui.Controls.BindingBase {methodName}({extensionTypeName} extension)");
+		const string ParametersPlaceholder = "\u0001PARAMETERS\u0001";
+		code.WriteLine($"static global::Microsoft.Maui.Controls.BindingBase {methodName}({ParametersPlaceholder})");
 		code.WriteLine("{");
 		code.Indent++;
 
@@ -342,7 +421,7 @@ internal struct CompiledBindingMarkup
 			if (generateShouldUseSetter)
 			{
 				code.WriteLine("null;");
-				code.WriteLine("if (ShouldUseSetter(extension.Mode))");
+				code.WriteLine($"if (ShouldUseSetter({Access("Mode")}))");
 				code.WriteLine("{");
 				code.Indent++;
 				code.Write("setter = ");
@@ -382,7 +461,7 @@ internal struct CompiledBindingMarkup
 		// TypedBinding creation
 		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
 		code.Indent++;
-		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : "extension.TargetNullValue";
+		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : Access("TargetNullValue");
 		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
 		if (isOneTime)
@@ -406,35 +485,35 @@ internal struct CompiledBindingMarkup
 			code.Indent++;
 
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Mode))
-				code.WriteLine("Mode = extension.Mode,");
+				code.WriteLine($"Mode = {Access("Mode")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Converter))
-				code.WriteLine("Converter = extension.Converter,");
+				code.WriteLine($"Converter = {Access("Converter")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.ConverterParameter))
-				code.WriteLine("ConverterParameter = extension.ConverterParameter,");
+				code.WriteLine($"ConverterParameter = {Access("ConverterParameter")},");
 			if (hasConverterCulture)
-				code.WriteLine("ConverterCulture = extension.ConverterCulture,");
+				code.WriteLine($"ConverterCulture = {Access("ConverterCulture")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
-				code.WriteLine("StringFormat = extension.StringFormat,");
+				code.WriteLine($"StringFormat = {Access("StringFormat")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Source))
 			{
 				if (isTemplateBinding)
 					code.WriteLine("Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent,");
 				else
-					code.WriteLine("Source = extension.Source,");
+					code.WriteLine($"Source = {Access("Source")},");
 			}
 			if (propertyFlags.HasFlag(BindingPropertyFlags.FallbackValue))
 			{
 				if (isTemplateBinding)
 					code.WriteLine("FallbackValue = null,");
 				else
-					code.WriteLine("FallbackValue = extension.FallbackValue,");
+					code.WriteLine($"FallbackValue = {Access("FallbackValue")},");
 			}
 			if (propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue))
 			{
 				if (isTemplateBinding)
 					code.WriteLine("TargetNullValue = null,");
 				else
-					code.WriteLine("TargetNullValue = extension.TargetNullValue,");
+					code.WriteLine($"TargetNullValue = {Access("TargetNullValue")},");
 			}
 
 			code.Indent--;
@@ -463,8 +542,21 @@ internal struct CompiledBindingMarkup
 		code.Indent--;
 		code.WriteLine("}");
 
-		_context.AddLocalMethod(stringWriter.ToString());
-		newBindingExpression = $"{methodName}({extVariable.ValueAccessor})";
+		string parameters, arguments;
+		if (InlinedValues is { } inlinedValues)
+		{
+			var used = GetUsedInlinedParameters(propertyFlags, hasConverterCulture, isTemplateBinding, readsMode: generateShouldUseSetter).ToList();
+			parameters = string.Join(", ", used.Select(p => $"{p.Type} {p.Parameter}"));
+			arguments = string.Join(", ", used.Select(p => inlinedValues[p.Name]));
+		}
+		else
+		{
+			parameters = $"{extensionTypeName} extension";
+			arguments = extVariable.ValueAccessor;
+		}
+
+		_context.AddLocalMethod(stringWriter.ToString().Replace(ParametersPlaceholder, parameters));
+		newBindingExpression = $"{methodName}({arguments})";
 
 		return true;
 	}
@@ -606,8 +698,23 @@ internal struct CompiledBindingMarkup
 				previousPartType = currentPropertyType;
 				// A reference type (or nullable value type) can be null at runtime regardless of its
 				// nullable annotation, so treat it as nullable for null-conditional access of the next
-				// part. This keeps generated bindings null-tolerant like runtime/XamlC bindings.
+				// part. This keeps generated bindings null-tolerant like runtime bindings.
 				previousPartIsNullable = currentPropertyType.CanBeNullAtRuntime();
+
+				// {Binding BindingContext.X, Source={x:Reference e}}: BindingContext is typed as object, so cast it
+				// to the referenced element's x:DataType. The `as` cast keeps the getter null-safe if it doesn't match.
+				if (bindingPathParts.Count == 1
+					&& indexArg is null
+					&& p == "BindingContext"
+					&& parts.Count > 1
+					&& ReferencedBindingContextType is ITypeSymbol bindingContextType
+					&& currentPropertyType.SpecialType == SpecialType.System_Object)
+				{
+					bindingPathParts.Add(new Cast(bindingContextType.CreateTypeDescription(enabledNullable)));
+					previousPartType = bindingContextType;
+					previousPartIsNullable = true;
+					isNullable = true;
+				}
 			}
 
 			if (indexArg != null)
@@ -799,7 +906,7 @@ internal struct CompiledBindingMarkup
 		// For self-bindings (empty path), propertyType remains as sourceType
 		propertyType = previousPartType;
 
-		if (setterOptions is { IsWritable: true } && WritesIntoValueTypeMethodResult(bindingPathParts))
+		if (setterOptions is { IsWritable: true } && PathParser.SetterMutatesNonVariable(bindingPathParts))
 		{
 			setterOptions = setterOptions with { IsWritable = false };
 		}
@@ -947,23 +1054,10 @@ internal struct CompiledBindingMarkup
 				ReturnsByRef: false,
 				ReturnsByRefReadonly: false,
 			}
+			// Interface members are only invocable through a class or struct receiver when implemented implicitly,
+			// in which case the implementation is found on the type itself.
+			&& (m.ContainingType.TypeKind != TypeKind.Interface || type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter)
 			&& compilation.IsSymbolAccessibleWithin(m, compilation.Assembly));
-	}
-
-	// Assigning through a value-type method result would only mutate a temporary copy.
-	static bool WritesIntoValueTypeMethodResult(List<IPathPart> path)
-	{
-		for (int i = path.Count - 2; i >= 0; i--)
-		{
-			var part = path[i] is ConditionalAccess conditional ? conditional.Part : path[i];
-			if (part is MethodCall { ResultType.IsValueType: true })
-				return true;
-
-			if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
-				return false;
-		}
-
-		return false;
 	}
 
 	string GenerateGetterLambda(BindingInvocationDescription binding, string? targetNullValueExpression)
@@ -1027,7 +1121,7 @@ internal struct CompiledBindingMarkup
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
 		// In the latter case the final member is declared non-nullable, but NRT annotations are not
-		// enforced at runtime: runtime and XamlC bindings both write null through to the source, so
+		// enforced at runtime: runtime bindings write null through to the source, so
 		// dropping the assignment here would silently break two-way bindings (e.g. clearing a
 		// selection). Only non-nullable *value* types genuinely cannot be assigned null.
 		if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)

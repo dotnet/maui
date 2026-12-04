@@ -149,10 +149,10 @@ namespace Microsoft.Maui.Controls
 		/// <typeparam name="TProperty">The property type.</typeparam>
 		/// <param name="self">The <see cref="Microsoft.Maui.Controls.BindableObject"/>.</param>
 		/// <param name="targetProperty">The <see cref="Microsoft.Maui.Controls.BindableProperty"/> on which to set a binding.</param>
-		/// <param name="getter">An getter method used to retrieve the source property.</param>
+		/// <param name="getter">A getter method used to retrieve the source property.</param>
 		/// <param name="mode">The binding mode. This property is optional. Default is <see cref="Microsoft.Maui.Controls.BindingMode.Default"/>.</param>
 		/// <param name="converter">The converter. This parameter is optional. Default is <see langword="null" />.</param>
-		/// <param name="converterParameter">An user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
+		/// <param name="converterParameter">A user-defined parameter to pass to the converter. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="stringFormat">A String format. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="source">An object used as the source for this binding. This parameter is optional. Default is <see langword="null" />.</param>
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Controls
 		///          // ...
 		///      }
 		///
-		///      entry.SetBinding(Entry.TextProperty, static (PersonViewModel vm) => vm.GetName(), static (vm, name) => vm.SetName(name));
+		///      entry.SetBinding(Entry.TextProperty, static (PersonViewModel vm) => vm.GetName(), setter: static (vm, name) => vm.SetName(name));
 		///  ]]></code>
 		///   </example>
 		///   <para>The getter supports the same expressions as <see cref="SetBinding{TSource, TProperty}(BindableObject, BindableProperty, Func{TSource, TProperty}, BindingMode, IValueConverter?, object?, string?, object?, object?, object?)"/>

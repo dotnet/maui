@@ -22,7 +22,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var original = PickerHandler2.Mapper;
 			PickerHandler2.Mapper = new PropertyMapper<IPicker, PickerHandler2>(original);
-			PickerHandler2? handler = null;
+			PickerHandler2 handler = null;
 			try
 			{
 				var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" } };
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.DeviceTests
 			finally
 			{
 				PickerHandler2.Mapper = original;
-				((IElementHandler?)handler)?.DisconnectHandler();
+				((IElementHandler)handler)?.DisconnectHandler();
 			}
 		});
 

@@ -14,8 +14,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <summary>Bindable property for <see cref="SelectionMode"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static readonly BindableProperty SelectionModeProperty =
-			BindableProperty.CreateAttached("WindowsSelectionMode", typeof(ListViewSelectionMode),
-				typeof(ListView), ListViewSelectionMode.Accessible);
+			BindableProperty<ListViewSelectionMode>.CreateCompatible("WindowsSelectionMode", typeof(ListView), ListViewSelectionMode.Accessible);
 
 		/// <summary>Gets the selection mode that controls accessibility vs tap gesture behavior on Windows.</summary>
 		/// <param name="element">The element to query.</param>
@@ -23,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static ListViewSelectionMode GetSelectionMode(BindableObject element)
 		{
-			return (ListViewSelectionMode)element.GetValue(SelectionModeProperty);
+			return element.GetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty);
 		}
 
 		/// <summary>Sets the selection mode that controls accessibility vs tap gesture behavior on Windows.</summary>
@@ -32,7 +31,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetSelectionMode(BindableObject element, ListViewSelectionMode value)
 		{
-			element.SetValue(SelectionModeProperty, value);
+			element.SetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty, value);
 		}
 
 		/// <summary>Gets the selection mode that controls accessibility vs tap gesture behavior on Windows.</summary>
@@ -43,7 +42,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static ListViewSelectionMode GetSelectionMode(this IPlatformElementConfiguration<Windows, FormsElement> config)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			return (ListViewSelectionMode)config.Element.GetValue(SelectionModeProperty);
+			return config.Element.GetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty);
 		}
 
 		/// <summary>Sets the selection mode that controls accessibility vs tap gesture behavior on Windows.</summary>
@@ -58,7 +57,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 			this IPlatformElementConfiguration<Windows, FormsElement> config, ListViewSelectionMode value)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			config.Element.SetValue(SelectionModeProperty, value);
+			config.Element.SetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty, value);
 			return config;
 		}
 

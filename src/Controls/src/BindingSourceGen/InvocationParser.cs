@@ -173,9 +173,9 @@ internal class InvocationParser
 				return argument;
 		}
 
-		var bindBackIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
-		return arguments.Count > bindBackIndex && arguments[bindBackIndex].NameColon is null
-			? arguments[bindBackIndex]
+		var setterIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
+		return arguments.Count > setterIndex && arguments[setterIndex].NameColon is null
+			? arguments[setterIndex]
 			: null;
 	}
 
