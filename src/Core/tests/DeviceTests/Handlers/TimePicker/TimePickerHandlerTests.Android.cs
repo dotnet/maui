@@ -52,7 +52,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler.UpdateValue(nameof(ITimePicker.IsOpen));
 					var acceptedDialog = handler.Dialogs[^1];
 					acceptedDialog.UpdateTime(9, 30);
-					acceptedDialog.GetButton((int)Android.Content.DialogButtonType.Positive).PerformClick();
+					_ = acceptedDialog.GetButton((int)global::Android.Content.DialogButtonType.Positive).PerformClick();
 					await AssertEventually(() => !timePicker.IsOpen);
 					Assert.Equal(TimeSpan.FromMinutes(570), timePicker.Time);
 				}
