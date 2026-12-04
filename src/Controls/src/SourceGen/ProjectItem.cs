@@ -55,6 +55,10 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	{
 		get
 		{
+			// The IDE sends updated XAML in Legacy mode, even for files that override the project's inflator.
+			if (Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim().Equals("Legacy", StringComparison.OrdinalIgnoreCase) == true)
+				return false;
+
 			if (Options.IsTrue("build_metadata.additionalfiles.EnableIncrementalHotReload"))
 				return true;
 			if (Options.IsFalse("build_metadata.additionalfiles.EnableIncrementalHotReload"))

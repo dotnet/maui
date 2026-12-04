@@ -449,6 +449,38 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
+		[InlineData("Runtime", null, true)]
+		[InlineData("Runtime", "SourceGen", false)]
+		[InlineData("SourceGen", null, false)]
+		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool useLegacy)
+		{
+			SetUp();
+			var project = NewProject();
+			project.Add(AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage));
+			var itemGroup = NewElement("ItemGroup");
+			itemGroup.Add(NewElement("MauiXaml").WithAttribute("Update", "**/*.xaml").WithAttribute("Inflator", "SourceGen"));
+			project.Add(itemGroup);
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+
+			var hotReloadOverride = explicitHotReload is null ? "" : $" -p:MauiXamlHotReload={explicitHotReload}";
+			Build(projectFile, additionalArgs: $"-c Debug -p:MauiXamlInflator={projectInflator} -p:WarningsNotAsErrors=MAUI1001 -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated{hotReloadOverride}");
+
+			var generatorDirectory = IOPath.Combine(tempDirectory, "Generated", "Microsoft.Maui.Controls.SourceGen", "Microsoft.Maui.Controls.SourceGen.XamlGenerator");
+			var generated = File.ReadAllText(IOPath.Combine(generatorDirectory, "MainPage.xaml.xsg.cs"));
+			if (useLegacy)
+			{
+				Assert.Contains("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.DoesNotContain("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+			else
+			{
+				Assert.DoesNotContain("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.Contains("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+		}
+
+		[Theory]
 		[InlineData(true, null, "false")]
 		[InlineData(false, null, "true")]
 		[InlineData(true, "true", "true")]
