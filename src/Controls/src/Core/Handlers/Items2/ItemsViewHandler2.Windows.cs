@@ -74,6 +74,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	SnapPointsAlignment _snapPointsAlignment;
 	bool _isSnapping; // guard against re-entrant snap from our own ChangeView
 	int _pendingScrollToIndex = -1;
+	int _itemsUpdateScrollGeneration;
 	RoutedEventHandler? _pendingLoadedHandler;
 	protected TItemsView ItemsView => VirtualView;
 	protected TItemsView Element => VirtualView;
@@ -573,6 +574,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -614,8 +620,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
+
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
@@ -624,7 +641,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// Use dispatcher to ensure the scroll happens after layout is fully complete
 			VirtualView.Dispatcher.Dispatch(() =>
 			{
-				if (PlatformView is null || !PlatformView.IsLoaded)
+				if (PlatformView is null || !PlatformView.IsLoaded || generation != _itemsUpdateScrollGeneration)
 				{
 					return;
 				}
@@ -651,6 +668,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
 					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
@@ -1718,6 +1740,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		CancelPendingItemsUpdateScroll();
+
 		double offset = double.NaN;
 		switch (args.ScrollToPosition)
 		{
@@ -1750,29 +1774,23 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	}
 
-	// Scrolls to the first or last item the view shows, for StructuredItemsView.ScrollToStart and ScrollToEnd: from the view's
-	// own list, which an items source that can be read only once doesn't give again, and whose groups needn't be lists.
-	internal bool ScrollToEdgeItem(bool end, bool animate)
+	// ItemsUpdatingScrollMode scrolls are deferred until after layout, so they would otherwise run
+	// after a ScrollTo issued in the same turn as the collection change and override it. Other
+	// handlers apply the mode synchronously, letting the later explicit ScrollTo win.
+	void CancelPendingItemsUpdateScroll()
 	{
-		if (_collectionViewSource?.View is not { } view)
+		if (_scrollUpdatePending)
 		{
-			return true;
-		}
-
-		var count = view.Count;
-		for (var step = 0; step < count; step++)
-		{
-			var index = end ? count - 1 - step : step;
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } and not ItemTemplateContext2 { IsFooter: true })
+			_scrollUpdatePending = false;
+			if (PlatformView is not null)
 			{
-				// A position in no group is an index into the view's own list, group headers and footers included.
-				var position = end ? ScrollToPosition.End : ScrollToPosition.Start;
-				ScrollToRequested(this, new ScrollToRequestEventArgs(index, -1, position, animate));
-				break;
+				PlatformView.LayoutUpdated -= OnLayoutUpdated;
 			}
 		}
 
-		return true;
+		_itemsUpdateScrollGeneration++;
+		_pendingScrollToIndex = -1;
+		_isScrollingForItemsUpdate = false;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)

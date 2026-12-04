@@ -221,6 +221,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			foreach (var formsItemContentControl in formsItemContentControls)
 			{
+				if (formsItemContentControl.IsHeaderOrFooter)
+				{
+					continue;
+				}
+
 				bool isSelected = object.Equals(ItemsView.SelectedItem, formsItemContentControl.FormsDataContext) || ItemsView.SelectedItems.Contains(formsItemContentControl.FormsDataContext);
 				formsItemContentControl.UpdateIsSelected(isSelected);
 			}
