@@ -509,7 +509,7 @@ into every job; the SDL Sources job still scans the interpreted languages.
 **Never sum raw failed counts across test runs.** MAUI UI/device tests repeat the
 same test across:
 
-- **Runtime variants**: CoreCLR and Mono
+- **Runtime variants**: CoreCLR and NativeAOT
 - **Platform versions**: e.g. iOS 18.5 and iOS latest, Android API 30 and API 36
   - iOS `latest` passes the literal selector through to `ios.cake`, which selects
     the newest available installed iOS simulator runtime. Pinned lanes such as
@@ -522,7 +522,7 @@ A single failing test can appear in 4–8+ runs. Summing inflates counts dramati
 **Deduplicate** by grouping on **normalized test name + OS platform** (`android`,
 `ios`, `macos`, `windows`, or `unknown`). "DatePicker_Format_D on iOS" and
 "DatePicker_Format_D on Android" are distinct failures. Collapse retries and runtime
-variants (coreclr/mono) of the same test on the same OS into one. Report retry/run IDs
+variants (CoreCLR/NativeAOT) of the same test on the same OS into one. Report retry/run IDs
 as supporting evidence under the same distinct failure.
 
 ## Baseline comparison (is it already red on the base branch?)
@@ -801,7 +801,7 @@ Release CoreCLR Catalyst rerun passed all 1,603 runnable rows with 42 existing
 skips, no failures and a successful native launcher exit. This is local
 full-suite evidence for `9dc989040e`, not proof of Windows or Android success.
 
-Device run 1672894 exposed Android Controls ViewPager crashes on both runtimes.
+Device run 1672894 exposed Android Controls ViewPager crashes.
 A local CoreCLR run of all 13 `ShellLazyStartupTests` reproduced the native
 RecyclerView termination. The fixture's `FinishedDestroying` property returned
 its loading task, its completion sources could run test code inline inside
@@ -812,15 +812,12 @@ deliver window destruction before final handler cleanup. The same 13 native
 rows then passed with no skips; no production animation suppression, fixed
 delay or assertion change was needed. The complete local Release/CoreCLR
 Android Controls suite subsequently passed 1,331 rows with 13 existing skips,
-no failures and matching genuine host/native reports. Both Android runtimes
-still require their own CI evidence.
-The same run's Essentials Mono log identified reactivation of a disposed
+no failures and matching genuine host/native reports.
+The same run's Essentials log identified reactivation of a disposed
 `ActivityLifecycleContextListener`. Test-owned listener disposal now runs on
 the UI thread, after owned recreation activities actually reach `OnDestroy`.
 All nine lifecycle/recreation rows and the complete 424-row Essentials suite
-passed locally on CoreCLR. The local Mono invocation's cross-target restore
-also evaluated `net11.0-ios`, which the SDK rejects for Mono (`NETSDK1242`);
-that invocation is not Mono execution evidence.
+passed locally on CoreCLR.
 
 Run 1673020 completed 32 of 41 jobs successfully. Its additional Windows Core
 termination was not attributed to title-bar pressure: log 928 records
@@ -878,7 +875,7 @@ changing production ownership or collecting garbage. Genuine CI TRX reported
 2,613 passes, one zero-content-height assertion and 40 existing skips; the
 complete local native iOS Core suite after the lifetime fix passed 2,614 rows
 with the same 40 skips (2,654 total).
-That run's Mono General simulator log also captured the previously missing abort
+That run's General simulator log also captured the previously missing abort
 stack: `CustomDataTemplateSelectorSelector.OnSelectTemplate` unboxed a null item
 from `ItemsViewController2.DetermineCellReuseId`, reached through the carousel
 controller. This is a concrete managed exception crossing UIKit, not evidence
@@ -887,11 +884,7 @@ without looping and failed with looping: removing the native view discarded the
 loop-index mapper while UIKit could still request cells. The mapper now remains
 owned until controller disposal, without retaining new native objects or changing
 template selectors. All 12 CarouselView rows passed on native iOS CoreCLR and
-Catalyst. The complete native iOS Mono General shard also passed 1,299 rows with
-14 existing skips (1,313 total), including the former crashing selector and both
-new mapping rows. Switching local runtime flavors required a full rebuild;
-the first incremental Mono attempt aborted at startup with a mismatched
-`System.Private.CoreLib` AOT module and is not counted as test coverage.
+Catalyst.
 The Windows fixture now captures each owned HWND before running its test and
 requires the real `IsWindow` API to report its destruction after native closure,
 before releasing the handler/window scopes. Successful checks log that exact
@@ -1108,6 +1101,7 @@ build. The interactive investigator should apply the same discipline by hand.
 
 ## Escalation
 
-For builds from before the direct `dotnet test` migration only: deep Helix log analysis
-(recurring failures, machine-specific issues, comparing passing vs. failing runs) can
-escalate to the `helix-investigation` skill. Current builds have no Helix jobs.
+For builds from before November 28, 2026 only: use the Helix log readers described
+in `.github/skills/run-helix-tests/SKILL.md` for recurring failures, machine-specific
+issues, or comparisons of passing and failing runs. The `helix-investigation`
+skill is not enabled in this repository. Current builds have no Helix jobs.

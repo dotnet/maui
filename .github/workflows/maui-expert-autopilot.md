@@ -986,7 +986,10 @@ steps:
         git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --force-remove --
         printf '%s\n' "${MERGED_INDEX}" | grep -v '^$' | git update-index --index-info
       fi
-      git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --skip-worktree
+      # Unmerged entries (a base conflict under .github/) can't be marked; they block the commit and the agent reports them.
+      git ls-files -s -z -- .github AGENTS.md | while IFS= read -r -d '' ENTRY; do
+        if [ "$(printf '%s' "${ENTRY%%$'\t'*}" | cut -d' ' -f3)" = 0 ]; then printf '%s\0' "${ENTRY#*$'\t'}"; fi
+      done | xargs -0 -r git update-index --skip-worktree
       printf '/.github/\n/AGENTS.md\n' >> .git/info/exclude
 
       git config user.name "github-actions[bot]"
