@@ -349,8 +349,8 @@ The device test projects include:
 
 The direct matrix currently uses these execution environments:
 
-- **iOS / Mac Catalyst**: macOS 27 arm64, both iOS runtimes and CoreCLR Catalyst
-- **Android**: Ubuntu 22.04 x64, API 33, both CoreCLR and Mono
+- **iOS / Mac Catalyst**: macOS 27 arm64, CoreCLR iOS and Catalyst
+- **Android**: Ubuntu 22.04 x64, API 33, CoreCLR
 - **Windows**: interactive Windows x64, packaged and unpackaged
 
 The Android jobs use the emulator-capable `MAUI-DNCENG` execution pool, not the
