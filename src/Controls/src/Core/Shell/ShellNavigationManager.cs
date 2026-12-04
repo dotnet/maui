@@ -101,9 +101,9 @@ namespace Microsoft.Maui.Controls
 				{
 					// Restore only temporary entries before Navigating can cancel or defer.
 					// Reverse order also restores routes shared by more than one stack entry.
-					for (int i = registrations.Count - 1; i >= 0; i--)
+					for (int index = registrations.Count - 1; index >= 0; index--)
 					{
-						var registration = registrations[i];
+						var registration = registrations[index];
 						Routing.UnregisterImplicitPageRoute(registration.Page, registration.Route, registration.PreviousPage);
 					}
 				}
