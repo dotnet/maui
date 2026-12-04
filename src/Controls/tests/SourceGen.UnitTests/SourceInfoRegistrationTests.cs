@@ -50,7 +50,7 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
-	public void SourceInfoSkipsValueTypesAndStringsButKeepsMarkupExtensions()
+	public void SourceInfoSkipsValueTypesButKeepsStringsAndMarkupExtensions()
 	{
 		var xaml =
 """
@@ -76,7 +76,8 @@ public partial class TestPage : ContentPage
 			.ToList();
 
 		Assert.Contains("bindingExtension", registered);
-		Assert.DoesNotContain(registered, v => v.StartsWith("double", System.StringComparison.Ordinal) || v.StartsWith("string", System.StringComparison.Ordinal));
+		Assert.DoesNotContain(registered, v => v.StartsWith("double", System.StringComparison.Ordinal));
+		Assert.Contains(registered, v => v.StartsWith("string", System.StringComparison.Ordinal));
 		// The binding produced by the extension, reference-type resources and visual elements keep their source info.
 		Assert.Contains("bindingBase", registered);
 		Assert.Contains(registered, v => v.StartsWith("color", System.StringComparison.Ordinal));

@@ -18,9 +18,9 @@ namespace Microsoft.Maui.Controls.Xaml
 			if (!VisualDiagnostics.IsEnabled || target is null || rootElement is null || lineInfo is null)
 				return;
 
-			// Source info is keyed by identity. Keep it for markup extensions, which can query
-			// themselves in ProvideValue or be retained as the provided value.
-			if (target is string || target.GetType().IsValueType)
+			// Source info is keyed by identity. Markup extensions and retained string resources
+			// can still be queried using their original reference.
+			if (target.GetType().IsValueType)
 				return;
 
 			if (onlyIfMissing && VisualDiagnostics.GetSourceInfo(target) is not null)

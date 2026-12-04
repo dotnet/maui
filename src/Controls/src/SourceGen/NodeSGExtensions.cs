@@ -786,7 +786,7 @@ static class NodeSGExtensions
 		if (!context.Variables.TryGetValue(node, out var variable))
 			return;
 
-		if (variable.Type is { } type && (type.IsValueType || type.SpecialType == SpecialType.System_String))
+		if (variable.Type?.IsValueType == true)
 			return;
 
 		var assembly = context.Compilation.Assembly.Name;
