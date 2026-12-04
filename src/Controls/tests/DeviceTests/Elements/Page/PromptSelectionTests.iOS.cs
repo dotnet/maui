@@ -76,7 +76,7 @@ public class PromptSelectionTests : ControlsHandlerTestBase
 			Assert.True(field.IsFirstResponder);
 
 			field.InsertText("X");
-			Assert.Equal("First", field.Text.Replace("X", string.Empty));
+			Assert.Equal("First", field.Text.Replace("X", string.Empty, StringComparison.Ordinal));
 			Assert.Equal(6, field.Text.Length);
 		});
 #endif
