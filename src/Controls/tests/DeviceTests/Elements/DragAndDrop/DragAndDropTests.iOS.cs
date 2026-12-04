@@ -613,7 +613,9 @@ namespace Microsoft.Maui.DeviceTests
 							else
 								Assert.Null(overData);
 						}
+						dropData = null;
 						targetDelegate.PerformDrop(dropInteraction, crossWindowSession);
+						Assert.NotNull(dropData);
 						if (recovers)
 							Assert.Same(payload, dropData.Properties[key]);
 						else
