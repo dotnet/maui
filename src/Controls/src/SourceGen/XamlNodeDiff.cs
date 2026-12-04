@@ -21,7 +21,7 @@ enum PropertyDiffKind
 /// <summary>
 /// Describes a change to a single property on an element node.
 /// </summary>
-readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null, INode? oldNode = null)
+readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null)
 {
 	/// <summary>The XAML attribute name of the changed property (e.g. <c>Text</c>, <c>TextColor</c>).</summary>
 	public XmlName PropertyName { get; } = propertyName;
@@ -48,9 +48,6 @@ readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string
 	/// Only populated when the old value was a simple <see cref="ValueNode"/>.
 	/// </summary>
 	public string? OldValue { get; } = oldValue;
-
-	/// <summary>The previous XAML node for a complex property replacement.</summary>
-	public INode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -60,8 +57,7 @@ readonly struct NodeDiff(
 	string nodeId,
 	IReadOnlyList<PropertyDiff> propertyChanges,
 	XmlType? nodeXmlType = null,
-	ElementNode? newNode = null,
-	ElementNode? oldNode = null)
+	ElementNode? newNode = null)
 {
 	/// <summary>
 	/// Stable ID for this node. <c>""</c> for root, <c>"0"</c>, <c>"1"</c>, etc. for children
@@ -83,12 +79,6 @@ readonly struct NodeDiff(
 	/// rather than by mutating the registered value object.
 	/// </summary>
 	public ElementNode? NewNode { get; } = newNode;
-
-	/// <summary>
-	/// The previous element, used when the patch depends on a value the live object can't report
-	/// (e.g. the implicit resource key of a <c>Style</c> whose <c>TargetType</c> changed).
-	/// </summary>
-	public ElementNode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -164,7 +154,8 @@ readonly struct ChildListChangeDiff(
 	XmlType? parentXmlType,
 	IReadOnlyList<ChildChangeEntry> newChildren,
 	IReadOnlyList<string> removedNodeIds,
-	IReadOnlyList<RemovedNameEntry> removedNames)
+	IReadOnlyList<RemovedNameEntry> removedNames,
+	XmlType? singleRemovedChildXmlType = null)
 {
 	/// <summary>Stable path of the parent node whose children changed.</summary>
 	public string ParentNodeId { get; } = parentNodeId;
@@ -187,6 +178,9 @@ readonly struct ChildListChangeDiff(
 	public IReadOnlyList<string> RemovedNodeIds { get; } = removedNodeIds;
 
 	public IReadOnlyList<RemovedNameEntry> RemovedNames { get; } = removedNames;
+
+	/// <summary>The type of the sole removed direct child, excluding its descendants.</summary>
+	public XmlType? SingleRemovedChildXmlType { get; } = singleRemovedChildXmlType;
 }
 
 readonly struct RemovedNameEntry(string name, string nodeId)
@@ -499,7 +493,7 @@ static class XamlNodeDiff
 		}
 
 		if (propDiffs.Count > 0)
-			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode, oldNode));
+			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode));
 
 		// If x:DataType changed on this node, propagate to all descendant bindings
 		bool childForceRefresh = forceBindingRefresh || xDataTypeChanged;
@@ -708,7 +702,7 @@ static class XamlNodeDiff
 				{
 					var contentName = new XmlName("", "__MAUI_Content__");
 					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString());
-					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode, oldNode));
+					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode));
 				}
 			}
 			else
@@ -948,7 +942,8 @@ static class XamlNodeDiff
 		foreach (var oldSubtreeRoot in rebuiltOldSubtrees)
 			CollectRebuiltSubtreeNames(oldSubtreeRoot, oldIds, removedNames);
 
-		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames));
+		var singleRemovedChildXmlType = removedOldIndices.Count == 1 ? oldChildren[removedOldIndices[0]].XmlType : null;
+		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames, singleRemovedChildXmlType));
 		return true;
 	}
 
@@ -1038,7 +1033,8 @@ static class XamlNodeDiff
 					else
 					{
 						// New is complex (MarkupNode/ElementNode/ListNode)
-						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode, oldNode: oldPropNode));
+						// Record with the new node so the code writer can handle it
+						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode));
 					}
 				}
 				// else: unchanged — no diff entry

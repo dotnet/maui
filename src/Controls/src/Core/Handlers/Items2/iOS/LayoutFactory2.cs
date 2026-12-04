@@ -12,6 +12,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	const double DefaultEstimatedItemSize = 30;
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -19,10 +21,15 @@ internal static class LayoutFactory2
 			: CreateHorizontalList(linearItemsLayout, groupingInfo, headerFooterInfo);
 
 	public static UICollectionViewLayout CreateGrid(GridItemsLayout gridItemsLayout,
-	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, CGSize estimatedItemSize = default)
 		=> gridItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
-			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo)
-			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo);
+			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Height))
+			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Width));
+
+	// The previous cell size can be stale (e.g. text wraps taller in narrower columns),
+	// so never estimate smaller than the default; smaller estimates make UIKit bind more cells.
+	static double GetGridEstimate(NFloat measuredSize)
+		=> Math.Max((double)measuredSize, DefaultEstimatedItemSize);
 
 	static NSCollectionLayoutBoundarySupplementaryItem[] CreateSupplementaryItems(LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? layoutHeaderFooterInfo,
 		UICollectionViewScrollDirection scrollDirection, NSCollectionLayoutDimension width, NSCollectionLayoutDimension height)
@@ -310,7 +317,7 @@ internal static class LayoutFactory2
 			linearItemsLayout);
 
 	public static UICollectionViewLayout CreateVerticalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemHeight = 30)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Vertical,
 			groupingInfo,
 			headerFooterInfo,
@@ -318,11 +325,11 @@ internal static class LayoutFactory2
 			// Width is the number of columns
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f / gridItemsLayout.Span),
 			// Height is dynamic, estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
 			// Group spans all columns, full width for vertical
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Group is dynamic height for vertical
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
 			gridItemsLayout.VerticalItemSpacing,
 			gridItemsLayout.HorizontalItemSpacing,
 			gridItemsLayout.Span,
@@ -330,17 +337,17 @@ internal static class LayoutFactory2
 
 
 	public static UICollectionViewLayout CreateHorizontalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemWidth = 30)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Horizontal,
 			groupingInfo,
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = gridItemsLayout.SnapPointsType, SnapAligment = gridItemsLayout.SnapPointsAlignment },
 			// Item width is estimated
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
 			// Item height is number of rows
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f / gridItemsLayout.Span),
 			// Group width is dynamic for horizontal
-			NSCollectionLayoutDimension.CreateEstimated(30f),
+			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
 			// Group spans all rows, full height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			gridItemsLayout.VerticalItemSpacing,
@@ -619,12 +626,6 @@ internal static class LayoutFactory2
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
-
-			// While the view follows an edge (ScrollAnchorMode), the anchor keeps it there instead.
-			if (CollectionView is Items.MauiCollectionView { IsFollowingEdge: true })
-			{
-				return;
-			}
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{

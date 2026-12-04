@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -31,9 +30,6 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					var nativeWindow = windowHandler?.PlatformView as UIWindow ??
-						mauiContext.Services.GetService<UIWindow>();
-
 					if (windowHandler is WindowHandlerStub windowHandlerStub)
 					{
 						if (windowHandlerStub.IsDisconnected)
@@ -74,7 +70,9 @@ namespace Microsoft.Maui.DeviceTests
 					vc?.RemoveFromParentViewController();
 					vc?.View?.RemoveFromSuperview();
 
-					var rootView = nativeWindow?.RootViewController;
+					var rootView = UIApplication.SharedApplication
+									.GetKeyWindow()
+									.RootViewController;
 
 					bool dangling = false;
 

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace Microsoft.Maui.Graphics
 {
@@ -24,10 +26,7 @@ namespace Microsoft.Maui.Graphics
 			return path;
 		}
 
-		private string _definition;
-		private int _position;
-		private int _tokenStart = -1;
-		private int _tokenLength;
+		private readonly Stack<string> _commandStack = new Stack<string>();
 		private bool _closeWhenDone;
 		private char _lastCommand = '~';
 		private PointF? _lastCurveControlPoint;
@@ -36,16 +35,29 @@ namespace Microsoft.Maui.Graphics
 		private PathF _path;
 		private PointF? _relativePoint;
 
-		private bool NextBoolValue => NextToken().SequenceEqual("1");
+		private bool NextBoolValue
+		{
+			get
+			{
+				string vValueAsString = _commandStack.Pop();
+
+				if ("1".Equals(vValueAsString, StringComparison.Ordinal))
+				{
+					return true;
+				}
+
+				return false;
+			}
+		}
 
 		private float NextValue
 		{
 			get
 			{
-				var token = NextToken();
+				string vValueAsString = _commandStack.Pop();
 				try
 				{
-					return ParseFloat(token);
+					return ParseFloat(vValueAsString);
 				}
 				catch (Exception exc)
 				{
@@ -61,9 +73,7 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>The float value parsed from the string.</returns>
 		/// <exception cref="Exception">Thrown when the string cannot be parsed as a float.</exception>
 		/// <remarks>Handles special cases like Illustrator's malformed number formats (e.g., "5.96.88").</remarks>
-		public static float ParseFloat(string value) => ParseFloat(value.AsSpan());
-
-		private static float ParseFloat(ReadOnlySpan<char> value)
+		public static float ParseFloat(string value)
 		{
 			if (float.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var number))
 			{
@@ -71,34 +81,36 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			// Note: Illustrator will sometimes export numbers that look like "5.96.88", so we need to be able to handle them
-			int firstDot = value.IndexOf('.');
-			if (firstDot >= 0)
+			var split = value.Split(new[] { '.' });
+			if (split.Length > 2)
 			{
-				int secondDot = value.Slice(firstDot + 1).IndexOf('.');
-				if (secondDot >= 0
-					&& float.TryParse(value.Slice(0, firstDot + 1 + secondDot), NumberStyles.Any, CultureInfo.InvariantCulture, out number))
+				if (float.TryParse($"{split[0]}.{split[1]}", NumberStyles.Any, CultureInfo.InvariantCulture, out number))
 				{
 					return number;
 				}
 			}
 
-			const int MaxStackLength = 256;
-			Span<char> buffer = value.Length <= MaxStackLength ? stackalloc char[MaxStackLength] : new char[value.Length];
-			int length = 0;
-			foreach (char c in value)
-			{
-				if (char.IsDigit(c) || c == '.' || c == '-')
-				{
-					buffer[length++] = c;
-				}
-			}
-
-			if (float.TryParse(buffer.Slice(0, length), NumberStyles.Any, CultureInfo.InvariantCulture, out number))
+			string stringValue = GetNumbersOnly(value);
+			if (float.TryParse(stringValue, NumberStyles.Any, CultureInfo.InvariantCulture, out number))
 			{
 				return number;
 			}
 
-			throw new Exception($"Error parsing {value.ToString()} as a float.");
+			throw new Exception($"Error parsing {value} as a float.");
+		}
+
+		private static string GetNumbersOnly(string value)
+		{
+			var builder = new StringBuilder(value.Length);
+			foreach (char c in value)
+			{
+				if (char.IsDigit(c) || c == '.' || c == '-')
+				{
+					builder.Append(c);
+				}
+			}
+
+			return builder.ToString();
 		}
 
 		/// <summary>
@@ -114,38 +126,95 @@ namespace Microsoft.Maui.Graphics
 				_lastCommand = '~';
 				_lastCurveControlPoint = null;
 				_path = null;
+				_commandStack.Clear();
 				_relativePoint = new PointF(0, 0);
 				_closeWhenDone = false;
 
 #if DEBUG_PATH
-				System.Diagnostics.Debug.WriteLine(pathAsString);
+				System.Diagnostics.Debug.WriteLine(aPathString);
 #endif
-				if (pathAsString.Contains("Infinity", StringComparison.Ordinal))
+#if NETSTANDARD2_0
+				pathAsString = pathAsString.Replace("Infinity", "0");
+#else
+				pathAsString = pathAsString.Replace("Infinity", "0", StringComparison.Ordinal);
+#endif
+				pathAsString = SeparateLetterCharsWithSpaces(pathAsString);
+#if NETSTANDARD2_0
+				pathAsString = pathAsString.Replace("-", " -");
+				pathAsString = pathAsString.Replace(" E  -", "E-");
+				pathAsString = pathAsString.Replace(" e  -", "e-");
+#else
+				pathAsString = pathAsString.Replace("-", " -", StringComparison.Ordinal);
+				pathAsString = pathAsString.Replace(" E  -", "E-", StringComparison.Ordinal);
+				pathAsString = pathAsString.Replace(" e  -", "e-", StringComparison.Ordinal);
+#endif
+#if DEBUG_PATH
+				System.Diagnostics.Debug.WriteLine(aPathString);
+#endif
+				string[] args = pathAsString.Split(new[] { ' ', '\r', '\n', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+				for (int i = args.Length - 1; i >= 0; i--)
 				{
-					pathAsString = pathAsString.Replace("Infinity", "0", StringComparison.Ordinal);
+					string entry = args[i];
+					char c = entry[0];
+					if (char.IsLetter(c))
+					{
+						if (entry.Length > 1)
+						{
+							entry = entry.Substring(1);
+							if (char.IsLetter(entry[0]))
+							{
+								if (entry.Length > 1)
+								{
+									_commandStack.Push(entry.Substring(1));
+#if DEBUG_PATH
+										System.Diagnostics.Debug.WriteLine(vEntry.Substring(1));
+#endif
+								}
+
+								_commandStack.Push(entry[0].ToInvariantString());
+#if DEBUG_PATH
+								 System.Diagnostics.Debug.WriteLine(vEntry[0].ToString());
+#endif
+							}
+							else
+							{
+								_commandStack.Push(entry);
+#if DEBUG_PATH
+								System.Diagnostics.Debug.WriteLine(vEntry);
+#endif
+							}
+						}
+
+						_commandStack.Push(c.ToInvariantString());
+#if DEBUG_PATH
+						System.Diagnostics.Debug.WriteLine(vChar.ToString());
+#endif
+					}
+					else
+					{
+						_commandStack.Push(entry);
+#if DEBUG_PATH
+						System.Diagnostics.Debug.WriteLine(vEntry);
+#endif
+					}
 				}
 
-				_definition = pathAsString;
-				_position = 0;
-				_tokenStart = -1;
-
-				while (TryPeekToken(out var token))
+				while (_commandStack.Count > 0)
 				{
 					if (_path == null)
 					{
 						_path = new PathF();
 					}
 
-					var firstLetter = token[0];
+					string topCommand = _commandStack.Pop();
+					var firstLetter = topCommand[0];
 
 					if (IsCommand(firstLetter))
-					{
-						_tokenStart = -1;
-						HandleCommand(firstLetter);
-					}
+						HandleCommand(topCommand);
 					else
 					{
-						HandleCommand(_lastCommand);
+						_commandStack.Push(topCommand);
+						HandleCommand(_lastCommand.ToString());
 					}
 				}
 
@@ -165,84 +234,27 @@ namespace Microsoft.Maui.Graphics
 				throw;
 #endif
 			}
-			finally
+
+			static string SeparateLetterCharsWithSpaces(string input)
 			{
-				_definition = null;
+				var sb = new StringBuilder(input.Length, maxCapacity: 3 * input.Length);
+				foreach (var character in input)
+				{
+					if (char.IsLetter(character))
+					{
+						sb.Append(' ');
+						sb.Append(character);
+						sb.Append(' ');
+					}
+					else
+					{
+						sb.Append(character);
+					}
+				}
+				return sb.ToString();
 			}
 
 			return _path;
-		}
-
-		private static bool IsSeparator(char c) =>
-			c == ' ' || c == '\r' || c == '\n' || c == '\t' || c == ',';
-
-		private ReadOnlySpan<char> NextToken()
-		{
-			if (!TryPeekToken(out var token))
-			{
-				throw new InvalidOperationException("Stack empty.");
-			}
-
-			_tokenStart = -1;
-			return token;
-		}
-
-		/// <summary>
-		/// Returns the next token without consuming it. Tokens are separated by whitespace or commas.
-		/// Every letter is a token of its own, and a '-' always starts a new token, except when it
-		/// directly follows an exponent marker ('e' or 'E') inside a number.
-		/// </summary>
-		private bool TryPeekToken(out ReadOnlySpan<char> token)
-		{
-			if (_tokenStart < 0)
-			{
-				var definition = _definition;
-				int i = _position;
-				while (i < definition.Length && IsSeparator(definition[i]))
-				{
-					i++;
-				}
-
-				if (i >= definition.Length)
-				{
-					_position = i;
-					token = default;
-					return false;
-				}
-
-				int start = i++;
-				if (!char.IsLetter(definition[start]))
-				{
-					while (i < definition.Length)
-					{
-						char c = definition[i];
-						if (IsSeparator(c) || c == '-')
-						{
-							break;
-						}
-
-						if (char.IsLetter(c))
-						{
-							if ((c == 'e' || c == 'E') && i + 1 < definition.Length && definition[i + 1] == '-')
-							{
-								i += 2;
-								continue;
-							}
-
-							break;
-						}
-
-						i++;
-					}
-				}
-
-				_tokenStart = start;
-				_tokenLength = i - start;
-				_position = i;
-			}
-
-			token = _definition.AsSpan(_tokenStart, _tokenLength);
-			return true;
 		}
 
 		private bool IsCommand(char firstLetter)
@@ -260,6 +272,115 @@ namespace Microsoft.Maui.Graphics
 				return false;
 
 			return true;
+		}
+
+		private void HandleCommand(string command)
+		{
+			char c = command[0];
+
+			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-'))
+			{
+				var previousCommand = _commandStack.Peek()?[0];
+
+				if (_lastCommand == 'M')
+				{
+					_commandStack.Push(command);
+					HandleCommand('L');
+				}
+				else if (_lastCommand == 'm')
+				{
+					_commandStack.Push(command);
+					HandleCommand('l');
+				}
+				else if (_lastCommand == 'L')
+				{
+					_commandStack.Push(command);
+					HandleCommand('L');
+				}
+				else if (_lastCommand == 'l')
+				{
+					_commandStack.Push(command);
+					HandleCommand('l');
+				}
+				else if (_lastCommand == 'H')
+				{
+					_commandStack.Push(command);
+					HandleCommand('H');
+				}
+				else if (_lastCommand == 'h')
+				{
+					_commandStack.Push(command);
+					HandleCommand('h');
+				}
+				else if (_lastCommand == 'V')
+				{
+					_commandStack.Push(command);
+					HandleCommand('V');
+				}
+				else if (_lastCommand == 'v')
+				{
+					_commandStack.Push(command);
+					HandleCommand('v');
+				}
+				else if (_lastCommand == 'C')
+				{
+					_commandStack.Push(command);
+					HandleCommand('C');
+				}
+				else if (_lastCommand == 'c')
+				{
+					_commandStack.Push(command);
+					HandleCommand('c');
+				}
+				else if (_lastCommand == 'S')
+				{
+					_commandStack.Push(command);
+					HandleCommand('S');
+				}
+				else if (_lastCommand == 's')
+				{
+					_commandStack.Push(command);
+					HandleCommand('s');
+				}
+				else if (_lastCommand == 'Q')
+				{
+					_commandStack.Push(command);
+					HandleCommand('Q');
+				}
+				else if (_lastCommand == 'q')
+				{
+					_commandStack.Push(command);
+					HandleCommand('q');
+				}
+				else if (_lastCommand == 'T')
+				{
+					_commandStack.Push(command);
+					HandleCommand('T', previousCommand);
+				}
+				else if (_lastCommand == 't')
+				{
+					_commandStack.Push(command);
+					HandleCommand('t', previousCommand);
+				}
+				else if (_lastCommand == 'A')
+				{
+					_commandStack.Push(command);
+					HandleCommand('A');
+				}
+				else if (_lastCommand == 'a')
+				{
+					_commandStack.Push(command);
+					HandleCommand('a');
+				}
+				else
+				{
+					System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
+				}
+			}
+			else
+			{
+				HandleCommand(c);
+			}
 		}
 
 		private void HandleCommand(char command, char? previousCommand = null)
@@ -413,12 +534,7 @@ namespace Microsoft.Maui.Graphics
 			float x = NextValue;
 			float y = NextValue;
 
-			if (!TryPeekToken(out var nextToken))
-			{
-				throw new InvalidOperationException("Stack empty.");
-			}
-
-			bool isQuad = char.IsLetter(nextToken[0]);
+			bool isQuad = char.IsLetter(_commandStack.Peek()[0]);
 			var point2 = NewPoint(x, y, isRelative, isQuad);
 
 			if (isQuad)
