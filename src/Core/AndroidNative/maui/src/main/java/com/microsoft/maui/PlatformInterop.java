@@ -131,6 +131,22 @@ public class PlatformInterop {
     }
 
     /**
+     * Applies a MAUI line height (a multiple of the natural line height) to a TextView, without
+     * exposing the text or the font metrics to .NET. The line spacing multiplier also scales the
+     * font padding that TextView adds to the first line, so plain text gets the same fixed extra
+     * on every line instead. Spanned text (HTML) keeps the multiplier, which spaces lines of
+     * different sizes by their own height.
+     */
+    public static void setLineHeight(@NonNull android.widget.TextView textView, float lineHeight) {
+        if (isTextSpanned(textView)) {
+            textView.setLineSpacing(0, lineHeight);
+        } else {
+            Paint.FontMetricsInt fontMetrics = textView.getPaint().getFontMetricsInt();
+            textView.setLineSpacing((fontMetrics.descent - fontMetrics.ascent) * (lineHeight - 1), 1);
+        }
+    }
+
+    /**
      * Updates the background layer of a MAUI ripple background to a solid color without exposing
      * the drawables to .NET. Does nothing if the layer already has the requested values.
      * @return false if the view background is not a MAUI ripple background

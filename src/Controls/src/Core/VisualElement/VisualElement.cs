@@ -1604,20 +1604,33 @@ namespace Microsoft.Maui.Controls
 			if (!this.HasVisualStateGroups())
 				return;
 
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
+			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
+
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in (IList<VisualStateGroup>)groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SendStateTrigger(stateTrigger, attach);
+				return;
+			}
 
 			if (groups.Count == 0)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
-					{
-						if (attach)
-							stateTrigger.SendAttached();
-						else
-							stateTrigger.SendDetached();
-					}
+			foreach (var group in groups.Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
+						SendStateTrigger(stateTrigger, attach);
+
+			static void SendStateTrigger(StateTriggerBase stateTrigger, bool attach)
+			{
+				if (attach)
+					stateTrigger.SendAttached();
+				else
+					stateTrigger.SendDetached();
+			}
 		}
 
 		internal void MockBounds(Rect bounds)
@@ -1746,14 +1759,23 @@ namespace Microsoft.Maui.Controls
 
 		void PropagateBindingContextToStateTriggers()
 		{
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
-
-			if (groups.Count == 0)
+			// Don't create the default (empty) list just to find out there are no triggers.
+			if (GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> { Count: > 0 } groups)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SetInheritedBindingContext(stateTrigger, BindingContext);
+				return;
+			}
+
+			foreach (var group in ((VisualStateGroupList)groups).Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
 						SetInheritedBindingContext(stateTrigger, BindingContext);
 		}
 
@@ -2216,8 +2238,11 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!Brush.IsNullOrEmpty(Background))
 					return Background;
-				if (BackgroundColor.IsNotDefault())
-					return new SolidColorBrush(BackgroundColor);
+				// Build the SolidPaint directly; wrapping the color in a SolidColorBrush first
+				// would allocate a full Element only for the implicit Brush -> Paint conversion.
+				var backgroundColor = BackgroundColor;
+				if (backgroundColor.IsNotDefault())
+					return new SolidPaint(backgroundColor);
 
 				return null;
 			}

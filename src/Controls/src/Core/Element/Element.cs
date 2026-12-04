@@ -63,6 +63,9 @@ namespace Microsoft.Maui.Controls
 
 		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
+		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
+		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
+
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
 		IEffectControlProvider _effectControlProvider;
@@ -838,6 +841,8 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(e);
 
+			AppThemeSetterValues?.OnResourceScopeChanged(e);
+
 			if (_dynamicResources == null)
 				return;
 
@@ -963,6 +968,7 @@ namespace Microsoft.Maui.Controls
 				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
+			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources == null)
 				return;
 			if (_bindableResources == null)
@@ -1041,6 +1047,8 @@ namespace Microsoft.Maui.Controls
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
+
+			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
 
 			if (_dynamicResources == null)
 				return;
@@ -1539,10 +1547,18 @@ namespace Microsoft.Maui.Controls
 			if (oldParent == newParent)
 				return;
 
+			var parentChanging = ParentChanging;
+			if (parentChanging is null && !MayOverrideOnParentChanging())
+				return;
+
 			var args = new ParentChangingEventArgs(oldParent, newParent);
-			ParentChanging?.Invoke(this, args);
+			parentChanging?.Invoke(this, args);
 			OnParentChanging(args);
 		}
+
+		// No type in this assembly overrides OnParentChanging (ParentLifeCycleTests guards this), so its
+		// event args are only needed for subscribers or for types declared elsewhere.
+		bool MayOverrideOnParentChanging() => GetType().Assembly != typeof(Element).Assembly;
 
 		IElementHandler _handler;
 		EffectsFactory _effectsFactory;
