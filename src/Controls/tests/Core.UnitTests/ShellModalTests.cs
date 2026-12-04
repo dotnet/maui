@@ -10,7 +10,7 @@ using Xunit;
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 
-	public partial class ShellModalTests : ShellTestBase
+	public class ShellModalTests : ShellTestBase
 	{
 		[Fact]
 		public async Task AppearingAndDisappearingFireOnMultipleModals()
@@ -495,6 +495,98 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(shell.Navigation.ModalStack);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CanceledModalPopDoesNotRetryWithPageUnderModal(bool useRelativeRoute)
+		{
+			var shell = new TestShell(CreateShellItem());
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			await shell.Navigation.PushAsync(page);
+			await shell.Navigation.PushModalAsync(modal);
+
+			var location = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int modalPoppingCount = 0;
+			// Allow a second event so a regression fails the assertions instead of hanging the test.
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++modalPoppingCount == 1;
+
+			await PopAsync();
+
+			Assert.Equal(1, modalPoppingCount);
+			Assert.Same(modal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Same(page, shell.Navigation.NavigationStack.Last());
+			Assert.Equal(location, shell.CurrentState.Location);
+			Assert.Equal(navigatedCount, shell.NavigatedCount);
+
+			await PopAsync();
+
+			Assert.Equal(2, modalPoppingCount);
+			Assert.Empty(shell.Navigation.ModalStack);
+
+			Task PopAsync() => useRelativeRoute ? shell.GoToAsync("..") : shell.Navigation.PopModalAsync();
+		}
+
+		[Fact]
+		public async Task CancelingSecondModalPopReconcilesVisiblePageAndRoute()
+		{
+			var shell = new TestShell(CreateShellItem());
+			var lowerModal = new ContentPage();
+			await shell.Navigation.PushAsync(new ContentPage());
+			await shell.Navigation.PushModalAsync(lowerModal);
+			var lowerModalLocation = shell.CurrentState.Location;
+			await shell.Navigation.PushModalAsync(new ContentPage());
+
+			var originalLocation = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int appearingCount = 0;
+			int poppingCount = 0;
+			lowerModal.Appearing += (_, _) => appearingCount++;
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++poppingCount == 2;
+
+			await shell.GoToAsync("../..");
+
+			Assert.Equal(2, poppingCount);
+			Assert.Same(lowerModal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Equal(1, appearingCount);
+			Assert.Equal(lowerModalLocation, shell.CurrentState.Location);
+			Assert.Equal(navigatedCount + 1, shell.NavigatedCount);
+			Assert.Equal(originalLocation, shell.LastShellNavigatedEventArgs.Previous.Location);
+			Assert.Equal(lowerModalLocation, shell.LastShellNavigatedEventArgs.Current.Location);
+		}
+
+		[Fact]
+		public async Task CancelingFirstModalPopReconcilesPagesRemovedByAbsoluteRoute()
+		{
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "Home"));
+			var retainedPage = shell.RegisterPage("Retained");
+			var removedPage = shell.RegisterPage("Removed");
+			var modal = shell.RegisterPage("RemainingModal");
+			shell.RegisterPage("Replacement");
+			shell.RegisterPage("Destination");
+			await shell.GoToAsync("Retained/Removed");
+			await shell.Navigation.PushModalAsync(modal);
+
+			var originalLocation = shell.CurrentState.Location;
+			var navigatedCount = shell.NavigatedCount;
+			int poppingCount = 0;
+			shell.Window.ModalPopping += (_, args) => args.Cancel = ++poppingCount == 1;
+
+			// Replace at the same route depth so this headless test doesn't exercise pop handler cleanup.
+			await shell.GoToAsync("//Home/Retained/Replacement/Destination");
+
+			Assert.Equal(1, poppingCount);
+			Assert.Same(modal, shell.CurrentPage);
+			Assert.Same(modal, Assert.Single(shell.Navigation.ModalStack));
+			Assert.Same(retainedPage, shell.Navigation.NavigationStack.Last());
+			Assert.DoesNotContain(removedPage, shell.Navigation.NavigationStack);
+			Assert.Equal("//Home/Retained/RemainingModal", shell.CurrentState.Location.ToString());
+			Assert.Equal(navigatedCount + 1, shell.NavigatedCount);
+			Assert.Equal(originalLocation, shell.LastShellNavigatedEventArgs.Previous.Location);
+			Assert.Equal(shell.CurrentState.Location, shell.LastShellNavigatedEventArgs.Current.Location);
+		}
+
 		[Fact]
 		public async Task CanCancelPushModalAsync()
 		{
@@ -541,7 +633,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[QueryProperty("SomeQueryParameter", "SomeQueryParameter")]
-		public partial class ModalTestPageBase : ShellLifeCycleTests.LifeCyclePage
+		public class ModalTestPageBase : ShellLifeCycleTests.LifeCyclePage
 		{
 			public string SomeQueryParameter
 			{
@@ -566,11 +658,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		public partial class ModalTestPage : ModalTestPageBase
+		public class ModalTestPage : ModalTestPageBase
 		{
 		}
 
-		public partial class ModalTestPage2 : ModalTestPageBase
+		public class ModalTestPage2 : ModalTestPageBase
 		{
 		}
 
