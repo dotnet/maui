@@ -1038,7 +1038,16 @@ internal class KnownMarkups
 		// converter receives services for the literal, whose parent is this extension.
 		if (node.Properties.Values.Any(v => v is ValueNode) || node.CollectionItems.Any(v => v is ValueNode))
 		{
-			var (propertyType, bpField) = GetAppThemeBindingTarget(node, context, beforeProperties: true);
+			// The XML type may not expose the converter used by the factory return type.
+			// If we can't infer the return type before overload resolution, keep the extension.
+			ITypeSymbol? factoryReturnType = null;
+			if (node.Parent is ElementNode parent and not RootNode
+				&& parent.Properties.ContainsKey(XmlName.xFactoryMethod)
+				&& !context.Variables.ContainsKey(parent)
+				&& !XDataTypeResolver.TryGetConstructedValueType(parent, context, out factoryReturnType))
+				return false;
+
+			var (propertyType, bpField) = GetAppThemeBindingTarget(node, context, beforeProperties: true, factoryReturnType: factoryReturnType);
 			var converter = bpField is not null
 				? bpField.GetBPTypeAndConverter(context)?.converter
 				: propertyType.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
@@ -1090,7 +1099,8 @@ internal class KnownMarkups
 				&& p.Value is ValueNode { Value: not Expression });
 	}
 
-	static (ITypeSymbol PropertyType, IFieldSymbol? BindableProperty) GetAppThemeBindingTarget(ElementNode node, SourceGenContext context, bool beforeProperties = false)
+	static (ITypeSymbol PropertyType, IFieldSymbol? BindableProperty) GetAppThemeBindingTarget(ElementNode node, SourceGenContext context,
+		bool beforeProperties = false, ITypeSymbol? factoryReturnType = null)
 	{
 		if (node.Parent is not ElementNode parent || !node.TryGetPropertyName(parent, out var propertyName))
 			return (context.Compilation.ObjectType, null);
@@ -1101,6 +1111,8 @@ internal class KnownMarkups
 		else if (beforeProperties && parent is RootNode)
 			// The root variable is registered after its children; the XML tag only names its base type.
 			parentType = context.RootType;
+		else if (factoryReturnType is not null)
+			parentType = factoryReturnType;
 		else if (beforeProperties && parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var resolvedType))
 			parentType = resolvedType;
 

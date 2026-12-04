@@ -460,16 +460,23 @@ namespace TestApp
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget(bool onRoot)
+	[InlineData(null)]
+	[InlineData("""<local:ThemeLabel ThemeValue="{AppThemeBinding Default=red}" />""")]
+	[InlineData("""<local:ThemeLabelFactory x:FactoryMethod="Create" ThemeValue="{AppThemeBinding Default=red}" />""")]
+	[InlineData("""
+		<local:ThemeLabelFactory x:FactoryMethod="Create" ThemeValue="{AppThemeBinding Default=red}">
+		    <x:Arguments><x:String>factory</x:String></x:Arguments>
+		</local:ThemeLabelFactory>
+		""")]
+	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget(string? child)
 	{
+		var onRoot = child is null;
 		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             xmlns:local="clr-namespace:TestApp"
 			             x:Class="TestApp.TestPage" {{(onRoot ? """ThemeValue="{AppThemeBinding Default=red}" """ : "")}}>
-			    {{(onRoot ? "" : """<local:ThemeLabel ThemeValue="{AppThemeBinding Default=red}" />""")}}
+			    {{child}}
 			</ContentPage>
 			""";
 		var targetClass = onRoot ? "TestPage" : "ThemeLabel";
@@ -482,6 +489,14 @@ namespace TestApp
 			namespace TestApp;
 
 			{{(onRoot ? "" : "public partial class TestPage : ContentPage { public TestPage() => InitializeComponent(); }")}}
+			{{(onRoot ? "" : """
+				public class ThemeLabelFactory
+				{
+					public static ThemeLabel Create() => new();
+					public static ThemeLabel Create(string value) => new();
+					public static Label Create(int value) => new();
+				}
+				""")}}
 
 			public partial class {{targetClass}} : {{(onRoot ? "ContentPage" : "Label")}}
 			{
@@ -506,15 +521,46 @@ namespace TestApp
 					var target = (IProvideValueTarget)serviceProvider.GetService(typeof(IProvideValueTarget));
 					if (target.TargetObject is not AppThemeBindingExtension)
 						throw new InvalidOperationException("The converter must receive the AppThemeBindingExtension target.");
-					return value;
+					return $"converted:{value}";
 				}
 			}
 			""";
 		AssertGeneratedPage(xaml, code, page =>
 		{
 			BindableObject target = onRoot ? page : Assert.IsAssignableFrom<Label>(page.Content);
-			Assert.Equal("red", target.GetType().GetProperty("ThemeValue")!.GetValue(target));
+			Assert.Equal("converted:red", target.GetType().GetProperty("ThemeValue")!.GetValue(target));
 		});
+	}
+
+	[Fact]
+	public void AppThemeBindingWithFactoryReturnTypeWithoutExtendedConverter_DoesNotCreateTheExtension()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage">
+			    <local:LabelFactory x:FactoryMethod="Create" TextColor="{AppThemeBinding Default=Red}" />
+			</ContentPage>
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public partial class TestPage : ContentPage { }
+
+			public class LabelFactory
+			{
+				public static Label Create() => new();
+			}
+			""";
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Default = global::Microsoft.Maui.Graphics.Colors.Red }", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
