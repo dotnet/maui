@@ -310,6 +310,8 @@ namespace Microsoft.Maui.Controls
 		public void RemoveBinding(BindableProperty property)
 		{
 			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			if (this is Element element && element.AppThemeSetterValues?.RemoveBinding(property) == true)
+				return;
 
 			var specificity = SetterSpecificity.FromBinding;
 			if (context != null && context.Bindings.Count > 0)
@@ -346,6 +348,15 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var context = GetOrCreateContext(targetProperty);
+
+			if (this is Element element &&
+				element.AppThemeSetterValues is { } themeSetters &&
+				themeSetters.TryTakeBinding(targetProperty, out var themeBinding, out var themeSpecificity))
+			{
+				// The themed value is already set. Restore the binding entry without running property callbacks again.
+				context.Bindings.SetValue(themeSpecificity, themeBinding);
+				themeBinding.AttachToExistingValue(element, targetProperty, themeSpecificity);
+			}
 
 			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
 			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
@@ -439,6 +450,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void ApplyBindings()
 		{
+			(this as Element)?.AppThemeSetterValues?.Resume();
 			BindablePropertyContext bpContext = GetContext(BindingContextProperty);
 			var binding = bpContext?.Bindings.GetValue();
 			if (binding != null)
@@ -539,6 +551,7 @@ namespace Microsoft.Maui.Controls
 		{
 			foreach (var context in _properties.Values)
 				context.Bindings.GetValue()?.Unapply();
+			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
 
 		internal bool GetIsBound(BindableProperty targetProperty)
@@ -1024,18 +1037,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
-		// one, so enclosing names go to a counted map that only exists once sets nest (the same name can nest).
+		// one, so enclosing names go to a small stack (null-terminated, the same name can nest) that only exists while
+		// sets nest. Sets unwind in order, so the stack is released once the outermost nested set completes.
 		string _propertySetNotificationName;
-		Dictionary<string, int> _outerPropertySetNotificationNames;
+		string[] _outerPropertySetNotificationNames;
 
 		string EnterPropertySetNotification(string name)
 		{
 			var outer = _propertySetNotificationName;
 			if (outer is not null)
-			{
-				var outers = _outerPropertySetNotificationNames ??= new Dictionary<string, int>(StringComparer.Ordinal);
-				outers[outer] = outers.TryGetValue(outer, out var count) ? count + 1 : 1;
-			}
+				PushOuterPropertySetNotificationName(outer);
 			_propertySetNotificationName = name;
 			return outer;
 		}
@@ -1043,20 +1054,57 @@ namespace Microsoft.Maui.Controls
 		void ExitPropertySetNotification(string outer)
 		{
 			_propertySetNotificationName = outer;
-			if (outer is not null && _outerPropertySetNotificationNames.TryGetValue(outer, out var count))
+			if (outer is not null)
+				PopOuterPropertySetNotificationName();
+		}
+
+		void PushOuterPropertySetNotificationName(string outer)
+		{
+			var outers = _outerPropertySetNotificationNames;
+			if (outers is null)
 			{
-				if (count > 1)
-					_outerPropertySetNotificationNames[outer] = count - 1;
-				else
-					_outerPropertySetNotificationNames.Remove(outer);
+				_outerPropertySetNotificationNames = new[] { outer, null };
+				return;
 			}
+
+			var count = 0;
+			while (count < outers.Length && outers[count] is not null)
+				count++;
+			if (count == outers.Length)
+				Array.Resize(ref _outerPropertySetNotificationNames, count * 2);
+			_outerPropertySetNotificationNames[count] = outer;
+		}
+
+		void PopOuterPropertySetNotificationName()
+		{
+			var outers = _outerPropertySetNotificationNames;
+			var last = 0;
+			while (last + 1 < outers.Length && outers[last + 1] is not null)
+				last++;
+			if (last == 0)
+				_outerPropertySetNotificationNames = null;
+			else
+				outers[last] = null;
+		}
+
+		bool IsOuterPropertySetNotificationName(string propertyName)
+		{
+			var outers = _outerPropertySetNotificationNames;
+			if (outers is null)
+				return false;
+			for (var i = 0; i < outers.Length && outers[i] is not null; i++)
+			{
+				if (string.Equals(outers[i], propertyName, StringComparison.Ordinal))
+					return true;
+			}
+			return false;
 		}
 
 		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
 			=> propertyName is not null
 				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
-					|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false));
+					|| IsOuterPropertySetNotificationName(propertyName));
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
