@@ -1014,8 +1014,9 @@ internal class KnownMarkups
 	/// Whether <paramref name="node"/> is an <c>{AppThemeBinding}</c> that
 	/// <see cref="ProvideValueForAppThemeBindingExtension"/> builds directly, so the
 	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
-	/// Only elide when the direct generation path applies and the theme values need
-	/// no extension instance as their XAML service target.
+	/// Only elide when the direct generation path applies, skipping the assignments
+	/// doesn't change expression evaluation, and no theme value needs the instance
+	/// as its XAML service target.
 	/// </summary>
 	/// <remarks>
 	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
@@ -1067,8 +1068,9 @@ internal class KnownMarkups
 
 	static bool CanElideAppThemeBindingTargetForValue(INode value, SourceGenContext context)
 	{
-		if (value is ValueNode)
-			return true;
+		// Keep the extension assignment for expressions so their evaluation count stays unchanged.
+		if (value is ValueNode literal)
+			return literal.Value is not Expression;
 		if (value is not ElementNode element
 			|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
 			|| type is null)
@@ -1083,7 +1085,9 @@ internal class KnownMarkups
 		if (type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.NullExtension"), SymbolEqualityComparer.Default))
 			return element.Properties.Count == 0;
 		return type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.SolidColorBrush"), SymbolEqualityComparer.Default)
-			&& element.Properties.All(p => string.IsNullOrEmpty(p.Key.NamespaceURI) && p.Key.LocalName == "Color" && p.Value is ValueNode);
+			&& element.Properties.All(p => string.IsNullOrEmpty(p.Key.NamespaceURI)
+				&& p.Key.LocalName == "Color"
+				&& p.Value is ValueNode { Value: not Expression });
 	}
 
 	static (ITypeSymbol PropertyType, IFieldSymbol? BindableProperty) GetAppThemeBindingTarget(ElementNode node, SourceGenContext context, bool beforeProperties = false)

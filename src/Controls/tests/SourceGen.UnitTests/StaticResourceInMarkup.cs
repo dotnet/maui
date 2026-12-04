@@ -372,6 +372,93 @@ namespace TestApp
 		}
 	}
 
+	[Theory]
+	[InlineData("""<AppThemeBinding Light="{= this.NextAccentColor()}" Default="Blue" />""")]
+	[InlineData("""<AppThemeBinding Default="{= this.NextAccentColor()}" />""")]
+	public void AppThemeBindingWithExpression_PreservesEvaluationCount(string markup)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+			    <Label>
+			        <Label.BackgroundColor>
+			            {{markup}}
+			        </Label.BackgroundColor>
+			    </Label>
+			</ContentPage>
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Graphics;
+
+			namespace TestApp;
+
+			public partial class TestPage : ContentPage
+			{
+				public int EvaluationCount { get; private set; }
+
+				public TestPage() => InitializeComponent();
+
+				Color NextAccentColor() => ++EvaluationCount == 1 ? Colors.Red : Colors.Blue;
+			}
+			""";
+		AssertGeneratedPage(xaml, code, page =>
+		{
+			Assert.Equal(2, (int)page.GetType().GetProperty("EvaluationCount")!.GetValue(page)!);
+			Assert.Equal(Microsoft.Maui.Graphics.Colors.Blue, Assert.IsType<Label>(page.Content).BackgroundColor);
+		});
+	}
+
+	[Fact]
+	public void AppThemeBindingWithNestedBrushExpression_PreservesTheExtension()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+			    <Label>
+			        <Label.Background>
+			            <AppThemeBinding>
+			                <SolidColorBrush Color="{= global::Microsoft.Maui.Graphics.Colors.Red}" />
+			            </AppThemeBinding>
+			        </Label.Background>
+			    </Label>
+			</ContentPage>
+			""";
+
+		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
+	}
+
+	static void AssertGeneratedPage(string xaml, string code, Action<ContentPage> validate)
+	{
+		var compilation = CreateMauiCompilation($"AppThemeBinding_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml,
+			EnableIncrementalHotReload: false);
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+
+		Assert.Empty(result.Diagnostics);
+		using var stream = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		stream.Position = 0;
+		var loadContext = new AssemblyLoadContext(compilation.AssemblyName, isCollectible: true);
+		try
+		{
+			var pageType = loadContext.LoadFromStream(stream).GetType("TestApp.TestPage", throwOnError: true)!;
+			validate(Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType)));
+		}
+		finally
+		{
+			loadContext.Unload();
+		}
+	}
+
 	[Fact]
 	public void AppThemeBindingWithThemeValueConverter_PreservesTheValueTarget()
 	{
