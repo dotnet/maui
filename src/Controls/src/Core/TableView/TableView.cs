@@ -16,18 +16,13 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[Obsolete("Please use CollectionView instead.")]
 	[ContentProperty(nameof(Root))]
-#if WINDOWS || IOS || MACCATALYST || TIZEN || ANDROID
-#pragma warning disable CS0618 // Type or member is obsolete
-	[ElementHandler(typeof(Handlers.Compatibility.TableViewRenderer))]
-#pragma warning restore CS0618 // Type or member is obsolete
-#endif
 	public class TableView : View, ITableViewController, IElementConfiguration<TableView>, IVisualTreeElement
 	{
 		/// <summary>Bindable property for <see cref="RowHeight"/>.</summary>
-		public static readonly BindableProperty RowHeightProperty = BindableProperty<int>.CreateCompatible(nameof(RowHeight), typeof(TableView), -1);
+		public static readonly BindableProperty RowHeightProperty = BindableProperty.Create(nameof(RowHeight), typeof(int), typeof(TableView), -1);
 
 		/// <summary>Bindable property for <see cref="HasUnevenRows"/>.</summary>
-		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty<bool>.CreateCompatible(nameof(HasUnevenRows), typeof(TableView), false);
+		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty.Create(nameof(HasUnevenRows), typeof(bool), typeof(TableView), BooleanBoxes.FalseBox);
 
 		readonly Lazy<PlatformConfigurationRegistry<TableView>> _platformConfigurationRegistry;
 
@@ -61,8 +56,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool HasUnevenRows
 		{
-			get { return GetValue((BindableProperty<bool>)HasUnevenRowsProperty); }
-			set { SetValue((BindableProperty<bool>)HasUnevenRowsProperty, value); }
+			get { return (bool)GetValue(HasUnevenRowsProperty); }
+			set { SetValue(HasUnevenRowsProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -108,8 +103,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public int RowHeight
 		{
-			get { return GetValue((BindableProperty<int>)RowHeightProperty); }
-			set { SetValue((BindableProperty<int>)RowHeightProperty, value); }
+			get { return (int)GetValue(RowHeightProperty); }
+			set { SetValue(RowHeightProperty, value); }
 		}
 
 		/// <summary>
@@ -190,7 +185,7 @@ namespace Microsoft.Maui.Controls
 
 		internal class TableSectionModel : TableModel
 		{
-			static readonly BindableProperty PathProperty = BindableProperty<Tuple<int, int>>.CreateCompatible("Path", typeof(Cell), null);
+			static readonly BindableProperty PathProperty = BindableProperty.Create("Path", typeof(Tuple<int, int>), typeof(Cell), null);
 
 			readonly TableView _parent;
 			TableRoot _root;
@@ -259,7 +254,7 @@ namespace Microsoft.Maui.Controls
 				if (item == null)
 					throw new ArgumentNullException(nameof(item));
 
-				return item.GetValue((BindableProperty<Tuple<int, int>>)PathProperty);
+				return (Tuple<int, int>)item.GetValue(PathProperty);
 			}
 
 			void ApplyEvents(TableRoot tableRoot)
@@ -284,7 +279,7 @@ namespace Microsoft.Maui.Controls
 				if (item == null)
 					return;
 
-				item.SetValue((BindableProperty<Tuple<int, int>>)PathProperty, index);
+				item.SetValue(PathProperty, index);
 			}
 		}
 	}

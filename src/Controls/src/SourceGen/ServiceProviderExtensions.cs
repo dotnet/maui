@@ -119,17 +119,12 @@ static class ServiceProviderExtensions
 
 			writer.WriteLine($"{serviceProviderVariableName}.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXamlTypeResolver), new global::Microsoft.Maui.Controls.Xaml.Internals.XamlTypeResolver({nsResolver}, typeof({context.RootType.ToFQDisplayString()}).Assembly));");
 		}
-
-		var xamlLineInfoSymbol = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.XamlLineInfo")!;
 		if (node is IXmlLineInfo xmlLineInfo
 			&& (createAllServices
-			   || requiredServices!.Value.Contains(xamlLineInfoSymbol, SymbolEqualityComparer.Default)
-			   || requiredServices.Value.Contains(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IXmlLineInfoProvider")!, SymbolEqualityComparer.Default)))
+			   || requiredServices!.Value.Contains(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IXmlLineInfoProvider")!, SymbolEqualityComparer.Default)))
 		{
-			var lineInfo = xmlLineInfo.HasLineInfo()
-				? $"new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo({xmlLineInfo.LineNumber}, {xmlLineInfo.LinePosition})"
-				: "default(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo)";
-			writer.WriteLine($"{serviceProviderVariableName}.Add(typeof(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo), {lineInfo});");
+			writer.WriteLine($"{serviceProviderVariableName}.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXmlLineInfoProvider), new global::Microsoft.Maui.Controls.Xaml.Internals.XmlLineInfoProvider(new global::Microsoft.Maui.Controls.Xaml.XmlLineInfo({xmlLineInfo.LineNumber}, {xmlLineInfo.LinePosition})));");
+
 		}
 	}
 
@@ -141,8 +136,7 @@ static class ServiceProviderExtensions
 			var n = node.Parent;
 			while (n is not null)
 			{
-				if (n is ElementNode en && currentCtx.Variables.TryGetValue(en, out var parentVariable)
-					&& parentVariable is not InlinedBindingExtensionValue)
+				if (n is ElementNode en && currentCtx.Variables.TryGetValue(en, out var parentVariable))
 					yield return parentVariable;
 				n = n.Parent;
 			}

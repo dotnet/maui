@@ -21,22 +21,22 @@ namespace Microsoft.Maui.Controls.Internals
 												where TItem : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Name"/>.</summary>
-		public static readonly BindableProperty NameProperty = BindableProperty<string>.CreateCompatible(nameof(Name), typeof(TemplatedItemsList<TView, TItem>), null);
+		public static readonly BindableProperty NameProperty = BindableProperty.Create(nameof(Name), typeof(string), typeof(TemplatedItemsList<TView, TItem>), null);
 
 		/// <summary>Bindable property for <see cref="ShortName"/>.</summary>
-		public static readonly BindableProperty ShortNameProperty = BindableProperty<string>.CreateCompatible(nameof(ShortName), typeof(TemplatedItemsList<TView, TItem>), null);
+		public static readonly BindableProperty ShortNameProperty = BindableProperty.Create(nameof(ShortName), typeof(string), typeof(TemplatedItemsList<TView, TItem>), null);
 
-		static readonly BindablePropertyKey HeaderContentPropertyKey = BindableProperty<TItem>.CreateReadOnlyCompatible(nameof(HeaderContent), typeof(TemplatedItemsList<TView, TItem>), null);
+		static readonly BindablePropertyKey HeaderContentPropertyKey = BindableProperty.CreateReadOnly(nameof(HeaderContent), typeof(TItem), typeof(TemplatedItemsList<TView, TItem>), null);
 
-		internal static readonly BindablePropertyKey ListProxyPropertyKey = BindableProperty<Controls.ListProxy>.CreateReadOnlyCompatible(nameof(ListProxy), typeof(TemplatedItemsList<TView, TItem>), null,
+		internal static readonly BindablePropertyKey ListProxyPropertyKey = BindableProperty.CreateReadOnly(nameof(ListProxy), typeof(ListProxy), typeof(TemplatedItemsList<TView, TItem>), null,
 			propertyChanged: OnListProxyChanged);
 
-		static readonly BindableProperty GroupProperty = BindableProperty<TemplatedItemsList<TView, TItem>>.CreateCompatible("Group", typeof(TItem), null);
+		static readonly BindableProperty GroupProperty = BindableProperty.Create("Group", typeof(TemplatedItemsList<TView, TItem>), typeof(TItem), null);
 
-		static readonly BindableProperty IndexProperty = BindableProperty<int>.CreateCompatible("Index", typeof(TItem), -1);
+		static readonly BindableProperty IndexProperty = BindableProperty.Create("Index", typeof(int), typeof(TItem), -1);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		static readonly BindablePropertyKey IsGroupHeaderPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible("IsGroupHeader", typeof(Cell), false);
+		static readonly BindablePropertyKey IsGroupHeaderPropertyKey = BindableProperty.CreateAttachedReadOnly("IsGroupHeader", typeof(bool), typeof(Cell), BooleanBoxes.FalseBox);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		readonly BindableProperty _itemSourceProperty;
@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls.Internals
 		public TItem HeaderContent
 		{
 			get { return (TItem)GetValue(HeaderContentPropertyKey.BindableProperty); }
-			private set { SetValueTyped<TItem>(HeaderContentPropertyKey, value); }
+			private set { SetValue(HeaderContentPropertyKey, value); }
 		}
 
 		public bool IsGroupingEnabled
@@ -168,8 +168,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 		public string Name
 		{
-			get { return GetValue((BindableProperty<string>)NameProperty); }
-			set { SetValue((BindableProperty<string>)NameProperty, value); }
+			get { return (string)GetValue(NameProperty); }
+			set { SetValue(NameProperty, value); }
 		}
 
 		public TemplatedItemsList<TView, TItem> Parent { get; }
@@ -178,8 +178,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 		public string ShortName
 		{
-			get { return GetValue((BindableProperty<string>)ShortNameProperty); }
-			set { SetValue((BindableProperty<string>)ShortNameProperty, value); }
+			get { return (string)GetValue(ShortNameProperty); }
+			set { SetValue(ShortNameProperty, value); }
 		}
 
 		public IReadOnlyList<string> ShortNames
@@ -593,7 +593,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (item == null)
 				throw new ArgumentNullException(nameof(item));
 
-			return item.GetValue((BindableProperty<TemplatedItemsList<TView, TItem>>)GroupProperty);
+			return (TemplatedItemsList<TView, TItem>)item.GetValue(GroupProperty);
 		}
 
 		internal static int GetIndex(TItem item)
@@ -601,7 +601,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (item == null)
 				throw new ArgumentNullException(nameof(item));
 
-			return item.GetValue((BindableProperty<int>)IndexProperty);
+			return (int)item.GetValue(IndexProperty);
 		}
 
 		internal static bool GetIsGroupHeader(BindableObject bindable)
@@ -620,7 +620,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal static void SetIsGroupHeader(BindableObject bindable, bool value)
 		{
-			bindable.SetValueTyped<bool>(IsGroupHeaderPropertyKey, value);
+			bindable.SetValue(IsGroupHeaderPropertyKey, value);
 		}
 
 		internal TItem UpdateContent(TItem content, int index, object item)
@@ -1138,7 +1138,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (GroupShortNameBinding == null)
 				{
 					foreach (TemplatedItemsList<TView, TItem> list in _groupedItems.Values)
-						list.SetValue((BindableProperty<string>)ShortNameProperty, null);
+						list.SetValue(ShortNameProperty, null);
 
 					return;
 				}
@@ -1155,7 +1155,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (item == null)
 				throw new ArgumentNullException(nameof(item));
 
-			item.SetValue((BindableProperty<TemplatedItemsList<TView, TItem>>)GroupProperty, group);
+			item.SetValue(GroupProperty, group);
 		}
 
 		static void SetIndex(TItem item, int index)
@@ -1163,7 +1163,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (item == null)
 				return;
 
-			item.SetValue((BindableProperty<int>)IndexProperty, index);
+			item.SetValue(IndexProperty, index);
 		}
 
 		void SplitCollectionChangedItems(NotifyCollectionChangedEventArgs e)

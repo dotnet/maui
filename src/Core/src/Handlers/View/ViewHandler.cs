@@ -1,4 +1,3 @@
-using System;
 using Microsoft.Maui.Graphics;
 using System.Diagnostics;
 #if __IOS__ || MACCATALYST
@@ -7,7 +6,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif !PLATFORM
+#elif (NETSTANDARD || !PLATFORM)
 using PlatformView = System.Object;
 #endif
 
@@ -21,8 +20,6 @@ namespace Microsoft.Maui.Handlers
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public abstract partial class ViewHandler : ElementHandler, IViewHandler
 	{
-		internal const string ShowContextFlyoutCommandKey = "ShowContextFlyout";
-
 		/// <summary>
 		/// A dictionary that maps the virtual view properties to their platform view counterparts.
 		/// </summary>
@@ -75,55 +72,28 @@ namespace Microsoft.Maui.Handlers
 #endif
 				[nameof(IView.InputTransparent)] = MapInputTransparent,
 				[nameof(IToolTipElement.ToolTip)] = MapToolTip,
+#if WINDOWS || MACCATALYST
 				[nameof(IContextFlyoutElement.ContextFlyout)] = MapContextFlyout,
+#endif
 
 #if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			}.WithFrameworkMappingsSealed();
-
-		// MAUI's own transform mappings, captured right after ViewMapper is built and before app code can append to or
-		// replace them (ViewMapper is mutable). The animation engine coalesces one frame's transform updates into one
-		// platform rebuild only for properties still mapped to these; a customized mapping runs as usual.
-		// Declared before BuiltInTransformMappings: static initializers run in textual order.
-		internal static readonly string[] TransformMappingKeys =
-		{
-			nameof(IView.TranslationX), nameof(IView.TranslationY), nameof(IView.Scale), nameof(IView.ScaleX), nameof(IView.ScaleY),
-			nameof(IView.Rotation), nameof(IView.RotationX), nameof(IView.RotationY), nameof(IView.AnchorX), nameof(IView.AnchorY),
-		};
-
-		internal static readonly System.Action<IElementHandler, IElement>?[] BuiltInTransformMappings = CaptureTransformMappings();
-
-		static System.Action<IElementHandler, IElement>?[] CaptureTransformMappings()
-		{
-			var mappings = new System.Action<IElementHandler, IElement>?[TransformMappingKeys.Length];
-			for (var i = 0; i < mappings.Length; i++)
-				mappings[i] = ViewMapper.GetProperty(TransformMappingKeys[i]);
-			return mappings;
-		}
+			};
 
 		/// <summary>
 		/// A dictionary that maps the virtual view commands to their platform view counterparts.
 		/// </summary>
 		/// <remarks>The concept or a command mapper is very similar to the property mapper with
 		/// the addition that you can provide extra data in the form of arguments with the command mapper.</remarks>
-		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new CommandMapper<IView, IViewHandler>()
+		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new()
 		{
 			[nameof(IView.InvalidateMeasure)] = MapInvalidateMeasure,
 			[nameof(IView.Frame)] = MapFrame,
 			[nameof(IView.ZIndex)] = MapZIndex,
 			[nameof(IView.Focus)] = MapFocus,
 			[nameof(IView.Unfocus)] = MapUnfocus,
-			[ShowContextFlyoutCommandKey] = MapShowContextFlyout,
-		}.WithFrameworkMappingsSealed();
-
-		// The built-in Frame command, captured right after ViewCommandMapper is built and before app code can replace the
-		// mapper. MapFrame ignores its args, so the arrange pass boxes the frame only for a command that might read it.
-		internal static readonly CommandMapper.FrameworkCell? BuiltInFrameCommand = ViewCommandMapper.GetFrameworkCell(nameof(IView.Frame));
-
-		// Handler types declared outside this assembly might override Invoke and read the args of any command. No handler
-		// type declared here overrides it (CoreHandlersDoNotOverrideInvoke checks that).
-		readonly bool _mayOverrideInvoke;
+		};
 
 		bool _hasContainer;
 
@@ -137,24 +107,6 @@ namespace Microsoft.Maui.Handlers
 		protected ViewHandler(IPropertyMapper mapper, CommandMapper? commandMapper = null)
 			: base(mapper, commandMapper ?? ViewCommandMapper)
 		{
-			_mayOverrideInvoke = GetType().Assembly != typeof(ViewHandler).Assembly;
-		}
-
-		/// <summary>
-		/// Invokes the <see cref="IView.Frame"/> command of <paramref name="viewHandler"/>, whose platform view has been
-		/// arranged to <paramref name="frame"/>. The frame is boxed for the command only if something might read it.
-		/// </summary>
-		internal static void InvokeFrame(IViewHandler viewHandler, Rect frame)
-		{
-			if (viewHandler is not ViewHandler { _mayOverrideInvoke: false } handler)
-			{
-				viewHandler.Invoke(nameof(IView.Frame), frame);
-				return;
-			}
-
-			// What ElementHandler.Invoke does, which this handler doesn't override.
-			if (handler.VirtualView is IElement virtualView)
-				handler._commandMapper?.InvokeBoxingArgsIfRead(handler, virtualView, nameof(IView.Frame), frame, BuiltInFrameCommand);
 		}
 
 		/// <summary>
@@ -394,7 +346,7 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 
-#if PLATFORM
+#if !(NETSTANDARD || !PLATFORM)
 		private protected abstract void OnConnectHandler(PlatformView platformView);
 
 		partial void ConnectingHandler(PlatformView? platformView);
@@ -725,7 +677,21 @@ namespace Microsoft.Maui.Handlers
 					viewHandler.ReconnectContainer();
 #endif
 
-				handler.HasContainer = viewHandler.NeedsContainer;
+				var needsContainer = viewHandler.NeedsContainer;
+
+#if IOS || MACCATALYST
+				// Swapping the wrapper in and out reparents the platform view and invalidates layout,
+				// which is expensive when Clip/Shadow toggle frequently (for example while scrolling).
+				// An idle WrapperView is visually inert, so apps can opt in to keeping it until the
+				// handler disconnects. This is off by default because it changes the observable
+				// HasContainer/ContainerView/ToPlatform() values after Clip/Shadow are cleared.
+				if (!needsContainer && hasContainerOldValue &&
+					RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled &&
+					viewHandler.CanRetainUnneededContainer)
+					needsContainer = true;
+#endif
+
+				handler.HasContainer = needsContainer;
 			}
 			else
 				handler.HasContainer = view.NeedsContainer();
@@ -848,31 +814,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapUnfocus(IViewHandler handler, IView view, object? args)
 		{
 			((PlatformView?)handler.PlatformView)?.Unfocus(view);
-		}
-
-		/// <summary>Maps a context-flyout presentation request to the platform implementation.</summary>
-		/// <param name="handler">The target view's handler.</param>
-		/// <param name="view">The target view.</param>
-		/// <param name="args">The command arguments.</param>
-		/// <exception cref="PlatformNotSupportedException">The platform or OS version is not supported.</exception>
-		/// <exception cref="InvalidOperationException">The target or its attached menu is not ready for presentation.</exception>
-		public static void MapShowContextFlyout(IViewHandler handler, IView view, object? args)
-		{
-#if ANDROID
-			MauiContextMenu.Show(handler, view);
-#elif WINDOWS
-			ShowContextFlyoutWindows(handler, view);
-#else
-#if IOS || MACCATALYST
-			if (OperatingSystem.IsIOSVersionAtLeast(15) ||
-				OperatingSystem.IsMacCatalystVersionAtLeast(15))
-			{
-				MauiContextFlyoutPopover.Show(handler, view);
-				return;
-			}
-#endif
-			throw new PlatformNotSupportedException("Programmatic context flyouts require Android, Windows, iOS 15 or later, or Mac Catalyst 15 or later.");
-#endif
 		}
 
 		/// <summary>
