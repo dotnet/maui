@@ -1,17 +1,55 @@
 #nullable enable
+using System;
+using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Storage;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonHandlerTests
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DecodedButtonImageIsCappedAtNaturalHeight(bool useStream)
+		{
+			const int imageSize = 32;
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.png");
+
+			try
+			{
+				var button = new ButtonStub { Text = "Test" };
+				await AttachAndRun(button, async handler =>
+				{
+					BaseImageSourceServiceTests.CreateBitmapFile(imageSize, imageSize, Colors.Red, path);
+					button.ImageSource = useStream
+						? new StreamImageSourceStub(() => File.OpenRead(path))
+						: new FileImageSourceStub(path);
+					handler.UpdateValue(nameof(IImage.Source));
+
+					var image = Assert.IsType<Image>(handler.PlatformView.GetContent<Image>());
+					await AssertEventually(() => image.Source is BitmapImage { PixelHeight: imageSize },
+						timeout: 5000, message: "The Button image did not decode.");
+
+					double expectedHeight = imageSize / handler.PlatformView.GetDisplayDensity();
+					Assert.Equal(expectedHeight, image.MaxHeight);
+				});
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
 		[Theory]
 		[InlineData("#00000000", "#B2F9F9F9")]
 		[InlineData("#00000000", "#B21A7F37")]

@@ -190,19 +190,21 @@ namespace Microsoft.Maui.Platform
 					nativeImage.MaxHeight = double.PositiveInfinity;
 				}
 
-				// Ensure that we only scale images down and never up
-				if (nativeImageSource is BitmapImage bitmapImage)
+				// Bitmaps decoded before assignment do not raise ImageOpened again.
+				if (nativeImageSource is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } decodedBitmap)
 				{
-					// This will fire after `nativeImageSource.Source` is set
+					nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+				}
+				else if (nativeImageSource is BitmapImage bitmapImage)
+				{
 					bitmapImage.ImageOpened += OnImageOpened;
 					void OnImageOpened(object sender, RoutedEventArgs e)
 					{
 						bitmapImage.ImageOpened -= OnImageOpened;
 
-						var actualImageSource = sender as BitmapImage;
-						if (actualImageSource is not null)
+						if (ReferenceEquals(nativeImage.Source, bitmapImage))
 						{
-							nativeImage.MaxHeight = nativeImageSource.GetImageSourceSize(platformButton).Height;
+							nativeImage.MaxHeight = bitmapImage.GetImageSourceSize(platformButton).Height;
 						}
 					}
 				}
