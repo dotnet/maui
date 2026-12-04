@@ -30,7 +30,8 @@ namespace Microsoft.Maui
 				using var buffer = stream.CanSeek ? null : new MemoryStream();
 				if (buffer is not null)
 				{
-					await stream.CopyToAsync(buffer, cancellationToken);
+					// Async reads can still decompress inline, so keep the copy off the UI thread.
+					await Task.Run(() => stream.CopyToAsync(buffer, cancellationToken), cancellationToken);
 					cancellationToken.ThrowIfCancellationRequested();
 					buffer.Position = 0;
 				}
