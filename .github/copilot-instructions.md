@@ -313,6 +313,20 @@ git commit -m "Fix: Description of the change"
 - Before an A/B comparison, record the experiment contract: baseline and candidate commits, build
   configuration and arguments, SDK, workload, device serial and host load. Build the baseline from
   the baseline commit.
+- Unless the user names another baseline, compare the change against current `main`. "Against the
+  previous version" means the previous released version, built from its release branch, not an
+  older `main` commit.
+- Compare builds that use the same code-generation mode, and record the mode in the contract.
+  Startup profiles (`.mibc`) are recorded from existing code, so they do not cover methods a change
+  adds; with partial ReadyToRun the candidate JIT-compiles those methods while the baseline does not.
+  Use one of these modes for both builds:
+  1. JIT only: ReadyToRun disabled completely.
+  2. Full ReadyToRun: every method precompiled.
+  3. Matched custom profiles: record a startup profile for the tested app on each branch, and build
+     each branch with its own profile.
+
+  Do not compare partial ReadyToRun builds that share a profile recorded before the change. If the
+  modes cannot be matched, report the result as inconclusive.
 - Compare only runs whose contracts match; otherwise rerun. Measure the population or time window
   the user requested, and ask before substituting another.
 - Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
@@ -473,7 +487,7 @@ Skills are modular capabilities that can be invoked directly or used by agents. 
 11. **dependency-flow** (`.github/skills/dependency-flow/SKILL.md`)
     - **Purpose**: MAUI-specific dependency flow rules, channel conventions, and feed lookup workflows
     - **Trigger phrases**: "feeds for .NET MAUI X.Y.Z", "where is MAUI build", "promote build to public feed", "what channels is MAUI on", "subscription health for MAUI"
-    - **Wraps**: `maestro-cli` skill (from `dotnet-dnceng@dotnet-arcade-skills` plugin) and maestro MCP tools
+    - **Wraps**: `maestro-cli` skill (from `dotnet-codeflow@dotnet-arcade-skills` plugin) and maestro MCP tools
     - **Note**: Provides MAUI-specific guardrails on top of core Maestro/darc operations — channel naming, safety deny-list, input validation, and prompt injection defense
 
 12. **release-readiness** (`.github/skills/release-readiness/SKILL.md`)

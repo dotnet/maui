@@ -10,7 +10,7 @@ metadata:
 
 This skill provides MAUI-specific context for **interactive** CI investigation —
 answering "why is CI red?" and "is this PR ready to merge?". Use it together with the
-`ci-analysis` skill (loaded from the `dotnet-dnceng@dotnet-arcade-skills` plugin via
+`ci-analysis` skill (loaded from the `dotnet-helix@dotnet-arcade-skills` plugin via
 `.github/copilot/settings.json`).
 
 > **First**: invoke the `ci-analysis` skill — it handles the core investigation workflow
@@ -43,10 +43,17 @@ Do not restate those facts from memory; change them in the canonical doc only.
 
 ## Script location
 
-The `ci-analysis` skill and its `Get-CIStatus.ps1` script are loaded automatically from
-the `dotnet/arcade-skills` plugin (configured in `.github/copilot/settings.json` via
-`enabledPlugins`). The CLI caches scripts to
-`~/.copilot/installed-plugins/dotnet-arcade-skills/`. No manual download is needed.
+The `ci-analysis` and `helix-investigation` skills and the `Get-CIStatus.ps1` script are
+loaded automatically from the `dotnet-helix` plugin in `dotnet/arcade-skills`
+(configured in `.github/copilot/settings.json` via `enabledPlugins`). The CLI caches
+scripts to `~/.copilot/installed-plugins/dotnet-arcade-skills/`. No manual download is
+needed.
+
+**If `ci-analysis` is not available,** do not retry it or guess other skill names. Say
+which skill is missing (the user may need to reload plugins), then investigate with the
+anonymous AzDO REST APIs described in `.github/docs/maui-ci-facts.md`. If those cannot
+provide the evidence either, report `Insufficient data`; a `gh pr checks` pass/fail
+count is not a CI investigation.
 
 > ⚠️ The `ci-analysis` skill's reference doc lists `maui-public` as the MAUI pipeline —
 > **this is outdated**. Use the pipeline names in `.github/docs/maui-ci-facts.md`.
