@@ -5,7 +5,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Handlers
 {
 	public abstract partial class ViewHandler<TVirtualView, TPlatformView> : ViewHandler, IViewHandler, IViewHandler<TVirtualView, TPlatformView>
 		where TVirtualView : class, IView
-#if PLATFORM || IOS || ANDROID || WINDOWS
+#if !(NETSTANDARD || !PLATFORM) || IOS || ANDROID || WINDOWS
 		where TPlatformView : PlatformView
 #else
 		where TPlatformView : class

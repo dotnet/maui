@@ -1,16 +1,12 @@
 using System;
-using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
 using Xunit;
 
-using MauiResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -92,7 +88,7 @@ $$"""
 
 namespace TestApp;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
 public partial class TestPage
 {
 	private partial void InitializeComponent()
@@ -122,6 +118,8 @@ public partial class TestPage
 			return;
 		}
 
+		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var myExtension = new global::TestApp.MyExtension();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(myExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
@@ -146,6 +144,9 @@ public partial class TestPage
 #endif
 			return color;
 		}, shared: true);
+#line 11 "{{testXamlFilePath}}"
+		staticResourceExtension.Key = "MyColor";
+#line default
 		var color1 = (global::Microsoft.Maui.Graphics.Color)__root.Resources["MyColor"];
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color1!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
@@ -174,7 +175,7 @@ public partial class TestPage
 		xmlNamespaceResolver.Add("x", "http://schemas.microsoft.com/winfx/2009/xaml");
 		xmlNamespaceResolver.Add("local", "clr-namespace:TestApp");
 		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXamlTypeResolver), new global::Microsoft.Maui.Controls.Xaml.Internals.XamlTypeResolver(xmlNamespaceResolver, typeof(global::TestApp.TestPage).Assembly));
-		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.XamlLineInfo), new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo(11, 9));
+		xamlServiceProvider.Add(typeof(global::Microsoft.Maui.Controls.Xaml.IXmlLineInfoProvider), new global::Microsoft.Maui.Controls.Xaml.Internals.XmlLineInfoProvider(new global::Microsoft.Maui.Controls.Xaml.XmlLineInfo(11, 9)));
 		var color2 = (global::Microsoft.Maui.Graphics.Color)((global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::Microsoft.Maui.Graphics.Color>)myExtension).ProvideValue(xamlServiceProvider);
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(color2!) == null)
 			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(color2!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
@@ -196,168 +197,4 @@ public partial class TestPage
 	}
 
 
-
-	const string AppResourcePageCode =
-"""
-using Microsoft.Maui.Controls;
-
-namespace TestApp
-{
-	public partial class TestPage : ContentPage
-	{
-		public TestPage()
-		{
-			InitializeComponent();
-		}
-	}
-}
-""";
-
-	const string AppResourcePageXaml =
-"""
-<?xml version="1.0" encoding="UTF-8"?>
-<ContentPage
-	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-	x:Class="TestApp.TestPage">
-	<Label
-		TextColor="{StaticResource AppColor}"
-		BackgroundColor="{AppThemeBinding Light={StaticResource LightColor}, Dark={StaticResource DarkColor}}" />
-</ContentPage>
-""";
-
-	[Fact]
-	public void StaticResourceNotDefinedInFile_ResolvesDirectlyWithoutServiceProvider()
-	{
-		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode);
-
-		Assert.False(result.Diagnostics.Any());
-		Assert.NotNull(generated);
-		Assert.DoesNotContain("XamlServiceProvider", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("SimpleValueTargetProvider", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension", generated, StringComparison.Ordinal);
-		// A bindable property target is passed directly, with the parents on the stack.
-		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"AppColor\", [label, __root], global::Microsoft.Maui.Controls.Label.TextColorProperty, __root, 7, 3)", generated, StringComparison.Ordinal);
-		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
-		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
-		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [appThemeBindingExtension, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void ExternalStaticResourceCompilesInStyleSettersAndThemeBindingsWithNullableWarningsAsErrors()
-	{
-		const string xaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             x:Class="TestApp.TestPage">
-			    <ContentPage.Resources>
-			        <Style TargetType="Label">
-			            <Setter Property="TextColor" Value="{StaticResource AppColor}" />
-			            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource LightColor}, Dark={StaticResource DarkColor}}" />
-			        </Style>
-			    </ContentPage.Resources>
-			</ContentPage>
-			""";
-		var compilation = (CSharpCompilation)CreateMauiCompilation();
-		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
-				ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("CS8600", ReportDiagnostic.Error)))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppResourcePageCode, cancellationToken: TestContext.Current.CancellationToken));
-		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml);
-
-		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
-
-		Assert.Empty(result.Diagnostics);
-		var generated = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal)).ToString();
-		foreach (var key in new[] { "AppColor", "LightColor", "DarkColor" })
-			Assert.Contains($"StaticResourceResolver.Resolve(\"{key}\"", generated, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void StaticResourceNotDefinedInFile_KeepsServiceProviderWithIncrementalHotReload()
-	{
-		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode, enableIncrementalHotReload: true);
-
-		Assert.False(result.Diagnostics.Any());
-		Assert.NotNull(generated);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.Internals.XamlServiceProvider(", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("StaticResourceResolver", generated, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void MissingBasedOnDefersUntilStyleIsAppliedWithSiblingDictionary()
-	{
-		const string baseKey = "SiblingBaseForGeneratedStyle";
-		var derivedDictionary = CompileStyleDictionary($$"""BasedOn="{StaticResource {{baseKey}}}" """, baseKey);
-		var derived = Assert.IsType<Style>(derivedDictionary["Derived"]);
-		Assert.Equal(baseKey, derived.BaseResourceKey);
-		Assert.Null(derived.BasedOn);
-
-		var baseStyle = new Style(typeof(Label));
-		baseStyle.Setters.Add(new Setter { Property = Label.TextProperty, Value = "Inherited from sibling" });
-		var siblingDictionary = new MauiResourceDictionary { [baseKey] = baseStyle };
-		var layout = new Grid();
-		layout.Resources.MergedDictionaries.Add(derivedDictionary);
-		layout.Resources.MergedDictionaries.Add(siblingDictionary);
-		var label = new Label();
-		layout.Children.Add(label);
-		label.Style = derived;
-
-		Assert.Equal("Inherited from sibling", label.Text);
-	}
-
-	[Fact]
-	public void MissingStaticResourceOnAnotherStylePropertyThrows()
-	{
-		const string missingKey = "MissingClassForGeneratedStyle";
-		var invocation = Assert.Throws<TargetInvocationException>(
-			() => CompileStyleDictionary($$"""Class="{StaticResource {{missingKey}}}" """, missingKey));
-		var exception = invocation.InnerException;
-		Assert.IsType(typeof(Label).Assembly.GetType("Microsoft.Maui.Controls.Xaml.XamlParseException", throwOnError: true)!, exception);
-		Assert.Contains($"StaticResource not found for key {missingKey}", exception!.Message, StringComparison.Ordinal);
-	}
-
-	static MauiResourceDictionary CompileStyleDictionary(string styleAttribute, string resourceKey)
-	{
-		var xaml = $$"""
-			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			                    x:Class="TestApp.StyleDictionary">
-			    <Style x:Key="Derived" TargetType="Label" {{styleAttribute}} />
-			</ResourceDictionary>
-			""";
-		const string code = """
-			using Microsoft.Maui.Controls;
-
-			namespace TestApp;
-
-			public partial class StyleDictionary : ResourceDictionary
-			{
-				public StyleDictionary() => InitializeComponent();
-			}
-			""";
-		var compilation = CreateMauiCompilation($"StaticResourceStyle_{Guid.NewGuid():N}")
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
-		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "StyleDictionary.xaml"), xaml,
-			EnableIncrementalHotReload: false);
-		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
-
-		Assert.Empty(result.Diagnostics);
-		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains($"StaticResourceResolver.Resolve(\"{resourceKey}\"", StringComparison.Ordinal));
-
-		using var stream = new MemoryStream();
-		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
-		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
-		stream.Position = 0;
-		var loadContext = new AssemblyLoadContext(compilation.AssemblyName, isCollectible: true);
-		try
-		{
-			var assembly = loadContext.LoadFromStream(stream);
-			return Assert.IsAssignableFrom<MauiResourceDictionary>(
-				Activator.CreateInstance(assembly.GetType("TestApp.StyleDictionary", throwOnError: true)!));
-		}
-		finally
-		{
-			loadContext.Unload();
-		}
-	}
 }
