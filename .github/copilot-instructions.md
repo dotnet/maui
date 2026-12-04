@@ -102,6 +102,16 @@ Platform-specific files use naming conventions to control compilation:
 - Controls-layer mapper changes run lazily from the control's `RemapForControls()` and use the internal `*ForControls` mapper helpers, not the public `AppendToMapping`/`ModifyMapping` customization APIs.
 - When adding or changing a control's handler, its mapper remaps, or handler resolution, follow [`.github/instructions/handler-registration.instructions.md`](instructions/handler-registration.instructions.md) and [`docs/design/HandlerResolution.md`](../docs/design/HandlerResolution.md).
 
+### Runtimes
+
+- The only supported runtimes are CoreCLR and Native AOT. Mono support was removed in .NET 11;
+  .NET 10 was the last release that supported it.
+- Do not introduce Mono-specific code, workarounds, build settings or optimizations (for example
+  `UseMonoRuntime` conditions or `.aotprofile` profiled AOT). Do not plan or ask about Mono
+  scenarios from general background knowledge; check the repository first.
+- Remove old Mono workarounds when you touch the code around them. Older servicing branches
+  (.NET 10 and earlier) still support Mono, so keep it there.
+
 ### Memory Safety and Unsafe Code
 
 - Preserve `MemorySafetyRulesVersion=2`; enable it in new C# projects. Fix diagnostics; don't disable or suppress.
