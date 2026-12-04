@@ -225,12 +225,12 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Sorts <paramref name="keys"/>[0..<paramref name="count"/>) in the order <see cref="GetMergedResourceKeySet"/>
-		/// enumerates them, without building the set. Every key should be defined from <paramref name="element"/> up.
+		/// Sorts newly discovered keys in the order <see cref="GetMergedResourceKeySet"/> enumerates them,
+		/// without building the set or changing the order of pending keys.
 		/// </summary>
-		internal static void SortInMergedResourceKeyOrder(this IElementDefinition element, string[] keys, int count)
+		internal static void SortInMergedResourceKeyOrder(this IElementDefinition element, string[] keys, int count, int pendingCount = 0)
 		{
-			if (count < 2)
+			if (count - pendingCount < 2)
 				return;
 
 			var ranks = ArrayPool<int>.Shared.Rent(count);
@@ -261,12 +261,12 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				for (int i = 1; i < count; i++)
+				for (int i = pendingCount + 1; i < count; i++)
 				{
 					var key = keys[i];
 					var keyRank = ranks[i] < 0 ? int.MaxValue : ranks[i];
 					int j = i - 1;
-					for (; j >= 0 && (ranks[j] < 0 ? int.MaxValue : ranks[j]) > keyRank; j--)
+					for (; j >= pendingCount && (ranks[j] < 0 ? int.MaxValue : ranks[j]) > keyRank; j--)
 					{
 						keys[j + 1] = keys[j];
 						ranks[j + 1] = ranks[j];

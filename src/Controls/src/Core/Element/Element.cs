@@ -877,7 +877,7 @@ namespace Microsoft.Maui.Controls
 					}
 
 					if (count != pendingCount)
-						e.SortInMergedResourceKeyOrder(keys, count);
+						e.SortInMergedResourceKeyOrder(keys, count, pendingCount);
 
 					var version = _dynamicResourceRegistrationVersion;
 					var iKey = 0;
@@ -891,11 +891,13 @@ namespace Microsoft.Maui.Controls
 					if (iKey == count || _dynamicResources is null)
 						break;
 
-					// Restart without relying on the last delivered key's position.
+					// Keep pending keys even if they no longer resolve, so their removals
+					// are observed. Only rebuild the unvisited portion of the work.
 					visited ??= new HashSet<string>(StringComparer.Ordinal);
 					for (var j = 0; j <= iKey; j++)
 						visited.Add(keys[j]);
-					count = 0;
+					count -= iKey + 1;
+					Array.Copy(keys, iKey + 1, keys, 0, count);
 				}
 			}
 			finally

@@ -91,16 +91,16 @@ namespace Microsoft.Maui.Controls
 		bool WasMergedHere(string key) => _mergedStyleClasses is not null && Array.IndexOf(_mergedStyleClasses, key) >= 0;
 
 		/// <summary>Sorts keys the receiver reached in <see cref="ResourcesChangedEventArgs.Keys"/> order.</summary>
-		public void SortInMergedResourceKeyOrder(string[] keys, int count)
+		public void SortInMergedResourceKeyOrder(string[] keys, int count, int pendingCount = 0)
 		{
 			if (!IsMergedStyleClassPhase)
 			{
-				_scope.SortInMergedResourceKeyOrder(keys, count);
+				_scope.SortInMergedResourceKeyOrder(keys, count, pendingCount);
 				return;
 			}
 
 			// A style-only phase has a fixed order even if a callback changes the resource scope.
-			int next = 0;
+			int next = pendingCount;
 			foreach (var key in _mergedStyleClasses)
 			{
 				if (next == count)

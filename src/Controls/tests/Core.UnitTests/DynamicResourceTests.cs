@@ -664,6 +664,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ParentSetClearsPendingImplicitStyleRemovedDuringResourceUpdate()
+		{
+			static Style LabelStyle(Color color) => new(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+
+			var label = new Label
+			{
+				Parent = new ContentView { Resources = new ResourceDictionary { LabelStyle(Colors.Red) } }
+			};
+			Assert.Equal(Colors.Red, label.TextColor);
+			label.SetDynamicResource(Label.TextProperty, "first");
+			label.SetDynamicResource(Label.CharacterSpacingProperty, "after-style");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "first", "FIRST" },
+					LabelStyle(Colors.Blue),
+					{ "second", "NEW" },
+					{ "after-style", 2d }
+				}
+			};
+			Color observedColor = Colors.Red;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+				{
+					label.SetDynamicResource(Label.FontFamilyProperty, "second");
+					Assert.True(parent.Resources.Remove(typeof(Label).FullName));
+				}
+				else if (e.PropertyName == nameof(Label.CharacterSpacing))
+					observedColor = label.TextColor;
+			};
+
+			label.Parent = parent;
+
+			Assert.Equal("FIRST", label.Text);
+			Assert.Equal("NEW", label.FontFamily);
+			Assert.Equal(2d, label.CharacterSpacing);
+			Assert.Equal(new Label().TextColor, label.TextColor);
+			Assert.Equal(label.TextColor, observedColor);
+		}
+
+		[Fact]
 		public void ParentSetAppliesMultipleDynamicResourcesInFullSnapshotOrderWithoutListener()
 		{
 			var parent = new ContentView
