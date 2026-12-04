@@ -452,12 +452,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_appearanceTracker.Dispose();
 				(this as IDisconnectable).Disconnect();
 
-				foreach (var tracker in ShellSection.Stack)
+				foreach (var page in _trackers.Keys.OfType<Page>().ToArray())
 				{
-					if (tracker == null)
-						continue;
-
-					DisposePage(tracker, true);
+					DisposePage(page, true);
 				}
 			}
 
