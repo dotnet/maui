@@ -12,6 +12,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	const double DefaultEstimatedItemSize = 30;
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -21,8 +23,13 @@ internal static class LayoutFactory2
 	public static UICollectionViewLayout CreateGrid(GridItemsLayout gridItemsLayout,
 	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, CGSize estimatedItemSize = default)
 		=> gridItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
-			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, estimatedItemSize.Height > 0 ? (double)estimatedItemSize.Height : 30)
-			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, estimatedItemSize.Width > 0 ? (double)estimatedItemSize.Width : 30);
+			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Height))
+			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Width));
+
+	// The previous cell size can be stale (e.g. text wraps taller in narrower columns),
+	// so never estimate smaller than the default; smaller estimates make UIKit bind more cells.
+	static double GetGridEstimate(NFloat measuredSize)
+		=> Math.Max((double)measuredSize, DefaultEstimatedItemSize);
 
 	static NSCollectionLayoutBoundarySupplementaryItem[] CreateSupplementaryItems(LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? layoutHeaderFooterInfo,
 		UICollectionViewScrollDirection scrollDirection, NSCollectionLayoutDimension width, NSCollectionLayoutDimension height)
