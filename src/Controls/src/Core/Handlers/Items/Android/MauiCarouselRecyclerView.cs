@@ -680,27 +680,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// than one item (e.g. from a custom INotifyCollectionChanged source).
 				var replaceCount = e.OldItems?.Count ?? 1;
 
-				// Some custom INotifyCollectionChanged sources raise an indexless Replace
-				// (OldStartingIndex == -1). Since Replace preserves position for an equal-count
-				// swap, the replaced item's current index can be recovered from the items source
-				// itself. This only resolves a single-item indexless Replace (the common case);
-				// a multi-item indexless Replace falls back to a full adapter refresh below.
+				// An indexless Replace here means the items source already refreshed the
+				// adapter because it could not identify a unique range.
 				var startIndex = e.OldStartingIndex;
-				if (startIndex < 0)
-				{
-					if (replaceCount == 1 && e.NewItems?.Count > 0)
-					{
-						startIndex = observableItemsSource.GetPosition(e.NewItems[0]);
-					}
-
-					if (startIndex < 0)
-					{
-						GetAdapter()?.NotifyDataSetChanged();
-						replaceCount = 0;
-					}
-				}
-
-				for (int i = 0; i < replaceCount; i++)
+				for (int i = 0; startIndex >= 0 && i < replaceCount; i++)
 				{
 					RebindVisibleLoopItem(startIndex + i, count);
 				}

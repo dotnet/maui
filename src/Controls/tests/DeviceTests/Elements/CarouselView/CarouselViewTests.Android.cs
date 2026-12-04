@@ -1,4 +1,8 @@
-﻿using System.Collections.ObjectModel;
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
@@ -185,6 +189,178 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(items[2], centeredLabel.BindingContext);
 				Assert.Equal(items[2], centeredLabel.Text);
 			});
+		}
+
+		[Theory]
+		[InlineData("D", false)]
+		[InlineData("A", false)]
+		[InlineData("X", true)]
+		public Task IndexlessReplacementPreservesPositionAndUpdatesCurrentItem(string replacement, bool replaceRange)
+			=> VerifyIndexlessCollectionChange(2, "C", 2, replacement, items =>
+			{
+				if (replaceRange)
+					items.ReplaceRange(2, 2, replacement, "Y");
+				else
+					items.Replace(2, replacement);
+			});
+
+		[Fact]
+		public Task IndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(1, "B", 2, "B", items => items.InsertFirst("X"));
+
+		[Fact]
+		public Task AmbiguousIndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "B", 3, "B", items => items.InsertFirst("A"), "A", "A", "B", "C");
+
+		[Fact]
+		public Task UnequalIndexlessReplacementPreservesPositionAndUpdatesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopingIndexlessReplaceNotifiesOnlyKnownPositions(bool ambiguous)
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(ambiguous ? new[] { "A", "A", "C", "D" } : new[] { "A", "B", "C", "D" });
+			var position = ambiguous ? 0 : 2;
+			var before = ambiguous ? "A" : "C";
+			var after = ambiguous ? "A" : "X";
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				Position = position,
+				CurrentItem = before,
+				IsScrollAnimated = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				Android.Views.View CenteredCell() => recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f);
+				bool Shows(string value)
+				{
+					var label = (CenteredCell() as ItemContentView)?.View as Label;
+					return carousel.Position == position && Equals(carousel.CurrentItem, value)
+						&& Equals(label?.BindingContext, value) && label?.Text == value;
+				}
+
+				await AssertEventually(() => Shows(before), message: "Expected the original item at the center.");
+				var virtualPosition = recyclerView.GetChildAdapterPosition(CenteredCell());
+				Assert.True(virtualPosition >= 4);
+				Assert.Equal(position, virtualPosition % 4);
+
+				var adapter = recyclerView.GetAdapter();
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.Replace(position, after);
+					Assert.Equal(ambiguous ? new[] { "reset" } :
+						new[] { $"change:{position}:1", $"change:{virtualPosition}:1" }, observer.Events);
+					await AssertEventually(() => Shows(after), message: "Expected the replacement at the same logical position.");
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
+		{
+			public List<string> Events { get; } = new();
+			public override void OnChanged() => Events.Add("reset");
+			public override void OnItemRangeChanged(int positionStart, int itemCount)
+				=> Events.Add($"change:{positionStart}:{itemCount}");
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Java.Lang.Object payload)
+				=> OnItemRangeChanged(positionStart, itemCount);
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+				=> Events.Add($"insert:{positionStart}:{itemCount}");
+			public override void OnItemRangeRemoved(int positionStart, int itemCount)
+				=> Events.Add($"remove:{positionStart}:{itemCount}");
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount)
+				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
+		}
+
+		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
+		{
+			SetupBuilder();
+
+			var items = new IndexlessCarouselItems(initialItems.Length == 0 ? new[] { "A", "B", "C", "D" } : initialItems);
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				Position = beforePosition,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				bool ShowsItem(int position, string item)
+				{
+					var cell = recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f) as ItemContentView;
+					return carousel.Position == position && Equals(carousel.CurrentItem, item)
+						&& GetPlatformPosition(handler) == position && (cell?.View as Label)?.Text == item;
+				}
+
+				await AssertEventually(() => ShowsItem(beforePosition, beforeItem), message: $"Expected {beforeItem} at position {beforePosition} before the change.");
+				change(items);
+				await AssertEventually(() => ShowsItem(afterPosition, afterItem), message: $"Expected {afterItem} at position {afterPosition} after the change.");
+			});
+		}
+
+		sealed class IndexlessCarouselItems(string[] items) : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly List<string> _items = new(items);
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Replace(int index, string item)
+			{
+				var oldItem = _items[index];
+				_items[index] = item;
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
+			}
+
+			public void ReplaceRange(int index, int oldCount, params string[] items)
+			{
+				var oldItems = _items.GetRange(index, oldCount);
+				_items.RemoveRange(index, oldCount);
+				_items.InsertRange(index, items);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems));
+			}
+
+			public void InsertFirst(string item)
+			{
+				_items.Insert(0, item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}
 
 		class CarouselItem

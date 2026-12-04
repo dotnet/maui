@@ -1424,7 +1424,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int InsertCount;
 			public int RemoveCount;
 
-			public void NotifyDataSetChanged()
+			public void NotifyDataSetChanged(bool itemsInserted = false)
 			{
 			}
 
