@@ -158,11 +158,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	{
 		if (handler.IsConnected())
 		{
-			bool isOpen = picker.IsOpen;
-			if (handler._menuPopup?.ShouldMapIsOpen(isOpen) == false)
-				return;
-
-			if (isOpen)
+			if (picker.IsOpen)
 			{
 				handler.ShowDialog();
 			}
@@ -307,8 +303,6 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 		_menuPopup?.Dismiss();
 		_dialog?.Dismiss();
 	}
-
-	internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
 
 	void OnDialogDismiss(object? sender, EventArgs e)
 	{

@@ -120,11 +120,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler.IsConnected() && handler is PickerHandler pickerHandler)
 			{
-				bool isOpen = picker.IsOpen;
-				if (pickerHandler._menuPopup?.ShouldMapIsOpen(isOpen) == false)
-					return;
-
-				if (isOpen)
+				if (picker.IsOpen)
 					pickerHandler.ShowDialog();
 				else
 					pickerHandler.DismissDialog();
@@ -178,8 +174,6 @@ namespace Microsoft.Maui.Handlers
 			_menuPopup?.Dismiss();
 			_dialog?.Dismiss();
 		}
-
-		internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
 
 		void OnClick(object? sender, EventArgs e)
 		{
