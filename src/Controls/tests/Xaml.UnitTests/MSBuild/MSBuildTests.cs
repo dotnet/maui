@@ -449,17 +449,21 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
-		[InlineData("Runtime", null, true, true)]
-		[InlineData("Runtime", null, false, true)]
-		[InlineData("Runtime", "SourceGen", true, false)]
-		[InlineData("SourceGen", null, true, false)]
-		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool enableDiagnostics, bool useLegacy)
+		[InlineData("Runtime", null, true, false, true)]
+		[InlineData("Runtime", null, false, false, true)]
+		[InlineData("Runtime", null, true, true, true)]
+		[InlineData("Runtime", "SourceGen", true, false, false)]
+		[InlineData("SourceGen", null, true, false, false)]
+		public void HotReloadSupportForSourceGenItemOverride(string projectInflator, string explicitHotReload, bool enableDiagnostics, bool enablePerFileIncremental, bool useLegacy)
 		{
 			SetUp();
 			var project = NewProject();
 			project.Add(AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage));
 			var itemGroup = NewElement("ItemGroup");
-			itemGroup.Add(NewElement("MauiXaml").WithAttribute("Update", "**/*.xaml").WithAttribute("Inflator", "SourceGen"));
+			var page = NewElement("MauiXaml").WithAttribute("Update", "MainPage.xaml").WithAttribute("Inflator", "SourceGen");
+			if (enablePerFileIncremental)
+				page.WithAttribute("EnableIncrementalHotReload", "true");
+			itemGroup.Add(page);
 			project.Add(itemGroup);
 			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
 			project.Save(projectFile);
