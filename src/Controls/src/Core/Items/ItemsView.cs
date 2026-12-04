@@ -157,7 +157,7 @@ namespace Microsoft.Maui.Controls
 		internal static readonly BindableProperty InternalItemsLayoutProperty =
 			BindableProperty<IItemsLayout>.CreateCompatible(nameof(ItemsLayout), typeof(ItemsView),
 				null, propertyChanged: OnInternalItemsLayoutPropertyChanged,
-				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault());
+				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault()).WithDeferredDefaultValueCreation();
 
 		static void OnInternalItemsLayoutPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{

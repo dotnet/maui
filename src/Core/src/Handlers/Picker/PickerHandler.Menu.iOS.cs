@@ -143,10 +143,35 @@ public partial class PickerHandler
 	{
 		bool wasPending = _openMenuOnAttachment;
 		_openMenuOnAttachment = false;
-		_menuPresentation++;
+		int presentation = ++_menuPresentation;
 		_isMenuOpen = false;
-		_menuButton?.ContextMenuInteraction?.DismissMenu();
-		if (wasPending && ((IElementHandler)this).VirtualView is IPicker { IsOpen: true } picker)
+		var button = _menuButton;
+		button?.ContextMenuInteraction?.DismissMenu();
+#if MACCATALYST
+		if (_menuPresentation == presentation && _menuButton == button && button is { Held: true } &&
+			((IElementHandler)this).VirtualView is IPicker picker)
+		{
+			// Catalyst may not end a menu synchronously when dismissed during WillDisplayMenu.
+			// Detaching the menu ends the native presentation without replacing its anchor.
+			int menuVersion = _menuVersion;
+			var menu = button.Menu;
+			button.Menu = null;
+			if (_menuVersion == menuVersion && _menuButton == button)
+				button.Menu = menu;
+			if (_menuPresentation == presentation && _menuButton == button && ((IElementHandler)this).VirtualView == picker)
+				PublishMenuClosed(button, picker);
+		}
+#endif
+		if (wasPending && ((IElementHandler)this).VirtualView is IPicker { IsOpen: true } pendingPicker)
+			pendingPicker.IsOpen = false;
+	}
+
+	void PublishMenuClosed(PickerMenuButton button, IPicker picker)
+	{
+		int presentation = ++_menuPresentation;
+		_isMenuOpen = false;
+		picker.IsFocused = false;
+		if (_menuButton == button && _menuPresentation == presentation && VirtualView == picker)
 			picker.IsOpen = false;
 	}
 
@@ -279,13 +304,7 @@ public partial class PickerHandler
 		{
 			base.WillEnd(interaction, configuration, animator);
 			if (_handler.TryGetTarget(out var handler) && handler._menuButton == this && handler.VirtualView is { } picker)
-			{
-				int presentation = ++handler._menuPresentation;
-				handler._isMenuOpen = false;
-				picker.IsFocused = false;
-				if (handler._menuButton == this && handler._menuPresentation == presentation && handler.VirtualView == picker)
-					picker.IsOpen = false;
-			}
+				handler.PublishMenuClosed(this, picker);
 		}
 	}
 }

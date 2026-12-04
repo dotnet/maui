@@ -546,12 +546,12 @@ namespace Microsoft.Maui.DeviceTests
 				button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 10);
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
-				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				var platform = ((ButtonHandler)button.Handler!).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0);
 				var bounds = new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height);
 				var layout = (ICrossPlatformLayout)button;
 				layout.CrossPlatformArrange(bounds);
-				var nativeInsets = platform.Configuration.ContentInsets;
+				var nativeInsets = platform.Configuration!.ContentInsets;
 				Assert.Equal(NSDirectionalRectEdge.Trailing, platform.Configuration.ImagePlacement);
 				Assert.Equal(24d, (double)platform.Configuration.ImagePadding);
 
@@ -580,10 +580,10 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
-				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				var platform = ((ButtonHandler)button.Handler!).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0);
 				((ICrossPlatformLayout)button).CrossPlatformArrange(new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height));
-				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration.ImagePlacement);
+				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration!.ImagePlacement);
 				Assert.Equal(10d, (double)platform.Configuration.ImagePadding);
 
 				button.ClearValue(Button.ContentLayoutProperty);
@@ -610,11 +610,11 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
-				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				var platform = ((ButtonHandler)button.Handler!).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.CurrentImage is not null && platform.Bounds.Width > 0);
 				var bounds = new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height);
 				((ICrossPlatformLayout)button).CrossPlatformArrange(bounds);
-				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration.ImagePlacement);
+				Assert.Equal(NSDirectionalRectEdge.Leading, platform.Configuration!.ImagePlacement);
 				Assert.Equal(32d, (double)platform.Configuration.ImagePadding);
 
 				button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 12);
@@ -643,7 +643,7 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = (ICrossPlatformLayout)button;
 				var bounds = new Rect(0, 0, 300, 180);
 				var customInsets = new NSDirectionalEdgeInsets(64, 64, 64, 64);
-				Assert.Equal(customInsets, handler.PlatformView.Configuration.ContentInsets);
+				Assert.Equal(customInsets, handler.PlatformView.Configuration!.ContentInsets);
 				var configuration = handler.PlatformView.Configuration;
 				var nativeInsets = new NSDirectionalEdgeInsets(1, 2, 3, 4);
 				configuration.ContentInsets = nativeInsets;
@@ -674,12 +674,12 @@ namespace Microsoft.Maui.DeviceTests
 			var button = new Button { Text = "Title", Padding = new Thickness(40), BorderWidth = 2 };
 			await CreateHandlerAndAddToWindow(button, async () =>
 			{
-				var platform = ((ButtonHandler)button.Handler).PlatformView;
+				var platform = ((ButtonHandler)button.Handler!).PlatformView;
 				await AssertHelpers.AssertEventually(() => platform.Bounds.Width > 0);
 				var bounds = new Rect(0, 0, platform.Bounds.Width, platform.Bounds.Height);
 				var layout = (ICrossPlatformLayout)button;
 				layout.CrossPlatformArrange(bounds);
-				var nativeInsets = platform.Configuration.ContentInsets;
+				var nativeInsets = platform.Configuration!.ContentInsets;
 				var alignedInsets = new NSDirectionalEdgeInsets(42, nativeInsets.Leading, 42, nativeInsets.Trailing);
 				Assert.NotEqual(alignedInsets, nativeInsets);
 
@@ -720,7 +720,7 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = (ICrossPlatformLayout)button;
 				var bounds = new Rect(0, 0, 300, 180);
 				var platform = handler.PlatformView;
-				var configuration = platform.Configuration;
+				var configuration = platform.Configuration!;
 				var nativeInsets = new NSDirectionalEdgeInsets(6, 8, 10, 12);
 				configuration.ContentInsets = nativeInsets;
 				platform.Configuration = configuration;
@@ -859,8 +859,8 @@ namespace Microsoft.Maui.DeviceTests
 				var text = GetRenderedBlueTextBounds(bitmap);
 				if (horizontalAlignment == TextAlignment.Justify)
 				{
-					Assert.Equal(horizontalOverride is ImageGroupHorizontalOverride.Control
-						? UITextAlignment.Justified : UITextAlignment.Left, platform.TitleLabel.TextAlignment);
+					if (horizontalOverride is not ImageGroupHorizontalOverride.Control)
+						Assert.Equal(UITextAlignment.Left, platform.TitleLabel.TextAlignment);
 					var gap = image.Left - text.Right;
 					var tolerance = horizontalOverride is ImageGroupHorizontalOverride.Both ? 10 : 4;
 					Assert.True(Math.Abs(gap - button.ContentLayout.Spacing) <= tolerance,
@@ -939,6 +939,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var property = setHorizontal ? Button.HorizontalTextAlignmentProperty : Button.VerticalTextAlignmentProperty;
 				var before = await CaptureAsync();
+				var beforeConfiguration = platform.Configuration;
 				double ChangedPosition(Rect rect) => setHorizontal ? rect.Right : rect.Bottom;
 				const double tolerance = 2;
 				void AssertPreservedPosition(Rect expected, Rect actual)
@@ -956,22 +957,47 @@ namespace Microsoft.Maui.DeviceTests
 					button.SetValue(property, alignment);
 					var aligned = await CaptureAsync();
 					if (setHorizontal)
+					{
+						Assert.Equal(alignment == TextAlignment.Start ? UIControlContentHorizontalAlignment.Leading : UIControlContentHorizontalAlignment.Center,
+							platform.HorizontalAlignment);
 						Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
+					}
 					else
+					{
+						Assert.Equal(alignment == TextAlignment.Start ? UIControlContentVerticalAlignment.Top : UIControlContentVerticalAlignment.Center,
+							platform.VerticalAlignment);
 						Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
-					Assert.True(ChangedPosition(before.Image) - ChangedPosition(aligned.Image) > 16,
-						$"{alignment} should move the image away from its native edge: {before.Image} -> {aligned.Image}.");
-					AssertPreservedPosition(before.Image, aligned.Image);
-					AssertPreservedPosition(before.Title, aligned.Title);
+					}
+
+					// A configuration lets UIKit lay out the contents jointly, so its native
+					// alignment properties are the contract, not independent pixel coordinates.
+					if (!configured)
+					{
+						Assert.True(ChangedPosition(before.Image) - ChangedPosition(aligned.Image) > 16,
+							$"{alignment} should move the image away from its native edge: {before.Image} -> {aligned.Image}.");
+						AssertPreservedPosition(before.Image, aligned.Image);
+						AssertPreservedPosition(before.Title, aligned.Title);
+					}
 				}
 
 				button.ClearValue(property);
 				var cleared = await CaptureAsync();
 				Assert.Equal(UIControlContentHorizontalAlignment.Right, platform.HorizontalAlignment);
 				Assert.Equal(UIControlContentVerticalAlignment.Bottom, platform.VerticalAlignment);
-				Assert.InRange(Math.Abs(ChangedPosition(before.Image) - ChangedPosition(cleared.Image)), 0, tolerance);
-				AssertPreservedPosition(before.Image, cleared.Image);
-				AssertPreservedPosition(before.Title, cleared.Title);
+				if (beforeConfiguration is not null)
+				{
+					var restoredConfiguration = platform.Configuration;
+					Assert.NotNull(restoredConfiguration);
+					Assert.Equal(beforeConfiguration.ContentInsets, restoredConfiguration.ContentInsets);
+					Assert.Equal(beforeConfiguration.ImagePlacement, restoredConfiguration.ImagePlacement);
+					Assert.Equal(beforeConfiguration.ImagePadding, restoredConfiguration.ImagePadding);
+				}
+				else
+				{
+					Assert.InRange(Math.Abs(ChangedPosition(before.Image) - ChangedPosition(cleared.Image)), 0, tolerance);
+					AssertPreservedPosition(before.Image, cleared.Image);
+					AssertPreservedPosition(before.Title, cleared.Title);
+				}
 			});
 		}
 

@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -10,37 +11,19 @@ namespace Microsoft.Maui.Controls
 	class AppThemeBinding : BindingBase
 	{
 		public const string AppThemeResource = "__MAUI_ApplicationTheme__";
-		class AppThemeProxy : Element
-		{
-			public AppThemeProxy(Element parent, AppThemeBinding binding)
-			{
-				_parent = parent;
-				Binding = binding;
-				this.SetDynamicResource(AppThemeProperty, AppThemeResource);
-				((IElementDefinition)parent)?.AddResourcesChangedListener(OnParentResourcesChanged);
-			}
-
-			public static BindableProperty AppThemeProperty = BindableProperty<AppTheme>.CreateCompatible("AppTheme", typeof(AppThemeBinding), AppTheme.Unspecified,
-				propertyChanged: (bindable, oldValue, newValue) => ((AppThemeProxy)bindable).OnAppThemeChanged());
-			readonly Element _parent;
-
-			public void OnAppThemeChanged()
-			{
-				Binding.Apply(false);
-			}
-
-			public AppThemeBinding Binding { get; }
-
-			public void Unsubscribe()
-			{
-				((IElementDefinition)_parent)?.RemoveResourcesChangedListener(OnParentResourcesChanged);
-			}
-		}
-
+		// Element targets are held strongly while applied: the target's resources-changed listener
+		// already references this binding, so a weak reference would not let the target be collected
+		// any earlier. Other bindable objects are tracked weakly.
+		Element _targetElement;
 		WeakReference<BindableObject> _weakTarget;
 		BindableProperty _targetProperty;
 		SetterSpecificity specificity;
-		AppThemeProxy _appThemeProxy;
+
+		// The target's resource-change notifications carry the app theme under AppThemeResource
+		// (see ResourcesExtensions). Listening on the target directly, instead of through a proxy
+		// Element with a DynamicResource, avoids allocating an Element per themed property.
+		Action<object, ResourcesChangedEventArgs> _resourcesChangedHandler;
+		AppTheme _appliedTheme;
 
 		internal override BindingBase Clone()
 		{
@@ -62,28 +45,90 @@ namespace Microsoft.Maui.Controls
 		internal override void Apply(bool fromTarget)
 		{
 			base.Apply(fromTarget);
-			ApplyCore();
+			// fromTarget means the target value changed (including our own SetValue); there is no source to update.
+			if (!fromTarget)
+				ApplyCore();
 		}
 
 		internal override void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
+			Unsubscribe();
+			if (bindObj is Element element)
+			{
+				_targetElement = element;
+				WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			}
+			else
+				WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, bindObj);
 			_targetProperty = targetProperty;
 			base.Apply(context, bindObj, targetProperty, fromBindingContextChanged, specificity);
 			this.specificity = specificity;
 			ApplyCore(false);
-			_appThemeProxy = new AppThemeProxy(bindObj as Element, this);
-
+			Subscribe();
 		}
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
-			_appThemeProxy?.Unsubscribe();
-			_appThemeProxy = null;
+			Unsubscribe();
+			_targetElement = null;
 
 			base.Unapply(fromBindingContextChanged);
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
 			_targetProperty = null;
+		}
+
+		void Subscribe()
+		{
+			// Unspecified forces a reapply on the first notification, as the target may not have been
+			// attached to an Application when the value was first computed.
+			_appliedTheme = AppTheme.Unspecified;
+			if (_targetElement is not null)
+				((IElementDefinition)_targetElement).AddResourcesChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
+		}
+
+		void Unsubscribe()
+		{
+			if (_targetElement is not null && _resourcesChangedHandler is not null)
+				((IElementDefinition)_targetElement).RemoveResourcesChangedListener(_resourcesChangedHandler);
+		}
+
+		bool TryGetTarget(out BindableObject target)
+		{
+			target = _targetElement;
+			return target is not null || (_weakTarget is not null && _weakTarget.TryGetTarget(out target));
+		}
+
+		void OnTargetResourcesChanged(object sender, ResourcesChangedEventArgs e)
+		{
+			if (e == ResourcesChangedEventArgs.StyleSheets || e.IsRemoval)
+				return;
+
+			// A parent change doesn't list its keys unless asked; building them would allocate the full key set.
+			if (e is ResourceScopeChangedEventArgs scopeChanged ? !scopeChanged.Reaches(AppThemeResource) : !ContainsAppThemeResource(e.Keys))
+				return;
+
+			if (e.Resolver(AppThemeResource) is not AppTheme theme || theme == _appliedTheme)
+				return;
+
+			_appliedTheme = theme;
+			Apply(false);
+		}
+
+		static bool ContainsAppThemeResource(IEnumerable<string> keys)
+		{
+			if (keys is null)
+				return false;
+
+			if (keys is ICollection<string> collection)
+				return collection.Contains(AppThemeResource);
+
+			foreach (var key in keys)
+			{
+				if (string.Equals(key, AppThemeResource, StringComparison.Ordinal))
+					return true;
+			}
+
+			return false;
 		}
 
 		void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
@@ -91,10 +136,8 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyCore(bool dispatch = false)
 		{
-			if (_weakTarget == null || !_weakTarget.TryGetTarget(out var target))
-			{
+			if (!TryGetTarget(out var target))
 				return;
-			}
 
 			if (dispatch)
 				ApplyWithDispatch(target);
@@ -161,7 +204,7 @@ namespace Microsoft.Maui.Controls
 		{
 			Application app;
 
-			if (_weakTarget?.TryGetTarget(out var target) == true &&
+			if (TryGetTarget(out var target) &&
 				target is VisualElement ve &&
 				ve?.Window?.Parent is Application a)
 			{

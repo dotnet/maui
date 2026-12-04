@@ -13,7 +13,6 @@ namespace Microsoft.Maui.Storage
 	static partial class FileSystemUtils
 	{
 		internal const string EssentialsFolderHash = "2203693cc04e0be7f4f024d5f9499e13";
-		const string UseInternalPickerCacheSwitch = "Microsoft.Maui.Essentials.Android.UseInternalPickerCache";
 
 		const string storageTypePrimary = "primary";
 		const string storageTypeRaw = "raw";
@@ -55,8 +54,8 @@ namespace Microsoft.Maui.Storage
 		}
 
 		// Determines whether a path is a temporary file that MAUI itself created via
-		// GetTemporaryFile - i.e. one that lives under the "<cache>/<EssentialsFolderHash>/"
-		// folder that only GetTemporaryFile ever creates. This is a reliable ownership marker:
+		// GetTemporaryFile - i.e. one that lives under the "<CacheDir>/<EssentialsFolderHash>/"
+		// folder in the app's internal cache. This is a reliable ownership marker:
 		// files picked from the gallery, an SD card, another app's shared storage, or resolved
 		// to a raw physical path are never located under that folder, so callers can safely
 		// clean up an owned temporary input without any risk of touching a user-owned source.
@@ -69,15 +68,8 @@ namespace Microsoft.Maui.Storage
 			{
 				var canonicalPath = new Java.IO.File(path).CanonicalPath;
 
-				foreach (var root in new[] { Application.Context.CacheDir, Application.Context.ExternalCacheDir })
-				{
-					if (root is null)
-						continue;
-
-					var ownedRoot = new Java.IO.File(root, EssentialsFolderHash).CanonicalPath + Java.IO.File.Separator;
-					if (canonicalPath.StartsWith(ownedRoot, StringComparison.Ordinal))
-						return true;
-				}
+				var ownedRoot = new Java.IO.File(Application.Context.CacheDir, EssentialsFolderHash).CanonicalPath + Java.IO.File.Separator;
+				return canonicalPath.StartsWith(ownedRoot, StringComparison.Ordinal);
 			}
 			catch
 			{
@@ -313,11 +305,8 @@ namespace Microsoft.Maui.Storage
 				GetColumnValue(uri, MediaStore.IMediaColumns.DisplayName),
 				extension);
 
-			// create a temporary file
-			var root = AppContext.TryGetSwitch(UseInternalPickerCacheSwitch, out var useInternalCache) && useInternalCache
-				? Application.Context.CacheDir
-				: FileProvider.GetTemporaryRootDirectory();
-			using var tmpFile = GetTemporaryFile(root, filename);
+			// create a temporary file in the app's internal cache
+			using var tmpFile = GetTemporaryFile(Application.Context.CacheDir, filename);
 
 			// copy to the destination
 			using var dstStream = File.Create(tmpFile.CanonicalPath);
@@ -443,9 +432,7 @@ namespace Microsoft.Maui.Storage
 			}
 			else
 			{
-				var root = FileProvider.GetTemporaryRootDirectory();
-
-				var tmpFile = FileSystemUtils.GetTemporaryFile(root, file.FileName);
+				var tmpFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, file.FileName);
 
 				System.IO.File.Copy(file.FullPath, tmpFile.CanonicalPath);
 
