@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -55,7 +56,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public int TrackPropertyChangedDelegateCount { get; private set; }
 		public int TrackPropertyChangedOnPropertyChangedCount { get; private set; }
 		public int TrackPropertyChangedUpdateHandlerValueCount { get; private set; }
-		public int RemapForControlsCount { get; private set; }
+
+		public void RaiseTrackPropertyChanged() => OnPropertyChanged(TrackPropertyChangedDelegateProperty.PropertyName);
 
 		private static void OnTrackPropertyChangedDelegate(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -84,52 +86,101 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			base.UpdateHandlerValue(propertyName, valueChanged);
 		}
-
-		internal override void RemapForControls()
-		{
-			RemapForControlsCount++;
-			base.RemapForControls();
-		}
-	}
-
-	sealed class TestElementHandler : IElementHandler
-	{
-		readonly TestElement _element;
-
-		public TestElementHandler(TestElement element)
-		{
-			_element = element;
-		}
-
-		public int RemapCountWhenAttached { get; private set; }
-		public object PlatformView => null;
-		public IElement VirtualView { get; private set; }
-		public IMauiContext MauiContext { get; private set; }
-
-		public void SetMauiContext(IMauiContext mauiContext) => MauiContext = mauiContext;
-
-		public void SetVirtualView(IElement view)
-		{
-			RemapCountWhenAttached = _element.RemapForControlsCount;
-			VirtualView = view;
-		}
-
-		public void UpdateValue(string property)
-		{
-		}
-
-		public void Invoke(string command, object args = null)
-		{
-		}
-
-		public void DisconnectHandler()
-		{
-		}
 	}
 
 	public class ElementTests
 		: BaseTestFixture
 	{
+		sealed class TrackingElementHandler : ElementHandler<TestElement, object>
+		{
+			static readonly IPropertyMapper<TestElement, TrackingElementHandler> Mapper =
+				new PropertyMapper<TestElement, TrackingElementHandler>(ElementMapper)
+				{
+					[TestElement.TrackPropertyChangedDelegateProperty.PropertyName] = (handler, _) => handler.UpdateCount++
+				};
+
+			public TrackingElementHandler() : base(Mapper)
+			{
+			}
+
+			public int UpdateCount { get; set; }
+
+			protected override object CreatePlatformElement() => new object();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NotificationExceptionDoesNotSuppressLaterHandlerUpdate(bool throwInPropertyCallback)
+		{
+			var element = new TestElement();
+			var handler = new TrackingElementHandler();
+			handler.SetVirtualView(element);
+			handler.UpdateCount = 0;
+			bool shouldThrow = true;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (shouldThrow && !throwInPropertyCallback && e.PropertyName == TestElement.TrackPropertyChangedDelegateProperty.PropertyName)
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+			};
+			element.TrackPropertyChanged += (_, _) =>
+			{
+				if (shouldThrow && throwInPropertyCallback && element.TrackPropertyChangedDelegateCount > 0)
+					throw new InvalidOperationException("The bindable property callback failed.");
+			};
+
+			Assert.Throws<InvalidOperationException>(() => element.TrackPropertyChangedDelegate = 1);
+			Assert.Equal(0, handler.UpdateCount);
+
+			shouldThrow = false;
+			element.RaiseTrackPropertyChanged();
+
+			Assert.Equal(1, handler.UpdateCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NestedClearPreservesHandlerNotificationBehavior(bool throwDuringClear)
+		{
+			var element = new TestElement();
+			var handler = new TrackingElementHandler();
+			handler.SetVirtualView(element);
+			handler.UpdateCount = 0;
+			bool handlingOuterNotification = false;
+			bool clearing = false;
+			int clearUpdates = throwDuringClear ? 0 : 1;
+			int reentrantNotificationUpdates = throwDuringClear ? 0 : 1;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != TestElement.TrackPropertyChangedDelegateProperty.PropertyName)
+					return;
+
+				if (clearing && throwDuringClear)
+					throw new InvalidOperationException("The nested notification failed.");
+
+				if (handlingOuterNotification)
+					return;
+
+				handlingOuterNotification = true;
+				clearing = true;
+				if (throwDuringClear)
+					Assert.Throws<InvalidOperationException>(() => element.ClearValue(TestElement.TrackPropertyChangedDelegateProperty));
+				else
+					element.ClearValue(TestElement.TrackPropertyChangedDelegateProperty);
+				clearing = false;
+
+				Assert.Equal(clearUpdates, handler.UpdateCount);
+				element.RaiseTrackPropertyChanged();
+				Assert.Equal(clearUpdates + reentrantNotificationUpdates, handler.UpdateCount);
+			};
+
+			element.TrackPropertyChangedDelegate = 1;
+			Assert.Equal(clearUpdates + reentrantNotificationUpdates + 1, handler.UpdateCount);
+
+			element.RaiseTrackPropertyChanged();
+			Assert.Equal(clearUpdates + reentrantNotificationUpdates + 2, handler.UpdateCount);
+		}
 
 		[Fact]
 		public void ValidateHandleUpdatesHappenAfterPropertyChangedDelegate()
@@ -165,17 +216,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			element.TrackPropertyChangedDelegate = 1;
 			Assert.Equal(2, element.TrackPropertyChangedUpdateHandlerValueCount);
-		}
-
-		[Fact]
-		public void RemapsControlsBeforeAttachingNonElementHandler()
-		{
-			var element = new TestElement();
-			var handler = new TestElementHandler(element);
-
-			element.Handler = handler;
-
-			Assert.Equal(1, handler.RemapCountWhenAttached);
 		}
 
 		[Fact]
@@ -249,35 +289,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.True(tier1added);
 			Assert.True(tier2added);
-		}
-
-		[Fact]
-		public void DescendantEventsFollowDescendantsOrderForLargeSubtrees()
-		{
-			var root = new TestElement();
-			var child = new TestElement();
-			for (var i = 0; i < 20; i++)
-			{
-				var branch = new TestElement();
-				branch.Children.Add(new TestElement());
-				branch.Children.Add(new TestElement());
-				child.Children.Add(branch);
-			}
-
-			var expected = new List<Element> { child };
-			expected.AddRange(child.Descendants());
-			Assert.Equal(61, expected.Count);
-
-			var added = new List<Element>();
-			var removed = new List<Element>();
-			root.DescendantAdded += (sender, args) => added.Add(args.Element);
-			root.DescendantRemoved += (sender, args) => removed.Add(args.Element);
-
-			root.Children.Add(child);
-			root.Children.Remove(child);
-
-			Assert.Equal(expected, added);
-			Assert.Equal(expected, removed);
 		}
 
 		[Fact]

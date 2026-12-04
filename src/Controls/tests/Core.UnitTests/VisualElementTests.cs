@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
@@ -9,7 +8,6 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.Maui.Primitives;
-using NSubstitute;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
 
@@ -17,52 +15,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class VisualElementTests
 	{
-		[Theory]
-		[InlineData("translateX(10)", 10, 0, 1, 1, 0, 0, 0)]
-		[InlineData("translateY(-2.5)", 0, -2.5, 1, 1, 0, 0, 0)]
-		[InlineData("translate(3)", 3, 0, 1, 1, 0, 0, 0)]
-		[InlineData("translate(3,4)", 3, 4, 1, 1, 0, 0, 0)]
-		[InlineData("translate(3,4,5)", 3, 4, 1, 1, 0, 0, 0)]
-		[InlineData("translate(x,4)", 0, 0, 1, 1, 0, 0, 0)]
-		[InlineData("scale(2)", 0, 0, 2, 2, 0, 0, 0)]
-		[InlineData("scale(2,3)", 0, 0, 2, 3, 0, 0, 0)]
-		[InlineData("scaleX(1,000)", 0, 0, 1000, 1, 0, 0, 0)]
-		[InlineData("scaleY(0.5)", 0, 0, 1, 0.5, 0, 0, 0)]
-		[InlineData("rotate(45) rotateX(10) rotateY(20)", 0, 0, 1, 1, 45, 10, 20)]
-		[InlineData("TRANSLATEX(1) Scale(2)", 1, 0, 2, 2, 0, 0, 0)]
-		public void TransformParsesValues(string transform, double tx, double ty, double sx, double sy, double r, double rx, double ry)
-		{
-			var label = new Label();
-			label.SetValue(VisualElement.TransformProperty, transform);
-
-			Assert.Equal(tx, label.TranslationX);
-			Assert.Equal(ty, label.TranslationY);
-			Assert.Equal(sx, label.ScaleX);
-			Assert.Equal(sy, label.ScaleY);
-			Assert.Equal(r, label.Rotation);
-			Assert.Equal(rx, label.RotationX);
-			Assert.Equal(ry, label.RotationY);
-		}
-
-		[Theory]
-		[InlineData("translate(1, 2)")]
-		[InlineData("translate(1)  scale(2)")]
-		[InlineData("translate")]
-		[InlineData("skew(10)")]
-		[InlineData("rotateX(abc)")]
-		public void TransformThrowsFormatExceptionOnInvalidInput(string transform)
-		{
-			var label = new Label();
-			Assert.Throws<FormatException>(() => label.SetValue(VisualElement.TransformProperty, transform));
-		}
-
-		[Fact]
-		public void TransformThrowsWhenBracketsAreReversed()
-		{
-			var label = new Label();
-			Assert.Throws<ArgumentOutOfRangeException>(() => label.SetValue(VisualElement.TransformProperty, "rotate)45("));
-		}
-
 		[Fact("If WidthRequest has been set and is reset to -1, the Core Width should return to being Unset")]
 		public void SettingWidthRequestToNegativeOneShouldResetWidth()
 		{
@@ -126,21 +78,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			visualElement.Background = brush2;
 			Assert.Equal(bc1, brush2.BindingContext);
 
-		}
-
-		[Fact]
-		public void PlatformContainerViewChangedFiresWhenContainerViewIsMapped()
-		{
-			var visualElement = new VisualElement();
-			var handler = Substitute.For<IViewHandler>();
-			var fired = false;
-
-			((IControlsVisualElement)visualElement).PlatformContainerViewChanged += (_, _) => fired = true;
-
-			visualElement.RemapForControls();
-			ViewHandler.ViewMapper.UpdateProperty(handler, visualElement, nameof(IViewHandler.ContainerView));
-
-			Assert.True(fired);
 		}
 
 		[Fact]
@@ -537,79 +474,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.HeightRequest = 99;
 			Assert.Equal(2, heightMapperCalled);
 			Assert.Equal(2, widthMapperCalled);
-		}
-
-		[Theory]
-		[InlineData(11, 20, 30, 40, "X")]
-		[InlineData(10, 21, 30, 40, "Y")]
-		[InlineData(10, 20, 31, 40, "Width SizeChanged")]
-		[InlineData(10, 20, 30, 41, "Height SizeChanged")]
-		[InlineData(11, 20, 30, 41, "X Height SizeChanged")]
-		[InlineData(11, 21, 31, 41, "X Y Width Height SizeChanged")]
-		public void FrameChangeNotifiesChangedBoundsComponentsInOrder(double x, double y, double width, double height, string expected)
-		{
-			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
-			var changing = new List<string>();
-			var changed = new List<string>();
-			element.PropertyChanging += (_, e) => LogBoundsComponent(changing, e.PropertyName);
-			element.PropertyChanged += (_, e) => LogBoundsComponent(changed, e.PropertyName);
-			element.SizeChanged += (_, _) => changed.Add("SizeChanged");
-
-			element.Frame = new Rect(x, y, width, height);
-
-			Assert.Equal(expected, string.Join(" ", changed));
-			Assert.Equal(changed.FindAll(name => name != "SizeChanged"), changing);
-			Assert.Equal(new Rect(x, y, width, height), new Rect(element.X, element.Y, element.Width, element.Height));
-
-			static void LogBoundsComponent(List<string> log, string propertyName)
-			{
-				if (propertyName is nameof(VisualElement.X) or nameof(VisualElement.Y) or nameof(VisualElement.Width) or nameof(VisualElement.Height))
-					log.Add(propertyName);
-			}
-		}
-
-		[Fact]
-		public void FirstFrameSetsBoundsComponentsThatKeepTheirDefaultValues()
-		{
-			var element = new VisualElement();
-			var changed = new List<string>();
-			element.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-
-			element.Frame = new Rect(0, 0, 30, 40);
-
-			Assert.True(element.IsSet(VisualElement.XProperty));
-			Assert.True(element.IsSet(VisualElement.YProperty));
-			Assert.DoesNotContain(nameof(VisualElement.X), changed);
-			Assert.DoesNotContain(nameof(VisualElement.Y), changed);
-		}
-
-		[Fact]
-		public void FrameChangeBoxesOnlyTheChangedBoundsComponents()
-		{
-			var element = new VisualElement();
-			var narrow = new Rect(10, 20, 30, 40);
-			var wide = new Rect(10, 20, 31, 40);
-			const int updates = 100;
-
-			// The first updates create the property contexts; then take the least of a few attempts, in case the
-			// runtime allocates on this thread during one (for example when tiered compilation replaces code).
-			var allocated = long.MaxValue;
-			for (var attempt = 0; attempt < 6; attempt++)
-			{
-				var before = GC.GetAllocatedBytesForCurrentThread();
-				for (var i = 0; i < updates / 2; i++)
-				{
-					element.Frame = narrow;
-					element.Frame = wide;
-				}
-
-				if (attempt > 0)
-					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
-			}
-
-			// Only Width changes, so an update boxes at most one double.
-			var boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
-			Assert.True(allocated <= updates * boxedDoubleSize, $"{updates} updates allocated {allocated} bytes.");
 		}
 	}
 }

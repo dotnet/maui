@@ -9,34 +9,40 @@ public class Bugzilla43469 : TestContentPage
 	protected override void Init()
 	{
 		var button = new Button { Text = kButtonText, AutomationId = "kButton" };
-		var completion = new Label
-		{
-			AutomationId = "AllAlertsCancelled",
-			Text = "All six alerts cancelled",
-			IsVisible = false
-		};
 
 		button.Clicked += async (sender, args) =>
 		{
-			int cancelled = 0;
-			completion.IsVisible = false;
-
-			async Task ShowAlert(string title)
+			await DisplayAlertAsync("First", "Text", "OK", "Cancel");
+			await DisplayAlertAsync("Second", "Text", "OK", "Cancel");
+			await DisplayAlertAsync("Three", "Text", "OK", "Cancel");
+#pragma warning disable CS0618 // Type or member is obsolete
+#pragma warning disable CS0612 // Type or member is obsolete
+			Device.BeginInvokeOnMainThread(new Action(async () =>
 			{
-				if (!await DisplayAlertAsync(title, "Text", "OK", "Cancel") && ++cancelled == 6)
-					completion.IsVisible = true;
-			}
+				await DisplayAlertAsync("Fourth", "Text", "OK", "Cancel");
+			}));
+#pragma warning restore CS0612 // Type or member is obsolete
+#pragma warning restore CS0618 // Type or member is obsolete
 
-			await ShowAlert("First");
-			await ShowAlert("Second");
-			await ShowAlert("Three");
-#pragma warning disable CS0612, CS0618 // Preserve the original concurrent dispatch path.
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Fourth"));
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Fifth"));
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Sixth"));
-#pragma warning restore CS0612, CS0618
+#pragma warning disable CS0618 // Type or member is obsolete
+#pragma warning disable CS0612 // Type or member is obsolete
+			Device.BeginInvokeOnMainThread(new Action(async () =>
+			{
+				await DisplayAlertAsync("Fifth", "Text", "OK", "Cancel");
+			}));
+#pragma warning restore CS0612 // Type or member is obsolete
+#pragma warning restore CS0618 // Type or member is obsolete
+
+#pragma warning disable CS0618 // Type or member is obsolete
+#pragma warning disable CS0612 // Type or member is obsolete
+			Device.BeginInvokeOnMainThread(new Action(async () =>
+			{
+				await DisplayAlertAsync("Sixth", "Text", "OK", "Cancel");
+			}));
+#pragma warning restore CS0612 // Type or member is obsolete
+#pragma warning restore CS0618 // Type or member is obsolete
 		};
 
-		Content = new VerticalStackLayout { Children = { button, completion } };
+		Content = button;
 	}
 }
