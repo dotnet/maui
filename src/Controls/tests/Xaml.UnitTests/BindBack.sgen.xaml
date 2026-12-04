@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.BindBack"
+             x:DataType="local:BindBackViewModel">
+    <VerticalStackLayout>
+        <Entry x:Name="methodExpressionEntry" Text="{GetName(), BindBack=SetName}" />
+        <Entry x:Name="propertyExpressionEntry" Text="{Name, BindBack=SetName}" />
+        <Entry x:Name="bindingEntry" Text="{Binding Name, BindBack=SetName}" />
+        <Entry x:Name="methodBindingEntry" Text="{Binding GetName(), BindBack=SetName}" />
+        <Entry x:Name="oneWayToSourceBindingEntry" Text="{Binding Name, Mode=OneWayToSource, BindBack=SetName}" />
+    </VerticalStackLayout>
+</ContentPage>
