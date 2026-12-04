@@ -143,6 +143,8 @@ namespace Microsoft.Maui.Controls
 
 			_accumulateNavigatedEvents = true;
 			bool completed = false;
+			bool reachedDestination = false;
+			var previouslyVisiblePage = _shell.CurrentPage;
 			try
 			{
 				var uri = navigationRequest.Request.FullUri;
@@ -234,7 +236,7 @@ namespace Microsoft.Maui.Controls
 
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
 					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
-						return;
+						goto UpdateNavigationState;
 				}
 
 				if (shellItem != null)
@@ -300,7 +302,7 @@ namespace Microsoft.Maui.Controls
 							}
 
 							if (!await currentShellSection.PopModalStackToPage(null, animate, shellNavigationParameters.DismissalStillApplies))
-								return;
+								goto UpdateNavigationState;
 						}
 					}
 
@@ -315,7 +317,7 @@ namespace Microsoft.Maui.Controls
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
 						}))
-							return;
+							goto UpdateNavigationState;
 					}
 					else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
 						navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
@@ -330,13 +332,13 @@ namespace Microsoft.Maui.Controls
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
 						}))
-							return;
+							goto UpdateNavigationState;
 					}
 				}
 				else
 				{
 					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
-						return;
+						goto UpdateNavigationState;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -344,7 +346,28 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 					await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
+				reachedDestination = true;
+			UpdateNavigationState:
+				// A canceled unwind can leave already-popped pages off the stack.
 				(_shell as IShellController).UpdateCurrentState(source);
+				if (!reachedDestination)
+				{
+					if (_accumulatedEvent is { } pending && pending.Current?.Location != _shell.CurrentState?.Location)
+						_accumulatedEvent = pending.Previous?.Location == _shell.CurrentState?.Location
+							? null
+							: new ShellNavigatedEventArgs(pending.Previous, _shell.CurrentState, source);
+
+					// The batch suppressed Appearing while it expected to pop more pages.
+					if (_shell.CurrentPage is { } visible && visible != previouslyVisiblePage)
+					{
+						var modals = _shell.Navigation.ModalStack;
+						if (modals.Count > 0 && modals[modals.Count - 1] != visible)
+							modals[modals.Count - 1].SendAppearing();
+
+						visible.SendAppearing();
+					}
+				}
+
 				completed = true;
 			}
 			finally

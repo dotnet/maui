@@ -813,6 +813,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData("//NewRoute/Section/Content", "//NewRoute/Section/Content/ModalTestPage")]
+		[InlineData("//NewRoute/Section/Content/SomeCustomPage", "//NewRoute/Section/Content/ModalTestPage")]
+		[InlineData("//Other/Section/Content", "//Other/Section/Content/ModalTestPage")]
+		public async Task CanceledModalUnwindReportsTheRemainingRoute(string destination, string remainingLocation)
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			shell.Items.Add(CreateShellItem(shellItemRoute: "Other", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ModalTestPage");
+			var remaining = Assert.Single(window.Navigation.ModalStack);
+			await shell.GoToAsync("ModalTestPage2");
+			Assert.Equal(2, window.Navigation.ModalStack.Count);
+			var previousLocation = shell.CurrentState.Location;
+			var navigated = new List<ShellNavigatedEventArgs>();
+			int appearing = 0;
+			remaining.Appearing += (_, _) => appearing++;
+			shell.Navigated += (_, e) => navigated.Add(e);
+			window.ModalPopping += (_, e) => e.Cancel = e.Modal == remaining;
+
+			await shell.GoToAsync(destination).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(remaining, Assert.Single(window.Navigation.ModalStack));
+			Assert.Equal(remainingLocation, shell.CurrentState.Location.ToString());
+			Assert.Equal(1, appearing);
+			var args = Assert.Single(navigated);
+			Assert.Equal(previousLocation, args.Previous.Location);
+			Assert.Equal(remainingLocation, args.Current.Location.ToString());
+		}
+
 		[Fact]
 		public async Task PlatformDismissalDoesNotPopModalPushedWhileUnwindingDetails()
 		{
