@@ -12,9 +12,10 @@ namespace Microsoft.Maui.Controls
 	/// Sets a property value within a <see cref="Style"/> or <see cref="TriggerBase"/>.
 	/// </summary>
 	[ContentProperty(nameof(Value))]
+	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.SetterValueProvider")]
 	[RequireService(
 		[typeof(IValueConverterProvider),
-		 typeof(XamlLineInfo)])]
+		 typeof(IXmlLineInfoProvider)])]
 	public sealed class Setter : IValueProvider
 	{
 		/// <summary>
@@ -121,7 +122,7 @@ namespace Microsoft.Maui.Controls
 			targetObject.ClearValue(Property, specificity);
 		}
 
-		internal static BindableObject FindTargetByName(Element element, string name)
+		static BindableObject FindTargetByName(Element element, string name)
 		{
 			// Try standard lookup first (works for same or child namescopes)
 			if (element.FindByName(name) is BindableObject target)
