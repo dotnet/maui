@@ -50,7 +50,7 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
-	public void SourceInfoIsNotRegisteredForValuesToolingCannotLookUp()
+	public void SourceInfoSkipsValueTypesButKeepsStringsAndMarkupExtensions()
 	{
 		var xaml =
 """
@@ -58,25 +58,39 @@ public partial class TestPage : ContentPage
 <ContentPage
 	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:local="clr-namespace:Test"
 	x:Class="Test.TestPage">
 	<ContentPage.Resources>
 		<x:Double x:Key="size">12</x:Double>
 		<x:String x:Key="text">Hello</x:String>
 		<Color x:Key="accent">Red</Color>
 	</ContentPage.Resources>
-	<Label Text="{Binding Name}" />
+	<VerticalStackLayout>
+		<Label Text="{Binding Name}" />
+		<Label Text="{local:Greeting}" />
+	</VerticalStackLayout>
 </ContentPage>
 """;
 
-		var (_, generated) = RunGenerator(xaml, Code);
+		var code = Code + """
+
+public class GreetingExtension : IMarkupExtension<string>
+{
+	public string ProvideValue(IServiceProvider serviceProvider) => "Hello";
+	object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+}
+""";
+
+		var (_, generated) = RunGenerator(xaml, code);
 
 		var registered = Regex.Matches(generated!, @"VisualDiagnostics\.RegisterSourceInfo\((\w+)!")
 			.Cast<Match>()
 			.Select(m => m.Groups[1].Value)
 			.ToList();
 
-		Assert.DoesNotContain("bindingExtension", registered);
-		Assert.DoesNotContain(registered, v => v.StartsWith("double", System.StringComparison.Ordinal) || v.StartsWith("string", System.StringComparison.Ordinal));
+		Assert.Contains("greetingExtension", registered);
+		Assert.DoesNotContain(registered, v => v.StartsWith("double", System.StringComparison.Ordinal));
+		Assert.Contains(registered, v => v.StartsWith("string", System.StringComparison.Ordinal));
 		// The binding produced by the extension, reference-type resources and visual elements keep their source info.
 		Assert.Contains("bindingBase", registered);
 		Assert.Contains(registered, v => v.StartsWith("color", System.StringComparison.Ordinal));

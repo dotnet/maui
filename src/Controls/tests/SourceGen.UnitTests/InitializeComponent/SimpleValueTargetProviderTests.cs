@@ -99,6 +99,7 @@ public partial class TestPage
 		}
 
 		var testMarkupExtension = new global::Test.TestMarkupExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(testMarkupExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 3);
 		var __root = this;
@@ -266,6 +267,7 @@ public partial class TestPage
 		}
 
 		var testMarkupExtension = new global::Test.TestMarkupExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(testMarkupExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 23);
 		var customControl = new global::Test.CustomControl();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(customControl!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 3);
 		var __root = this;

@@ -813,7 +813,7 @@ static class NodeSGExtensions
 		if (!context.Variables.TryGetValue(node, out var variable))
 			return;
 
-		if (!ShouldRegisterSourceInfo(variable.Type, context))
+		if (variable.Type?.IsValueType == true)
 			return;
 
 		var assembly = context.Compilation.Assembly.Name;
@@ -831,28 +831,6 @@ static class NodeSGExtensions
 		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, {SourceInfoUriFieldName} ??= new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
-	}
-
-	/// <summary>
-	/// Source info is keyed by object identity, so registering it is only useful for objects that
-	/// tooling can look up later. Boxed value types are fresh objects nobody else references, string
-	/// literals are interned and shared by unrelated sites, and markup extensions are temporaries
-	/// whose provided value is registered instead.
-	/// </summary>
-	static bool ShouldRegisterSourceInfo(ITypeSymbol? type, SourceGenContext context)
-	{
-		if (type is null)
-			return true;
-
-		if (type.IsValueType || type.SpecialType == SpecialType.System_String)
-			return false;
-
-		if (type.TypeKind is TypeKind.Class
-			&& context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension") is { } markupExtension
-			&& type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, markupExtension)))
-			return false;
-
-		return true;
 	}
 
 	public static (IFieldSymbol?, IPropertySymbol?) GetFieldOrBP(ITypeSymbol owner, XmlName name, SourceGenContext context)

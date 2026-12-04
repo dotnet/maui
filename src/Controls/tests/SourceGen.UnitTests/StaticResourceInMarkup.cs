@@ -121,7 +121,9 @@ public partial class TestPage
 		}
 
 		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var myExtension = new global::TestApp.MyExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(myExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 9);
 		var label = new global::Microsoft.Maui.Controls.Label();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 11, 3);
 		var __root = this;

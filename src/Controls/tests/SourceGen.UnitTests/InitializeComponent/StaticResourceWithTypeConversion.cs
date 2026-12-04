@@ -91,7 +91,9 @@ public partial class TestPage
 		}
 
 		string string0 = "10, *, *, auto";
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(string0!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 10);
 		var staticResourceExtension = new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension();
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(staticResourceExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 8);
 		var grid = new global::Microsoft.Maui.Controls.Grid();
 		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(grid!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 3);
 		var __root = this;
