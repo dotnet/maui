@@ -378,6 +378,100 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("PopAsync", false)]
+		[InlineData("PopModalAsync", false)]
+		[InlineData("GoToAsync", false)]
+		[InlineData("PopAsync", true)]
+		[InlineData("PopModalAsync", true)]
+		[InlineData("GoToAsync", true)]
+		public async Task PopResolvesImplicitRoutesAfterAnotherShellNavigates(string navigation, bool deferNavigation)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var application = Assert.IsType<ApplicationStub>(MauiContext.Services.GetRequiredService<IApplication>());
+				var otherShell = new Shell();
+				otherShell.Items.Add(new ContentPage());
+				var otherWindow = new Window(otherShell);
+
+				// Activate a managed second window so Navigated rebuilds the shared route table,
+				// including on devices that cannot open a second native window.
+				application.SetWindow(otherWindow);
+				var window = ((IApplication)application).CreateWindow(null);
+				window.Activated();
+
+				try
+				{
+					var firstPage = new ContentPage();
+					var secondPage = new ContentPage();
+					await shell.Navigation.PushAsync(firstPage, false);
+					if (navigation == "PopModalAsync")
+						await shell.Navigation.PushModalAsync(secondPage, false);
+					else
+						await shell.Navigation.PushAsync(secondPage, false);
+
+					var otherNavigated = 0;
+					otherShell.Navigated += (_, _) => otherNavigated++;
+					var otherPage = new ContentPage();
+
+					Task PopAsync() => navigation switch
+					{
+						"PopModalAsync" => shell.Navigation.PopModalAsync(false),
+						"GoToAsync" => shell.GoToAsync("..", false),
+						_ => shell.Navigation.PopAsync(false)
+					};
+
+					if (deferNavigation)
+					{
+						var deferred = new TaskCompletionSource<ShellNavigatingDeferral>(TaskCreationOptions.RunContinuationsAsynchronously);
+						EventHandler<ShellNavigatingEventArgs> onNavigating = (_, args) => deferred.TrySetResult(args.GetDeferral());
+						shell.Navigating += onNavigating;
+						try
+						{
+							var popTask = PopAsync();
+							var deferral = await deferred.Task.WaitAsync(TimeSpan.FromSeconds(5));
+							try
+							{
+								await otherShell.Navigation.PushAsync(otherPage, false);
+								Assert.Equal(1, otherNavigated);
+							}
+							finally
+							{
+								deferral.Complete();
+							}
+
+							await popTask;
+						}
+						finally
+						{
+							shell.Navigating -= onNavigating;
+						}
+					}
+					else
+					{
+						await otherShell.Navigation.PushAsync(otherPage, false);
+						Assert.Equal(1, otherNavigated);
+						await PopAsync();
+					}
+
+					Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+					Assert.Same(firstPage, shell.CurrentPage);
+					Assert.Empty(shell.Navigation.ModalStack);
+					Assert.Equal(2, otherShell.Navigation.NavigationStack.Count);
+					Assert.Same(otherPage, otherShell.CurrentPage);
+				}
+				finally
+				{
+					window.Deactivated();
+					window.Destroying();
+					application.SetWindow(shell.Window);
+				}
+			});
+		}
+
 		[Fact(DisplayName = "FlyoutContent Renderers When FlyoutBehavior Starts As Locked")]
 		public async Task FlyoutContentRenderersWhenFlyoutBehaviorStartsAsLocked()
 		{

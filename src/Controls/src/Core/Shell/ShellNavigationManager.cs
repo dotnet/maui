@@ -52,6 +52,10 @@ namespace Microsoft.Maui.Controls
 			while (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
+			// Another Shell's navigation may have cleared this Shell's implicit routes.
+			// Restore them before resolving a target such as "..".
+			Routing.RegisterImplicitPageRoutes(_shell);
+
 			bool registeredPagePushingRoute = shellNavigationParameters.PagePushing is not null && navigationRequest is null;
 			string pagePushingRoute = null;
 			Page previousPagePushingRoute = null;
@@ -90,6 +94,7 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem != relativePopOrigin)
 					return;
 
+				Routing.RegisterImplicitPageRoutes(_shell);
 				navigationRequest = ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
 				source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
 			}
