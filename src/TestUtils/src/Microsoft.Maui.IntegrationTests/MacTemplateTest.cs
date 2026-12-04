@@ -1,4 +1,5 @@
-﻿using Microsoft.Maui.IntegrationTests.Apple;
+﻿using System.Text.Json;
+using Microsoft.Maui.IntegrationTests.Apple;
 
 namespace Microsoft.Maui.IntegrationTests;
 
@@ -37,6 +38,39 @@ public class MacTemplateTest : BaseTemplateTests
 
 		Assert.True(DotnetInternal.Build(projectFile, "Debug", properties: extendedBuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Fact]
+	public void DefaultRestoreSupportsMacCatalystReleaseBuildWithoutRestore()
+	{
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Running Mac Catalyst templates is only supported on macOS.");
+
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+		var framework = $"{DotNetCurrent}-maccatalyst";
+		var buildProps = BuildProps;
+		buildProps.Add("EnableCodeSigning=false");
+		buildProps.Add("_RequireCodeSigning=false");
+		var propertyArgs = string.Join(" ", buildProps.Select(property => $"\"-p:{property}\""));
+
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI template. Check test output for errors.");
+
+		var restoreLog = Path.Combine(projectDir, "restore.binlog");
+		Assert.True(DotnetInternal.Run("restore", $"\"{projectFile}\" {propertyArgs} -bl:\"{restoreLog}\"", output: _output),
+			"Default restore failed. Check test output for errors.");
+
+		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+		var targets = assets.RootElement.GetProperty("targets");
+		foreach (var rid in new[] { "maccatalyst-arm64", "maccatalyst-x64" })
+		{
+			Assert.True(targets.TryGetProperty($"{framework}/{rid}", out _),
+				$"Default restore did not include {framework}/{rid}.");
+		}
+
+		var buildLog = Path.Combine(projectDir, "release-build.binlog");
+		Assert.True(DotnetInternal.Run("build", $"\"{projectFile}\" -c Release -f {framework} --no-restore {propertyArgs} -bl:\"{buildLog}\"", output: _output),
+			"Mac Catalyst Release build failed without restoring again. Check test output for errors.");
 	}
 
 	//[Theory]
