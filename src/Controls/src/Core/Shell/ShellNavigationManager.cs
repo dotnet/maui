@@ -247,7 +247,11 @@ namespace Microsoft.Maui.Controls
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+				if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
+				{
+					await CompleteNavigationAsync();
+					return;
+				}
 			}
 
 			if (shellItem != null)
@@ -340,17 +344,25 @@ namespace Microsoft.Maui.Controls
 				await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
 			}
 
-			// Setting the current item isn't an async operation but it triggers an async
-			// navigation path. So this waits until that's finished before returning from GotoAsync
-			if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
-				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
+			await CompleteNavigationAsync();
 
-			(_shell as IShellController).UpdateCurrentState(source);
-			_accumulateNavigatedEvents = false;
+			async Task CompleteNavigationAsync()
+			{
+				// Setting the current item can trigger async navigation.
+				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask is Task pendingNavigation)
+				{
+					await pendingNavigation;
+				}
 
-			// this can be null in the event that no navigation actually took place!
-			if (_accumulatedEvent != null)
-				HandleNavigated(_accumulatedEvent);
+				// A canceled modal pop can leave earlier stack changes in place.
+				(_shell as IShellController).UpdateCurrentState(source);
+				_accumulateNavigatedEvents = false;
+
+				if (_accumulatedEvent != null)
+				{
+					HandleNavigated(_accumulatedEvent);
+				}
+			}
 		}
 
 		ActionDisposable _waitingForWindow;
