@@ -59,7 +59,7 @@ internal sealed class LazyResource
 
 ## Source Generator Integration
 
-**SourceGen-only for now**: Runtime inflator support is feasible (existing PR) but not in scope for initial implementation.
+**SourceGen-only for now**: XamlC support would add significant complexity. Runtime inflator support is feasible (existing PR) but not in scope for initial implementation.
 
 ```csharp
 // Generated code (SourceGen)
@@ -86,6 +86,7 @@ Resources.AddFactory(typeof(Label), () => new Style(typeof(Label)) { ... }, shar
 |----------|---------|----------|-------|
 | **SourceGen** | ✅ | ✅ | Initial implementation |
 | **Runtime** | ❌ | ❌ | Feasible, future work |
+| **XamlC** | ❌ | ❌ | Complex, not planned |
 
 ## Exclusions
 

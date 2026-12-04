@@ -11,7 +11,6 @@ using AndroidX.Activity;
 using AndroidX.Core.View;
 using AndroidX.Fragment.App;
 using Microsoft.Maui.LifecycleEvents;
-using Microsoft.Maui.Platform;
 using AAnimation = Android.Views.Animations.Animation;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
@@ -118,19 +117,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var source = new TaskCompletionSource<Page>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-			// Page transitions: the modal's own dismissal, or a per-navigation one.
-			var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
-			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PopModal, modal, presenter, animated);
-			if (resolved.IsSuppressed)
-			{
-				animated = false;
-			}
-			else if (!resolved.IsPlatformDefault && animated)
-			{
-				_dismissAnimation = resolved.Platform.CreateAnimation(false);
-				animated = _dismissAnimation is not null;
-			}
-
 			if (animated && dialogFragment.View is not null)
 			{
 				_dismissAnimation ??= AnimationUtils.LoadAnimation(WindowMauiContext.Context, Resource.Animation.nav_modal_default_exit_anim)!;
@@ -202,25 +188,10 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var parentView = GetModalParentView();
 
-			// Page transitions: the modal's own presentation, or a per-navigation one.
-			var presenter = _platformModalPages.Count > 1 ? _platformModalPages[_platformModalPages.Count - 2] : _window.Page;
-			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PushModal, presenter, modal, animated);
-			AAnimation? enterAnimation = null;
-			if (resolved.IsSuppressed)
-			{
-				animated = false;
-			}
-			else if (!resolved.IsPlatformDefault && animated)
-			{
-				enterAnimation = resolved.Platform.CreateAnimation(true);
-				animated = enterAnimation is not null;
-			}
-
 			var dialogFragment = new ModalFragment(WindowMauiContext, modal)
 			{
 				Cancelable = false,
-				IsAnimated = animated,
-				EnterAnimation = enterAnimation
+				IsAnimated = animated
 			};
 
 			var fragmentManager = WindowMauiContext.GetFragmentManager();
@@ -262,9 +233,6 @@ namespace Microsoft.Maui.Controls.Platform
 			internal event EventHandler? PresentationCompleted;
 
 			public bool IsAnimated { get; internal set; }
-
-			// A page transition's entrance, in place of the default slide-up.
-			internal AAnimation? EnterAnimation { get; set; }
 
 			public ModalFragment(IMauiContext mauiContext, Page modal)
 			{
@@ -443,8 +411,7 @@ namespace Microsoft.Maui.Controls.Platform
 						listener.Invalidate();
 						if (view is not null)
 						{
-							var animation = EnterAnimation ?? AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
-							EnterAnimation = null;
+							var animation = AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
 							view.StartAnimation(animation);
 							animation.AnimationEnd += OnAnimationEnded;
 						}
@@ -606,24 +573,12 @@ namespace Microsoft.Maui.Controls.Platform
 					return handled || base.OnKeyUp(keyCode, e);
 				}
 
-				public override void OnAttachedToWindow()
-				{
-					base.OnAttachedToWindow();
-
-					// Context flyouts open when a confirm key is held on the focused view (see MauiAppCompatActivity)
-					ContextFlyoutKeyTracker.Observe(Window?.DecorView);
-				}
-
 				public override bool DispatchTouchEvent(MotionEvent? e)
 				{
 					if (e is null)
 					{
 						return false;
 					}
-
-					// Context flyouts observe touches before they're dispatched (see MauiAppCompatActivity)
-					if (ContextFlyoutTouchTracker.OnDispatchTouchEvent(Window, e))
-						return true;
 
 					bool handled = base.DispatchTouchEvent(e);
 

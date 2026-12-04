@@ -172,7 +172,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			foreach (var child in vte.GetVisualChildren())
 			{
-				if (child is IView childElement)
+				if (child is Maui.IElement childElement)
 					panelChildren.Add(childElement.ToPlatform(mauiContext));
 			}
 		}

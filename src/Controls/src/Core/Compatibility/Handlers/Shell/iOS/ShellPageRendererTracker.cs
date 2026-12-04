@@ -79,12 +79,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		SearchHandler? _searchHandler;
 		Page? _page;
 		NSCache _nSCache;
-		IShellSearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
+		SearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
 		IFontManager _fontManager;
-
-		// Installed by the SearchHandler constructor so apps without Shell search can trim the search UI.
-		internal static Func<UISearchBar, SearchHandler, IFontManager, IShellSearchHandlerAppearanceTracker>? SearchHandlerAppearanceTrackerFactory { get; set; }
-
 		bool _isVisiblePage;
 		NSObject? _keyboardWillHideObserver;
 		bool _pendingKeyboardNavigation;
@@ -1308,7 +1304,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			searchBar.ShowsBookmarkButton = SearchHandler.ClearPlaceholderEnabled;
 
-			_searchHandlerAppearanceTracker = SearchHandlerAppearanceTrackerFactory?.Invoke(searchBar, SearchHandler, _fontManager);
+			_searchHandlerAppearanceTracker = new SearchHandlerAppearanceTracker(searchBar, SearchHandler, _fontManager);
 
 			UpdateFlowDirection();
 			UpdateAutomationId();
