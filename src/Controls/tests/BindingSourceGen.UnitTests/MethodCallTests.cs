@@ -543,6 +543,8 @@ public class MethodCallTests
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), static (vm, name) => vm.SetName(name), BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay);")]
 	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay));")]
+	[InlineData("label.SetBinding(Label.TextProperty, getter: static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay);")]
+	[InlineData("label.SetBinding(Label.TextProperty, Binding.Create(getter: static (Person vm) => vm.GetName(), setter: Person.Write, mode: BindingMode.TwoWay));")]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Person vm) => vm.Name, static (vm, name) => vm.SetName(name));")]
 	public void BindBackGeneratesDelegateSetter(string call)
 	{

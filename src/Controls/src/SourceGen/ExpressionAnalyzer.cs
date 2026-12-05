@@ -278,7 +278,7 @@ internal static class ExpressionAnalyzer
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null)
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false)
 	{
 		var captures = new List<LocalCapture>();
 		var transformedExpression = expression;
@@ -342,6 +342,9 @@ internal static class ExpressionAnalyzer
 				transformedExpression = transformedExpression.Replace(capture.OriginalExpression, capture.CaptureVariable);
 			}
 		}
+
+		if (hasCancellationToken)
+			seenCaptures.Add("ct");
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
 		var handlers = ExtractHandlers(transformedExpression, sourceParameterName, dataType is null ? null : chain =>

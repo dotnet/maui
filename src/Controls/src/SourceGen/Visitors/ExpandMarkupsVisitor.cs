@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -318,6 +320,35 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	public class MarkupExpansionParser : MarkupExpressionParser, IExpressionParser<INode>
 	{
 		ElementNode? _node;
+		static bool TryParseExplicitBindingPath(ref string remaining, bool first, out Property property)
+		{
+			property = default;
+			var text = remaining.TrimStart();
+			string? propertyName = null;
+			if (text.StartsWith("Path", StringComparison.Ordinal))
+			{
+				var afterName = text.Substring(4).TrimStart();
+				if (!afterName.StartsWith("=", StringComparison.Ordinal))
+					return false;
+				text = afterName.Substring(1).TrimStart();
+				propertyName = "Path";
+			}
+			else if (!first)
+				return false;
+
+			// Commas in C# arguments belong to the expression, not to the markup.
+			const string prefix = "async () => ";
+			var expression = (SyntaxFactory.ParseExpression(prefix + text, consumeFullText: false) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody;
+			if (expression is null || expression.ContainsDiagnostics || !SetPropertyHelpers.IsExplicitAsyncBinding(expression.ToString()))
+				return false;
+			var tail = text.Substring(expression.Span.End - prefix.Length).TrimStart();
+			if (tail.Length == 0 || tail[0] is not (',' or '}'))
+				return false;
+			property = new Property(tail[0] == '}', propertyName, expression.ToString(), null);
+			remaining = tail.Substring(1);
+			return true;
+		}
+
 		object IExpressionParser.Parse(string match, ref string remaining, IServiceProvider serviceProvider) => Parse(match, ref remaining, serviceProvider);
 
 		public INode Parse(string match, ref string remaining, IServiceProvider serviceProvider)
@@ -356,8 +387,11 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 				{
 					try
 					{
-						parsed = ParseProperty(serviceProvider, ref remaining);
+						parsed = name is "Binding" or "BindingExtension" or "TemplateBinding" or "TemplateBindingExtension"
+							&& TryParseExplicitBindingPath(ref remaining, childnodes.Count == 0, out var explicitPath)
+							? explicitPath : ParseProperty(serviceProvider, ref remaining);
 					}
+
 					catch (XamlParseException xpe)
 					{
 						if (contextProvider != null)

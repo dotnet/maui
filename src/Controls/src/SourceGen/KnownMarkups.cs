@@ -529,6 +529,13 @@ internal class KnownMarkups
 			}
 		}
 
+		if (!bindBackErrorReported && SetPropertyHelpers.IsExplicitAsyncBinding(GetBindingPath(markupNode)))
+		{
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+				LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)markupNode, "Binding"),
+				"Explicit asynchronous bindings require a resolvable x:DataType and cannot fall back to a string-based binding."));
+		}
+
 		// BindBack only exists on compiled bindings; a string-based Binding would silently ignore it
 		if (!isTemplateBinding && !bindBackErrorReported && markupNode.Properties.TryGetValue("BindBack", out var bindBackNode))
 		{

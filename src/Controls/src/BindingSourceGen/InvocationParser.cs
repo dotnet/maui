@@ -112,7 +112,7 @@ internal class InvocationParser
 	internal const string SetterParameterName = "setter";
 
 	/// <summary>
-	/// Whether the invocation calls the overload with a <c>setter</c> delegate after the getter.
+	/// Whether the invocation calls the overload with an explicit <c>setter</c> delegate after the getter.
 	/// </summary>
 	internal bool HasBindBack(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
 	{
@@ -164,7 +164,7 @@ internal class InvocationParser
 			: null;
 	}
 
-	private static ArgumentSyntax? GetBindBackArgument(InvocationExpressionSyntax invocation, InterceptedMethodType methodType)
+	internal static ArgumentSyntax? GetBindBackArgument(InvocationExpressionSyntax invocation, InterceptedMethodType methodType)
 	{
 		var arguments = invocation.ArgumentList.Arguments;
 		foreach (var argument in arguments)

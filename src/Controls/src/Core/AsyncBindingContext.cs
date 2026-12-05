@@ -1,0 +1,178 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+
+namespace Microsoft.Maui.Controls.Internals;
+
+/// <summary>Tracks the dependencies read by one evaluation of an asynchronous compiled binding.</summary>
+/// <remarks>
+/// Notifications reevaluate the complete getter, including asynchronous method calls; results are not memoized.
+/// Dependencies can be registered before or after an await. A superseded or removed evaluation no longer observes changes.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class AsyncBindingContext
+{
+	readonly object _gate = new();
+	readonly List<(Listener Proxy, INotifyPropertyChanged? Box)> _listeners;
+	readonly Action _notify;
+	readonly Action<Exception> _report;
+	bool _stopped;
+	bool _detaching;
+	int _accessors;
+
+	internal AsyncBindingContext(int capacity, Action notify, Action<Exception> report, bool observe)
+	{
+		_report = report;
+		_notify = Notify;
+		_stopped = !observe;
+		_listeners = new(capacity);
+
+		void Notify()
+		{
+			lock (_gate)
+			{
+				if (!_stopped)
+					notify();
+			}
+		}
+	}
+
+	~AsyncBindingContext()
+	{
+		try
+		{
+			if (Stop() is { } failure)
+				_report(failure);
+		}
+		catch
+		{
+			// A finalizer cannot propagate an exception from an event accessor or diagnostics.
+		}
+	}
+
+	/// <summary>Observes a property or method-named notification on a source and returns that same source.</summary>
+	/// <typeparam name="T">The type of the source.</typeparam>
+	/// <param name="source">The receiver, which may be null or may not implement <see cref="INotifyPropertyChanged"/>.</param>
+	/// <param name="propertyName">The property or method name whose notification reevaluates the complete getter.</param>
+	/// <returns><paramref name="source"/>, unchanged.</returns>
+	public T Listen<T>(T source, string propertyName)
+	{
+		lock (_gate)
+		{
+			if (_stopped || source is not INotifyPropertyChanged notifying)
+				return source;
+
+			var listener = new Listener(propertyName);
+			_listeners.Add((listener, notifying is ValueType ? notifying : null));
+			Exception? failure = null;
+			_accessors++;
+			try
+			{
+				listener.Subscribe(notifying, _notify);
+			}
+			catch (Exception ex)
+			{
+				failure = ex;
+			}
+			finally
+			{
+				_accessors--;
+			}
+			// An accessor can remove the binding before its event registration has completed.
+			if (_stopped)
+			{
+				var detached = Stop();
+				failure ??= detached;
+			}
+			if (failure is not null)
+				_report(failure);
+		}
+		return source;
+	}
+
+	internal Exception? Stop()
+	{
+		lock (_gate)
+		{
+			_stopped = true;
+			if (_accessors != 0 || _detaching)
+				return null;
+			Exception? failure = null;
+			_detaching = true;
+			try
+			{
+				for (var i = _listeners.Count - 1; i >= 0; i--)
+				{
+					try
+					{
+						var listener = _listeners[i];
+						listener.Proxy.Detach(listener.Box);
+						_listeners.RemoveAt(i);
+					}
+					catch (Exception ex)
+					{
+						failure ??= ex;
+					}
+				}
+			}
+			finally
+			{
+				_detaching = false;
+			}
+			if (_listeners.Count == 0)
+				GC.SuppressFinalize(this);
+			return failure;
+		}
+	}
+
+	// Unlike synchronous path subscriptions, dependencies must not hop through the sender's dispatcher.
+	sealed class Listener(string propertyName) : WeakEventProxy<INotifyPropertyChanged, Action>
+	{
+		bool _adding;
+		bool _removing;
+		bool _bindingContext;
+
+		public override void Subscribe(INotifyPropertyChanged source, Action handler)
+		{
+			// Record the source first: an accessor can throw after registering the handler.
+			base.Subscribe(source, handler);
+			_adding = true;
+			try
+			{
+				source.PropertyChanged += OnPropertyChanged;
+				if (source is BindableObject bindable && propertyName == nameof(BindableObject.BindingContext))
+				{
+					_bindingContext = true;
+					bindable.BindingContextChanged += OnBindingContextChanged;
+				}
+			}
+			finally
+			{
+				_adding = false;
+			}
+		}
+
+		public void Detach(INotifyPropertyChanged? source)
+		{
+			_removing = true;
+			if (source is not null || TryGetSource(out source))
+			{
+				source.PropertyChanged -= OnPropertyChanged;
+				if (_bindingContext && source is BindableObject bindable)
+					bindable.BindingContextChanged -= OnBindingContextChanged;
+			}
+			base.Unsubscribe();
+		}
+
+		void OnPropertyChanged(object? sender, PropertyChangedEventArgs args)
+		{
+			if (!_adding && !_removing && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == propertyName)
+				&& TryGetHandler(out var handler))
+				handler();
+		}
+
+		void OnBindingContextChanged(object? sender, EventArgs args) =>
+			OnPropertyChanged(sender, new PropertyChangedEventArgs(nameof(BindableObject.BindingContext)));
+	}
+}

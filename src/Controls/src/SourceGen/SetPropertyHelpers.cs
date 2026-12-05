@@ -1262,6 +1262,13 @@ static class SetPropertyHelpers
 		// Try to get x:DataType from the element tree
 		if (!XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 		{
+			if (IsExplicitAsyncBinding(expression.Code))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression.Code),
+					"Explicit asynchronous bindings require x:DataType."));
+				return true;
+			}
 			// No x:DataType - expression is a local 'this' reference, let SetValue handle it
 			return false;
 		}
@@ -1365,6 +1372,11 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, string? bindBack = null)
 	{
+		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, rootType, compilation, out var explicitBinding, out var explicitAnalysis, out _))
+		{
+			WriteExplicitExpressionBinding(writer, targetAccessor, bpFieldFqn, explicitBinding, explicitAnalysis);
+			return;
+		}
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
 		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
@@ -1373,7 +1385,9 @@ static class SetPropertyHelpers
 		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
-		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
+		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation)
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context: null, compilation);
 		ITypeSymbol? setterType = null;
 		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
 			setterType = bindBackMethod!.Parameters[0].Type;
@@ -1589,6 +1603,16 @@ static class SetPropertyHelpers
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
 
+		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, context.RootType, context.Compilation, out var explicitBinding, out var explicitAnalysis, out var error))
+		{
+			if (error is not null)
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression), error));
+			else
+				WriteExplicitExpressionBinding(writer, parentVar.ValueAccessor, bpName, explicitBinding, explicitAnalysis);
+			return;
+		}
+
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
 		// Transform quotes with semantic context - char literals stay as char only if target expects char
@@ -1603,7 +1627,9 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation)
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context, context.Compilation);
 		var setterType = bindBackMethod?.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
@@ -1633,8 +1659,6 @@ static class SetPropertyHelpers
 			writer.Indent++;
 			WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 			writer.Indent++;
-			// TransformedExpression already has identifiers prefixed with __source. where needed
-			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
 			var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
 			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
@@ -1643,31 +1667,21 @@ static class SetPropertyHelpers
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
 			if (bindBack is not null)
-			{
 				WriteBindBackSetter(writer, bindBack);
-			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
-			{
 				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
-			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			{
 				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
-			}
 			else
 			{
-				writer.WriteLine($"null,");
-				// Emit diagnostics when binding a complex expression to a TwoWay property
+				writer.WriteLine("null,");
 				if (bpFieldSymbol != null && IsTwoWayByDefault(bpFieldSymbol))
 				{
 					var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
 					context.ReportDiagnostic(Diagnostic.Create(
 						writeInfo.Kind == ExpressionWriteKind.StructIntermediateNotSettable
-							? Descriptors.StructIntermediateNotSettable
-							: Descriptors.ExpressionNotSettable,
-						location,
-						expression,
-						bpFieldSymbol.Name));
+							? Descriptors.StructIntermediateNotSettable : Descriptors.ExpressionNotSettable,
+						location, expression, bpFieldSymbol.Name));
 				}
 			}
 
@@ -1676,6 +1690,82 @@ static class SetPropertyHelpers
 		}
 
 		if (hasCaptures || inferGetterType)
+		{
+			writer.Indent--;
+			writer.WriteLine("}");
+		}
+	}
+
+	internal static bool IsExplicitAsyncBinding(string expression)
+	{
+		var syntax = ParseBindingExpression(expression);
+		return syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
+	}
+
+	internal static ExpressionSyntax ParseBindingExpression(string expression)
+		=> (SyntaxFactory.ParseExpression("async () => " + expression) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody
+			?? SyntaxFactory.ParseExpression(expression);
+
+	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
+		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error)
+	{
+		binding = "";
+		error = null;
+		analysis = default;
+		var syntax = ParseBindingExpression(expression);
+		var isAsync = syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
+		IMethodSymbol? setter = null;
+		if (bindBack is not null)
+			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out setter);
+		var needsAsyncSetter = setter is not null && (!setter.ReturnsVoid || setter.Parameters.Length == 2);
+		if (!isAsync && !needsAsyncSetter)
+			return false;
+
+		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
+		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);
+		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
+		if (resultType is null)
+		{
+			error = "The explicit binding expression could not be resolved. Await a Task or ValueTask.";
+			return true;
+		}
+
+		var sourceTypeName = dataType.ToFQDisplayString();
+		var getter = isAsync
+			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"
+			: $"getter: __source => ({analysis.TransformedExpression}, true)";
+		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
+		var subscriber = listeners.Count == 0 ? "null"
+			: $"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
+		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {(isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3))}, subscriber: {subscriber}";
+		if (setter is not null)
+		{
+			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
+			binding += setter.ReturnsVoid
+				? $", asyncSetter: (__source, __value, ct) => {{ {call}; return global::System.Threading.Tasks.Task.CompletedTask; }}"
+				: $", asyncSetter: (__source, __value, ct) => {call}";
+		}
+		else if (!isAsync)
+		{
+			binding += ", asyncSetter: null";
+		}
+		binding += ")";
+		if (bindBack is null)
+			binding += " { Mode = global::Microsoft.Maui.Controls.BindingMode.OneWay }";
+		return true;
+	}
+
+	static void WriteExplicitExpressionBinding(IndentedTextWriter writer, string target, string property, string binding, ExpressionAnalysisResult analysis)
+	{
+		if (analysis.HasLocalCaptures)
+		{
+			writer.WriteLine("{");
+			writer.Indent++;
+			foreach (var capture in analysis.Captures)
+				writer.WriteLine($"var {capture.CaptureVariable} = this.{capture.InvocationExpression};");
+		}
+		writer.WriteLine($"{target}.SetBinding({property}, {binding});");
+		if (analysis.HasLocalCaptures)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
@@ -2119,8 +2209,12 @@ static class SetPropertyHelpers
 	{
 		foreach (var member in type.GetMembers(methodName))
 		{
-			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
+			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false } method
+				&& method.Parameters.Length is 1 or 2
 				&& method.Parameters[0].RefKind == RefKind.None
+				&& (method.Parameters.Length == 1 || (method.Parameters[1].RefKind == RefKind.None
+					&& method.Parameters[1].Type.ToFQDisplayString() == "global::System.Threading.CancellationToken"))
+				&& (method.ReturnsVoid || method.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task")
 				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
 			{
 				bindBackMethod = method;
@@ -2161,6 +2255,87 @@ static class SetPropertyHelpers
 		}
 
 		return currentType;
+	}
+
+	static ITypeSymbol? ResolveAsyncMemberExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		var expression = analysis.TransformedExpression;
+		// Avoid parsing simple paths again when they do not have a type.
+		if (!expression.TrimStart().StartsWith("(", StringComparison.Ordinal) && !expression.Contains("?"))
+			return null;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		if (syntax.ContainsDiagnostics)
+			return null;
+
+		// The semantic probe cannot see observable properties emitted by sibling generators.
+		var outer = Unwrap(syntax, preserveParentheses: true);
+		var unwrapped = Unwrap(outer);
+		if (unwrapped is not ConditionalExpressionSyntax && !unwrapped.IsKind(SyntaxKind.CoalesceExpression) && outer is not ParenthesizedExpressionSyntax)
+			return null;
+
+		var type = ResolveMemberExpression(unwrapped);
+		return CSharpExpressionHelpers.GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+
+		static ExpressionSyntax Unwrap(ExpressionSyntax expression, bool preserveParentheses = false)
+		{
+			while (true)
+			{
+				switch (expression)
+				{
+					case ParenthesizedExpressionSyntax parenthesized when !preserveParentheses:
+						expression = parenthesized.Expression;
+						break;
+					case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+						expression = postfix.Operand;
+						break;
+					default:
+						return expression;
+				}
+			}
+		}
+
+		ITypeSymbol? ResolveMemberExpression(ExpressionSyntax expression, bool isOperand = false)
+		{
+			expression = Unwrap(expression);
+			if (expression is ConditionalExpressionSyntax conditional)
+			{
+				var trueArm = Unwrap(conditional.WhenTrue);
+				var falseArm = Unwrap(conditional.WhenFalse);
+				var whenTrue = ResolveMemberExpression(trueArm, isOperand: true);
+				var whenFalse = ResolveMemberExpression(falseArm, isOperand: true);
+				if (trueArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenTrue;
+				if (trueArm.IsKind(SyntaxKind.NullLiteralExpression) && whenFalse is { IsReferenceType: true })
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.NullLiteralExpression) && whenTrue is { IsReferenceType: true })
+					return whenTrue;
+
+				// Don't guess at implicit conversions or a target type for unlike arms.
+				return SymbolEqualityComparer.Default.Equals(whenTrue, whenFalse) ? whenTrue : null;
+			}
+
+			if (expression is BinaryExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceExpression))
+			{
+				var left = ResolveMemberExpression(coalesce.Left, isOperand: true);
+				var right = ResolveMemberExpression(coalesce.Right, isOperand: true);
+				return left is { IsReferenceType: true } && SymbolEqualityComparer.Default.Equals(left, right) ? left : null;
+			}
+
+			const string sourcePrefix = "__source.";
+			var chain = expression.ToString();
+			if (!chain.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				return null;
+
+			var memberType = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
+			// Walking the chain doesn't account for lifting a value type through conditional access.
+			return isOperand && memberType is { IsValueType: true } &&
+				expression.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax)
+				? null
+				: memberType;
+		}
 	}
 
 	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts, bool preserveConditionalAccess = false)

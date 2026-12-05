@@ -1,0 +1,279 @@
+using System;
+using System.CodeDom.Compiler;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
+using Microsoft.Maui.Dispatching;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
+
+[Collection("XamlHotReloadTests")]
+public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisposable
+{
+	readonly IDispatcherProvider _previousDispatcher = DispatcherProvider.Current;
+	public AsyncBindingTests() => DispatcherProvider.SetCurrent(new ImmediateDispatcher());
+	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
+
+	const string ModelCode = """
+		#nullable enable
+		using System;
+		using System.ComponentModel;
+		using System.Threading;
+		using System.Threading.Tasks;
+		using Microsoft.Maui.Controls;
+		namespace Test;
+		public class User : INotifyPropertyChanged
+		{
+			string name = "ready";
+			public string Name { get => name; set { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+		public class VM : INotifyPropertyChanged
+		{
+			public User User { get; } = new();
+			public string Name => User.Name;
+			public string Prefix => "";
+			public Task<string> Value { get; } = Task.FromResult("ready");
+			public ValueTask<string> Deferred => new("ready");
+			public Values Changes { get; } = new();
+			public CancellationToken LastToken { get; private set; }
+			public CancellationToken SetterToken { get; private set; }
+			public bool WasCanceled { get; private set; }
+			public int Calls { get; private set; }
+			public string? Written { get; private set; }
+			readonly TaskCompletionSource<User> pending = new();
+			public Task<User> GetUserDataAsync(CancellationToken ct)
+			{
+				WasCanceled = Calls > 0 && LastToken.IsCancellationRequested;
+				LastToken = ct;
+				Calls++;
+				return Task.FromResult(User);
+			}
+			public Task<string> Read(string prefix, CancellationToken ct) => Task.FromResult(prefix + "ready");
+			public Task<User> GetPendingUserDataAsync(CancellationToken ct) { LastToken = ct; return pending.Task; }
+			public void CompletePending() => pending.SetResult(User);
+			public void RefreshPending() => PropertyChanged?.Invoke(this, new(nameof(GetPendingUserDataAsync)));
+			public void Refresh() => PropertyChanged?.Invoke(this, new(nameof(GetUserDataAsync)));
+			public void Save(string value) => Written = value;
+			public void SaveWithToken(string value, CancellationToken ct) { Written = value; SetterToken = ct; }
+			public Task SaveAsync(string value) { Written = value; return Task.CompletedTask; }
+			public Task SaveAsyncWithToken(string value, CancellationToken ct)
+			{
+				Written = value;
+				SetterToken = ct;
+				return Task.CompletedTask;
+			}
+			public Task SaveAsyncOptionalToken(string value, CancellationToken ct = default)
+				=> SaveAsyncWithToken(value, ct);
+			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+		public sealed class Values : IObservable<string>, IDisposable
+		{
+			public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("ready"); return this; }
+			public void Dispose() { }
+		}
+		public class ValueView : View
+		{
+			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(object), typeof(ValueView));
+			public object? Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+		}
+		public partial class TestPage : ContentPage
+		{
+			Task<string>? Cached => null;
+			static class Loader
+			{
+				public static Task<string> Load(Task<string> value) => value;
+			}
+			public TestPage() => InitializeComponent();
+		}
+		""";
+
+	static string PageXaml(string expression, bool raw = false) => $$"""
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			xmlns:test="clr-namespace:Test"
+			x:Class="Test.TestPage" x:DataType="test:VM">
+			{{(raw ? $"<test:ValueView Value=\"{expression}\" />" : $"<Entry Text=\"{expression}\" />")}}
+		</ContentPage>
+		""";
+
+	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false)
+	{
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ExplicitAsyncXaml_{Guid.NewGuid():N}")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ModelCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw)));
+		Assert.Empty(result.Diagnostics);
+		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
+		using var image = new MemoryStream();
+		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics) + Environment.NewLine + output);
+		var assembly = Assembly.Load(image.ToArray());
+		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.TestPage")!));
+		var model = Activator.CreateInstance(assembly.GetType("Test.VM")!)!;
+		page.BindingContext = model;
+		return (page, output, model);
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
+	[InlineData("{Binding Path=await Read(Prefix, ct)}", "asyncGetter:")]
+	[InlineData("{= await Read(Prefix, ct)}", "asyncGetter:")]
+	[InlineData("{Binding Path=await Deferred}", "asyncGetter:")]
+	[InlineData("{= await Deferred}", "asyncGetter:")]
+	[InlineData("{= await Loader.Load(Value)}", "asyncGetter:")]
+	[InlineData("{= await (this.Cached ?? Value)}", "asyncGetter:")]
+	public void ExplicitAsyncSyntaxProducesValues(string expression, string expected)
+	{
+		var (page, output, _) = Compile(expression);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.VM, string>", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+		var entry = Assert.IsType<Entry>(page.Content);
+		entry.Text = "edited";
+		Assert.Equal("edited", entry.Text);
+	}
+
+	[Theory]
+	[InlineData("{Binding Value}", "Value")]
+	[InlineData("{= Value}", "Value")]
+	[InlineData("{= ((Value))}", "Value")]
+	[InlineData("{Binding Changes}", "Changes")]
+	[InlineData("{= Changes}", "Changes")]
+	public void RawTaskAndObservableValuesRemainRaw(string expression, string member)
+	{
+		var (page, output, model) = Compile(expression, raw: true);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Same(model.GetType().GetProperty(member)!.GetValue(model), page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content));
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}")]
+	public void DependenciesAfterAwaitReevaluateWholeGetterAndCancelPreviousToken(string expression)
+	{
+		var (page, output, model) = Compile(expression);
+		Assert.Contains("__context.Listen", output, StringComparison.Ordinal);
+		var type = model.GetType();
+		Assert.Equal(1, type.GetProperty("Calls")!.GetValue(model));
+		var user = type.GetProperty("User")!.GetValue(model)!;
+		user.GetType().GetProperty("Name")!.SetValue(user, "changed");
+		Assert.Equal("changed", Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(2, type.GetProperty("Calls")!.GetValue(model));
+		Assert.Equal(true, type.GetProperty("WasCanceled")!.GetValue(model));
+		type.GetMethod("Refresh")!.Invoke(model, null);
+		Assert.Equal(3, type.GetProperty("Calls")!.GetValue(model));
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
+	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
+	public async Task PendingAwaitTracksResultPropertiesAndCancelsSupersededEvaluation(string expression)
+	{
+		var (page, _, model) = Compile(expression);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal(expression.StartsWith("{Binding", StringComparison.Ordinal) ? "pending" : null, entry.Text);
+		var type = model.GetType();
+		var token = (System.Threading.CancellationToken)type.GetProperty("LastToken")!.GetValue(model)!;
+		type.GetMethod("RefreshPending")!.Invoke(model, null);
+		Assert.True(token.IsCancellationRequested);
+		var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		entry.PropertyChanged += (_, args) =>
+		{
+			if (args.PropertyName == nameof(Entry.Text) && entry.Text == "ready")
+				delivered.TrySetResult();
+		};
+		type.GetMethod("CompletePending")!.Invoke(model, null);
+		await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+		Assert.Equal("ready", entry.Text);
+		var user = type.GetProperty("User")!.GetValue(model)!;
+		user.GetType().GetProperty("Name")!.SetValue(user, "changed");
+		Assert.Equal("changed", entry.Text);
+	}
+
+	[Theory]
+	[InlineData(false, false, "Save")]
+	[InlineData(true, false, "Save")]
+	[InlineData(false, true, "Save")]
+	[InlineData(true, true, "Save")]
+	[InlineData(false, false, "SaveAsync")]
+	[InlineData(true, false, "SaveAsync")]
+	[InlineData(false, true, "SaveAsync")]
+	[InlineData(true, true, "SaveAsync")]
+	[InlineData(false, false, "SaveWithToken")]
+	[InlineData(true, false, "SaveWithToken")]
+	[InlineData(false, true, "SaveWithToken")]
+	[InlineData(true, true, "SaveWithToken")]
+	[InlineData(false, false, "SaveAsyncWithToken")]
+	[InlineData(true, false, "SaveAsyncWithToken")]
+	[InlineData(false, true, "SaveAsyncWithToken")]
+	[InlineData(true, true, "SaveAsyncWithToken")]
+	[InlineData(false, false, "SaveAsyncOptionalToken")]
+	[InlineData(true, false, "SaveAsyncOptionalToken")]
+	[InlineData(false, true, "SaveAsyncOptionalToken")]
+	[InlineData(true, true, "SaveAsyncOptionalToken")]
+	public void BindBackSupportsSyncAndTaskMethodsWithOptionalToken(bool expressionSyntax, bool asyncGetter, string method)
+	{
+		var getter = asyncGetter ? "(await GetUserDataAsync(ct)).Name" : "Name";
+		var expression = expressionSyntax ? $"{{= {getter}, BindBack={method}}}" : $"{{Binding Path={getter}, BindBack={method}}}";
+		var (page, _, model) = Compile(expression);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+		if (method.EndsWith("Token", StringComparison.Ordinal))
+			Assert.True(((System.Threading.CancellationToken)model.GetType().GetProperty("SetterToken")!.GetValue(model)!).CanBeCanceled);
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData("{= await Loader.Load(Value)}")]
+	[InlineData("{= await (this.Cached ?? Value)}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
+	public void HotReloadUsesExplicitAsyncBindingContract(string expression)
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadUsesExplicitAsyncBindingContract), "Test.TestPage", ModelCode);
+		var generation = harness.Generate(PageXaml("initial"), PageXaml(expression));
+		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var model = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = model;
+			live.ApplyUpdate<ContentPage>(1);
+			var entry = Assert.IsType<Entry>(page.Content);
+			Assert.Equal("ready", entry.Text);
+			if (expression.Contains("BindBack", StringComparison.Ordinal))
+			{
+				entry.Text = "edited";
+				Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+			}
+		});
+	}
+
+	[Theory]
+	[InlineData("{= await Name}")]
+	[InlineData("{Binding Path=await Name}")]
+	public void InvalidExplicitAsyncExpressionsReportDiagnostic(string expression)
+	{
+		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+	}
+
+	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
+	{
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => false;
+		public bool Dispatch(Action action) { action(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+	}
+}

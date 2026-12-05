@@ -449,7 +449,7 @@ namespace Microsoft.Maui.Controls.SourceGen
 		public static DiagnosticDescriptor BindBackMethodNotFound = new DiagnosticDescriptor(
 			id: "MAUIX2029",
 			title: "BindBack method not found",
-			messageFormat: "BindBack method '{0}' was not found on '{1}'. It must be an accessible, non-generic instance method with exactly one parameter.",
+			messageFormat: "BindBack method '{0}' was not found on '{1}'. It must be an accessible, non-generic instance method returning void or Task, with a value parameter and an optional second CancellationToken parameter.",
 			category: "XamlParsing",
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);

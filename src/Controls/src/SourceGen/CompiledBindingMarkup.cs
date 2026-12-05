@@ -251,6 +251,53 @@ internal struct CompiledBindingMarkup
 		if (!isTemplateBinding && !TryGetBindBack(sourceType, out bindBack))
 			return false;
 
+		if (SetPropertyHelpers.TryGetExplicitBinding(_path, bindBack, sourceType, _context.RootType, _context.Compilation,
+			out var explicitBinding, out var analysis, out var error))
+		{
+			if (error is not null || analysis.HasLocalCaptures)
+			{
+				ReportedBindBackError = true;
+				_context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, GetLocation(_node),
+					error ?? "Compiled Binding paths cannot capture page members. Use a C# XAML expression instead."));
+				return false;
+			}
+			var explicitMethodName = $"CreateTypedBindingFrom_{_bindingExtension.ValueAccessor}";
+			var extensionType = isTemplateBinding ? "TemplateBindingExtension" : "BindingExtension";
+			var node = _node;
+			var inlined = InlinedValues is not null;
+			var setProperties = new[] { "Mode", "Converter", "ConverterParameter", "ConverterCulture", "StringFormat", "Source", "FallbackValue", "TargetNullValue" }
+				.Where(property => node.HasProperty(property) && !(isTemplateBinding && (property == "ConverterCulture"
+					// Inlined template bindings don't pass these values (see GetUsedInlinedParameters).
+					|| (inlined && property is "Source" or "FallbackValue" or "TargetNullValue"))))
+				.ToList();
+			string explicitParameters, explicitArguments;
+			if (InlinedValues is { } explicitInlinedValues)
+			{
+				var used = InlinedParameters.Where(parameter => setProperties.Contains(parameter.Name)).ToList();
+				explicitParameters = string.Join(", ", used.Select(p => $"{p.Type} {p.Parameter}"));
+				explicitArguments = string.Join(", ", used.Select(p => explicitInlinedValues[p.Name]));
+			}
+			else
+			{
+				explicitParameters = $"global::Microsoft.Maui.Controls.Xaml.{extensionType} extension";
+				explicitArguments = _bindingExtension.ValueAccessor;
+			}
+			var statements = new StringBuilder($"static global::Microsoft.Maui.Controls.BindingBase {explicitMethodName}({explicitParameters}) {{ var binding = {explicitBinding};");
+			foreach (var property in setProperties)
+				if (property != "Mode")
+					statements.Append($" binding.{property} = {Access(property)};");
+			if (isTemplateBinding)
+				statements.Append(" binding.Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent;");
+			if (setProperties.Contains("Mode"))
+				statements.Append(bindBack is null
+					? $" binding.Mode = {Access("Mode")} == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : {Access("Mode")};"
+					: $" binding.Mode = {Access("Mode")};");
+			statements.Append(" return binding; }");
+			_context.AddLocalMethod(statements.ToString());
+			newBindingExpression = $"{explicitMethodName}({explicitArguments})";
+			return true;
+		}
+
 		if (!TryParsePath(
 			sourceType,
 			out ITypeSymbol? propertyType,
@@ -1021,7 +1068,8 @@ internal struct CompiledBindingMarkup
 	string GenerateGetterExpression(
 		BindingInvocationDescription binding,
 		string sourceVariableName,
-		string? targetNullValueExpression = null)
+		string? targetNullValueExpression = null,
+		bool preserveMissingValue = false)
 	{
 		string expression = sourceVariableName;
 		bool forceConditionalAccessToNextPart = false;
@@ -1036,7 +1084,7 @@ internal struct CompiledBindingMarkup
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}
 
-		if (hasConditionalAccess && binding.PropertyType is { IsValueType: true, IsNullable: false })
+		if (!preserveMissingValue && hasConditionalAccess && binding.PropertyType is { IsValueType: true, IsNullable: false })
 		{
 			// for non-nullable value types with conditional access in the path, we need to unwrap the getter result
 			// with fallback to either the target null value or default

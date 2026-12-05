@@ -344,6 +344,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (binding is MultiBinding multiBinding)
+				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
+
 			var context = GetOrCreateContext(targetProperty);
 
 			if (this is Element element &&
