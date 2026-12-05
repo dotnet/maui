@@ -1647,6 +1647,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, 1)]
 		[InlineData(true, BindingMode.OneWay, 1)]
 		[InlineData(true, BindingMode.TwoWay, 1)]
+		[InlineData(true, BindingMode.TwoWay, 2)]
 		[InlineData(false, BindingMode.TwoWay, 0)]
 		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource, BindingMode mode, int requestedIndex)
 		{
