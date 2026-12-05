@@ -1,4 +1,5 @@
-﻿using System.Security;
+﻿using System.Runtime.CompilerServices;
+using System.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -361,7 +362,8 @@ public class WindowsTemplateTest : BaseTemplateTests
 
 	sealed class WindowsFactAttribute : FactAttribute
 	{
-		public WindowsFactAttribute()
+		public WindowsFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = 0)
+			: base(sourceFilePath, sourceLineNumber)
 		{
 			if (!TestEnvironment.IsWindows)
 				Skip = "Running Windows templates is only supported on Windows.";
@@ -370,7 +372,8 @@ public class WindowsTemplateTest : BaseTemplateTests
 
 	sealed class WindowsTheoryAttribute : TheoryAttribute
 	{
-		public WindowsTheoryAttribute()
+		public WindowsTheoryAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = 0)
+			: base(sourceFilePath, sourceLineNumber)
 		{
 			if (!TestEnvironment.IsWindows)
 				Skip = "Running Windows templates is only supported on Windows.";
