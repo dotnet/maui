@@ -186,13 +186,18 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
-			bool allowDuringCreation = headers is null && view.Cookies is null;
+			bool allowDuringCreation = headers is null;
 			if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
 				return;
 
 			try
 			{
 				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
+				// Only the bundled-file fallback can load during creation without accessing the cookie store.
+				allowDuringCreation &= view.Cookies is null;
+				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
+					return;
+
 				var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
 				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headerSnapshot);
 
