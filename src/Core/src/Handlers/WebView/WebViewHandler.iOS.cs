@@ -318,7 +318,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				var request = new NSUrlRequest(new NSUrl(CreateAbsoluteRequestUri(url).AbsoluteUri));
 
-				if (HasCookiesToLoad(url) && !(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+				if (HasCookiesToLoad(url) && !(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 					return;
 
 				await SyncPlatformCookiesAsync(url);
@@ -451,7 +451,7 @@ namespace Microsoft.Maui.Handlers
 				// So on iOS10 if the user wants to remove any cookies we just delete 
 				// the cookie for the entire domain inside of DeleteCookies and then rewrite
 				// all the cookies
-				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || deleteCookies.Count == 0)
+				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst() || deleteCookies.Count == 0)
 				{
 					foreach (var nsCookie in retrieveCurrentWebCookies)
 					{
@@ -490,7 +490,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			// Pre ios 11 we sync cookies after navigated
-			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 				return;
 
 			var cookies = myCookieJar.GetCookies(uri);
@@ -509,7 +509,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				_initialCookiesLoaded = await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
 			}
@@ -543,7 +543,7 @@ namespace Microsoft.Maui.Handlers
 
 		async Task SetCookie(List<Cookie> cookies)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
 					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
@@ -563,7 +563,7 @@ namespace Microsoft.Maui.Handlers
 
 		async Task DeleteCookies(List<NSHttpCookie> cookies)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
 					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);

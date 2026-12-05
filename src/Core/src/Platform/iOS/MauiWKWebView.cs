@@ -204,7 +204,7 @@ namespace Microsoft.Maui.Platform
 				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headerSnapshot);
 
 				if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
-					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 				{
 					return;
 				}

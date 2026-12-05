@@ -34,7 +34,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await loaded;
 				await AssertPageTextAsync(webView, "first page");
-				Assert.Single(server.RequestsFor("/start"));
+				Assert.Contains("MauiStartup=ready", Assert.Single(server.RequestsFor("/start")).GetHeader("Cookie"));
 			});
 		}
 
@@ -67,6 +67,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await secondLoaded;
 				await AssertPageTextAsync(webView, "/second");
+				Assert.Contains("MauiReload=ready", Assert.Single(server.RequestsFor("/second")).GetHeader("Cookie"));
 			});
 		}
 
