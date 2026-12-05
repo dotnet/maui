@@ -140,8 +140,8 @@ xmlns=""http://schemas.microsoft.com/dotnet/2021/maui""
     </ResourceDictionary>
     </local:BaseView.Resources>
 	<local:BaseView.Content>
-		<ListView x:Name=""lst"" VerticalOptions=""FillAndExpand""
-        		HorizontalOptions=""FillAndExpand""
+		<ListView x:Name=""lst"" VerticalOptions=""Fill""
+		HorizontalOptions=""Fill""
 			
 				ItemsSource=""{Binding Items}""
 
@@ -150,7 +150,7 @@ xmlns=""http://schemas.microsoft.com/dotnet/2021/maui""
 			<DataTemplate> 
 				<ViewCell >
 				<ViewCell.View>
-					<cmp:Grid  VerticalOptions=""FillAndExpand"" HorizontalOptions=""FillAndExpand""  >			
+					<cmp:Grid  VerticalOptions=""Fill"" HorizontalOptions=""Fill""  >
 					<Label  IsVisible=""{Binding IsLocked}""  Text=""Show Is Locked""  />
 					<Label  IsVisible=""{Binding IsLocked, Converter={StaticResource cnvInvert}}"" Text=""Show Is Not locked"" />
 				</cmp:Grid>

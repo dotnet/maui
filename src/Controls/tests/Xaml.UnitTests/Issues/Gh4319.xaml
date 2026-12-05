@@ -5,7 +5,7 @@
 		x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Gh4319">
 	<ContentPage.Resources>	
 		<Style x:Key="style" TargetType="Label">
-			<Setter Property="FontSize" Value="{OnPlatform iOS=Micro, Default=Small}" />	
+			<Setter Property="FontSize" Value="{OnPlatform iOS=4, Default=8}" />
 		</Style>
 	</ContentPage.Resources>
 	<Label x:Name="label" Style="{StaticResource style}" />

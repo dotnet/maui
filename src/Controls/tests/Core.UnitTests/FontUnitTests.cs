@@ -25,26 +25,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void TestFontForNamedSize()
-		{
-			var size = Device.GetNamedSize(NamedSize.Large, null, false);
-			var font = Font.OfSize("Foo", size);
-			Assert.Equal("Foo", font.Family);
-			Assert.Equal(size, font.Size);
-		}
-
-		[Fact]
 		public void TestSystemFontOfSize()
 		{
 			var font = Font.SystemFontOfSize(12);
 			Assert.Null(font.Family);
 			Assert.Equal(12, font.Size);
-
-
-			var size = Device.GetNamedSize(NamedSize.Medium, null, false);
-			font = Font.SystemFontOfSize(size);
-			Assert.Null(font.Family);
-			Assert.Equal(size, font.Size);
 		}
 
 		[Theory, InlineData("en-US"), InlineData("tr-TR"), InlineData("fr-FR")]
@@ -55,11 +40,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var font = Font.SystemFontOfSize(12.7);
 			Assert.Null(font.Family);
 			Assert.Equal(12.7, font.Size);
-
-			var size = Device.GetNamedSize(NamedSize.Medium, null, false);
-			font = Font.SystemFontOfSize(size);
-			Assert.Null(font.Family);
-			Assert.Equal(size, font.Size);
 		}
 
 		[Fact]

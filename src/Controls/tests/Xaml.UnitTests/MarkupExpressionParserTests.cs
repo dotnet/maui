@@ -285,9 +285,6 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 		[InlineData("{OnPlatform Android=20, MacCatalyst=25}", "MacCatalyst", 25)]
 		[InlineData("{OnPlatform Android=20, Tizen=25}", "Tizen", 25)]
 		[InlineData("{OnPlatform Android=20, WinUI=25}", "WinUI", 25)]
-		[InlineData("{OnPlatform Android=20, UWP=25}", "WinUI", 25)]
-		[InlineData("{OnPlatform Android=20, WinUI=25, UWP=20}", "WinUI", 25)]
-		[InlineData("{OnPlatform Android=20, UWP=25}", "UWP", 25)]
 		// GTK, macOS and WPF are now public, so custom/community backends can express
 		// platform-conditional values for them through the {OnPlatform} markup extension.
 		[InlineData("{OnPlatform Android=20, GTK=25}", "GTK", 25)]
@@ -297,7 +294,6 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 		[InlineData("{OnPlatform 20}", "iOS", 20)]
 		[InlineData("{OnPlatform 20}", "Tizen", 20)]
 		[InlineData("{OnPlatform 20}", "WinUI", 20)]
-		[InlineData("{OnPlatform 20}", "UWP", 20)]
 		[InlineData("{OnPlatform 20}", "Foo", 20)]
 		[InlineData("{OnPlatform Android=23, Default=20}", "Foo", 20)]
 		public void OnPlatformExtension(string markup, string platform, int expected)
@@ -314,6 +310,24 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 			});
 
 			Assert.Equal(expected, actual);
+		}
+
+		[Theory]
+		[InlineData("{OnPlatform Android=20, UWP=25}")]
+		[InlineData("{OnPlatform Android=20, WinUI=25, UWP=20}")]
+		public void OnPlatformExtensionRejectsUwp(string markup)
+		{
+			mockDeviceInfo.Platform = DevicePlatform.WinUI;
+			var error = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+				new MarkupExtensionParser().ParseExpression(ref markup, new Internals.XamlServiceProvider(null, null)
+				{
+					IXamlTypeResolver = typeResolver,
+					IProvideValueTarget = new MockValueProvider("foo", new object())
+					{
+						TargetProperty = GetType().GetProperty(nameof(FontSize))
+					}
+				}));
+			Assert.Contains("Use WinUI instead", Assert.IsType<NotSupportedException>(error.InnerException).Message, StringComparison.Ordinal);
 		}
 
 		[Theory]

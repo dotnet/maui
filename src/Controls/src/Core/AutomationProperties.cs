@@ -6,8 +6,14 @@ namespace Microsoft.Maui.Controls
 	/// <summary>Contains both abbreviated and detailed UI information that is supplied to accessibility services.</summary>
 	public class AutomationProperties
 	{
+		internal static readonly BindableProperty LegacyHelpTextProperty = BindableProperty.Create("HelpText", typeof(string), typeof(AutomationProperties), default(string));
+
+		internal static readonly BindableProperty LegacyLabeledByProperty = BindableProperty.Create("LabeledBy", typeof(VisualElement), typeof(AutomationProperties), default(VisualElement));
+
+		internal static readonly BindableProperty LegacyNameProperty = BindableProperty.Create("Name", typeof(string), typeof(AutomationProperties), default(string));
+
 		/// <summary>Bindable property for <c>HelpText</c>.</summary>
-		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information.")]
+		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly BindableProperty HelpTextProperty = BindableProperty<string>.CreateCompatible("HelpText", typeof(AutomationProperties), default(string));
 
 		/// <summary>Bindable property for <c>IsInAccessibleTree</c>.</summary>
@@ -17,20 +23,19 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty ExcludedWithChildrenProperty = BindableProperty<bool?>.CreateCompatible("ExcludedWithChildren", typeof(AutomationProperties), default);
 
 		/// <summary>Bindable property for <c>LabeledBy</c>.</summary>
-		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information.")]
+		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly BindableProperty LabeledByProperty = BindableProperty<VisualElement>.CreateCompatible("LabeledBy", typeof(AutomationProperties), default(VisualElement));
 
 		/// <summary>Bindable property for <c>Name</c>.</summary>
-		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information.")]
+		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly BindableProperty NameProperty = BindableProperty<string>.CreateCompatible("Name", typeof(AutomationProperties), default(string));
 
 		/// <summary>Returns the help text, if any, for the bindable object.</summary>
 		/// <param name="bindable">The bindable object whose help text to get.</param>
+		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static string GetHelpText(BindableObject bindable)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			return bindable.GetValue((BindableProperty<string>)HelpTextProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			return (string)bindable.GetValue(LegacyHelpTextProperty);
 		}
 
 		/// <summary>Gets a nullable Boolean value that tells whether the bindable object is available to the accessibility system.</summary>
@@ -49,32 +54,29 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Returns the element that labels <paramref name="bindable"/>, if <paramref name="bindable"/> does not label itself and if another element describes it in the UI.</summary>
 		/// <param name="bindable">The object whose label to find.</param>
 		/// <returns>The element that labels <paramref name="bindable"/>, if present.</returns>
+		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		[System.ComponentModel.TypeConverter(typeof(ReferenceTypeConverter))]
 		public static VisualElement GetLabeledBy(BindableObject bindable)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			return bindable.GetValue((BindableProperty<VisualElement>)LabeledByProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			return (VisualElement)bindable.GetValue(LegacyLabeledByProperty);
 		}
 
 		/// <summary>Returns the short, developer-specified, introductory name of the element, such as "Progress Indicator" or "Button".</summary>
 		/// <param name="bindable">The object whose name to get.</param>
 		/// <returns>The short, introdctory name of the element.</returns>
+		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static string GetName(BindableObject bindable)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			return bindable.GetValue((BindableProperty<string>)NameProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			return (string)bindable.GetValue(LegacyNameProperty);
 		}
 
 		/// <summary>Sets the help text for <paramref name="bindable"/>.</summary>
 		/// <param name="bindable">The object whose help text to set.</param>
 		/// <param name="value">The new help text value.</param>
+		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void SetHelpText(BindableObject bindable, string value)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			bindable.SetValue((BindableProperty<string>)HelpTextProperty, value);
-#pragma warning restore CS0618 // Type or member is obsolete
+			bindable.SetValue(LegacyHelpTextProperty, value);
 		}
 
 		/// <summary>Sets a Boolean value that tells whether the bindable object is available to the accessibility system.</summary>
@@ -93,21 +95,19 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Sets another element, such as a <see cref="Microsoft.Maui.Controls.Label"/> as the label for <paramref name="bindable"/>.</summary>
 		/// <param name="bindable">The object whose label to set.</param>
 		/// <param name="value">The visual element that will name <paramref name="bindable"/>, or <see langword="null"/> to make <paramref name="bindable"/> its own label.</param>
+		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void SetLabeledBy(BindableObject bindable, VisualElement value)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			bindable.SetValue((BindableProperty<VisualElement>)LabeledByProperty, value);
-#pragma warning restore CS0618 // Type or member is obsolete
+			bindable.SetValue(LegacyLabeledByProperty, value);
 		}
 
 		/// <summary>Sets the short, developer-specified, introductory name of the element, such as "Progress Indicator" or "Button".</summary>
 		/// <param name="bindable">The object whose name to set.</param>
 		/// <param name="value">The new name.</param>
+		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void SetName(BindableObject bindable, string value)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			bindable.SetValue((BindableProperty<string>)NameProperty, value);
-#pragma warning restore CS0618 // Type or member is obsolete
+			bindable.SetValue(LegacyNameProperty, value);
 		}
 	}
 }

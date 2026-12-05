@@ -51,10 +51,43 @@ namespace Microsoft.Maui.Controls
 			return (T)Activator.CreateInstance(dependencyImplementation.ImplementorType);
 		}
 
+		internal static object Get(Type serviceType, DependencyFetchTarget fetchTarget = DependencyFetchTarget.GlobalInstance)
+		{
+			Initialize();
+
+			var dependencyImplementation = GetDependencyData(serviceType);
+			if (dependencyImplementation == null)
+				return null;
+
+			if (fetchTarget == DependencyFetchTarget.GlobalInstance)
+			{
+				if (dependencyImplementation.GlobalInstance == null)
+				{
+					lock (dependencyImplementation)
+					{
+						if (dependencyImplementation.GlobalInstance == null)
+						{
+							dependencyImplementation.GlobalInstance = Activator.CreateInstance(dependencyImplementation.ImplementorType);
+						}
+					}
+				}
+				return dependencyImplementation.GlobalInstance;
+			}
+			return Activator.CreateInstance(dependencyImplementation.ImplementorType);
+		}
+
 		internal static Type GetImplementationType<T>() where T : class
 		{
 			Initialize();
 			var data = GetDependencyData(typeof(T));
+			return data?.GlobalInstance?.GetType() ??
+				(data?.ImplementorType is { IsInterface: false } type ? type : null);
+		}
+
+		internal static Type GetImplementationType(Type serviceType)
+		{
+			Initialize();
+			var data = GetDependencyData(serviceType);
 			return data?.GlobalInstance?.GetType() ??
 				(data?.ImplementorType is { IsInterface: false } type ? type : null);
 		}

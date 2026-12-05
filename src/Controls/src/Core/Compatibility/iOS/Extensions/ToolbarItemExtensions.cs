@@ -173,9 +173,9 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				else if (e.PropertyName == nameof(ToolbarItem.BadgeText) || e.PropertyName == nameof(ToolbarItem.BadgeColor) || e.PropertyName == nameof(ToolbarItem.BadgeTextColor))
 					UpdateBadge(item);
 #pragma warning disable CS0618 // Type or member is obsolete
-				else if (e.PropertyName == AutomationProperties.HelpTextProperty.PropertyName)
+				else if (e.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
 					this.SetAccessibilityHint(item);
-				else if (e.PropertyName == AutomationProperties.NameProperty.PropertyName)
+				else if (e.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
 					this.SetAccessibilityLabel(item);
 #pragma warning restore CS0618 // Type or member is obsolete
 			}
@@ -407,9 +407,9 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				else if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName)
 					UpdateIsEnabled(item);
 #pragma warning disable CS0618 // Type or member is obsolete
-				else if (e.PropertyName == AutomationProperties.HelpTextProperty.PropertyName)
+				else if (e.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
 					this.SetAccessibilityHint(item);
-				else if (e.PropertyName == AutomationProperties.NameProperty.PropertyName)
+				else if (e.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
 					this.SetAccessibilityLabel(item);
 #pragma warning restore CS0618 // Type or member is obsolete
 			}

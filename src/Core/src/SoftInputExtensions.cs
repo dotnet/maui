@@ -61,9 +61,7 @@ public static partial class SoftInputExtensions
 		{
 			var showKeyboardTCS = new TaskCompletionSource<bool>();
 
-#pragma warning disable CS0618
-			handler.Invoke(nameof(IView.Focus), new FocusRequest(false));
-#pragma warning restore CS0618
+			handler.Invoke(nameof(IView.Focus), new FocusRequest());
 
 			handler.GetRequiredService<IDispatcher>().Dispatch(() =>
 			{

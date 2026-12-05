@@ -3,7 +3,7 @@ using System;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Specifies the device form factor.</summary>
-	[Obsolete("Use Microsoft.Maui.Devices.DeviceIdiom instead.")]
+	[Obsolete("Use Microsoft.Maui.Devices.DeviceIdiom instead. See https://github.com/dotnet/maui/issues/30927", error: true)]
 	public enum TargetIdiom
 	{
 		/// <summary>The device idiom is not supported.</summary>

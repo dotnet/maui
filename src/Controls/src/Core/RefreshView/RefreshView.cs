@@ -26,9 +26,7 @@ namespace Microsoft.Maui.Controls
 		public RefreshView()
 		{
 			IsClippedToBounds = true;
-#pragma warning disable CS0618 // Type or member is obsolete
-			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
-#pragma warning restore CS0618 // Type or member is obsolete
+			VerticalOptions = HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<RefreshView>>(() => new PlatformConfigurationRegistry<RefreshView>(this));
 		}
