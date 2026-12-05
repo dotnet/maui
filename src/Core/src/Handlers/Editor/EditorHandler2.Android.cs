@@ -192,6 +192,9 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	void OnFocusChange(object? sender, FocusChangeEventArgs e)
 	{
+		// Synced before Completed, as handlers and listeners expect
+		VirtualView?.IsFocused = e.HasFocus;
+
 		if (!e.HasFocus)
 		{
 			VirtualView?.Completed();

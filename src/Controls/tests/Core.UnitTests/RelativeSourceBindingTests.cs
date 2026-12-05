@@ -836,6 +836,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("inner", inInnerTemplate.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RelativeSourceBindingOnRowDefinitionThrowsWithWorkaroundHint(bool typed)
+		{
+			var row = new RowDefinition();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+
+			var ex = Assert.Throws<InvalidOperationException>(() =>
+			{
+				if (typed)
+					row.SetBinding(RowDefinition.HeightProperty, static (ContentPage page) => page.BindingContext, source: source);
+				else
+					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(ContentPage.BindingContext), source: source));
+			});
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
+		}
+
 		internal class PersonViewModel
 		{
 			public string Name { get; set; }

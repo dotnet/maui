@@ -62,7 +62,8 @@ The loop stops when:
 - the tests pass,
 - a fix round finds nothing it can fix,
 - a maintainer removes the `s/autopilot-running` label,
-- the PR is closed,
+- the PR is closed. A PR merged while a fix round is still running deletes its branch; the push is then skipped
+  rather than failed, so no workflow-failure issue is filed,
 - the maintainer who started the loop loses write access.
 
 ### Errors are reported on the PR
@@ -72,16 +73,26 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
 
 - **Retrying**: a step failed once and is retried. A fix round that publishes nothing because a model was unavailable,
   a helper did not finish, or runner validation could not start counts as an incomplete attempt, not "nothing fixable".
-  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. If the retry is also
+  The loop reads the `MAUI_AUTOPILOT_INCOMPLETE` message accepted by the safe-output job. When the round recorded no
+  `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
+  If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
   merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
-  existing fix or an allowed fix PR from `autopilot/base-fix-pr-<n>` into `main` (or `net11` for .NET 11 servicing
-  bases). Fixes outside `src/`, such as dependency pins in `eng/`, remain maintainer work. Update the PR branch
-  to include the fix before commenting `/review autopilot` again.
+  existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
+  (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
+  fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
+  branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
+  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
+  branch to include the fix before commenting `/review autopilot` again.
+  When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
+  can still prove a base break from source identity: the failing file and lines are identical at the merge base
+  and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
+  of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
+  stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
 
 ### Labels show where the PR is
 
@@ -153,9 +164,16 @@ How the fixes are published:
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
+- **Behind the base:** before an expert review or a test run, a PR branch that is behind its base (and has no
+  conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
+  `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
+  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
+  maintainers can modify them.
 - **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
+  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
+  which files still conflict.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
   (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,
@@ -164,8 +182,10 @@ How the fixes are published:
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
-show that maintainer as the pusher. Only `pre_activation` (to know whether it exists) and `publish_direct` read it;
-the agent job never sees it. Before pushing, `publish_direct` requires that threat detection reviewed the change the
+show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
+is behind its base), `publish_direct` and the
+`safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
+it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
 head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
 The push is never forced.

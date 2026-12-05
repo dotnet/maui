@@ -21,6 +21,10 @@ static class SetPropertyHelpers
 	{
 		getNodeValue ??= (node, toType) => context.Variables[node];
 
+		// The values of an inlined binding extension are read when the binding is provided.
+		if (parentVar is InlinedBindingExtensionValue)
+			return;
+
 		if (propertyName.Equals(XmlName._CreateContent))
 			return; //already handled
 
@@ -187,7 +191,7 @@ static class SetPropertyHelpers
 	/// Adds a lazy resource to the ResourceDictionary using AddFactory.
 	/// Creates the resource on demand using a lambda, or a stable local function when replacing an entry.
 	/// </summary>
-	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null)
+	public static void AddLazyResourceToResourceDictionary(IndentedTextWriter writer, ILocalValue parentVar, ElementNode node, SourceGenContext context, bool useLocalFactory = false, string? replacementFactoryName = null, bool updateLiveStyle = false, bool emitReplacement = true, string? liveStyleFactoryName = null, bool guardRuntimeKey = false, bool preserveLegacyKey = false)
 	{
 		// Nested resources need the same metadata-update-safe factory form as the outer addition.
 		for (SourceGenContext? enclosingContext = context; enclosingContext != null; enclosingContext = enclosingContext.ParentContext)
@@ -227,28 +231,12 @@ static class SetPropertyHelpers
 				context.KeysInRD[parentVar].Add(key);
 		}
 
-		// Get the x:Shared attribute (default is true)
-		bool shared = true;
-		if (node.Properties.TryGetValue(XmlName.xShared, out var sharedNode))
-		{
-			if (sharedNode is ValueNode vn && vn.Value is string sharedStr)
-			{
-				shared = !sharedStr.Equals("false", StringComparison.OrdinalIgnoreCase);
-			}
-		}
-
-		string resourceKeyExpression;
+		bool shared = IsSharedResource(node);
+		string? resourceKeyExpression;
 		if (isImplicitStyle)
 		{
-			// Get TargetType from Style
-			var targetTypeKey = GetStyleTargetTypeKey(node, context);
-			if (targetTypeKey == null)
-			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
-				return;
-			}
-
-			resourceKeyExpression = targetTypeKey;
+			resourceKeyExpression = GetStyleTargetTypeKey(node, context,
+				allowLegacyKey: preserveLegacyKey || (!useLocalFactory && replacementFactoryName is null));
 		}
 		else
 		{
@@ -257,6 +245,37 @@ static class SetPropertyHelpers
 
 		var returnType = isImplicitStyle ? context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style")! : context.Compilation.ObjectType;
 		var delegateType = context.Compilation.GetTypeByMetadataName("System.Func`1")!.Construct(returnType);
+		bool runtimeKey = resourceKeyExpression is null;
+		string? runtimeTarget = null;
+		Dictionary<ElementNode, string>? clonedIds = null;
+		if (runtimeKey)
+		{
+			runtimeTarget = EmitRuntimeStyleTarget(writer, node, context);
+			if (runtimeTarget is null)
+				return;
+			resourceKeyExpression = $"{runtimeTarget}.FullName!";
+
+			var targetTypeName = new XmlName("", "TargetType");
+			// Reuse the evaluated type for each instance without evaluating the markup again.
+			var parentNode = node.Parent;
+			var originalElements = new Queue<ElementNode>();
+			node.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode original)
+					originalElements.Enqueue(original);
+			}), node.Parent);
+			node = (ElementNode)node.Clone();
+			clonedIds = [];
+			node.Accept(new XamlNodeVisitor((child, parent) =>
+			{
+				child.Parent = parent;
+				if (child is ElementNode clone && context.TryGetNodeId(originalElements.Dequeue(), out var id))
+					clonedIds.Add(clone, id);
+			}), parentNode);
+			node.Properties.Remove(targetTypeName);
+		}
+		if (runtimeKey)
+			useLocalFactory = true;
 		var factoryName = replacementFactoryName ?? (useLocalFactory ? NamingHelpers.CreateUniqueVariableName(context, delegateType) : null);
 		if (factoryName is not null)
 			writer.WriteLine($"{returnType.ToFQDisplayString()} {factoryName}()");
@@ -278,12 +297,13 @@ static class SetPropertyHelpers
 				context.ProjectItem,
 				context.ReportDiagnostic)
 			{
-				ParentContext = context
+				ParentContext = context,
+				NodeIds = clonedIds
 			};
 
 			// First pass: Create all values (node and its descendants) using CreateValuesVisitor
 			// This mirrors the normal flow: CreateValuesVisitor walks the entire tree first
-			node.Accept(new CreateValuesVisitor(lambdaContext), null);
+			node.Accept(new CreateValuesVisitor(lambdaContext, node, runtimeTarget), null);
 
 			// Second pass: Set namescopes and register names in the namescope
 			node.Accept(new SetNamescopesAndRegisterNamesVisitor(lambdaContext), null);
@@ -305,7 +325,7 @@ static class SetPropertyHelpers
 					// Skip values a markup extension provided in place of the node (e.g. the Color from
 					// x:Static): patches cast registrations to the node's XAML type.
 					if (entry.Key is ElementNode element
-						&& context.TryGetNodeId(element, out var nodeId)
+						&& lambdaContext.TryGetNodeId(element, out var nodeId)
 						&& !string.IsNullOrEmpty(nodeId)
 						&& element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var nodeType)
 						&& nodeType is not null
@@ -332,7 +352,7 @@ static class SetPropertyHelpers
 		}
 		if (factoryName is not null && emitReplacement)
 		{
-			var keyExpression = isImplicitStyle && resourceKeyExpression.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
+			var keyExpression = isImplicitStyle && resourceKeyExpression!.StartsWith("typeof(", StringComparison.Ordinal) ? $"{resourceKeyExpression}.FullName!" : resourceKeyExpression;
 			// Hot reload: update a live shared style in place so consumers holding it directly refresh;
 			// otherwise replace the factory so future lookups get the new value.
 			if (replacementFactoryName is not null && updateLiveStyle)
@@ -344,21 +364,59 @@ static class SetPropertyHelpers
 			if (replacementFactoryName is not null)
 				writer.WriteLine($"{parentVar.ValueAccessor}.Remove({keyExpression});");
 			// Explicit delegates avoid introducing cached-lambda fields during metadata updates.
-			writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
+			if (runtimeKey && guardRuntimeKey)
+				writer.WriteLine($"if (!{parentVar.ValueAccessor}.ContainsKey({keyExpression}))");
+			using (runtimeKey && guardRuntimeKey ? PrePost.NewBlock(writer) : PrePost.NoBlock())
+				writer.WriteLine($"{parentVar.ValueAccessor}.AddFactory({resourceKeyExpression}, new {delegateType.ToFQDisplayString()}({factoryName}), shared: {shared.ToString().ToLowerInvariant()});");
 			if (replacementFactoryName is not null && updateLiveStyle)
 			{
 				writer.Indent--;
 				writer.WriteLine("}");
 			}
 		}
+		else if (factoryName is null && isImplicitStyle && !runtimeKey && context.ProjectItem.EnableIncrementalHotReload
+			&& context.ProjectItem.TrimmableStyles && node.Parent is SGRootNode
+			&& GetStyleTargetType(node, context, reportDiagnostics: false) is null && context.TryGetNodeId(node, out var styleId))
+		{
+			writer.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterComponent(this, \"{GetLegacyStyleRegistrationId(styleId)}\");");
+		}
 	}
+
+	internal static string GetLegacyStyleRegistrationId(string nodeId) => $"legacy-style-key:{CSharpExpressionHelpers.EscapeForString(nodeId)}";
+
+	internal static string? EmitRuntimeStyleTarget(IndentedTextWriter writer, ElementNode node, SourceGenContext context)
+	{
+		// Evaluate only TargetType before checking the key; style content may have side effects.
+		var targetTypeName = new XmlName("", "TargetType");
+		if (!node.Properties.TryGetValue(targetTypeName, out var targetTypeNode))
+		{
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), "Implicit style requires a TargetType"));
+			return null;
+		}
+		var keyProbe = new ElementNode(node.XmlType, node.NamespaceURI, node.NamespaceResolver);
+		keyProbe.Properties.Add(targetTypeName, targetTypeNode.Clone());
+		keyProbe.Accept(new XamlNodeVisitor((child, parent) => child.Parent = parent), node.Parent);
+		var keyContext = new SourceGenContext(writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache,
+			context.TypeCache, context.RootType, null, context.ProjectItem, context.ReportDiagnostic)
+		{ ParentContext = context };
+		keyProbe.Accept(new CreateValuesVisitor(keyContext), node.Parent);
+		var runtimeTarget = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetTypeByMetadataName("System.Type")!);
+		writer.WriteLine($"var {runtimeTarget} = {keyContext.Variables[keyProbe].ValueAccessor}.TargetType;");
+		return runtimeTarget;
+	}
+
+	internal static bool IsSharedResource(ElementNode node)
+		=> !node.Properties.TryGetValue(XmlName.xShared, out var shared)
+			|| shared is not ValueNode { Value: string value }
+			|| !value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Gets the ResourceDictionary key expression for an implicit Style's TargetType.
 	/// </summary>
-	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context)
+	static string? GetStyleTargetTypeKey(ElementNode node, SourceGenContext context, bool allowLegacyKey)
 	{
-		var targetType = GetStyleTargetType(node, context);
+		var targetType = GetStyleTargetType(node, context)
+			?? (allowLegacyKey ? GetLegacyLazyStyleTargetType(node, context) : null);
 		if (targetType is null)
 			return null;
 
@@ -375,7 +433,8 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static INamedTypeSymbol? GetStyleTargetType(ElementNode node, SourceGenContext context, bool reportDiagnostics = true)
 	{
-		var reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : (Action<Diagnostic>?)null;
+		// GetTypeSymbol throws on unresolved types when no diagnostic callback is supplied.
+		Action<Diagnostic> reportDiagnostic = reportDiagnostics ? context.ReportDiagnostic : static _ => { };
 		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var targetTypeNode))
 			return null;
 
@@ -389,23 +448,45 @@ static class SetPropertyHelpers
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
 		else if (targetTypeNode is ElementNode elementNode &&
-			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type"))
+			(elementNode.XmlType.Name == "TypeExtension" || elementNode.XmlType.Name == "Type") &&
+			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
+			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
-			// TypeExtension can have TypeName as property or positional argument
-			if (elementNode.Properties.TryGetValue(new XmlName("", "TypeName"), out var typeNameNode) &&
-				typeNameNode is ValueNode tn)
-			{
-				var typeNameStr = tn.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
-			else if (elementNode.CollectionItems.Count > 0 && elementNode.CollectionItems[0] is ValueNode positionalArg)
-			{
-				var typeNameStr = positionalArg.Value as string;
-				targetType = typeNameStr?.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
-			}
+			targetType = ResolveTypeNameArgument(elementNode, node, context, reportDiagnostic);
 		}
 
 		return targetType;
+	}
+
+	// Preserve the legacy factory key for custom Type extensions. This is a registration
+	// convention, not a way to infer the extension's return value for a TargetType edit.
+	internal static INamedTypeSymbol? GetLegacyLazyStyleTargetType(ElementNode node, SourceGenContext context)
+	{
+		if (!node.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			|| target is not ElementNode { XmlType.Name: "Type" or "TypeExtension" } extension)
+			return null;
+
+		try
+		{
+			return ResolveTypeNameArgument(extension, node, context, static _ => { });
+		}
+		catch (XamlParseException)
+		{
+			// A custom extension's TypeName can be an alias, not a XAML type expression.
+			return null;
+		}
+	}
+
+	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
+	{
+		// Element attributes use an empty namespace; named markup arguments can use null.
+		var name = (extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument)
+			|| extension.Properties.TryGetValue(new XmlName(null, "TypeName"), out argument)) && argument is ValueNode value
+			? value
+			: extension.CollectionItems.FirstOrDefault() as ValueNode;
+		return name?.Value is string typeName
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			: null;
 	}
 
 	/// <summary>
@@ -811,9 +892,12 @@ static class SetPropertyHelpers
 	}
 
 	internal static bool CanGet(ILocalValue parentVar, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
+		=> CanGet(parentVar.Type, localName, context, out propertyType, out propertySymbol);
+
+	internal static bool CanGet(ITypeSymbol parentType, string localName, SourceGenContext context, out ITypeSymbol? propertyType, out IPropertySymbol? propertySymbol)
 	{
 		propertyType = null;
-		if ((propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault()) == null)
+		if ((propertySymbol = parentType.GetAllProperties(localName, context).FirstOrDefault()) == null)
 			return false;
 		if (propertySymbol!.GetMethod is not IMethodSymbol propertyGetter || !propertyGetter.IsPublic() || propertyGetter.IsStatic)
 			return false;
@@ -835,7 +919,7 @@ static class SetPropertyHelpers
 		return true;
 	}
 
-	static bool HasDoubleImplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, out IMethodSymbol? op)
+	internal static bool HasDoubleImplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, out IMethodSymbol? op)
 	{
 		op = null;
 		if (fromType == null || toType == null)
@@ -961,6 +1045,8 @@ static class SetPropertyHelpers
 
 	static void SetBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, INode node, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
+		ReportRelativeSourceBindingOnNonElement(parentVar.Type, localName, (ElementNode)node, context);
+
 		var localVariable = getNodeValue((ElementNode)node, context.Compilation.ObjectType);
 
 		if (bpFieldSymbol != null)
@@ -976,6 +1062,60 @@ static class SetPropertyHelpers
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({parentVar.Type.ToFQDisplayString()}.{bpName}, {localVariable.ValueAccessor});");
 		}
 	}
+
+	/// <summary>
+	/// RelativeSource bindings (including TemplateBinding) are resolved from the target's position in the
+	/// element tree, so <c>Binding.Apply</c> throws when the target is a <c>BindableObject</c> that is not an
+	/// <c>Element</c> or a <c>Behavior</c>. Behaviors resolve from their associated element (or themselves
+	/// for <c>Self</c>).
+	/// </summary>
+	static void ReportRelativeSourceBindingOnNonElement(ITypeSymbol targetType, string localName, ElementNode bindingNode, SourceGenContext context)
+	{
+		if (!IsRelativeSourceBinding(bindingNode, context))
+			return;
+
+		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		var element = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Element");
+		var behavior = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Behavior");
+		if (bindableObject is null || element is null
+			|| !targetType.InheritsFrom(bindableObject, context)
+			|| targetType.InheritsFrom(element, context)
+			|| (behavior is not null && targetType.InheritsFrom(behavior, context)))
+			return;
+
+		var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)bindingNode, localName);
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.RelativeSourceBindingOnNonElement, location, localName, targetType.Name));
+	}
+
+	static bool IsRelativeSourceBinding(ElementNode bindingNode, SourceGenContext context)
+	{
+		switch (bindingNode.XmlType.Name)
+		{
+			case "TemplateBinding" or "TemplateBindingExtension":
+				return IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.TemplateBindingExtension", context);
+			case "Binding" or "BindingExtension":
+				break;
+			default:
+				return false;
+		}
+
+		if (!IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Xaml.BindingExtension", context)
+			&& !IsFrameworkType(bindingNode, "Microsoft.Maui.Controls.Binding", context))
+			return false;
+
+		foreach (var property in bindingNode.Properties)
+		{
+			if (property.Key.LocalName == "Source" && property.Value is ElementNode sourceNode)
+				return IsFrameworkType(sourceNode, "Microsoft.Maui.Controls.Xaml.RelativeSourceExtension", context);
+		}
+
+		return false;
+	}
+
+	static bool IsFrameworkType(ElementNode node, string metadataName, SourceGenContext context)
+		=> node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+			&& type is not null
+			&& SymbolEqualityComparer.Default.Equals(type, context.Compilation.GetTypeByMetadataName(metadataName));
 
 	static bool CanAdd(ILocalValue parentVar, string localName, IFieldSymbol? bpFieldSymbol, bool attached, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
@@ -1037,7 +1177,7 @@ static class SetPropertyHelpers
 		else
 			itemType = context.Compilation.ObjectType;
 
-		var adder = propertyType!.GetAllMethods("Add", context).First(m => m.Parameters.Length == 1);
+		var adder = GetCollectionAdder(propertyType!, context)!;
 		var receiverType = adder.ReceiverType;
 
 		var parentObj = $"{parentVar.ValueAccessor}.{localName}";
@@ -1058,6 +1198,9 @@ static class SetPropertyHelpers
 		using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)valueNode, context.ProjectItem) : PrePost.NoBlock())
 			writer.WriteLine($"{parentObj}.Add(({itemType.ToFQDisplayString()}){cast}{getNodeValue(valueNode, context.Compilation.ObjectType).ValueAccessor});");
 	}
+
+	internal static IMethodSymbol? GetCollectionAdder(ITypeSymbol collectionType, SourceGenContext context)
+		=> collectionType.GetAllMethods("Add", context).FirstOrDefault(m => m.Parameters.Length == 1);
 
 	static bool IsBindingBaseNode(INode node, SourceGenContext context)
 	{
@@ -1082,6 +1225,22 @@ static class SetPropertyHelpers
 	/// Returns true if the expression was handled, false if it should fall through to other handlers.
 	/// </summary>
 	static bool TryHandleExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context)
+	{
+		if (TryHandleExpressionBindingCore(writer, parentVar, bpFieldSymbol, localName, valueNode, context))
+			return true;
+
+		// BindBack only makes sense on a binding; don't silently drop it when the expression becomes a one-time value
+		if (valueNode is ValueNode { Value: Expression { BindBack: { } bindBack } expression })
+		{
+			var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression.Code);
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackRequiresBinding, location, bindBack, expression.Code));
+			return true;
+		}
+
+		return false;
+	}
+
+	static bool TryHandleExpressionBindingCore(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context)
 	{
 		// Only handle ValueNode with Expression value
 		if (valueNode is not ValueNode vn || vn.Value is not Expression expression)
@@ -1173,7 +1332,7 @@ static class SetPropertyHelpers
 		// This covers complex expressions like (Price * TaxRate) where MemberResolver returns Neither
 		if (analysis.HasBindingProperties)
 		{
-			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, dataTypeSymbol, context, vn);
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, expression.BindBack, dataTypeSymbol, context, vn);
 			return true;
 		}
 
@@ -1188,7 +1347,7 @@ static class SetPropertyHelpers
 			case MemberLocation.DataType:
 			case MemberLocation.ForcedDataType:
 				// Binding expression - generate TypedBinding
-				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn);
+				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, expression.BindBack, dataTypeSymbol, context, vn);
 				return true;
 
 			case MemberLocation.Neither:
@@ -1204,7 +1363,7 @@ static class SetPropertyHelpers
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// Overload for UC: accepts string accessors instead of IC's ILocalValue/IFieldSymbol.
 	/// </summary>
-	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation)
+	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, string? bindBack = null)
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
@@ -1215,13 +1374,21 @@ static class SetPropertyHelpers
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
+		ITypeSymbol? setterType = null;
+		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+			setterType = bindBackMethod!.Parameters[0].Type;
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, rootType, null, compilation);
+		if (!inferGetterType)
+			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		bool hasCaptures = analysis.Captures.Count > 0;
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.WriteLine("{");
 			writer.Indent++;
+			if (inferGetterType)
+				WriteExpressionBindingFactory(writer, sourceTypeName);
 			foreach (var capture in analysis.Captures)
 			{
 				writer.WriteLine($"var {capture.CaptureVariable} = this.{capture.InvocationExpression};");
@@ -1230,19 +1397,21 @@ static class SetPropertyHelpers
 
 		writer.WriteLine($"{targetAccessor}.SetBinding({bpFieldFqn},");
 		writer.Indent++;
-		writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+		WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 		writer.Indent++;
 
-		var getterExpression = analysis.TransformedExpression;
+		var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, compilation);
 		if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		WriteExpressionGetter(writer, getterExpression, expressionType);
+		WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
 		var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context: null, compilation);
-		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+		if (bindBack is not null)
+			WriteBindBackSetter(writer, bindBack);
+		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
@@ -1252,7 +1421,7 @@ static class SetPropertyHelpers
 		AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context: null, compilation);
 		writer.Indent -= 2;
 
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
@@ -1310,6 +1479,7 @@ static class SetPropertyHelpers
 			localName,
 			explicitPropertyName,
 			memberPath,
+			bindBack: null,
 			source.Type,
 			context,
 			valueNode,
@@ -1405,8 +1575,16 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, string? sourceExpression = null, ITypeSymbol? expressionTypeOverride = null)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, string? bindBack, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, string? sourceExpression = null, ITypeSymbol? expressionTypeOverride = null)
 	{
+		IMethodSymbol? bindBackMethod = null;
+		if (bindBack is not null && !TryGetBindBackMethod(dataTypeSymbol, bindBack, context.RootType as INamedTypeSymbol, context.Compilation, out bindBackMethod))
+		{
+			var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.BindBackMethodNotFound, location, bindBack, dataTypeSymbol.ToFQDisplayString()));
+			return;
+		}
+
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
@@ -1426,15 +1604,21 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var setterType = bindBackMethod?.Parameters[0].Type;
+		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
+		if (!inferGetterType)
+			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
 		// when multiple expressions capture the same local member
 		bool hasCaptures = analysis.Captures.Count > 0;
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.WriteLine("{");
 			writer.Indent++;
+			if (inferGetterType)
+				WriteExpressionBindingFactory(writer, sourceTypeName);
 			// Generate capture statements for local values (this.X or this.Method())
 			foreach (var capture in analysis.Captures)
 			{
@@ -1447,18 +1631,22 @@ static class SetPropertyHelpers
 		{
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
 			writer.Indent++;
-			writer.WriteLine($"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+			WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
 			writer.Indent++;
 			// TransformedExpression already has identifiers prefixed with __source. where needed
 			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
-			var getterExpression = analysis.TransformedExpression;
+			var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
 			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			WriteExpressionGetter(writer, getterExpression, expressionType);
+			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
-			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+			if (bindBack is not null)
+			{
+				WriteBindBackSetter(writer, bindBack);
+			}
+			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
 				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
 			}
@@ -1487,21 +1675,292 @@ static class SetPropertyHelpers
 			writer.Indent -= 2;
 		}
 
-		if (hasCaptures)
+		if (hasCaptures || inferGetterType)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
 		}
 	}
 
-	static void WriteExpressionGetter(IndentedTextWriter writer, string expression, ITypeSymbol? type)
+	static bool ShouldInferBindBackGetterType(ITypeSymbol? setterType, ExpressionAnalysisResult analysis, ITypeSymbol dataType, INamedTypeSymbol? rootType, SourceGenContext? context, Compilation compilation)
 	{
+		if (setterType is null)
+			return false;
+
+		var syntax = UnwrapBindBackGetter(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
+		if (HasInterpolationResult(syntax) && CanContextuallyTypeInterpolationResult(syntax))
+			return !HasContextualInterpolationConversion(setterType, compilation);
+
+		if (syntax.Kind() is SyntaxKind.UnaryPlusExpression or SyntaxKind.UnaryMinusExpression
+			or SyntaxKind.BitwiseNotExpression or SyntaxKind.CastExpression)
+		{
+			// A forced, source-independent binding can still rely on a constant-expression conversion.
+			return !CanUseNumericConstantConversion(setterType)
+				|| syntax.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "__source");
+		}
+
+		return syntax is InvocationExpressionSyntax
+			or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax }
+			or BinaryExpressionSyntax
+			|| syntax.IsKind(SyntaxKind.LogicalNotExpression)
+			|| GetBindBackNaturalType(syntax, dataType, context, compilation) is not null
+			|| HasBindBackNaturalType(syntax, analysis.Captures, dataType, rootType, compilation, setterType);
+	}
+
+	static bool HasContextualInterpolationConversion(ITypeSymbol setterType, Compilation compilation)
+	{
+		// These conversions apply to the interpolation itself, not to its natural string type.
+		var handlerAttribute = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute");
+		return SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.FormattableString"))
+			|| SymbolEqualityComparer.Default.Equals(setterType, compilation.GetTypeByMetadataName("System.IFormattable"))
+			|| (handlerAttribute is not null && setterType.GetAttributes().Any(attribute =>
+				SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, handlerAttribute)));
+	}
+
+	static bool HasInterpolationResult(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax => true,
+		ConditionalExpressionSyntax conditional => HasInterpolationResult(conditional.WhenTrue) || HasInterpolationResult(conditional.WhenFalse),
+		_ => false
+	};
+
+	static string GetBindBackGetterExpression(string expression, ITypeSymbol? setterType, Compilation compilation)
+	{
+		if (!expression.Contains("?") || setterType is null || !HasContextualInterpolationConversion(setterType, compilation))
+			return expression;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		var conditional = UnwrapBindBackGetter(syntax);
+		if (conditional is not ConditionalExpressionSyntax || !HasInterpolationResult(conditional)
+			|| !CanContextuallyTypeInterpolationResult(conditional))
+			return expression;
+
+		// Two interpolated arms otherwise give the conditional a natural type of string,
+		// even inside a getter explicitly returning FormattableString.
+		var targetType = SyntaxFactory.ParseTypeName(setterType.ToFQDisplayString());
+		return syntax.ReplaceNodes(GetResultInterpolations(conditional), (original, _) =>
+			(ExpressionSyntax)SyntaxFactory.CastExpression(targetType, original.WithoutTrivia()).WithTriviaFrom(original)).ToFullString();
+	}
+
+	static IEnumerable<ExpressionSyntax> GetResultInterpolations(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax interpolation => [interpolation],
+		ConditionalExpressionSyntax conditional => GetResultInterpolations(conditional.WhenTrue).Concat(GetResultInterpolations(conditional.WhenFalse)),
+		_ => []
+	};
+
+	static bool CanContextuallyTypeInterpolationResult(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+	{
+		InterpolatedStringExpressionSyntax or ThrowExpressionSyntax => true,
+		ConditionalExpressionSyntax conditional => CanContextuallyTypeInterpolationResult(conditional.WhenTrue)
+			&& CanContextuallyTypeInterpolationResult(conditional.WhenFalse),
+		var leaf => leaf.Kind() is SyntaxKind.DefaultLiteralExpression or SyntaxKind.NullLiteralExpression
+	};
+
+	static bool HasBindBackNaturalType(ExpressionSyntax syntax, List<LocalCapture> captures, ITypeSymbol dataType, INamedTypeSymbol? rootType, Compilation compilation, ITypeSymbol setterType)
+	{
+		if (rootType is null)
+			return false;
+
+		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
+			.OfType<TypeDeclarationSyntax>().FirstOrDefault(node => compilation.ContainsSyntaxTree(node.SyntaxTree));
+		if (declaration is null)
+			return false;
+
+		// Bind the entire expression without a target type so Roslyn applies operator overloads,
+		// numeric promotions and constant conversions in the same class as the generated getter.
+		var probeName = "__MauiBindBackTypeProbe";
+		while (rootType.Name == probeName || !rootType.GetMembers(probeName).IsEmpty)
+			probeName += "_";
+
+		var capturesCode = string.Join("\n", captures.Select(capture => $"var {capture.CaptureVariable} = this.{capture.InvocationExpression};"));
+		var probe = SyntaxFactory.ParseMemberDeclaration($$"""
+			private void {{probeName}}({{dataType.ToFQDisplayString()}} __source)
+			{
+				{{capturesCode}}
+				var __mauiBindBackValue = (
+					{{syntax}}
+				);
+			}
+			""");
+		if (probe is not MethodDeclarationSyntax { Body.Statements.Count: > 0 } method || method.ContainsDiagnostics)
+			return false;
+
+		var marker = new SyntaxAnnotation();
+		var tree = declaration.SyntaxTree;
+		var probeTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(declaration, declaration.AddMembers(probe.WithAdditionalAnnotations(marker))), tree.Options);
+		var probeCompilation = compilation.ReplaceSyntaxTree(tree, probeTree);
+		var model = probeCompilation.GetSemanticModel(probeTree);
+		var probeMethod = (MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single();
+
+		// Other generators have not run yet. Model recognized ObservableProperty reads with typed
+		// parameters in the probe only, keeping nonconstant semantics for overload resolution.
+		var generatedReads = new Dictionary<ExpressionSyntax, IdentifierNameSyntax>();
+		var names = new HashSet<string>(probeMethod.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+			.Select(token => token.ValueText), StringComparer.Ordinal);
+		while (true)
+		{
+			var parameters = probeMethod.ParameterList.Parameters;
+			foreach (var expression in probeMethod.Body!.DescendantNodes().OfType<ExpressionSyntax>())
+			{
+				var (access, receiverExpression, member) = expression switch
+				{
+					MemberAccessExpressionSyntax direct => ((ExpressionSyntax?)direct, direct.Expression, direct.Name),
+					ConditionalAccessExpressionSyntax { WhenNotNull: MemberBindingExpressionSyntax binding } conditional
+						=> (binding, conditional.Expression, binding.Name),
+					_ => (null, null, null)
+				};
+				if (access is null)
+					continue;
+
+				if (model.GetSymbolInfo(access) is not { Symbol: null, CandidateReason: CandidateReason.None }
+					|| model.GetTypeInfo(receiverExpression!).Type is not { TypeKind: not TypeKind.Error } receiver
+					|| !receiver.TryGetObservablePropertyType(member!.Identifier.ValueText, probeCompilation, out var propertyType)
+					|| propertyType is not { TypeKind: not TypeKind.Error })
+					continue;
+
+				// Replace the conditional read as a whole; preserve the result's nullable lifting.
+				if (expression is ConditionalAccessExpressionSyntax && propertyType.IsValueType
+					&& propertyType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+					propertyType = probeCompilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(propertyType);
+
+				var name = "__mauiBindBackProperty";
+				while (!names.Add(name))
+					name += "_";
+
+				parameters = parameters.Add(SyntaxFactory.Parameter(SyntaxFactory.Identifier(name))
+					.WithType(SyntaxFactory.ParseTypeName(propertyType.ToFQDisplayString())));
+				generatedReads.Add(expression, SyntaxFactory.IdentifierName(name));
+			}
+
+			if (generatedReads.Count == 0)
+				break;
+
+			// A replacement can give the next access in a chain a receiver type.
+			var rewritten = probeMethod.ReplaceNodes(generatedReads.Keys, (original, _) => generatedReads[original])
+				.WithParameterList(probeMethod.ParameterList.WithParameters(parameters));
+			var rewrittenTree = probeTree.WithRootAndOptions(probeTree.GetRoot().ReplaceNode(probeMethod, rewritten), probeTree.Options);
+			probeCompilation = probeCompilation.ReplaceSyntaxTree(probeTree, rewrittenTree);
+			probeTree = rewrittenTree;
+			model = probeCompilation.GetSemanticModel(probeTree);
+			probeMethod = (MethodDeclarationSyntax)probeTree.GetRoot().GetAnnotatedNodes(marker).Single();
+			generatedReads.Clear();
+		}
+
+		var probeBody = probeMethod.Body!;
+		if (probeBody.Statements.Last() is not LocalDeclarationStatementSyntax local
+			|| local.Declaration.Variables.FirstOrDefault()?.Initializer?.Value is not { } initializer)
+			return false;
+
+		var type = model.GetTypeInfo(initializer).Type;
+		if (type is null || type.TypeKind == TypeKind.Error || type.SpecialType == SpecialType.System_Void
+			|| model.GetDiagnostics(probeBody.Span).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			return false;
+
+		// Keep conversions that apply to the getter expression but not to a value of its type.
+		// Rebind the local with the setter target so Roslyn can contextually type switch arms.
+		var targetSyntax = SyntaxFactory.ParseTypeName(setterType.ToFQDisplayString());
+		var targetType = model.GetSpeculativeTypeInfo(local.SpanStart, targetSyntax, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+		if (targetType is null || targetType.TypeKind == TypeKind.Error || probeCompilation.ClassifyConversion(type, targetType).IsImplicit)
+			return true;
+
+		var typedLocal = local.WithDeclaration(local.Declaration.WithType(targetSyntax));
+		return !model.TryGetSpeculativeSemanticModel(local.SpanStart, typedLocal, out var typedModel)
+			|| !typedModel.GetConversion(typedLocal.Declaration.Variables[0].Initializer!.Value).IsImplicit;
+	}
+
+	static bool CanUseNumericConstantConversion(ITypeSymbol type)
+	{
+		if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+			type = nullable.TypeArguments[0];
+
+		return type.TypeKind == TypeKind.Enum
+			|| type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte
+				or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_UInt32
+				or SpecialType.System_UInt64 or SpecialType.System_UIntPtr;
+	}
+
+	static ITypeSymbol? GetBindBackNaturalType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		if (syntax is LiteralExpressionSyntax literal)
+		{
+			var specialType = literal.Token.Value switch
+			{
+				string when literal.IsKind(SyntaxKind.StringLiteralExpression) => SpecialType.System_String,
+				bool => SpecialType.System_Boolean,
+				char => SpecialType.System_Char,
+				int => SpecialType.System_Int32,
+				uint => SpecialType.System_UInt32,
+				long => SpecialType.System_Int64,
+				ulong => SpecialType.System_UInt64,
+				float => SpecialType.System_Single,
+				double => SpecialType.System_Double,
+				decimal => SpecialType.System_Decimal,
+				_ => SpecialType.None
+			};
+			if (specialType != SpecialType.None)
+				return compilation.GetSpecialType(specialType);
+		}
+
+		return syntax is MemberAccessExpressionSyntax ? GetBindBackReceiverType(syntax, dataType, context, compilation) : null;
+	}
+
+	static ITypeSymbol? GetBindBackReceiverType(ExpressionSyntax syntax, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		const string source = "__source";
+		if (syntax is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == source)
+			return dataType;
+		if (syntax is MemberAccessExpressionSyntax)
+		{
+			const string sourcePrefix = source + ".";
+			var path = syntax.ToString();
+			if (path.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				return ResolveExpressionType(path.Substring(sourcePrefix.Length), dataType, context, compilation);
+		}
+
+		return null;
+	}
+
+	static ExpressionSyntax UnwrapBindBackGetter(ExpressionSyntax syntax)
+	{
+		while (true)
+		{
+			if (syntax is ParenthesizedExpressionSyntax parenthesized)
+				syntax = parenthesized.Expression;
+			else if (syntax is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+				syntax = suppression.Operand;
+			else
+				return syntax;
+		}
+	}
+
+	// Infer TProperty from the getter before C# binds the setter lambda, so declaration order
+	// cannot influence the value type or the overload selected by the call inside that lambda.
+	static void WriteExpressionBindingFactory(IndentedTextWriter writer, string sourceTypeName)
+	{
+		writer.WriteLine($"static global::Microsoft.Maui.Controls.BindingBase __CreateBinding<TProperty>(");
+		writer.Indent++;
+		writer.WriteLine($"global::System.Func<{sourceTypeName}, (TProperty value, bool success)> getter,");
+		writer.WriteLine($"global::System.Action<{sourceTypeName}, TProperty> setter, int listenerCount,");
+		writer.WriteLine($"global::Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<{sourceTypeName}>? subscriber)");
+		writer.WriteLine($"=> new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, TProperty>(getter, setter, listenerCount, subscriber);");
+		writer.Indent--;
+	}
+
+	static void WriteExpressionBindingConstructor(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string propertyTypeName)
+		=> writer.WriteLine(inferGetterType
+			? "__CreateBinding("
+			: $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
+
+	static void WriteExpressionBindingGetter(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string getterExpression, ITypeSymbol? type)
+	{
+		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
 		if (type is { IsValueType: true } && !IsNullableValueType(type)
-			&& (expression.Contains("?.") || expression.Contains("?[")))
-			writer.WriteLine($"__source => ({expression}) is {{ }} __result ? (__result, true) : (default, false),");
+			&& (getterExpression.Contains("?.") || getterExpression.Contains("?[")))
+			writer.WriteLine($"{parameter} => ({getterExpression}) is {{ }} __result ? (__result, true) : (default, false),");
 		else
-			writer.WriteLine($"__source => ({expression}, true),");
+			writer.WriteLine($"{parameter} => ({getterExpression}, true),");
 	}
 
 	/// <summary>
@@ -1583,6 +2042,7 @@ static class SetPropertyHelpers
 		}
 
 		return statements;
+
 	}
 
 	// Reads an owner of the path with null-conditional access after reference types, and without reading Nullable<T>.Value,
@@ -1624,6 +2084,52 @@ static class SetPropertyHelpers
 		}
 
 		return true;
+	}
+
+	/// <summary>
+	/// Writes the setter of an expression binding that passes target values to the x:DataType's BindBack method.
+	/// </summary>
+	static void WriteBindBackSetter(IndentedTextWriter writer, string bindBack)
+		=> writer.WriteLine($"(__source, __value) => __source.{bindBack}(__value),");
+
+	/// <summary>
+	/// Whether <paramref name="sourceType"/> has a method that can be a BindBack target: an accessible, non-generic
+	/// instance method with exactly one parameter, like a <see cref="System.Action{T}"/> taking the target value.
+	/// </summary>
+	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	{
+		for (ITypeSymbol? type = sourceType; type is not null; type = type.BaseType)
+		{
+			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod))
+				return true;
+		}
+
+		if (sourceType.TypeKind == TypeKind.Interface)
+		{
+			foreach (var iface in sourceType.AllInterfaces)
+				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
+					return true;
+		}
+
+		bindBackMethod = null;
+		return false;
+	}
+
+	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	{
+		foreach (var member in type.GetMembers(methodName))
+		{
+			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
+				&& method.Parameters[0].RefKind == RefKind.None
+				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
+			{
+				bindBackMethod = method;
+				return true;
+			}
+		}
+
+		bindBackMethod = null;
+		return false;
 	}
 
 	static bool IsNullableValueType(ITypeSymbol type)

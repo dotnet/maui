@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		// action does not populate OldItems).
 		readonly List<PathFigure> _subscribedFigures = new List<PathFigure>();
 		WeakNotifyCollectionChangedProxy _figuresCollectionChangedProxy;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		NotifyCollectionChangedEventHandler _figuresCollectionChanged;
 
 		/// <summary>
@@ -47,11 +48,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 			Figures = figures;
 			FillRule = fillRule;
-		}
-
-		~PathGeometry()
-		{
-			_figuresCollectionChangedProxy?.Unsubscribe();
 		}
 
 		/// <summary>Bindable property for <see cref="Figures"/>.</summary>
@@ -247,6 +243,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			_figuresCollectionChanged ??= OnPathFigureCollectionChanged;
 			_figuresCollectionChangedProxy ??= new WeakNotifyCollectionChangedProxy();
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _figuresCollectionChangedProxy);
 			_figuresCollectionChangedProxy.Subscribe(newCollection, _figuresCollectionChanged);
 
 			foreach (var newPathFigure in newCollection)

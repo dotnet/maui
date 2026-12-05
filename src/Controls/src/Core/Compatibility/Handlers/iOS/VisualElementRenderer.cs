@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var contextFlyout = (element as IContextFlyoutElement)?.ContextFlyout;
 			foreach (var child in vte.GetVisualChildren())
 			{
-				if (child is Maui.IElement childElement && childElement != contextFlyout)
+				if (child is IView childElement && childElement != contextFlyout)
 					viewGroup.AddSubview(childElement.ToPlatform(mauiContext));
 			}
 		}

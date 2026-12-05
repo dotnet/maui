@@ -49,11 +49,6 @@ namespace Microsoft.Maui.Controls
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<BoxView>>(() => new PlatformConfigurationRegistry<BoxView>(this));
 		}
 
-		~BoxView()
-		{
-			_fillProxy?.Unsubscribe();
-		}
-
 		/// <summary>
 		/// Gets or sets the color which will fill the rectangle. This is a bindable property.
 		/// </summary>
@@ -120,6 +115,7 @@ namespace Microsoft.Maui.Controls
 				SetInheritedBindingContext(fill, BindingContext);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
+				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());

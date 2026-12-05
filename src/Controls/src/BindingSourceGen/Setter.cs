@@ -49,7 +49,7 @@ public sealed record Setter(
 				}
 
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart, sourceVariableName);
 
 				// A value-type member/indexer result accessed mid-path through a possibly-null receiver
 				// is an rvalue, so a following inline member/index assignment would fail with CS1612
@@ -65,14 +65,14 @@ public sealed record Setter(
 			else if (RequiresCopyBack(parts, i))
 			{
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
 				AddPatternMatchingExpression("{}");
 				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
 			}
 			else if (!isLastPart)
 			{
 				// For non-last parts, extend the expression using the getter path
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
 			}
 			// For the last part, we don't extend the expression here
 			// The assignment is handled by BuildAssignmentStatement

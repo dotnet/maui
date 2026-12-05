@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void ClearAnimationValue(BindableProperty property, IAnimationHoldOwner owner)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void CommitAnimationValue(BindableProperty property, object value, IAnimationHoldOwner owner)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
@@ -215,7 +215,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
 			if (context is null)
-				return property.DefaultValue;
+				return property.GetDefaultValue(this);
 
 			return context.Values.GetSpecificity() == SetterSpecificity.Animation
 				? context.Values.GetClearedValue()
@@ -225,7 +225,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Whether an animation currently shows a value on the property.</summary>
 		internal bool HasAnimationValue(BindableProperty property)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			return context is not null && context.Values.GetSpecificity() == SetterSpecificity.Animation;
 		}
 
@@ -239,7 +239,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal bool IsExcludedFromAnimation(BindableProperty property)
 		{
-			var context = GetContext(property);
+			var context = GetContextForUpdate(property);
 			return context is not null && IsExcludedFromAnimation(context, context.Values.GetSpecificity());
 		}
 

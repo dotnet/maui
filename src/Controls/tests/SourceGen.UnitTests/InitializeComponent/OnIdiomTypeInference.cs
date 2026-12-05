@@ -60,20 +60,22 @@ public class CustomValueView : View
 """;
 
 	[Theory]
-	[InlineData("<Label Text=\"{OnIdiom Default=Default, Phone=Phone}\" />", "OnIdiom<string>")]
-	[InlineData("<Grid Margin=\"{OnIdiom '1,2,3,4', Desktop='5,6,7,8'}\" />", "OnIdiom<global::Microsoft.Maui.Thickness>")]
-	[InlineData("<Grid Grid.Row=\"{OnIdiom 1, Desktop=2}\" />", "OnIdiom<int>")]
-	public void InfersTargetPropertyType(string content, string expectedType)
+	[InlineData("<Label Text=\"{OnIdiom Default=Default, Phone=Phone}\" />", "string onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch { var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Phone => \"Phone\", _ => \"Default\" };")]
+	[InlineData("<Grid Margin=\"{OnIdiom '1,2,3,4', Desktop='5,6,7,8'}\" />", "global::Microsoft.Maui.Thickness onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch { var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Desktop => new global::Microsoft.Maui.Thickness(5, 6, 7, 8), _ => new global::Microsoft.Maui.Thickness(1, 2, 3, 4) };")]
+	[InlineData("<Grid Grid.Row=\"{OnIdiom 1, Desktop=2}\" />", "int onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch { var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Desktop => 2, _ => 1 };")]
+	public void InfersTargetPropertyType(string content, string expectedValue)
 	{
 		var (result, generated) = RunGenerator(GetXaml(content), Code);
 
 		Assert.False(result.Diagnostics.Any());
-		Assert.Contains($"new global::Microsoft.Maui.Controls.{expectedType}", generated, StringComparison.Ordinal);
+		// The value is selected directly, without allocating an OnIdiom<T> wrapper.
+		Assert.Contains(expectedValue, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("OnIdiom<", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void InfersSetterPropertyType()
+	public void InfersSetterPropertyTypeWithoutSelectingIdiomEarly()
 	{
 		var xaml = """
 <?xml version="1.0" encoding="utf-8" ?>
@@ -92,6 +94,8 @@ public class CustomValueView : View
 
 		Assert.False(result.Diagnostics.Any());
 		Assert.Contains("new global::Microsoft.Maui.Controls.OnIdiom<double>", generated, StringComparison.Ordinal);
+		Assert.Contains("setter.Value = (object)onIdiom;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("DeviceInfo.Idiom", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 	}
 
@@ -126,9 +130,7 @@ public class CustomValueView : View
 		var (result, generated) = RunGenerator(xaml, Code);
 
 		Assert.False(result.Diagnostics.Any());
-		Assert.Contains($"new global::Microsoft.Maui.Controls.OnIdiom<{expectedType}>", generated, StringComparison.Ordinal);
-		Assert.Contains($"onIdiom.Default = {expectedDefaultLiteral};", generated, StringComparison.Ordinal);
-		Assert.Contains($"onIdiom.Phone = {expectedPhoneLiteral};", generated, StringComparison.Ordinal);
+		Assert.Contains($"{expectedType} onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch {{ var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Phone => {expectedPhoneLiteral}, _ => {expectedDefaultLiteral} }};", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 	}
 
@@ -147,7 +149,7 @@ public class CustomValueView : View
 		var (result, generated) = RunGenerator(xaml, Code, targetFramework: "net11.0-android");
 
 		Assert.False(result.Diagnostics.Any());
-		Assert.Contains("new global::Microsoft.Maui.Controls.OnIdiom<double>", generated, StringComparison.Ordinal);
+		Assert.Contains("double onIdiom = global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch { var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.Desktop => 24D, _ => 18D };", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("OnPlatformExtension", generated, StringComparison.Ordinal);
 	}
@@ -179,4 +181,36 @@ public class CustomValueView : View
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.OnIdiom<", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void EvaluatesInferredOnIdiomExpressionAfterNamedElementInitialization()
+	{
+		var (result, generated) = RunGenerator(GetXaml("""
+<VerticalStackLayout xmlns:xaml="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml">
+	<Label x:Name="caption" Text="Ready" />
+	<Label>
+		<Label.Text>
+			<xaml:OnIdiomExtension Default="{this.caption.Text}" />
+		</Label.Text>
+	</Label>
+</VerticalStackLayout>
+"""), Code);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.NotNull(generated);
+		var fieldInitialization = generated.IndexOf("this.caption = ", StringComparison.Ordinal);
+		var textInitialization = generated.IndexOf("Label.TextProperty, \"Ready\")", StringComparison.Ordinal);
+		var expressionEvaluation = generated.IndexOf("this.caption.Text", StringComparison.Ordinal);
+		Assert.True(fieldInitialization >= 0, generated);
+		Assert.True(textInitialization >= 0, generated);
+		Assert.True(expressionEvaluation > Math.Max(fieldInitialization, textInitialization), generated);
+	}
+
+	[Fact]
+	public void KeepsWrapperWithIncrementalHotReload()
+	{
+		var (result, generated) = RunGenerator(GetXaml("<Grid Grid.Row=\"{OnIdiom 1, Desktop=2}\" />"), Code, enableIncrementalHotReload: true);
+
+		Assert.False(result.Diagnostics.Any());
+		Assert.Contains("new global::Microsoft.Maui.Controls.OnIdiom<int>", generated, StringComparison.Ordinal);
+	}
 }

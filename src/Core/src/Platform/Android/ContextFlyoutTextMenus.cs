@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsTextView(AView? view) =>
 			view is TextView { Focusable: true, LongClickable: true } textView &&
 			textView.MovementMethod is { } movement && movement.CanSelectArbitrarily() &&
-			(textView is EditText || textView.IsTextSelectable);
+			(textView is EditText { KeyListener: not null } || textView.IsTextSelectable);
 
 		/// <summary>
 		/// Makes the selection and insertion toolbars of the text show the items of the context flyouts that apply
