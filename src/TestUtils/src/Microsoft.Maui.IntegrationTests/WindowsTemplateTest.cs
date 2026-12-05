@@ -322,7 +322,8 @@ public class WindowsTemplateTest : BaseTemplateTests
 		AssertApplicationArtifacts(artifactLines, "MSIX", published: true);
 		Assert.Contains(artifacts, artifact => artifact.Format == "msixbundle" && artifact.Path.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase));
 		Assert.Contains(artifacts, artifact => artifact.Format == "msixupload" && artifact.Path.EndsWith(".msixupload", StringComparison.OrdinalIgnoreCase));
-		Assert.Contains(artifacts, artifact => artifact.Format == "appinstaller" && artifact.Path.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
+		var installer = Assert.Single(artifacts, artifact => artifact.Format == "appinstaller" && artifact.Path.EndsWith(".appinstaller", StringComparison.OrdinalIgnoreCase));
+		Assert.Equal("false", installer.Signed, ignoreCase: true);
 	}
 
 	static void AddApplicationArtifactWriters(string projectFile, string buildArtifactsFile, string publishArtifactsFile)

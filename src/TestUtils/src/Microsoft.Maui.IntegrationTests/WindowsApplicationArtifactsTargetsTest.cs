@@ -126,7 +126,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		Assert.All(artifacts, artifact =>
 		{
 			Assert.Equal("false", artifact.IsDirectory, ignoreCase: true);
-			Assert.Equal("true", artifact.Signed, ignoreCase: true);
+			Assert.Equal(artifact.PackageFormat == "appinstaller" ? "false" : "true", artifact.Signed, ignoreCase: true);
 			Assert.Equal("ArtifactApp.exe", artifact.EntryPoint);
 			Assert.Equal("win-x64", artifact.RuntimeIdentifier);
 			Assert.Equal("Windows", artifact.PlatformName);

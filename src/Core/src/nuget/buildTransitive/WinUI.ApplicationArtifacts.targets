@@ -250,6 +250,7 @@
         <PackageFormat>%(_MauiWindowsArtifactDistinct.PackageFormat)</PackageFormat>
         <IsDirectory>%(_MauiWindowsArtifactDistinct.IsDirectory)</IsDirectory>
         <Signed>$(_MauiWindowsArtifactSigned)</Signed>
+        <Signed Condition="'%(_MauiWindowsArtifactDistinct.PackageFormat)' == 'appinstaller'">false</Signed>
         <EntryPoint>$(_MauiWindowsArtifactEntryPoint)</EntryPoint>
         <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
         <PlatformName>Windows</PlatformName>
