@@ -303,13 +303,14 @@ namespace Microsoft.Maui.Controls
 			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
 				return false;
 
-			// Without a SelectedItem binding, apply in binding order unless coercing the index
-			// against a different context's items could write an incorrect value back.
+			// Apply in binding order when the linked selection cannot write to the outgoing
+			// context and coercion cannot write an incorrect index back.
 			int itemCount = Items.Count;
 			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
-			bool applyImmediately = itemCount > 0 && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+			bool applyImmediately = itemCount > 0 &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || CanApplyInputOnlySelectionInOrder) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			var requestedPrivateAttributes = privateAttributes;
@@ -332,6 +333,13 @@ namespace Microsoft.Maui.Controls
 
 		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		bool CanApplyInputOnlySelectionInOrder =>
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding) &&
+			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
+
+		bool IsInputOnlySelectionBinding(BindableProperty property) =>
+			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
 
 		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
 		{
@@ -783,7 +791,7 @@ namespace Microsoft.Maui.Controls
 			var picker = (Picker)bindable;
 			var index = picker.GetIndexOfItem(newValue);
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
-				(picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
+				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null && !picker.CanApplyInputOnlySelectionInOrder) ||
 				 picker._itemsChangedWhileApplyingBindingContext ||
 				 (index == -1 && newValue is not null &&
 				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))
