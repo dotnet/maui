@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -19,6 +20,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			ThrowingToken _token = new(false);
 
 			public long LargeCount => 9007199254740993L;
+			public decimal Price { get; set; } = 5m;
 			public HiddenToken Hidden { get; } = new();
 			public ThrowingToken Token
 			{
@@ -133,6 +135,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			item.Token = new ThrowingToken(true);
 
 			Assert.Equal("initial", label.Text);
+		}
+
+		[Fact]
+		public void DefaultTwoWayTextBindingUsesRuntimeDecimalWriteBack()
+		{
+			var item = new Item();
+			var entry = new Entry { BindingContext = item };
+			entry.SetBinding(Entry.TextProperty, static (Item i) => i.Price);
+
+			Assert.IsType<TypedBinding<Item, decimal>>(AppliedBinding(entry, Entry.TextProperty));
+			entry.Text = 12.5m.ToString(CultureInfo.CurrentCulture);
+			Assert.Equal(12.5m, item.Price);
 		}
 
 		[Fact]
