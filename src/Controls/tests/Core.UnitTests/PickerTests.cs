@@ -1761,6 +1761,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceItems ? 0 : 1, previous.SelectedIndex);
 		}
 
+		[Theory]
+		[InlineData("B", "E")]
+		[InlineData("F", "B")]
+		public void ReplacingItemsAfterLaterItemBindingDuringRebindingDoesNotReplayIndex(string replacementAtOne, string replacementAtTwo)
+		{
+			var picker = new Picker { ItemsSource = new[] { "A", "B", "C" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.Equal("B", picker.SelectedItem);
+					picker.ItemsSource = new[] { "D", replacementAtOne, replacementAtTwo };
+				}
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "B", 2) { Caption = "Second" };
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal(replacementAtOne, picker.SelectedItem);
+		}
+
 		[Fact]
 		public void RemovingEarlierInlineItemAfterIndexBindingDuringRebindingKeepsSelectedItem()
 		{
