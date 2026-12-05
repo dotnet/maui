@@ -691,6 +691,7 @@ namespace Microsoft.Maui.Controls
 			BindablePropertyContext context = GetOrCreateContext(property);
 
 			bool currentlyApplying = _applying;
+			bool skipSourceUpdate = (privateAttributes & SetValuePrivateFlags.SkipSourceUpdate) != 0;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
 			{
@@ -698,13 +699,13 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, skipSourceUpdate));
 			}
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, skipSourceUpdate);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -713,7 +714,7 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.SkipSourceUpdate);
 					}
 
 					context.DelayedSetters = null;
@@ -723,7 +724,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool skipSourceUpdate)
 		{
 			var specificityAndValue = context.Values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
@@ -780,7 +781,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				if (binding != null && !currentlyApplying && !skipSourceUpdate)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -1031,6 +1032,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			SkipSourceUpdate = 1 << 5,
 			Default = None
 		}
 
@@ -1039,16 +1041,18 @@ namespace Microsoft.Maui.Controls
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
+			public readonly bool SkipSourceUpdate;
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool skipSourceUpdate)
 			{
 				Property = property;
 				Context = context;
 				Value = value;
 				CurrentlyApplying = currentlyApplying;
+				SkipSourceUpdate = skipSourceUpdate;
 				Attributes = attributes;
 				Specificity = specificity;
 			}

@@ -275,6 +275,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _indexRequestedAfterItemChange;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately)? _indexRequest;
 
@@ -303,6 +304,7 @@ namespace Microsoft.Maui.Controls
 				 TypedBindingBase { Source: not (null or RelativeBindingSource) })));
 			var index = (int)value;
 			_indexRequest = (index, attributes, privateAttributes, specificity, empty && index >= 0, applyImmediately);
+			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
 		}
 
@@ -622,17 +624,21 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
+			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var request = _indexRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
+			_indexRequestedAfterItemChange = false;
 			_indexRequest = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
+			bool keepPendingIndex = indexRequestedAfterItemChange && SelectedItem is null && Items.Count == 0 &&
+				request is { Index: >= 0 };
 			var itemBinding = itemsChanged && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
-			if (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
-				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource))
+			if (!keepPendingIndex && (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
+				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
 				UpdateSelectedIndex(SelectedItem);
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
@@ -645,8 +651,12 @@ namespace Microsoft.Maui.Controls
 				_suppressSelectedIndexChanged |= indexRequest.WasPending && itemsChanged && Items.Count > 0;
 				try
 				{
+					// An empty list displays no selection, but the bound request is still pending.
+					var privateAttributes = indexRequest.PrivateAttributes;
+					if (keepPendingIndex)
+						privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
 					SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
-						indexRequest.PrivateAttributes, indexRequest.Specificity);
+						privateAttributes, indexRequest.Specificity);
 				}
 				finally
 				{
@@ -684,7 +694,10 @@ namespace Microsoft.Maui.Controls
 			var picker = (Picker)bindable;
 
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true })
+			{
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
+				picker._indexRequestedAfterItemChange = false;
+			}
 			else
 				picker.UpdateSelectedIndex(newValue);
 		}
