@@ -658,7 +658,11 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (IsModalOperationInvalidated(operationVersion))
+			{
+				modal.SendDisappearing();
+				CompleteModalPop(modal);
 				return modal;
+			}
 			modal.SendDisappearing();
 
 			// With shell we want to make sure to only fire the appearing event
@@ -694,11 +698,25 @@ namespace Microsoft.Maui.Controls.Platform
 			await popTask;
 
 			if (IsModalOperationInvalidated(operationVersion))
+			{
+				_pendingPopAnimations.Remove(modal);
+				CompleteModalPop(modal);
 				return modal;
+			}
 
 			if (applyNow)
 				_pendingPopAnimations.Remove(modal);
 
+			CompleteModalPop(modal);
+
+			if (!applyNow)
+				SyncModalStackWhenPlatformIsReady();
+
+			return modal;
+		}
+
+		void CompleteModalPop(Page modal)
+		{
 			modal.Parent?.RemoveLogicalChild(modal);
 			_window.OnModalPopped(modal);
 
@@ -707,11 +725,6 @@ namespace Microsoft.Maui.Controls.Platform
 				modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop));
 				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(modal, NavigationType.Pop));
 			}
-
-			if (!applyNow)
-				SyncModalStackWhenPlatformIsReady();
-
-			return modal;
 		}
 
 		public async Task PushModalAsync(Page modal, bool animated)

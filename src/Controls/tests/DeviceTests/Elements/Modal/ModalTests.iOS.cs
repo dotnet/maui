@@ -191,6 +191,12 @@ namespace Microsoft.Maui.DeviceTests
 			var root = new ContentPage();
 			var promoted = new ContentPage();
 			var window = new Window(root);
+			int modalPopped = 0;
+			window.ModalPopped += (_, e) =>
+			{
+				if (e.Modal == promoted)
+					modalPopped++;
+			};
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
 			{
@@ -207,6 +213,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.IsNotType<ControlsModalWrapper>(((IPlatformViewHandler)promoted.Handler).ViewController.ParentViewController);
 				await popTask;
 
+				Assert.Equal(1, modalPopped);
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
 
@@ -217,6 +224,48 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Same(window, promoted.Parent);
 				Assert.Empty(window.Navigation.ModalStack);
+			});
+		}
+
+		[Fact]
+		public async Task PopCompletesLifecycleWhenNavigatingFromPromotesLowerModal()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var lowerModal = new ContentPage();
+			var upperModal = new ContentPage();
+			var window = new Window(root);
+			int disappearing = 0;
+			int modalPopped = 0;
+			int navigatedFrom = 0;
+
+			upperModal.NavigatingFrom += (_, _) => window.Page = lowerModal;
+			upperModal.Disappearing += (_, _) => disappearing++;
+			upperModal.NavigatedFrom += (_, _) => navigatedFrom++;
+			window.ModalPopped += (_, e) =>
+			{
+				if (e.Modal == upperModal)
+					modalPopped++;
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(lowerModal, false);
+				await OnLoadedAsync(lowerModal);
+				await root.Navigation.PushModalAsync(upperModal, false);
+				await OnLoadedAsync(upperModal);
+
+				var popped = await root.Navigation.PopModalAsync(false);
+
+				Assert.Same(upperModal, popped);
+				Assert.Equal(1, disappearing);
+				Assert.Equal(1, modalPopped);
+				Assert.Equal(1, navigatedFrom);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Same(lowerModal, window.Page);
+				Assert.Same(window, lowerModal.Parent);
+				Assert.Null(upperModal.Parent);
 			});
 		}
 
