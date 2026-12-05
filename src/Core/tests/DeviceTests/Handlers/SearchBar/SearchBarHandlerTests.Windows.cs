@@ -174,6 +174,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacySearchBarRetainsNativeDeleteButtonBindingOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
+				var property = Control.IsEnabledProperty;
+				var source = new Button { IsEnabled = true };
+				button.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				await AssertEventually(() => button.IsEnabled);
+				Assert.NotNull(button.GetBindingExpression(property));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(button.IsEnabled);
+				handler.SetVirtualView(legacy);
+				Assert.NotNull(button.GetBindingExpression(property));
+				await AssertEventually(() => button.IsEnabled);
+
+				source.IsEnabled = false;
+				await AssertEventually(() => !button.IsEnabled);
+				source.IsEnabled = true;
+				await AssertEventually(() => button.IsEnabled);
+			});
+		}
+
+		[Fact]
 		public async Task ReenablingDeleteButtonRestoresCustomColumnWidth()
 		{
 			var searchBar = new SearchBarStub { Text = "search" };
