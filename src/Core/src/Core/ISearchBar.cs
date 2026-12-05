@@ -11,6 +11,10 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Gets the color of the cancel button.
 		/// </summary>
+		/// <remarks>
+		/// On Apple platforms, customize the <c>ClearButtonVisibility</c> handler mapping,
+		/// rather than the <c>CancelButtonColor</c> mapping, to override visibility.
+		/// </remarks>
 		Color CancelButtonColor { get; }
 
 		/// <summary>

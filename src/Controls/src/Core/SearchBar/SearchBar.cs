@@ -138,6 +138,11 @@ namespace Microsoft.Maui.Controls
 		/// This is a bindable property.
 		/// </summary>
 		/// <value>The <see cref="Color"/> of the cancel button. The default is <see langword="null"/>, which uses the platform default.</value>
+		/// <remarks>
+		/// On Apple platforms, replacing the <c>CancelButtonColor</c> handler mapping no longer
+		/// controls whether the cancel button is shown. Set <see cref="ClearButtonVisibility"/> to
+		/// <see cref="Microsoft.Maui.ClearButtonVisibility.Never"/> to hide it.
+		/// </remarks>
 		public Color CancelButtonColor
 		{
 			get { return GetValue((BindableProperty<Color>)CancelButtonColorProperty); }
