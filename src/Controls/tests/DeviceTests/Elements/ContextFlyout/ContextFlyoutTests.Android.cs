@@ -588,8 +588,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var editText = (global::Android.Widget.EditText)entry.Handler!.PlatformView!;
 
-				// The app's own item uses the ids the flyout items would otherwise start at
-				var appCallback = new ToolbarCallbackStub(ContextFlyoutManager.FirstMenuId, ContextFlyoutManager.FirstMenuId);
+				var appCallback = new ToolbarCallbackStub();
 				editText.CustomSelectionActionModeCallback = appCallback;
 				ContextFlyoutTextMenus.Prepare(editText);
 
@@ -600,13 +599,17 @@ namespace Microsoft.Maui.DeviceTests
 				var menu = new global::AndroidX.AppCompat.Widget.PopupMenu(editText.Context!, editText).Menu;
 				Assert.True(callback.OnCreateActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
-				Assert.Equal(new[] { ContextFlyoutManager.FirstMenuId }, GetItemIds(menu).Where(id => id == ContextFlyoutManager.FirstMenuId));
 				var earlierCopy = FindItem(menu, "Copy");
 
-				// The flyouts are read again when the toolbar updates, without adding the items twice or removing the app's
+				// An app can replace its menu and claim the IDs the writer would reuse for Copy.
+				menu.Clear();
+				var appItem = menu.Add(earlierCopy.GroupId, earlierCopy.ItemId, 0, "App")!;
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
+				var currentCopy = FindItem(menu, "Copy");
+				Assert.NotEqual(appItem.ItemId, currentCopy.ItemId);
+				Assert.NotEqual(appItem.GroupId, currentCopy.GroupId);
 				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
 				Assert.Equal(1, copyClicks);
 
@@ -618,10 +621,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, copyClicks);
 				copy.IsEnabled = true;
 
-				// The app's own items still go to the app's callback, even with the same ids
-				callback.OnActionItemClicked(null, FindItem(menu, "App"));
+				// Both the app item and the newly built flyout item still dispatch to their owners.
+				Assert.True(callback.OnActionItemClicked(null, appItem));
 				Assert.Equal(1, appCallback.Clicks);
 				Assert.Equal(1, copyClicks);
+				Assert.True(callback.OnActionItemClicked(null, currentCopy));
+				Assert.Equal(2, copyClicks);
 
 				callback.OnDestroyActionMode(null);
 				Assert.True(appCallback.Destroyed);
@@ -745,15 +750,6 @@ namespace Microsoft.Maui.DeviceTests
 				titles.Add(menu.GetItem(i)!.TitleFormatted?.ToString() ?? string.Empty);
 
 			return titles.ToArray();
-		}
-
-		static int[] GetItemIds(IMenu menu)
-		{
-			var ids = new List<int>();
-			for (int i = 0; i < menu.Size(); i++)
-				ids.Add(menu.GetItem(i)!.ItemId);
-
-			return ids.ToArray();
 		}
 
 		static IMenuItem FindItem(IMenu menu, string title)
