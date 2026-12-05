@@ -1382,5 +1382,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(apple.SelectedItem);
 			Assert.Same(none.Items[2], none.SelectedItem);
 		}
+
+		class PickerSelectionContext
+		{
+			string _selectedItem;
+
+			public PickerSelectionContext(string[] items, string selectedItem = null, int selectedIndex = -1)
+			{
+				Items = items;
+				_selectedItem = selectedItem;
+				SelectedIndex = selectedIndex;
+			}
+
+			public string[] Items { get; }
+			public int SelectedIndex { get; set; }
+			public int ChangedItemWrites { get; private set; }
+
+			public string SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					if (_selectedItem != value)
+						ChangedItemWrites++;
+					_selectedItem = value;
+				}
+			}
+		}
+
+		static Picker CreatePickerWithSelectionBindings(BindableProperty selectionProperty, bool bindSelectionFirst)
+		{
+			var picker = new Picker();
+			if (bindSelectionFirst)
+				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, BindingMode.TwoWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!bindSelectionFirst)
+				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, BindingMode.TwoWay);
+			return picker;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextKeepsEqualSelectedItemWhenItemsReorder(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst);
+			var previous = new PickerSelectionContext(new[] { "A", "B" }, "B");
+			var equalItem = new string('B', 1);
+			var next = new PickerSelectionContext(new[] { equalItem, "A" }, equalItem);
+			picker.BindingContext = previous;
+			Assert.Equal(1, picker.SelectedIndex);
+
+			picker.BindingContext = next;
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(0, previous.ChangedItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
+		}
 	}
 }
