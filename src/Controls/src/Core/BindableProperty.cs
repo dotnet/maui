@@ -485,7 +485,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Set by a strict BindableProperty<T>: object values must already be instances of T, nothing is converted.
-		private protected readonly bool IsStrict;
+		internal readonly bool IsStrict;
 
 		// BindableProperty<T>: the object pipeline invokes the untyped callbacks, which adapt to the typed ones. The delegates
 		// are created here and bound to the overrides, so no instantiation carries the delegate construction.

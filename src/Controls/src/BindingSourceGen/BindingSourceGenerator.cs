@@ -269,18 +269,26 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			setterOptions = setterOptions with { IsWritable = false };
 		}
 
+		var sourceTypeDescription = lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable);
+		var propertyTypeDescription = lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable);
+		var targetTypedBinding = interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
+			&& !hasBindBack && !sourceTypeDescription.IsGenericParameter && !propertyTypeDescription.IsGenericParameter
+			? TargetTypedBinding.Describe(invocation, lambdaReturnTypeResult.Value, context.SemanticModel, t)
+			: null;
+
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 			SimpleLocation: sourceCodeLocation.ToSimpleLocation(),
-			SourceType: lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
-			PropertyType: lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable),
+			SourceType: sourceTypeDescription,
+			PropertyType: propertyTypeDescription,
 			Path: new EquatableArray<IPathPart>([.. pathParseResult.Value]),
 			SetterOptions: setterOptions,
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
-			HasBindBack: hasBindBack);
+			HasBindBack: hasBindBack,
+			TargetTypedBinding: targetTypedBinding);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
