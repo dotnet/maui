@@ -148,21 +148,25 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 	}
 
 	[Theory]
-	[InlineData("net11.0", "WinExe", true, true, false, true)]
-	[InlineData("net11.0-windows10.0.19041.0", "Library", true, true, false, true)]
-	[InlineData("net11.0-windows10.0.19041.0", "WinExe", false, true, false, true)]
-	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, false, false, true)]
-	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, true, true, true)]
-	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, true, false, false)]
-	public void TargetsAreInertOutsideRealWindowsAppSdkApplications(
+	[InlineData("net11.0", "WinExe", true, true, false, true, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "Library", true, true, false, true, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "WinExe", false, true, false, true, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, false, false, true, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, true, true, true, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, true, false, false, false)]
+	[InlineData("net11.0-windows10.0.19041.0", "WinExe", true, true, false, true, true)]
+	public void TargetsOnlyCollectArtifactsForRealWindowsAppSdkApplications(
 		string targetFramework,
 		string outputType,
 		bool hasWindowsAppSdk,
 		bool enabled,
 		bool designTimeBuild,
-		bool buildingProject)
+		bool buildingProject,
+		bool expectsArtifact)
 	{
 		SetTestIdentifier(targetFramework, outputType, hasWindowsAppSdk, enabled, designTimeBuild, buildingProject);
+		var targetDir = Path.Combine(TestDirectory, "bin");
+		_ = CreateFile(targetDir, "ArtifactApp.exe");
 		var artifactsFile = Path.Combine(TestDirectory, "application-artifacts.txt");
 		var projectFile = Path.Combine(TestDirectory, "Inert.proj");
 
@@ -176,7 +180,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <EnableWindowsApplicationArtifacts>{enabled}</EnableWindowsApplicationArtifacts>
 			    <MicrosoftWindowsAppSDKPackageDir>{(hasWindowsAppSdk ? Escape(TestDirectory) : string.Empty)}</MicrosoftWindowsAppSDKPackageDir>
 			    <WindowsPackageType>None</WindowsPackageType>
-			    <TargetDir>{Escape(WithDirectorySeparator(TestDirectory))}</TargetDir>
+			    <TargetDir>{Escape(WithDirectorySeparator(targetDir))}</TargetDir>
+			    <TargetName>ArtifactApp</TargetName>
 			  </PropertyGroup>
 			  <Target Name="Build" />
 			  <Import Project="{Escape(TargetsFile)}" />
@@ -188,8 +193,12 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 
 		Assert.True(
 			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteApplicationArtifacts -v:minimal", output: _output),
-			"Unable to execute the inert Windows ApplicationArtifact fixture.");
-		Assert.True(!File.Exists(artifactsFile) || new FileInfo(artifactsFile).Length == 0);
+			"Unable to execute the Windows ApplicationArtifact activation fixture.");
+		var paths = File.Exists(artifactsFile) ? File.ReadAllLines(artifactsFile) : [];
+		if (expectsArtifact)
+			Assert.True(SamePath(targetDir, Assert.Single(paths)));
+		else
+			Assert.Empty(paths);
 	}
 
 	[Fact]
