@@ -677,8 +677,8 @@ namespace Microsoft.Maui.Controls
 			_indexRequest = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
-			bool keepPendingIndex = indexRequestedAfterItemChange && SelectedItem is null && Items.Count == 0 &&
-				request is { Index: >= 0 };
+			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
+				request is { Index: >= 0 } && Items.Count == 0;
 			var itemBinding = itemsChanged && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
@@ -697,13 +697,18 @@ namespace Microsoft.Maui.Controls
 				_suppressSelectedIndexChanged |= indexRequest.WasPending && itemsChanged && Items.Count > 0;
 				try
 				{
-					// An empty list displays no selection, but the bound request is still pending.
-					var privateAttributes = indexRequest.PrivateAttributes;
 					if (keepPendingIndex)
-						privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
-					if (!indexRequest.AppliedImmediately || itemsChanged)
+					{
+						// Clearing the old item can cancel pending selection; retain the new request afterward.
+						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes,
+							indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate, indexRequest.Specificity);
+						SetPendingSelectedIndex(indexRequest.Index);
+					}
+					else if (!indexRequest.AppliedImmediately || itemsChanged)
+					{
 						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
-							privateAttributes, indexRequest.Specificity);
+							indexRequest.PrivateAttributes, indexRequest.Specificity);
+					}
 
 					if (!keepPendingIndex && indexRequest.DeferredWriteBinding is { } binding &&
 						previousIndex == indexRequest.Index && SelectedIndex == previousIndex &&
@@ -716,7 +721,7 @@ namespace Microsoft.Maui.Controls
 					_suppressSelectedIndexChanged = wasSuppressing;
 				}
 
-				if ((itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
+				if (!keepPendingIndex && (itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
 				{
 					if (previousIndex < Items.Count)
 						UpdateSelectedItem(previousIndex);
