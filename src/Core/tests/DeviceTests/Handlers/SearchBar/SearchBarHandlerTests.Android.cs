@@ -70,6 +70,43 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
+		[Fact]
+		public Task ReusedMaterial2HandlerRestoresFocusForFactorySearchView() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "search" };
+				var replacement = new SearchBarVisibilityStub { Text = original.Text };
+				var handler = new SearchBarHandler();
+				using var native = new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(original, handler);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+				}
+
+				var editor = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => original.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.Same(native, handler.PlatformView);
+					Assert.True(editor.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{
