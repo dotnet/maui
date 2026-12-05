@@ -5,7 +5,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 public static class ITypeSymbolExtensions
 {
-	static readonly SymbolDisplayFormat FullyQualifiedNullableFormat =
+	internal static readonly SymbolDisplayFormat FullyQualifiedNullableFormat =
 		SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
 			SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions
 			| SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
