@@ -420,7 +420,7 @@ namespace Microsoft.Maui.DeviceTests
 				var dialog = RequireSheetDialog(sheet);
 				var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
 				var parent = Assert.IsAssignableFrom<global::Android.Views.View>(surface?.Parent);
-				parent.FitsSystemWindows = true;
+				parent.SetFitsSystemWindows(true);
 
 				var middle = BottomSheetDetent.Fraction(0.995);
 				BottomSheet.SetDetents(sheet, new[] { BottomSheetDetent.Fraction(0.99), middle, BottomSheetDetent.Large });
