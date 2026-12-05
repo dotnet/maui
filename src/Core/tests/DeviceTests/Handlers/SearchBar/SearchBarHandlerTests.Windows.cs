@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using NativeVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -183,19 +184,24 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
 				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
 				var property = Control.IsEnabledProperty;
+				var visibilityProperty = UIElement.VisibilityProperty;
 				button.Style = new Microsoft.UI.Xaml.Style(typeof(Button))
 				{
-					Setters = { new Setter(property, false) }
+					Setters = { new Setter(property, false), new Setter(visibilityProperty, NativeVisibility.Visible) }
 				};
 				Assert.False(button.IsEnabled);
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
 
 				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
 				Assert.False(Assert.IsType<bool>(button.ReadLocalValue(property)));
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 				handler.SetVirtualView(legacy);
 
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
 				Assert.False(button.IsEnabled);
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
+				Assert.Equal(NativeVisibility.Visible, button.Visibility);
 			});
 		}
 
@@ -340,7 +346,7 @@ namespace Microsoft.Maui.DeviceTests
 								<ColumnDefinition Width="*" />
 							</Grid.ColumnDefinitions>
 							<ScrollViewer x:Name="ContentElement" />
-							<Button x:Name="DeleteButton" IsEnabled="True" />
+							<Button x:Name="DeleteButton" IsEnabled="True" Content="Clear" />
 						</Grid>
 					</ControlTemplate>
 					""");
@@ -348,14 +354,17 @@ namespace Microsoft.Maui.DeviceTests
 				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				var column = Assert.Single(Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions);
 				await AssertEventually(() => !button.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 				Assert.True(column.Width.IsStar);
 
 				var legacy = new SearchBarStub { Text = "legacy" };
 				handler.SetVirtualView(legacy);
 				Assert.True(button.IsEnabled);
+				Assert.Equal(NativeVisibility.Visible, button.Visibility);
 				Assert.True(column.Width.IsStar);
 
 				var property = Control.IsEnabledProperty;
+				var visibilityProperty = UIElement.VisibilityProperty;
 				var source = new Button { IsEnabled = true };
 				button.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
 				{
@@ -364,15 +373,26 @@ namespace Microsoft.Maui.DeviceTests
 					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
 				});
 				Assert.NotNull(button.GetBindingExpression(property));
+				button.SetBinding(visibilityProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.Visibility)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				Assert.NotNull(button.GetBindingExpression(visibilityProperty));
 
 				handler.SetVirtualView(searchBar);
 				Assert.False(button.IsEnabled);
 				Assert.Null(button.GetBindingExpression(property));
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+				Assert.Null(button.GetBindingExpression(visibilityProperty));
 				handler.SetVirtualView(legacy);
 				Assert.NotNull(button.GetBindingExpression(property));
-				await AssertEventually(() => button.IsEnabled);
+				Assert.NotNull(button.GetBindingExpression(visibilityProperty));
+				await AssertEventually(() => button.IsEnabled && button.Visibility == NativeVisibility.Visible);
 				source.IsEnabled = false;
-				await AssertEventually(() => !button.IsEnabled);
+				source.Visibility = NativeVisibility.Collapsed;
+				await AssertEventually(() => !button.IsEnabled && button.Visibility == NativeVisibility.Collapsed);
 				Assert.True(column.Width.IsStar);
 			});
 		}
@@ -405,7 +425,7 @@ namespace Microsoft.Maui.DeviceTests
 							</Grid.ColumnDefinitions>
 							<Border Grid.ColumnSpan="2" />
 							{contentMarkup}
-							<Button x:Name="DeleteButton" HorizontalAlignment="Right" />
+							<Button x:Name="DeleteButton" HorizontalAlignment="Right" Content="Clear" />
 						</Grid>
 					</ControlTemplate>
 					""");
@@ -414,6 +434,7 @@ namespace Microsoft.Maui.DeviceTests
 				var gridChild = wrapEditor ? Assert.IsAssignableFrom<Border>(content.Parent) : (FrameworkElement)content;
 				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				await AssertEventually(() => !button.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 				var grid = Assert.IsAssignableFrom<Grid>(button.Parent);
 				var column = grid.ColumnDefinitions[0];
 				Assert.True(column.Width.IsStar);
@@ -430,6 +451,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				handler.SetVirtualView(new SearchBarStub { Text = "legacy" });
 				Assert.True(button.IsEnabled);
+				Assert.Equal(NativeVisibility.Visible, button.Visibility);
 				Assert.True(column.Width.IsStar);
 			});
 		}
@@ -492,6 +514,8 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => platform.IsLoaded);
 					var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
 					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(focusTarget.Focus(FocusState.Programmatic));
+					await AssertEventually(() => !searchBar.IsFocused && deleteButton.Visibility == NativeVisibility.Collapsed);
 					Assert.True(editor.Focus(FocusState.Programmatic));
 					await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
 					Assert.False(replacement.IsFocused);
@@ -501,10 +525,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotEqual(FocusState.Unfocused, editor.FocusState);
 					Assert.True(replacement.IsFocused);
 					Assert.True(deleteButton.IsEnabled);
+					Assert.Equal(NativeVisibility.Visible, deleteButton.Visibility);
 
 					Assert.True(focusTarget.Focus(FocusState.Programmatic));
 					await AssertEventually(() => editor.FocusState == FocusState.Unfocused &&
 						!replacement.IsFocused && !deleteButton.IsEnabled);
+					Assert.Equal(NativeVisibility.Collapsed, deleteButton.Visibility);
 					Assert.True(searchBar.IsFocused);
 
 					handler.SetVirtualView(searchBar);

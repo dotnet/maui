@@ -14,9 +14,25 @@ namespace Microsoft.Maui.Platform
 		const string DeleteButtonElementName = "DeleteButton";
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
 		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
-		static readonly ConditionalWeakTable<Button, DeleteButtonEnabledState> s_searchDeleteButtons = new();
+		static readonly ConditionalWeakTable<Button, DeleteButtonState> s_searchDeleteButtons = new();
 
-		sealed record DeleteButtonEnabledState(object LocalValue, Binding? Binding);
+		sealed record DeleteButtonState(ButtonPropertyState IsEnabled, ButtonPropertyState Visibility);
+
+		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding)
+		{
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property) =>
+				new(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding);
+
+			public void Restore(Button button, DependencyProperty property)
+			{
+				if (Binding is not null)
+					button.SetBinding(property, Binding);
+				else if (LocalValue == DependencyProperty.UnsetValue)
+					button.ClearValue(property);
+				else
+					button.SetValue(property, LocalValue);
+			}
+		}
 
 		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
 		{
@@ -166,29 +182,27 @@ namespace Microsoft.Maui.Platform
 			}
 			if (enabled)
 			{
-				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
+				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedButton))
 				{
 					s_searchDeleteButtons.Remove(deleteButton);
-					var property = Control.IsEnabledProperty;
-					if (savedEnabled.Binding is not null)
-						deleteButton.SetBinding(property, savedEnabled.Binding);
-					else if (savedEnabled.LocalValue is bool localEnabled)
-						deleteButton.IsEnabled = localEnabled;
-					else
-						deleteButton.ClearValue(property);
+					savedButton.IsEnabled.Restore(deleteButton, Control.IsEnabledProperty);
+					savedButton.Visibility.Restore(deleteButton, UIElement.VisibilityProperty);
 				}
 			}
 			else
 			{
 				if (!s_searchDeleteButtons.TryGetValue(deleteButton, out _))
 				{
-					var property = Control.IsEnabledProperty;
-					var binding = deleteButton.GetBindingExpression(property)?.ParentBinding;
-					s_searchDeleteButtons.Add(deleteButton, new(deleteButton.ReadLocalValue(property), binding));
-					if (binding is not null)
-						deleteButton.ClearValue(property);
+					var isEnabled = ButtonPropertyState.Capture(deleteButton, Control.IsEnabledProperty);
+					var visibility = ButtonPropertyState.Capture(deleteButton, UIElement.VisibilityProperty);
+					s_searchDeleteButtons.Add(deleteButton, new(isEnabled, visibility));
+					if (isEnabled.Binding is not null)
+						deleteButton.ClearValue(Control.IsEnabledProperty);
+					if (visibility.Binding is not null)
+						deleteButton.ClearValue(UIElement.VisibilityProperty);
 				}
 
+				deleteButton.Visibility = UI.Xaml.Visibility.Collapsed;
 				deleteButton.IsEnabled = false;
 			}
 		}
