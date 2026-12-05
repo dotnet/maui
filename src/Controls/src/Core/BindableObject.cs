@@ -682,7 +682,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (IsApplyingBindingContext && TryDeferBindingContextValue(property, value, attributes, privateAttributes, specificity))
+			if (IsApplyingBindingContext && TryDeferBindingContextValue(property, value, attributes, ref privateAttributes, specificity))
 				return;
 
 			if (property.CoerceValue != null)
@@ -887,7 +887,7 @@ namespace Microsoft.Maui.Controls
 		private protected bool IsApplyingBindingContext { get; private set; }
 
 		private protected virtual bool TryDeferBindingContextValue(BindableProperty property, object value,
-			SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity) => false;
+			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity) => false;
 
 		/// <summary>
 		/// Called after all the bindings of this object have been re-applied to a new binding context, before
