@@ -14,16 +14,11 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// </summary>
 /// <param name="TargetType">The type argument of the binding: the type of the target property.</param>
 /// <param name="Value">The value of the binding, an expression of <c>getter(source)</c>.</param>
-/// <param name="WriteBack">How the binding updates its source.</param>
-/// <param name="WriteBackStatements">
-/// For <see cref="BindingWriteBack.Statements"/>, the statements that convert <c>targetValue</c>, the value of the target,
-/// to <c>value</c>, of the type of the getter, or return when the source isn't updated.
-/// </param>
 /// <param name="Guard">
 /// The condition under which the call creates the binding, or <see langword="null"/> when it always does. Otherwise the
 /// call creates the <c>TypedBinding</c> of the type of the getter.
 /// </param>
-public sealed record TargetTypedBindingDescription(string TargetType, string Value, BindingWriteBack WriteBack, string? WriteBackStatements, string? Guard);
+public sealed record TargetTypedBindingDescription(string TargetType, string Value, string? Guard);
 
 /// <summary>Where the type of the target property of a <c>SetBinding</c> call comes from.</summary>
 public enum TargetPropertyTypeSource
@@ -87,7 +82,7 @@ static class TargetTypedBinding
 
 		// The binding of the type of the getter already has the type of the target property.
 		if (SymbolEqualityComparer.Default.Equals(valueType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated))
-			|| TargetTypeConversion.TryCreate("getter(source)", valueType, targetType, compilation) is not { } conversion)
+			|| TargetTypeConversion.TryCreate("getter(source)", valueType, targetType, compilation) is not { } convertedValue)
 			return null;
 
 		var targetTypeName = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -96,9 +91,8 @@ static class TargetTypedBinding
 		if (source is TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
 			guards.Add($"bindableProperty.ReturnType == typeof({targetTypeName})");
 
-		// The value of the target can't be converted back to the source like the runtime would: only a binding that
-		// doesn't update its source is converted.
-		if (conversion.WriteBack == BindingWriteBack.Unsupported && mode is not (Mode.OneWay or Mode.OneTime))
+		// Keep runtime write-back conversion so it reports rejected values with the binding's diagnostic context.
+		if (mode is not (Mode.OneWay or Mode.OneTime))
 		{
 			if (mode is not Mode.Default and not null)
 				return null;
@@ -107,9 +101,7 @@ static class TargetTypedBinding
 
 		return new TargetTypedBindingDescription(
 			targetType.IsValueType ? targetTypeName : $"{targetTypeName}?",
-			conversion.Value,
-			conversion.WriteBack,
-			conversion.WriteBackStatements,
+			convertedValue,
 			guards.Count == 0 ? null : string.Join(" && ", guards));
 	}
 

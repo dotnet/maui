@@ -92,7 +92,7 @@ public class TargetTypedBindingGenerationTests
 	[Fact]
 	public void PropertyOfAReferencedAssemblyIsGuessedFromItsAccessor()
 	{
-		var generated = Generate("target.SetBinding(VisualElement.RotationProperty, static (Vm vm) => vm.Count)");
+		var generated = Generate("target.SetBinding(VisualElement.RotationProperty, static (Vm vm) => vm.Count, BindingMode.OneWay)");
 
 		// The guess is checked at runtime, and the call falls back to the binding of the type of the getter.
 		Assert.Contains("if (bindableProperty.ReturnType == typeof(double))", generated, StringComparison.Ordinal);
@@ -174,28 +174,25 @@ public class TargetTypedBindingGenerationTests
 	}
 
 	[Theory]
-	[InlineData("target.SetBinding(Gauge.ValueProperty, static (Vm vm) => vm.Count)")]
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, BindingMode.TwoWay)")]
-	public void NumberOfTheTargetIsConvertedBackToTheSource(string call)
+	[InlineData("target.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count, BindingMode.OneWayToSource)")]
+	public void ExplicitWriteBackUsesTheRuntimeBinding(string call)
 	{
 		var generated = Generate(call);
 
-		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("targetTypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
-		Assert.Contains("setter: targetTypedSetter,", generated, StringComparison.Ordinal);
-		Assert.Contains("value = global::System.Convert.ToInt32(targetValue);", generated, StringComparison.Ordinal);
 		Assert.Contains("source.Count = value;", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void PrimitiveIsFormattedForAStringPropertyAndParsedBack()
+	public void PrimitiveIsFormattedForAOneWayStringProperty()
 	{
-		var generated = Generate("target.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count)");
+		var generated = Generate("target.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count, BindingMode.OneWay)");
 
 		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, string?>(", generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => (getter(source).ToString(), true),", generated, StringComparison.Ordinal);
-		Assert.Contains("value = global::System.Convert.ToInt32(targetValue, global::System.Globalization.CultureInfo.CurrentCulture);", generated, StringComparison.Ordinal);
-		Assert.Contains("source.Count = value;", generated, StringComparison.Ordinal);
+		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]

@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -149,6 +151,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(12.5m, item.Price);
 		}
 
+		[Theory]
+		[InlineData("abc")]
+		[InlineData("99999999999")]
+		public void RejectedWriteBackReportsConversionFailure(string text)
+		{
+			var item = new Item();
+			var entry = new Entry { BindingContext = item };
+			entry.SetBinding(Entry.TextProperty, static (Item i) => i.Count);
+			var applied = AppliedBinding(entry, Entry.TextProperty);
+			var failures = new List<BindingBaseErrorEventArgs>();
+			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, e) =>
+			{
+				if (ReferenceEquals(e.Binding, applied))
+					failures.Add(e);
+			};
+			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			BindingDiagnostics.BindingFailed += onFailure;
+			try
+			{
+				entry.Text = text;
+
+				var failure = Assert.Single(failures);
+				Assert.Equal(BindingExpression.CannotConvertTypeErrorMessage, failure.Message);
+				Assert.Equal(new object[] { text, typeof(int) }, failure.MessageArgs);
+				Assert.Equal(5, item.Count);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onFailure;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+			}
+		}
+
 		[Fact]
 		public void NumberIsFormattedForAStringProperty()
 		{
@@ -196,7 +232,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var expectedTarget = new Target { BindingContext = expectedItem };
 			expectedTarget.SetBinding(Target.ValueProperty, CountBinding());
 
-			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(target, Target.ValueProperty));
+			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(target, Target.ValueProperty));
 			target.Value = targetValue;
 			expectedTarget.Value = targetValue;
 			Assert.Equal(expectedItem.Count, item.Count);
@@ -220,7 +256,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var expectedEntry = new Entry { BindingContext = expectedItem };
 			expectedEntry.SetBinding(Entry.TextProperty, CountBinding());
 
-			Assert.IsType<TypedBinding<Item, string>>(AppliedBinding(entry, Entry.TextProperty));
+			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(entry, Entry.TextProperty));
 			entry.Text = text;
 			expectedEntry.Text = text;
 			Assert.Equal(expectedItem.Count, item.Count);
@@ -244,7 +280,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var expectedEntry = new Entry { BindingContext = expectedItem };
 			expectedEntry.SetBinding(Entry.TextProperty, SizeBinding());
 
-			Assert.IsType<TypedBinding<Item, string>>(AppliedBinding(entry, Entry.TextProperty));
+			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(entry, Entry.TextProperty));
 			entry.Text = text;
 			expectedEntry.Text = text;
 			Assert.Equal(expectedItem.Size, item.Size);
