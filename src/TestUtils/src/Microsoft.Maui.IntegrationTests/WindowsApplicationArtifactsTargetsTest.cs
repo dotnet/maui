@@ -51,7 +51,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
 			  <Identity Name="11111111-2222-3333-4444-555555555555" Publisher="CN=Test" Version="2.3.4.5" />
 			  <Properties>
-			    <DisplayName>ArtifactApp</DisplayName>
+			    <DisplayName>ms-resource:PackageDisplayName</DisplayName>
 			  </Properties>
 			  <Applications>
 			    <Application Id="App" Executable="ArtifactApp.exe" EntryPoint="ArtifactApp.App" />
@@ -84,6 +84,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
 			    <AppxPackageSigningEnabled>true</AppxPackageSigningEnabled>
 			    <AssemblyName>ArtifactApp</AssemblyName>
+			    <ApplicationTitle>Project Title</ApplicationTitle>
+			    <ApplicationName>Project Name</ApplicationName>
 			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
 			  </PropertyGroup>
 			  <Target Name="Build">
@@ -133,8 +135,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			Assert.Equal("win-x64", artifact.RuntimeIdentifier);
 			Assert.Equal("Windows", artifact.PlatformName);
 			Assert.Equal("11111111-2222-3333-4444-555555555555", artifact.ApplicationId);
-			Assert.Equal("ArtifactApp", artifact.ApplicationTitle);
-			Assert.Equal("ArtifactApp", artifact.ApplicationName);
+			Assert.Equal("ms-resource:PackageDisplayName", artifact.ApplicationTitle);
+			Assert.Equal("ms-resource:PackageDisplayName", artifact.ApplicationName);
 			Assert.Equal("2.3.4", artifact.ApplicationDisplayVersion);
 			Assert.Equal("5", artifact.ApplicationVersion);
 			Assert.Equal("true", artifact.Extended);
