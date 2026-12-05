@@ -292,11 +292,15 @@ namespace Microsoft.Maui.Controls
 			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
 				return false;
 
-			// A OneWay index with no SelectedItem binding cannot write to the old context.
-			// Apply it in binding order; if the list changes, normalize against the new list as well.
+			// Without a SelectedItem binding, apply in binding order unless coercing the index
+			// against a different context's items could write an incorrect value back.
 			bool empty = Items.Count == 0;
+			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			bool applyImmediately = !empty && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-				context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWay;
+				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
+				 itemsBinding is (Binding { Source: not (null or RelativeBindingSource) } or
+				 TypedBindingBase { Source: not (null or RelativeBindingSource) })));
 			var index = (int)value;
 			_indexRequest = (index, attributes, privateAttributes, specificity, empty && index >= 0, applyImmediately);
 			return !applyImmediately;

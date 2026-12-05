@@ -1442,6 +1442,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			public string[] Items { get; }
+			public string Caption { get; init; }
 			public int SelectedIndex { get; set; }
 			public int ChangedItemWrites { get; private set; }
 
@@ -1579,16 +1580,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource)
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.TwoWay)]
+		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource, BindingMode mode)
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
-			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
-			picker.SetBinding(Picker.TitleProperty, "Caption", BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items") { Source = explicitSource ? new { Items = items } : null });
-			picker.BindingContext = new { Items = items, Index = 0, Caption = "First" };
+			var previous = new PickerSelectionContext(items, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = previous;
 
 			var notifications = new List<string>();
 			picker.SelectedIndexChanged += (_, _) => notifications.Add($"Index: {picker.SelectedIndex}, {picker.SelectedItem}");
@@ -1598,9 +1601,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					notifications.Add($"Title: {picker.SelectedIndex}, {picker.SelectedItem}");
 			};
 
-			picker.BindingContext = new { Items = items, Index = 1, Caption = "Second" };
+			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = next;
 
 			Assert.Equal(new[] { "Index: 1, B", "Title: 1, B" }, notifications);
+			Assert.Equal(0, previous.SelectedIndex);
+			Assert.Equal(1, next.SelectedIndex);
 		}
 
 		[Fact]
