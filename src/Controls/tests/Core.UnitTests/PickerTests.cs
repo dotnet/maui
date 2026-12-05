@@ -1697,6 +1697,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
+		[Fact]
+		public void InlineItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers()
+		{
+			var picker = new Picker { Items = { "A", "B" }, SelectedIndex = 1 };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			((INotifyCollectionChanged)picker.Items).CollectionChanged += (_, _) =>
+				observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
