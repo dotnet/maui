@@ -1491,6 +1491,9 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(list.ContainerFromItem(item));
 				await ScrollHelpers.AnimateToItemAsync(list, item, ScrollToPosition.MakeVisible)
 					.WaitAsync(TimeSpan.FromSeconds(5));
+				// The scroll completes from ScrollViewer.ViewChanged, which WinUI can raise during layout.
+				// Leave that callback before the test ends so the window is not closed mid-layout.
+				await Task.Yield();
 
 				var aligned = Assert.IsAssignableFrom<FrameworkElement>(list.ContainerFromIndex(1));
 				var alignedContent = Assert.IsAssignableFrom<UIElement>(scrollViewer.Content);
