@@ -28,8 +28,11 @@ public sealed record TargetTypedBindingDescription(string TargetType, string Val
 /// <summary>Where the type of the target property of a <c>SetBinding</c> call comes from.</summary>
 public enum TargetPropertyTypeSource
 {
-	/// <summary>The field is a <c>BindableProperty&lt;T&gt;</c>, or its initializer in this compilation creates the property.</summary>
+	/// <summary>The field is a <c>BindableProperty&lt;T&gt;</c>.</summary>
 	Known,
+
+	/// <summary>The type is inferred from the initializer of a nongeneric field in this compilation.</summary>
+	Initializer,
 
 	/// <summary>The type of the CLR property (or static <c>Get</c> method) that the field backs, by naming convention.</summary>
 	Guessed,
@@ -89,7 +92,8 @@ static class TargetTypedBinding
 
 		var targetTypeName = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		var guards = new System.Collections.Generic.List<string>();
-		if (source == TargetPropertyTypeSource.Guessed)
+		// A nongeneric readonly field can still be reassigned in its declaring type's static constructor.
+		if (source is TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
 			guards.Add($"bindableProperty.ReturnType == typeof({targetTypeName})");
 
 		// The value of the target can't be converted back to the source like the runtime would: only a binding that
@@ -120,7 +124,7 @@ static class TargetTypedBinding
 			return null;
 
 		if (GetTypeFromInitializer(field, compilation, depth: 0, t) is { } created)
-			return (created, TargetPropertyTypeSource.Known);
+			return (created, TargetPropertyTypeSource.Initializer);
 
 		// Only a field of a referenced assembly is guessed: its initializer isn't available.
 		if (field.DeclaringSyntaxReferences.Length != 0)

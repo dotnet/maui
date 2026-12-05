@@ -76,14 +76,14 @@ public class TargetTypedBindingGenerationTests
 	[InlineData("Gauge.LevelProperty")]
 	// XPropertyKey.BindableProperty of BindableProperty.CreateReadOnly(..., typeof(double), ...)
 	[InlineData("Gauge.MaximumProperty")]
-	public void PropertyCreatedInThisCompilationGetsABindingOfItsTypeWithoutAGuard(string property)
+	public void PropertyCreatedInThisCompilationChecksTheInferredType(string property)
 	{
-		var generated = Generate($"target.SetBinding({property}, static (Vm vm) => vm.Count)");
+		var generated = Generate($"target.SetBinding({property}, static (Vm vm) => vm.Count, BindingMode.OneWay)");
 
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("bindableProperty.ReturnType", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain(TypedBindingOfInt, generated, StringComparison.Ordinal);
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(double))", generated, StringComparison.Ordinal);
+		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -106,7 +106,7 @@ public class TargetTypedBindingGenerationTests
 		var generated = Generate(call);
 
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
-		Assert.DoesNotContain(TypedBindingOfInt, generated, StringComparison.Ordinal);
+		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
 		Assert.Contains("setter: targetTypedSetter,", generated, StringComparison.Ordinal);
 		Assert.Contains("value = global::System.Convert.ToInt32(targetValue);", generated, StringComparison.Ordinal);
 		Assert.Contains("source.Count = value;", generated, StringComparison.Ordinal);
