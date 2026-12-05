@@ -274,6 +274,7 @@ namespace Microsoft.Maui.Controls
 		// While the bindings are re-applied to a new BindingContext, the SelectedItem/SelectedIndex bindings may still
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
+		bool _itemsResetWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _indexRequestedAfterItemChange;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
@@ -360,16 +361,21 @@ namespace Microsoft.Maui.Controls
 			if (IsApplyingBindingContext)
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
+				_itemsResetWhileApplyingBindingContext = false;
 				return;
 			}
 
+			ReconcileSelectionWithInlineItems();
+			Handler?.UpdateValue(nameof(IPicker.Items));
+		}
+
+		void ReconcileSelectionWithInlineItems()
+		{
 			if (!TryApplyPendingSelectedIndex(forceClamp: false))
 			{
 				int index = GetSelectedIndex();
 				ClampSelectedIndex(index);
 			}
-
-			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		static void OnItemsSourceChanged(BindableObject bindable, object oldValue, object newValue)
@@ -596,6 +602,7 @@ namespace Microsoft.Maui.Controls
 			if (IsApplyingBindingContext)
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
+				_itemsResetWhileApplyingBindingContext = true;
 				return;
 			}
 
@@ -623,10 +630,12 @@ namespace Microsoft.Maui.Controls
 			base.OnBindingContextBindingsApplied();
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
+			var itemsReset = _itemsResetWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var request = _indexRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
+			_itemsResetWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_indexRequestedAfterItemChange = false;
 			_indexRequest = null;
@@ -672,7 +681,12 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 			else if (itemsChanged)
-				ReconcileSelectionWithItems();
+			{
+				if (itemsReset)
+					ReconcileSelectionWithItems();
+				else
+					ReconcileSelectionWithInlineItems();
+			}
 
 			// Some handlers synchronously write SelectedIndex back when reloading the items.
 			if (itemsChanged)
