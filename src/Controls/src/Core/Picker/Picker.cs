@@ -313,7 +313,7 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity == SetterSpecificity.ManualValueSetter)
 			{
-				_manualIndexAfterBindingRequest = _indexRequest is { AppliedImmediately: false };
+				_manualIndexAfterBindingRequest = _indexRequest is not null;
 				return false;
 			}
 
