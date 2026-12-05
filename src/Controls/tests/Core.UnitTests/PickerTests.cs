@@ -1499,6 +1499,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(context.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InitialNullBoundSelectionDoesNotSelectNullItem(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst);
+			var context = new PickerSelectionContext(new[] { null, "A" });
+			var notifications = 0;
+			picker.SelectedIndexChanged += (_, _) => notifications++;
+
+			picker.BindingContext = context;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Equal(0, notifications);
+		}
+
 		[Fact]
 		public void InitialBindingContextAppliesPendingIndexWithoutNotification()
 		{
