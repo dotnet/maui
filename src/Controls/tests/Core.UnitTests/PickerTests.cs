@@ -1681,6 +1681,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(BindingMode.OneWay, BindingMode.OneWay)]
+		[InlineData(BindingMode.OneWay, BindingMode.OneTime)]
+		[InlineData(BindingMode.OneTime, BindingMode.OneWay)]
+		[InlineData(BindingMode.OneTime, BindingMode.OneTime)]
+		public void ChangingBindingContextWithTwoInputOnlySelectionsUpdatesIndexBeforeTitle(BindingMode itemMode, BindingMode indexMode)
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
+			picker.BindingContext = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+
+			var notifications = new List<(string Property, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+		}
+
+		[Fact]
+		public void ChangingBindingContextWithFixedItemsDoesNotWriteItemSelectionToPreviousIndexBinding()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(null, "A", 0);
+			picker.BindingContext = previous;
+			var previousWrites = previous.IndexWrites;
+
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(0, previous.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+		}
+
+		[Theory]
 		[InlineData(BindingMode.OneWay, false, false, false)]
 		[InlineData(BindingMode.TwoWay, false, false, false)]
 		[InlineData(BindingMode.OneWay, true, false, false)]
