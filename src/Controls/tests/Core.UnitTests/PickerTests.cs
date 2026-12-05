@@ -1444,6 +1444,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MovingBoundItemsDuringRebindingDoesNotWriteToPreviousIndex()
+		{
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal("B", picker.SelectedItem);
+			var previousWrites = previous.IndexWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.Move(1, 2);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 0) { Caption = "Second" };
+
+			Assert.Equal(new[] { "A", "C", "B" }, picker.Items);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+		}
+
+		[Fact]
 		public void RemovingSelectionDuringRebindingDoesNotSelectAnAdjacentItem()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
