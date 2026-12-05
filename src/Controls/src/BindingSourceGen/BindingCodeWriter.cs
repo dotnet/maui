@@ -395,6 +395,19 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
+			if (binding.MethodType == InterceptedMethodType.SetBinding && binding.TargetTypedBinding is { } targetTypedBinding)
+			{
+				var targetTypedSubscriberPrefixLength = AppendTargetTypedBinding(binding, targetTypedBinding, propertyFlags);
+				if (targetTypedBinding.Guard is null)
+				{
+					// The type of the target property is known: the call always creates the binding of that type, which never
+					// updates the source.
+					AppendUnsafeAccessors(binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } }, targetTypedSubscriberPrefixLength);
+					CloseBindingFactoryMethod(unsafeBody);
+					return;
+				}
+			}
+
 			// Initialize setter
 			var setterVariable = binding.HasBindBack ? "bindingSetter" : "setter";
 			AppendLines($$"""
@@ -462,7 +475,11 @@ public static class BindingCodeWriter
 			}
 
 			AppendUnsafeAccessors(binding, subscriberPrefixLength);
+			CloseBindingFactoryMethod(unsafeBody);
+		}
 
+		private void CloseBindingFactoryMethod(bool unsafeBody)
+		{
 			if (unsafeBody)
 			{
 				Unindent();
@@ -471,6 +488,44 @@ public static class BindingCodeWriter
 
 			Unindent();
 			AppendLine('}');
+		}
+
+		// A TypedBinding whose value has the type of the target property: the runtime doesn't box a value of another type and
+		// convert it on every update, and a BindableProperty<T> target takes the value unboxed. The binding never updates its
+		// source. Returns the subscriber prefix length.
+		private int AppendTargetTypedBinding(BindingInvocationDescription binding, TargetTypedBindingDescription targetTyped, BindingPropertyFlags propertyFlags)
+		{
+			if (targetTyped.Guard is { } guard)
+			{
+				AppendLine($"if ({guard})");
+				AppendLine('{');
+				Indent();
+			}
+
+			AppendLines($$"""
+				var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetTyped.TargetType}}>(
+					getter: source => ({{targetTyped.Value}}, true),
+					setter: null,
+				""");
+			Indent();
+			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
+			Append(")");
+			Unindent();
+			// The call has no converter, string format, target null value or fallback value.
+			AppendBindingPropertySetters(propertyFlags & (BindingPropertyFlags.Mode | BindingPropertyFlags.Source));
+			AppendLine(";");
+			AppendBlankLine();
+			AppendLine("bindableObject.SetBinding(bindableProperty, targetTypedBinding);");
+
+			if (targetTyped.Guard is not null)
+			{
+				AppendLine("return;");
+				Unindent();
+				AppendLine('}');
+				AppendBlankLine();
+			}
+
+			return subscriberPrefixLength;
 		}
 
 		private void AppendFunctionArguments(BindingInvocationDescription binding)
