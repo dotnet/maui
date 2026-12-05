@@ -1646,6 +1646,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.OneWay, 1)]
 		[InlineData(false, BindingMode.TwoWay, 1)]
 		[InlineData(true, BindingMode.OneWay, 1)]
+		[InlineData(true, BindingMode.OneTime, 1)]
 		[InlineData(true, BindingMode.TwoWay, 1)]
 		[InlineData(true, BindingMode.TwoWay, 2)]
 		[InlineData(false, BindingMode.TwoWay, 0)]

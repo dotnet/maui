@@ -310,7 +310,7 @@ namespace Microsoft.Maui.Controls
 			var index = (int)value;
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
+				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			var requestedPrivateAttributes = privateAttributes;
 			BindingBase deferredWriteBinding = null;
