@@ -483,7 +483,7 @@ namespace Microsoft.Maui.Platform
 			uiSearchBar.ReturnKeyType = searchBar.ReturnType.ToPlatform();
 		}
 
-		internal static void UpdateCursorPosition(this UITextField textField, ISearchBar searchBar)
+		internal static void UpdateCursorPosition(this UITextField textField, ISearchBar searchBar, MauiSearchBar? platformView)
 		{
 			var selectedTextRange = textField.SelectedTextRange;
 			if (selectedTextRange is null)
@@ -493,11 +493,11 @@ namespace Microsoft.Maui.Platform
 
 			if (textField.GetOffsetFromPosition(textField.BeginningOfDocument, selectedTextRange.Start) != searchBar.CursorPosition)
 			{
-				UpdateCursorSelection(textField, searchBar);
+				UpdateCursorSelection(textField, searchBar, platformView);
 			}
 		}
 
-		internal static void UpdateSelectionLength(this UITextField textField, ISearchBar searchBar)
+		internal static void UpdateSelectionLength(this UITextField textField, ISearchBar searchBar, MauiSearchBar? platformView)
 		{
 			var selectedTextRange = textField.SelectedTextRange;
 			if (selectedTextRange is null)
@@ -507,12 +507,12 @@ namespace Microsoft.Maui.Platform
 
 			if (textField.GetOffsetFromPosition(selectedTextRange.Start, selectedTextRange.End) != searchBar.SelectionLength)
 			{
-				UpdateCursorSelection(textField, searchBar);
+				UpdateCursorSelection(textField, searchBar, platformView);
 			}
 		}
 
 		// Updates the UITextField.SelectedTextRange based on ISearchBar.CursorPosition and ISearchBar.SelectionLength.
-		static void UpdateCursorSelection(this UITextField textField, ISearchBar searchBar)
+		static void UpdateCursorSelection(UITextField textField, ISearchBar searchBar, MauiSearchBar? platformView)
 		{
 			if (searchBar.IsReadOnly)
 			{
@@ -525,7 +525,7 @@ namespace Microsoft.Maui.Platform
 
 			if (searchBar.IsFocused)
 			{
-				DispatchSelectionUpdate(textField, cursorPosition, selectionLength);
+				DispatchSelectionUpdate(textField, cursorPosition, selectionLength, platformView);
 			}
 			else
 			{
@@ -533,9 +533,14 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static void DispatchSelectionUpdate(UITextField textField, int cursorPosition, int selectionLength)
+		static void DispatchSelectionUpdate(UITextField textField, int cursorPosition, int selectionLength, MauiSearchBar? platformView)
 		{
-			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => UpdateSelection(textField, cursorPosition, selectionLength));
+			var attachmentVersion = platformView?.SelectionAttachmentVersion;
+			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+			{
+				if (attachmentVersion == platformView?.SelectionAttachmentVersion)
+					UpdateSelection(textField, cursorPosition, selectionLength);
+			});
 		}
 
 		static void UpdateSelection(UITextField textField, int cursorPosition, int selectionLength)

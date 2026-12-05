@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Platform
 		UITextFieldViewMode _defaultClearButtonMode;
 		bool _clearButtonModeOverridden;
 
+		internal int SelectionAttachmentVersion { get; set; }
+
 		public MauiSearchBar() : this(RectangleF.Empty)
 		{
 		}

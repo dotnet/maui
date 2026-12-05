@@ -364,6 +364,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedHandlerIgnoresTheOutgoingSearchBarsQueuedSelection(bool reattachOriginal)
+		{
+			var original = new SearchBarVisibilityStub { Text = "Hello" };
+			var replacement = new SearchBarVisibilityStub { Text = original.Text };
+
+			await AttachAndRun(original, async handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
+
+				var start = editor.GetPosition(editor.BeginningOfDocument, 1);
+				editor.SelectedTextRange = editor.GetTextRange(start, start);
+				original.CursorPosition = 2;
+				handler.UpdateValue(nameof(ISearchBar.CursorPosition));
+				Assert.Equal(1, editor.GetCursorPosition());
+
+				handler.SetVirtualView(replacement);
+				Assert.True(replacement.IsFocused);
+				Assert.Equal(0, editor.GetCursorPosition());
+
+				if (reattachOriginal)
+				{
+					original.CursorPosition = 0;
+					handler.SetVirtualView(original);
+					Assert.Same(original, handler.VirtualView);
+				}
+
+				await DrainSearchBarMainQueue();
+
+				Assert.Equal(0, editor.GetCursorPosition());
+				Assert.Equal(0, replacement.CursorPosition);
+				if (reattachOriginal)
+					Assert.Equal(0, original.CursorPosition);
+			});
+		}
+
 		[Fact]
 		public async Task ReusedUnfocusedHandlerKeepsTheCancelButtonHidden()
 		{

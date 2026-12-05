@@ -17,8 +17,11 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			var handler = (IElementHandler)this;
-			var retainedPlatformView = handler.PlatformView;
+			var retainedPlatformView = handler.PlatformView as MauiSearchBar;
 			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			if (replacing && retainedPlatformView is not null)
+				retainedPlatformView.SelectionAttachmentVersion++;
+
 			base.SetVirtualView(view);
 
 			// Raising Focused can disconnect the handler. Wait until bulk mapping has completed.
@@ -51,6 +54,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiSearchBar platformView)
 		{
+			platformView.SelectionAttachmentVersion++;
 			_proxy.Disconnect(platformView, _editor);
 
 			base.DisconnectHandler(platformView);
@@ -171,12 +175,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.QueryEditor?.UpdateCursorPosition(searchBar);
+			handler.QueryEditor?.UpdateCursorPosition(searchBar, ((IElementHandler)handler).PlatformView as MauiSearchBar);
 		}
 
 		public static void MapSelectionLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.QueryEditor?.UpdateSelectionLength(searchBar);
+			handler.QueryEditor?.UpdateSelectionLength(searchBar, ((IElementHandler)handler).PlatformView as MauiSearchBar);
 		}
 
 		public static void MapCancelButtonColor(ISearchBarHandler handler, ISearchBar searchBar)
