@@ -109,6 +109,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+#if ANDROID
+		[Fact]
+		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
+				await loaded;
+				headers.Clear();
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]
 		public async Task UrlWebViewSourceHeadersReachHeaderGatedPage()
 		{

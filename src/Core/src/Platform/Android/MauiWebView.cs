@@ -146,6 +146,7 @@ namespace Microsoft.Maui.Platform
 
 		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
+			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			if (!_handler.NavigatingCanceled(url))
 			{
 				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
@@ -156,12 +157,12 @@ namespace Microsoft.Maui.Platform
 					url = AssetBaseUrl + url;
 				}
 
-				if (headers is { Count: > 0 })
+				if (headerSnapshot is not null)
 				{
 					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
 					// keeps them on the origin of url.
-					_handler.RequestHeaders.BeginRequest(url, headers);
-					base.LoadUrl(url ?? string.Empty, new Dictionary<string, string>(headers));
+					_handler.RequestHeaders.BeginRequest(url, headerSnapshot);
+					base.LoadUrl(url ?? string.Empty, headerSnapshot);
 				}
 				else
 				{
