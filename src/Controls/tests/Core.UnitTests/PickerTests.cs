@@ -1519,6 +1519,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ChangingBindingContextWithFixedItemsUpdatesIndexBeforeLaterBindings()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption", BindingMode.OneWay);
+			picker.BindingContext = new { Index = 0, Caption = "First" };
+
+			var selections = new List<(int Index, object Item)>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					selections.Add((picker.SelectedIndex, picker.SelectedItem));
+			};
+			picker.BindingContext = new { Index = 1, Caption = "Second" };
+
+			Assert.Equal((1, (object)"B"), Assert.Single(selections));
+		}
+
+		[Fact]
 		public void ChangingBindingContextWithBoundIndexNotifiesAfterItemIsUpdated()
 		{
 			var picker = new Picker { Items = { "A", "B" } };
