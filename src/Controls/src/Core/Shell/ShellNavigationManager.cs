@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
+		internal bool LastProposedAnimate { get; private set; } = true;
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
 		public event EventHandler<ShellNavigatingEventArgs> Navigating;
@@ -531,12 +532,14 @@ namespace Microsoft.Maui.Controls
 			ShellContent shellContent,
 			IReadOnlyList<Page> stack,
 			bool canCancel,
-			bool isAnimated)
+			bool isAnimated,
+			bool isTabReselection = false)
 		{
 			if (AccumulateNavigatedEvents)
 				return true;
 
-			var proposedState = GetNavigationState(shellItem, shellSection, shellContent, stack, shellSection.Navigation.ModalStack, isNavigateThroughTab: true);
+			var proposedState = GetNavigationState(shellItem, shellSection, shellContent,
+				isTabReselection ? null : stack, isTabReselection ? null : shellSection.Navigation.ModalStack);
 			var navArgs = ProposeNavigation(source, proposedState, canCancel, isAnimated);
 
 			if (navArgs.DeferralCount > 0)
@@ -548,7 +551,13 @@ namespace Microsoft.Maui.Controls
 						return;
 					}
 
-					Func<Task> navigationTask = () => GoToAsync(navArgs.Target, navArgs.Animate, false, navArgs);
+					Func<Task> navigationTask = () => GoToAsync(new ShellNavigationParameters
+					{
+						TargetState = navArgs.Target,
+						Animated = navArgs.Animate,
+						DeferredArgs = navArgs,
+						PopAllPagesNotSpecifiedOnTargetState = isTabReselection
+					});
 
 					await _shell
 						.FindDispatcher()
@@ -574,6 +583,7 @@ namespace Microsoft.Maui.Controls
 			};
 
 			HandleNavigating(navArgs);
+			LastProposedAnimate = navArgs.Animate;
 
 			return navArgs;
 		}
@@ -700,7 +710,7 @@ namespace Microsoft.Maui.Controls
 			};
 		}
 
-		public static ShellNavigationState GetNavigationState(ShellItem shellItem, ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> sectionStack, IReadOnlyList<Page> modalStack, bool isNavigateThroughTab = false)
+		public static ShellNavigationState GetNavigationState(ShellItem shellItem, ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> sectionStack, IReadOnlyList<Page> modalStack)
 		{
 			List<string> routeStack = new List<string>();
 
@@ -751,29 +761,6 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
-
-#if IOS || MACCATALYST
-			// This fix addresses #25599 (Navigating event showing same Current and Target when
-			// re-tapping a tab on iOS). It only applies when called from the Navigating event
-			// context (ProposeNavigationOutsideGotoAsync), not when updating Shell.CurrentState.
-			// Applying it in UpdateCurrentState would cause Shell.CurrentState to be stale
-			// after a GoToAsync deep-navigation (#34662).
-			if (isNavigateThroughTab && Shell.Current?.CurrentState?.Location is not null)
-			{
-				var currentRoute = Shell.Current?.CurrentState?.Location?.ToString();
-				if (!string.IsNullOrEmpty(currentRoute))
-				{
-					var currentPaths = new List<string>(currentRoute.Split('/'));
-					// Indices 0 and 1 of both routeStack and currentPaths are dummy/empty values
-					// The first meaningful route segment is at index 2.
-					if (currentPaths.Count == routeStack.Count && currentPaths.Count > 3 && currentPaths[2] == routeStack[2])
-					{
-						// Current route is same as the new route, so remove the last elements of the routeStack
-						routeStack.RemoveRange(3, routeStack.Count - 3);
-					}
-				}
-			}
-#endif
 
 			if (routeStack.Count > 0)
 				routeStack.Insert(0, "/");

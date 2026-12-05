@@ -117,6 +117,49 @@ namespace Microsoft.Maui.Controls
 			return accept;
 		}
 
+		internal bool ProposeTabReselection(ShellSection shellSection) =>
+			shellSection is not null && Parent is Shell shell &&
+			shell.NavigationManager.ProposeNavigationOutsideGotoAsync(
+				ShellNavigationSource.ShellSectionChanged, this, shellSection, shellSection.CurrentItem,
+				null, canCancel: true, isAnimated: true, isTabReselection: true);
+
+		internal Task SendTabReselectedAsync(ShellSection shellSection)
+		{
+			if (!Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled)
+				return Task.CompletedTask;
+
+			if (!ProposeTabReselection(shellSection))
+				return Task.CompletedTask;
+
+			if ((shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0) &&
+				Parent is Shell shell &&
+				!shell.NavigationManager.AccumulateNavigatedEvents)
+			{
+				var targetState = ShellNavigationManager.GetNavigationState(
+					this,
+					shellSection,
+					shellSection.CurrentItem,
+					null,
+					null);
+
+				var deferredArgs = new ShellNavigatingEventArgs(
+					shell.CurrentState,
+					targetState,
+					ShellNavigationSource.ShellSectionChanged,
+					true);
+
+				return shell.NavigationManager.GoToAsync(new ShellNavigationParameters
+				{
+					Animated = shell.NavigationManager.LastProposedAnimate,
+					TargetState = targetState,
+					DeferredArgs = deferredArgs,
+					PopAllPagesNotSpecifiedOnTargetState = true
+				});
+			}
+
+			return Task.CompletedTask;
+		}
+
 		// we want the list returned from here to remain point in time accurate
 		ReadOnlyCollection<ShellSection> IShellItemController.GetItems() => ((ShellSectionCollection)Items).VisibleItemsReadOnly;
 
