@@ -25,11 +25,14 @@ namespace Microsoft.Maui.Handlers
 			base.SetVirtualView(view);
 
 			// Focus callbacks can disconnect the handler. Wait until bulk mapping has completed.
-			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
-				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
+				handler.PlatformView is MauiSearchBar platformView &&
+				(retainedPlatformView is null || ReferenceEquals(platformView, retainedPlatformView)) &&
 				QueryEditor is UITextField editor)
 			{
-				SynchronizeRetainedFocus(handler, view, retainedPlatformView, editor.IsFirstResponder);
+				var isFocused = editor.IsFirstResponder;
+				if (retainedPlatformView is not null || isFocused)
+					SynchronizeRetainedFocus(handler, view, platformView, isFocused);
 			}
 		}
 

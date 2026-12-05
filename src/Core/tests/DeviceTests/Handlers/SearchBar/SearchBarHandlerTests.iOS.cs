@@ -376,6 +376,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task InitialHandlerSynchronizesFocusForFactorySearchBar() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var platformView = new MauiSearchBar { Text = "search" };
+				var searchBar = new SearchBarVisibilityStub { Text = platformView.Text };
+				var handler = new SearchBarHandler();
+
+				await platformView.AttachAndRun(() =>
+				{
+					var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
+					Assert.True(editor.BecomeFirstResponder());
+					Assert.False(searchBar.IsFocused);
+
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(searchBar, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					try
+					{
+						Assert.True(editor.IsFirstResponder);
+						Assert.True(searchBar.IsFocused);
+						Assert.True(platformView.ShowsCancelButton);
+						Assert.Equal(UITextFieldViewMode.WhileEditing, editor.ClearButtonMode);
+#if MACCATALYST
+						Assert.False(Assert.IsAssignableFrom<UIButton>(platformView.GetClearButton()).Hidden);
+#endif
+					}
+					finally
+					{
+						handler.DisconnectHandler();
+					}
+				});
+			});
+
+		[Fact]
 		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
