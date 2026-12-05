@@ -1434,14 +1434,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			string _selectedItem;
 
-			public PickerSelectionContext(string[] items, string selectedItem = null, int selectedIndex = -1)
+			public PickerSelectionContext(IList<string> items, string selectedItem = null, int selectedIndex = -1)
 			{
 				Items = items;
 				_selectedItem = selectedItem;
 				SelectedIndex = selectedIndex;
 			}
 
-			public string[] Items { get; }
+			public IList<string> Items { get; }
 			public string Caption { get; init; }
 			public int SelectedIndex { get; set; }
 			public int ChangedItemWrites { get; private set; }
@@ -1607,6 +1607,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { "Index: 1, B", "Title: 1, B" }, notifications);
 			Assert.Equal(0, previous.SelectedIndex);
 			Assert.Equal(1, next.SelectedIndex);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextKeepsIndexPendingOnlyWhenItFollowsItemChange(bool bindIndexFirst)
+		{
+			var first = bindIndexFirst ? Picker.SelectedIndexProperty : Picker.SelectedItemProperty;
+			var second = bindIndexFirst ? Picker.SelectedItemProperty : Picker.SelectedIndexProperty;
+			var picker = CreatePickerWithSelectionBindings(first, bindSelectionFirst: false);
+			picker.SetBinding(second, second.PropertyName, BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(new[] { "A" }, "A", selectedIndex: 0);
+			picker.BindingContext = previous;
+			Assert.Equal("A", picker.SelectedItem);
+
+			var items = new ObservableCollection<string>();
+			var next = new PickerSelectionContext(items, selectedIndex: 2);
+			picker.BindingContext = next;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Equal(bindIndexFirst ? -1 : 2, next.SelectedIndex);
+			items.Add("B");
+			items.Add("C");
+			Assert.Equal(-1, picker.SelectedIndex);
+			items.Add("D");
+
+			Assert.Equal(bindIndexFirst ? -1 : 2, picker.SelectedIndex);
+			Assert.Equal(bindIndexFirst ? null : "D", picker.SelectedItem);
+			Assert.Equal(picker.SelectedItem, next.SelectedItem);
+
+			picker.SelectedItem = "B";
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(0, previous.SelectedIndex);
 		}
 
 		[Fact]
