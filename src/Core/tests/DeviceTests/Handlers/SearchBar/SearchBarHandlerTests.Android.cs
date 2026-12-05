@@ -207,6 +207,66 @@ namespace Microsoft.Maui.DeviceTests
 		IViewHandler CreateSearchBarHandler(ISearchBar searchBar, bool material3) =>
 			material3 ? CreateHandler<SearchBarHandler2>(searchBar) : CreateHandler<SearchBarHandler>(searchBar);
 
+		[Fact]
+		public Task Material3FocusCallbackUsesAttachedSearchBarReadOnlyPolicy() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new FocusReplacingSearchBarStub { Text = "search", IsReadOnly = true };
+				var replacement = new FocusReplacingSearchBarStub { Text = original.Text };
+				var handler = CreateSearchBarHandler(original, material3: true);
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView));
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => focusTarget.HasFocus && !editor.HasFocus);
+					original.OnFocused = () =>
+					{
+						handler.SetVirtualView(replacement);
+						original.TrackReadOnlyReads = replacement.TrackReadOnlyReads = true;
+					};
+
+					Assert.True(editor.RequestFocus());
+					Assert.True(original.TrackReadOnlyReads);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.True(replacement.IsFocused);
+					Assert.Equal(0, original.ReadOnlyReads);
+					Assert.Equal(1, replacement.ReadOnlyReads);
+				});
+			});
+
+		sealed class FocusReplacingSearchBarStub : SearchBarStub, IView, ITextInput
+		{
+			internal Action OnFocused { get; set; }
+			internal bool TrackReadOnlyReads { get; set; }
+			internal int ReadOnlyReads { get; private set; }
+
+			bool IView.IsFocused
+			{
+				get => IsFocused;
+				set
+				{
+					IsFocused = value;
+					if (value)
+						OnFocused?.Invoke();
+				}
+			}
+
+			bool ITextInput.IsReadOnly
+			{
+				get
+				{
+					if (TrackReadOnlyReads)
+						ReadOnlyReads++;
+					return IsReadOnly;
+				}
+			}
+		}
+
 		static EditText GetQueryEditText(IViewHandler handler) =>
 			handler is SearchBarHandler2 handler2 ? handler2.QueryEditor! : ((SearchView)handler.PlatformView).GetChildrenOfType<EditText>().First();
 

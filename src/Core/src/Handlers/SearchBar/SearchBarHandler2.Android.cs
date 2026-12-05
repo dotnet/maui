@@ -343,11 +343,21 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
-        if (((IViewHandler)this).VirtualView is not ISearchBar searchBar)
+        var handler = (IViewHandler)this;
+        if (handler.VirtualView is not ISearchBar searchBar ||
+            handler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
+            sender is not EditText editor || !ReferenceEquals(editor, platformView.EditText))
             return;
 
         searchBar.IsFocused = e.HasFocus;
-        PlatformView?.HideSoftInputIfReadOnly(searchBar, e.HasFocus);
+
+        // Focused can replace the virtual view while retaining the native editor.
+        if (handler.VirtualView is not ISearchBar currentSearchBar ||
+            !ReferenceEquals(handler.PlatformView, platformView) ||
+            !ReferenceEquals(platformView.EditText, editor) || editor.HasFocus != e.HasFocus)
+            return;
+
+        platformView.HideSoftInputIfReadOnly(currentSearchBar, e.HasFocus);
         UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 }
