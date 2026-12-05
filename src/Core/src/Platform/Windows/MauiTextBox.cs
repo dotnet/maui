@@ -210,7 +210,8 @@ namespace Microsoft.Maui.Platform
 				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
 				var span = Math.Min(Grid.GetColumnSpan(child), columnCount - first);
 				if (index >= first && index < first + span &&
-					(span == 1 || child is FrameworkElement { Name: ContentElementName }))
+					(span == 1 || child is FrameworkElement element &&
+						(element.Name == ContentElementName || GetContentElement(element) is not null)))
 					return false;
 			}
 

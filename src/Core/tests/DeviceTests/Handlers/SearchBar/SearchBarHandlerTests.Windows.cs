@@ -366,9 +366,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1)]
-		[InlineData(2)]
-		public async Task SharedEditorColumnIsNotCollapsedWhenDeleteButtonIsSuppressed(int span)
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		[InlineData(2, true)]
+		public async Task SharedEditorColumnIsNotCollapsedWhenDeleteButtonIsSuppressed(int span, bool wrapEditor)
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
 			await AttachAndRun(searchBar, async handler =>
@@ -376,8 +377,11 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = handler.PlatformView;
 				await AssertEventually(() => platform.IsLoaded);
 				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var contentMarkup = wrapEditor
+					? $"""<Border Grid.ColumnSpan="{span}"><ScrollViewer x:Name="ContentElement" /></Border>"""
+					: $"""<ScrollViewer x:Name="ContentElement" Grid.ColumnSpan="{span}" />""";
 				editor.Template = (ControlTemplate)XamlReader.Load(
-					"""
+					$"""
 					<ControlTemplate
 						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -387,15 +391,15 @@ namespace Microsoft.Maui.DeviceTests
 								<ColumnDefinition Width="*" />
 								<ColumnDefinition Width="32" />
 							</Grid.ColumnDefinitions>
-							<ScrollViewer x:Name="ContentElement" />
+							<Border Grid.ColumnSpan="2" />
+							{contentMarkup}
 							<Button x:Name="DeleteButton" HorizontalAlignment="Right" />
-							<Border Grid.Column="1" />
 						</Grid>
 					</ControlTemplate>
 					""");
 				editor.ApplyTemplate();
 				var content = Assert.IsAssignableFrom<ScrollViewer>(editor.GetDescendantByName<ScrollViewer>("ContentElement"));
-				Grid.SetColumnSpan(content, span);
+				var gridChild = wrapEditor ? Assert.IsAssignableFrom<Border>(content.Parent) : (FrameworkElement)content;
 				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				await AssertEventually(() => !button.IsEnabled);
 				var grid = Assert.IsAssignableFrom<Grid>(button.Parent);
@@ -403,11 +407,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(column.Width.IsStar);
 				Assert.Equal(32d, grid.ColumnDefinitions[1].Width.Value);
 
-				Grid.SetColumn(content, 1);
+				Grid.SetColumn(gridChild, 1);
 				MauiTextBox.InvalidateAttachedProperties(platform);
 				Assert.Equal(0d, column.Width.Value);
 
-				Grid.SetColumn(content, 0);
+				Grid.SetColumn(gridChild, 0);
 				MauiTextBox.InvalidateAttachedProperties(platform);
 				Assert.False(button.IsEnabled);
 				Assert.True(column.Width.IsStar);
