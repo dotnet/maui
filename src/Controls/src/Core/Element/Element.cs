@@ -180,32 +180,49 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				SetupChildren();
+				if (_logicalChildrenReadonly is null)
+				{
+					// Leaf elements never get a children list; don't allocate one just to read it.
+					var store = LogicalChildrenInternalBackingStore;
+					if (store is null)
+						return EmptyChildren;
+
+					_logicalChildrenReadonly = new ReadOnlyCollection<Element>(store);
+				}
+
 				return _logicalChildrenReadonly;
 			}
 		}
 
-		private protected virtual IList<Element> LogicalChildrenInternalBackingStore
+		/// <summary>
+		/// The mutable logical children store. The base implementation returns <see langword="null"/>
+		/// until the first child is added; overrides may return a store that always exists.
+		/// </summary>
+		private protected virtual IList<Element> LogicalChildrenInternalBackingStore => _internalChildren;
+
+		/// <summary>
+		/// Like <see cref="LogicalChildrenInternal"/>, but always returns a live view that reflects later
+		/// additions. Use it for collections handed out to callers that may hold on to them.
+		/// </summary>
+		internal IReadOnlyList<Element> LiveLogicalChildrenInternal
 		{
 			get
 			{
-				_internalChildren ??= new List<Element>();
-				return _internalChildren;
+				GetOrCreateLogicalChildrenBackingStore();
+				return LogicalChildrenInternal;
 			}
 		}
+
+		IList<Element> GetOrCreateLogicalChildrenBackingStore()
+			=> LogicalChildrenInternalBackingStore ?? (_internalChildren = new List<Element>());
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		[Obsolete("Do not use! This is to be removed! Just used by Hot Reload! To be replaced with IVisualTreeElement!")]
 		public ReadOnlyCollection<Element> LogicalChildren =>
-			new ReadOnlyCollection<Element>(new TemporaryWrapper(LogicalChildrenInternal));
+			new ReadOnlyCollection<Element>(new TemporaryWrapper(LiveLogicalChildrenInternal));
 
 		/// <inheritdoc/>
-		IReadOnlyList<Element> IElementController.LogicalChildren => LogicalChildrenInternal;
-
-		void SetupChildren()
-		{
-			_logicalChildrenReadonly ??= new ReadOnlyCollection<Element>(LogicalChildrenInternalBackingStore);
-		}
+		IReadOnlyList<Element> IElementController.LogicalChildren => LiveLogicalChildrenInternal;
 
 		/// <summary>
 		/// Inserts an <see cref="Element"/> to the logical children at the specified index.
@@ -219,9 +236,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetupChildren();
-
-			LogicalChildrenInternalBackingStore.Insert(index, element);
+			GetOrCreateLogicalChildrenBackingStore().Insert(index, element);
 			OnChildAdded(element);
 		}
 
@@ -236,9 +251,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetupChildren();
-
-			LogicalChildrenInternalBackingStore.Add(element);
+			GetOrCreateLogicalChildrenBackingStore().Add(element);
 			OnChildAdded(element);
 		}
 
@@ -730,7 +743,7 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Implementors must call the base method.</remarks>
 		protected virtual void OnParentSet()
 		{
-			ParentSet?.Invoke(this, EventArgs.Empty);
+			_parentSet.Invoke(this, EventArgs.Empty);
 			ApplyStyleSheets();
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(null);
 		}
@@ -982,8 +995,6 @@ namespace Microsoft.Maui.Controls
 			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources == null)
 				return;
-			if (_bindableResources == null)
-				_bindableResources = new List<BindableObject>();
 			foreach (KeyValuePair<string, object> value in values)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;
@@ -1008,13 +1019,7 @@ namespace Microsoft.Maui.Controls
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value.Value, changedResource.Item2);
 
-				var bindableObject = value.Value as BindableObject;
-				if (bindableObject != null && (bindableObject as Element)?.Parent == null)
-				{
-					if (!_bindableResources.Contains(bindableObject))
-						_bindableResources.Add(bindableObject);
-					SetInheritedBindingContext(bindableObject, BindingContext);
-				}
+				TrackBindableResource(value.Value);
 			}
 		}
 
@@ -1218,14 +1223,18 @@ namespace Microsoft.Maui.Controls
 					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
 			}
 
-			var bindableObject = value as BindableObject;
-			if (bindableObject != null && (bindableObject as Element)?.Parent == null)
-			{
-				_bindableResources ??= new List<BindableObject>();
-				if (!_bindableResources.Contains(bindableObject))
-					_bindableResources.Add(bindableObject);
-				SetInheritedBindingContext(bindableObject, BindingContext);
-			}
+			TrackBindableResource(value);
+		}
+
+		void TrackBindableResource(object value)
+		{
+			if (value is not BindableObject bindableObject || (bindableObject as Element)?.Parent is not null)
+				return;
+
+			_bindableResources ??= new List<BindableObject>();
+			if (!_bindableResources.Contains(bindableObject))
+				_bindableResources.Add(bindableObject);
+			SetInheritedBindingContext(bindableObject, BindingContext);
 		}
 
 		static object MergeNotifiedStyleClasses(object merged, object notified)
@@ -1342,7 +1351,14 @@ namespace Microsoft.Maui.Controls
 			OnResourceChanged(property, value, specificity);
 		}
 
-		internal event EventHandler ParentSet;
+		internal event EventHandler ParentSet
+		{
+			add => _parentSet.Add(value);
+			remove => _parentSet.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _parentSet;
 
 		internal virtual void SetChildInheritedBindingContext(Element child, object context)
 		{

@@ -1,4 +1,6 @@
-﻿using System;
+﻿#nullable enable annotations
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;

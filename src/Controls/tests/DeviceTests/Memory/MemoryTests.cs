@@ -701,11 +701,7 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 	static Delegate[] GetPropertyChangedSubscribers(BindableObject bindable)
-	{
-		var eventField = typeof(BindableObject).GetField("PropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic);
-		Assert.NotNull(eventField);
-		return (eventField.GetValue(bindable) as MulticastDelegate)?.GetInvocationList() ?? [];
-	}
+		=> bindable.GetPropertyChangedInvocationList();
 #endif
 
 	[Theory("CollectionView Header/Footer Doesn't Leak")]
