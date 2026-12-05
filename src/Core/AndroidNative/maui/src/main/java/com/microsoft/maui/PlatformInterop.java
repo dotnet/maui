@@ -152,6 +152,14 @@ public class PlatformInterop {
     }
 
     /**
+     * Gets the natural font spacing without exposing the TextPaint to .NET.
+     */
+    public static float getFontSpacing(@NonNull android.widget.TextView textView) {
+        Paint paint = textView.getPaint();
+        return paint != null ? paint.getFontSpacing() : 0;
+    }
+
+    /**
      * Applies a MAUI line height (a multiple of the natural line height) to a TextView, without
      * exposing the text or the font metrics to .NET. The line spacing multiplier also scales the
      * font padding that TextView adds to the first line, so plain text gets the same fixed extra

@@ -186,7 +186,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		static (float FontSpacing, bool IsSpanned) GetLineHeightSource(TextView textView) =>
-			(textView.Paint?.FontSpacing ?? 0, textView.IsTextSpanned());
+			(PlatformInterop.GetFontSpacing(textView), textView.IsTextSpanned());
 	}
 
 	public class LabelHandler2 : LabelHandler

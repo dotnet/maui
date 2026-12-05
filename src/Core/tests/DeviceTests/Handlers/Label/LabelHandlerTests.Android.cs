@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
+using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
 using ATextAlignemnt = global::Android.Views.TextAlignment;
@@ -208,6 +210,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.True(isSelectable);
+		}
+
+		[Fact]
+		public async Task LineHeightDoesNotSurfaceTextPaint()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var existingPeers = GetTextPaintPeers();
+				var label = new LabelStub
+				{
+					Text = "First\nSecond",
+					Font = Font.SystemFontOfSize(20),
+					LineHeight = 2
+				};
+
+				var handler = CreateHandler(label);
+				handler.GetDesiredSize(200, double.PositiveInfinity);
+				handler.PlatformView.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 30);
+				handler.GetDesiredSize(200, double.PositiveInfinity);
+
+				var additionalPeers = GetTextPaintPeers();
+				additionalPeers.ExceptWith(existingPeers);
+				Assert.Empty(additionalPeers);
+				Assert.Equal(2, GetNativeLineHeight(handler));
+				GC.KeepAlive(handler);
+			});
+
+			static HashSet<IJavaPeerable> GetTextPaintPeers()
+			{
+				var peers = new HashSet<IJavaPeerable>(ReferenceEqualityComparer.Instance);
+				foreach (var entry in JniEnvironment.Runtime.ValueManager.GetSurfacedPeers())
+				{
+					if (entry.SurfacedPeer.TryGetTarget(out var peer) &&
+						peer.PeerReference.IsValid &&
+						peer is global::Android.Text.TextPaint)
+					{
+						peers.Add(peer);
+					}
+				}
+				return peers;
+			}
 		}
 
 		[Fact(DisplayName = "LineHeight Spaces All Lines Evenly")]
