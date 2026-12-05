@@ -1,5 +1,8 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen.UnitTests;
@@ -96,6 +99,78 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MismatchedAccessorTypeUsesTheRuntimeBinding()
+	{
+		var library = ((CSharpCompilation)SourceGenHelpers.CreateCompilation("""
+			using Microsoft.Maui.Controls;
+
+			public sealed class MismatchedTarget : BindableObject
+			{
+				public static readonly BindableProperty TextProperty =
+					BindableProperty.Create(nameof(Text), typeof(object), typeof(MismatchedTarget));
+				public string? Text => GetValue(TextProperty) as string;
+			}
+			""")).WithAssemblyName("MismatchedTargetFixture").WithOptions(
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		var libraryImage = Emit(library);
+		var client = SourceGenHelpers.CreateCompilation("""
+			using Microsoft.Maui.Controls;
+
+			public static class Program
+			{
+				public static void Main() { }
+
+				public static BindableObject Bind()
+				{
+					var target = new MismatchedTarget { BindingContext = new Vm() };
+					target.SetBinding(MismatchedTarget.TextProperty, static (Vm vm) => vm.Count, BindingMode.OneWay);
+					return target;
+				}
+			}
+
+			public sealed class Vm
+			{
+				public int Count { get; } = 42;
+			}
+			""").AddReferences(MetadataReference.CreateFromImage(libraryImage))
+				.WithAssemblyName("MismatchedTargetConsumer");
+		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()])
+			.RunGeneratorsAndUpdateCompilation(client, out var generatedClient, out var diagnostics, TestContext.Current.CancellationToken);
+		Assert.Empty(diagnostics);
+		var loadContext = new AssemblyLoadContext("MismatchedTarget", isCollectible: true);
+		try
+		{
+			var fixture = loadContext.LoadFromStream(new MemoryStream(libraryImage));
+			var consumer = loadContext.LoadFromStream(new MemoryStream(Emit(generatedClient)));
+			var property = Assert.IsType<BindableProperty>(fixture.GetType("MismatchedTarget")!.GetField("TextProperty")!.GetValue(null));
+			var target = Assert.IsAssignableFrom<BindableObject>(consumer.GetType("Program")!.GetMethod("Bind")!.Invoke(null, null));
+			Assert.Equal(42, Assert.IsType<int>(target.GetValue(property)));
+
+			var context = typeof(BindableObject).GetMethod("GetContext", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, [property])!;
+			var bindings = context.GetType().GetProperty("Bindings")!.GetValue(context)!;
+			var bindingType = bindings.GetType().GetMethod("GetValue", Type.EmptyTypes)!.Invoke(bindings, null)!.GetType();
+			Assert.Equal(typeof(TypedBinding<,>), bindingType.GetGenericTypeDefinition());
+			Assert.Equal(typeof(int), bindingType.GenericTypeArguments[1]);
+		}
+		finally
+		{
+			loadContext.Unload();
+		}
+
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(string))",
+			driver.GetRunResult().GeneratedTrees.Single(tree => tree.FilePath.Contains("BindingSourceGen-", StringComparison.Ordinal)).ToString(),
+			StringComparison.Ordinal);
+
+		static byte[] Emit(Compilation compilation)
+		{
+			using var stream = new MemoryStream();
+			var result = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+			return stream.ToArray();
+		}
 	}
 
 	[Theory]
