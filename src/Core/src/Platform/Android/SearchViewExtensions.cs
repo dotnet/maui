@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
@@ -20,6 +21,16 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly int[] s_DisabledState = [-AAttribute.StateEnabled];
 		static readonly int[] s_EnabledState = [AAttribute.StateEnabled];
+		static readonly ConditionalWeakTable<SearchView, CloseButtonVisibilityOverride> s_closeButtonOverrides = new();
+
+		sealed class CloseButtonVisibilityOverride(ImageView button, ViewStates nativeVisibility, ViewStates appliedVisibility, bool hasQuery)
+		{
+			internal ImageView Button { get; } = button;
+			internal ViewStates NativeVisibility = nativeVisibility;
+			internal ViewStates AppliedVisibility = appliedVisibility;
+			internal bool HasQuery = hasQuery;
+		}
+
 		public static void UpdateText(this SearchView searchView, ISearchBar searchBar)
 		{
 			// Setting the same query again would move the cursor to the end and drop the selection
@@ -136,18 +147,60 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateCancelButtonVisibility(this SearchView searchView, ISearchBar searchBar)
 		{
-			var showCancelButton = searchBar.AllowsCancelButton();
-
 			if (searchView is MauiSearchView mauiSearchView)
 			{
-				mauiSearchView.UpdateCancelButtonVisibility(showCancelButton);
+				mauiSearchView.UpdateCancelButtonVisibility(searchBar.AllowsCancelButton());
+				return;
 			}
-			else if (searchView.GetCancelButton() is ImageView cancelButton)
+
+			s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride);
+			var mode = searchBar.GetClearButtonVisibilityOverride();
+			if (mode is null && previousOverride is null)
+				return;
+
+			var cancelButton = searchView.GetCancelButton();
+			if (previousOverride is not null && !ReferenceEquals(previousOverride.Button, cancelButton))
 			{
-				cancelButton.Visibility = showCancelButton && !string.IsNullOrEmpty(searchView.Query)
-					? ViewStates.Visible
-					: ViewStates.Gone;
+				s_closeButtonOverrides.Remove(searchView);
+				previousOverride = null;
 			}
+
+			if (cancelButton is null)
+				return;
+
+			var editor = searchView.FindViewById<EditText>(Resource.Id.search_src_text);
+			var hasQuery = editor is not null ? editor.Length() > 0 : !string.IsNullOrEmpty(searchView.Query);
+			var visibility = cancelButton.Visibility;
+			if (mode is null)
+			{
+				if (previousOverride is not null)
+				{
+					s_closeButtonOverrides.Remove(searchView);
+					if (hasQuery == previousOverride.HasQuery && visibility == previousOverride.AppliedVisibility &&
+						visibility != previousOverride.NativeVisibility)
+						cancelButton.Visibility = previousOverride.NativeVisibility;
+				}
+
+				return;
+			}
+
+			var desiredVisibility = mode == ClearButtonVisibility.WhileEditing && searchBar.IsFocused && hasQuery
+				? ViewStates.Visible
+				: ViewStates.Gone;
+
+			if (previousOverride is not null)
+			{
+				// AppCompat or the app can update the button while the override is active.
+				if (hasQuery != previousOverride.HasQuery || visibility != previousOverride.AppliedVisibility)
+					previousOverride.NativeVisibility = visibility;
+				previousOverride.AppliedVisibility = desiredVisibility;
+				previousOverride.HasQuery = hasQuery;
+			}
+			else if (visibility != desiredVisibility)
+				s_closeButtonOverrides.Add(searchView, new(cancelButton, visibility, desiredVisibility, hasQuery));
+
+			if (visibility != desiredVisibility)
+				cancelButton.Visibility = desiredVisibility;
 		}
 
 		public static void UpdateCancelButtonColor(this SearchView searchView, ISearchBar searchBar)
