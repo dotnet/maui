@@ -278,6 +278,10 @@ namespace Microsoft.Maui.Controls
 		int? _selectedIndexWhileApplyingBindingContext;
 		bool _selectedIndexWasPendingWhileApplyingBindingContext;
 
+		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
+
 		string GetDisplayMember(object item)
 		{
 			if (ItemDisplayBinding == null)
@@ -298,7 +302,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!picker._settingSelectedIndexInternally)
 			{
-				if (picker.IsApplyingBindingContext)
+				if (picker.ShouldDeferSelectionForBindingContext)
 				{
 					picker._selectedIndexWhileApplyingBindingContext = selectedIndex;
 					picker._selectedIndexWasPendingWhileApplyingBindingContext = selectedIndex >= 0 && picker.Items.Count == 0;
@@ -656,7 +660,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var picker = (Picker)bindable;
 
-			if (picker.IsApplyingBindingContext)
+			if (picker.ShouldDeferSelectionForBindingContext)
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
 			else
 				picker.UpdateSelectedIndex(newValue);
