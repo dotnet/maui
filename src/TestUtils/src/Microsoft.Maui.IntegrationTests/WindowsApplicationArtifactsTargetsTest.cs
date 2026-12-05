@@ -19,6 +19,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		"buildTransitive",
 		"WinUI.ApplicationArtifacts.targets");
 
+	static string CoreTargetsDirectory => Path.GetDirectoryName(TargetsFile)!;
+
 	const string ArtifactFormat =
 		"%(FullPath)|%(PackageFormat)|%(IsDirectory)|%(Signed)|%(EntryPoint)|%(RuntimeIdentifier)|%(PlatformName)|%(ApplicationId)|%(ApplicationTitle)|%(ApplicationName)|%(ApplicationDisplayVersion)|%(ApplicationVersion)|%(Extended)";
 
@@ -270,6 +272,68 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			Assert.True(SamePath(targetDir, Assert.Single(paths)));
 		else
 			Assert.Empty(paths);
+	}
+
+	[Fact]
+	public void DisabledFeaturePreservesExistingArtifactProducerFromDirectoryBuildTargets()
+	{
+		SetTestIdentifier(nameof(DisabledFeaturePreservesExistingArtifactProducerFromDirectoryBuildTargets));
+		var existingArtifact = CreateFile(TestDirectory, "Existing.zip");
+		var artifactsFile = Path.Combine(TestDirectory, "existing-application-artifacts.txt");
+		var directoryBuildTargets = Path.Combine(TestDirectory, "Directory.Build.targets");
+		var projectFile = Path.Combine(TestDirectory, "Disabled.csproj");
+		var coreTargetsDirectory = Directory.CreateDirectory(Path.Combine(TestDirectory, "CoreTargets")).FullName;
+
+		foreach (var fileName in new[]
+		{
+			"Microsoft.Maui.Core.targets",
+			"Microsoft.Maui.Core.Before.targets",
+			"Microsoft.Maui.Core.After.targets",
+			"WinUI.targets",
+			"WinUI.ApplicationArtifacts.targets",
+		})
+		{
+			File.Copy(
+				Path.Combine(CoreTargetsDirectory, fileName),
+				Path.Combine(coreTargetsDirectory, fileName));
+		}
+
+		File.WriteAllText(Path.Combine(coreTargetsDirectory, "Microsoft.Maui.Core.BundledVersions.targets"), "<Project />");
+
+		File.WriteAllText(directoryBuildTargets, $"""
+			<Project>
+			  <Target Name="GetApplicationArtifacts" Returns="@(ApplicationArtifact)">
+			    <ItemGroup>
+			      <ApplicationArtifact Include="{Escape(existingArtifact)}" PackageFormat="zip" />
+			    </ItemGroup>
+			  </Target>
+			</Project>
+			""");
+
+		File.WriteAllText(projectFile, $"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+			    <TargetPlatformIdentifier>windows</TargetPlatformIdentifier>
+			    <OutputType>WinExe</OutputType>
+			    <MicrosoftWindowsAppSDKPackageDir>{Escape(TestDirectory)}</MicrosoftWindowsAppSDKPackageDir>
+			    <EnableWindowsApplicationArtifacts>false</EnableWindowsApplicationArtifacts>
+			  </PropertyGroup>
+			  <Import Project="{Escape(Path.Combine(coreTargetsDirectory, "Microsoft.Maui.Core.targets"))}" />
+			  <Target Name="WriteApplicationArtifacts" DependsOnTargets="GetApplicationArtifacts">
+			    <WriteLinesToFile File="{Escape(artifactsFile)}"
+			                      Lines="@(ApplicationArtifact->'%(FullPath)|%(PackageFormat)')"
+			                      Overwrite="true" />
+			  </Target>
+			</Project>
+			""");
+
+		Assert.True(
+			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteApplicationArtifacts -v:minimal", output: _output),
+			"Unable to execute the disabled Windows ApplicationArtifact fixture.");
+		Assert.Equal(
+			$"{existingArtifact}|zip",
+			Assert.Single(File.ReadAllLines(artifactsFile)));
 	}
 
 	[Fact]
