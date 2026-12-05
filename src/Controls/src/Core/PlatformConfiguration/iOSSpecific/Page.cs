@@ -1,6 +1,5 @@
 #nullable disable
 using System.ComponentModel;
-using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 {
@@ -477,14 +476,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// (iPhone landscape) instead of covering the screen. Maps to <c>UISheetPresentationController.prefersEdgeAttachedInCompactHeight</c>.
 		/// </summary>
 		public static readonly BindableProperty BottomSheetPrefersEdgeAttachedInCompactHeightProperty =
-			BindableProperty.Create("BottomSheetPrefersEdgeAttachedInCompactHeight", typeof(bool), typeof(Page), false);
+			BindableProperty<bool>.CreateCompatible("BottomSheetPrefersEdgeAttachedInCompactHeight", typeof(Page), false);
 
 		/// <summary>
 		/// Defines whether scrolling to the edge of a scroll view in a page presented as a <see cref="Maui.Controls.BottomSheet"/> expands the sheet
 		/// to its next detent rather than scrolling. Maps to <c>UISheetPresentationController.prefersScrollingExpandsWhenScrolledToEdge</c>.
 		/// </summary>
 		public static readonly BindableProperty BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty =
-			BindableProperty.Create("BottomSheetPrefersScrollingExpandsWhenScrolledToEdge", typeof(bool), typeof(Page), true);
+			BindableProperty<bool>.CreateCompatible("BottomSheetPrefersScrollingExpandsWhenScrolledToEdge", typeof(Page), true);
 
 		/// <summary>
 		/// Gets whether the bottom sheet stays attached to the bottom edge in compact height.
@@ -492,7 +491,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="element">The page.</param>
 		/// <returns><see langword="true"/> if the sheet stays attached to the bottom edge in compact height; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</returns>
 		public static bool GetBottomSheetPrefersEdgeAttachedInCompactHeight(BindableObject element)
-			=> (bool)element.GetValue(BottomSheetPrefersEdgeAttachedInCompactHeightProperty);
+			=> element.GetValue((BindableProperty<bool>)BottomSheetPrefersEdgeAttachedInCompactHeightProperty);
 
 		/// <summary>
 		/// Sets whether the bottom sheet stays attached to the bottom edge in compact height (iPhone landscape) instead of covering the screen.
@@ -500,7 +499,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="element">The page.</param>
 		/// <param name="value"><see langword="true"/> to keep the sheet attached to the bottom edge.</param>
 		public static void SetBottomSheetPrefersEdgeAttachedInCompactHeight(BindableObject element, bool value)
-			=> element.SetValue(BottomSheetPrefersEdgeAttachedInCompactHeightProperty, BooleanBoxes.Box(value));
+			=> element.SetValue((BindableProperty<bool>)BottomSheetPrefersEdgeAttachedInCompactHeightProperty, value);
 
 		/// <summary>
 		/// Gets whether the bottom sheet stays attached to the bottom edge in compact height.
@@ -528,7 +527,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="element">The page.</param>
 		/// <returns><see langword="true"/> if scrolling expands the sheet; otherwise, <see langword="false"/>. The default is <see langword="true"/>.</returns>
 		public static bool GetBottomSheetPrefersScrollingExpandsWhenScrolledToEdge(BindableObject element)
-			=> (bool)element.GetValue(BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty);
+			=> element.GetValue((BindableProperty<bool>)BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty);
 
 		/// <summary>
 		/// Sets whether scrolling to the edge of a scroll view in the bottom sheet expands the sheet to its next detent rather than scrolling.
@@ -536,7 +535,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="element">The page.</param>
 		/// <param name="value"><see langword="false"/> to scroll the content instead of expanding the sheet.</param>
 		public static void SetBottomSheetPrefersScrollingExpandsWhenScrolledToEdge(BindableObject element, bool value)
-			=> element.SetValue(BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty, BooleanBoxes.Box(value));
+			=> element.SetValue((BindableProperty<bool>)BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty, value);
 
 		/// <summary>
 		/// Gets whether scrolling to the edge of a scroll view in the bottom sheet expands the sheet.

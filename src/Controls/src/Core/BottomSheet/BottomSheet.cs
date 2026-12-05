@@ -52,37 +52,37 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for attached property <c>IsEnabled</c>.</summary>
 		public static readonly BindableProperty IsEnabledProperty =
-			BindableProperty.CreateAttached("IsEnabled", typeof(bool), typeof(BottomSheet), false);
+			BindableProperty<bool>.CreateCompatible("IsEnabled", typeof(BottomSheet), false);
 
 		/// <summary>Bindable property for attached property <c>Detents</c>.</summary>
 		public static readonly BindableProperty DetentsProperty =
-			BindableProperty.CreateAttached("Detents", typeof(IReadOnlyList<BottomSheetDetent>), typeof(BottomSheet), DefaultDetents,
-				validateValue: (_, value) => IsValidDetents(value as IReadOnlyList<BottomSheetDetent>),
-				coerceValue: (_, value) => Snapshot((IReadOnlyList<BottomSheetDetent>)value));
+			BindableProperty<IReadOnlyList<BottomSheetDetent>>.CreateCompatible("Detents", typeof(BottomSheet), DefaultDetents,
+				validateValue: (_, value) => IsValidDetents(value),
+				coerceValue: (_, value) => Snapshot(value));
 
 		/// <summary>Bindable property for attached property <c>SelectedDetent</c>.</summary>
 		public static readonly BindableProperty SelectedDetentProperty =
-			BindableProperty.CreateAttached("SelectedDetent", typeof(BottomSheetDetent), typeof(BottomSheet), null, BindingMode.TwoWay);
+			BindableProperty<BottomSheetDetent?>.CreateCompatible("SelectedDetent", typeof(BottomSheet), null, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for attached property <c>HasDragHandle</c>.</summary>
 		public static readonly BindableProperty HasDragHandleProperty =
-			BindableProperty.CreateAttached("HasDragHandle", typeof(bool), typeof(BottomSheet), true);
+			BindableProperty<bool>.CreateCompatible("HasDragHandle", typeof(BottomSheet), true);
 
 		/// <summary>Bindable property for attached property <c>IsDismissible</c>.</summary>
 		public static readonly BindableProperty IsDismissibleProperty =
-			BindableProperty.CreateAttached("IsDismissible", typeof(bool), typeof(BottomSheet), true);
+			BindableProperty<bool>.CreateCompatible("IsDismissible", typeof(BottomSheet), true);
 
 		/// <summary>Bindable property for attached property <c>CornerRadius</c>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty.CreateAttached("CornerRadius", typeof(double), typeof(BottomSheet), -1d,
-				validateValue: (_, value) => value is double radius && IsValidCornerRadius(radius));
+			BindableProperty<double>.CreateCompatible("CornerRadius", typeof(BottomSheet), -1d,
+				validateValue: (_, value) => IsValidCornerRadius(value));
 
 		/// <summary>
 		/// Gets whether the page is presented as a native bottom sheet when it is pushed modally.
 		/// </summary>
 		/// <param name="bindable">The page.</param>
 		/// <returns><see langword="true"/> if the page is presented as a bottom sheet; otherwise, <see langword="false"/>.</returns>
-		public static bool GetIsEnabled(BindableObject bindable) => (bool)bindable.GetValue(IsEnabledProperty);
+		public static bool GetIsEnabled(BindableObject bindable) => bindable.GetValue((BindableProperty<bool>)IsEnabledProperty);
 
 		/// <summary>
 		/// Sets whether the page is presented as a native bottom sheet when it is pushed modally. The default is <see langword="false"/>.
@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="bindable">The page.</param>
 		/// <param name="value"><see langword="true"/> to present the page as a bottom sheet.</param>
 		/// <remarks>Set this before the page is pushed. With Shell, a page with this property set is presented modally.</remarks>
-		public static void SetIsEnabled(BindableObject bindable, bool value) => bindable.SetValue(IsEnabledProperty, value);
+		public static void SetIsEnabled(BindableObject bindable, bool value) => bindable.SetValue((BindableProperty<bool>)IsEnabledProperty, value);
 
 		/// <summary>
 		/// Gets the heights at which the sheet can rest.
@@ -98,7 +98,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="bindable">The page.</param>
 		/// <returns>The detents. The default is a single <see cref="BottomSheetDetent.Large"/> detent.</returns>
 		[TypeConverter(typeof(BottomSheetDetentCollectionTypeConverter))]
-		public static IReadOnlyList<BottomSheetDetent> GetDetents(BindableObject bindable) => (IReadOnlyList<BottomSheetDetent>)bindable.GetValue(DetentsProperty);
+		public static IReadOnlyList<BottomSheetDetent> GetDetents(BindableObject bindable) => bindable.GetValue((BindableProperty<IReadOnlyList<BottomSheetDetent>>)DetentsProperty);
 
 		/// <summary>
 		/// Sets the heights at which the sheet can rest.
@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Controls
 			if (!IsValidDetents(value))
 				throw new ArgumentException("A bottom sheet needs one to three detents, none of which is null.", nameof(value));
 
-			bindable.SetValue(DetentsProperty, value);
+			bindable.SetValue((BindableProperty<IReadOnlyList<BottomSheetDetent>>)DetentsProperty, value);
 		}
 
 		/// <summary>
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="bindable">The page.</param>
 		/// <returns>The selected detent, or <see langword="null"/> when no detent was selected and the sheet uses its smallest detent.</returns>
-		public static BottomSheetDetent? GetSelectedDetent(BindableObject bindable) => (BottomSheetDetent?)bindable.GetValue(SelectedDetentProperty);
+		public static BottomSheetDetent? GetSelectedDetent(BindableObject bindable) => bindable.GetValue((BindableProperty<BottomSheetDetent?>)SelectedDetentProperty);
 
 		/// <summary>
 		/// Sets the detent the sheet rests at.
@@ -139,14 +139,14 @@ namespace Microsoft.Maui.Controls
 		/// When several detents resolve to the same height, for example <see cref="BottomSheetDetent.FitContent"/> for content that is taller than the screen
 		/// and <see cref="BottomSheetDetent.Large"/>, they share one resting position.
 		/// </remarks>
-		public static void SetSelectedDetent(BindableObject bindable, BottomSheetDetent? value) => bindable.SetValue(SelectedDetentProperty, value);
+		public static void SetSelectedDetent(BindableObject bindable, BottomSheetDetent? value) => bindable.SetValue((BindableProperty<BottomSheetDetent?>)SelectedDetentProperty, value);
 
 		/// <summary>
 		/// Gets whether the sheet shows a drag handle (the grabber on iOS).
 		/// </summary>
 		/// <param name="bindable">The page.</param>
 		/// <returns><see langword="true"/> if the sheet shows a drag handle; otherwise, <see langword="false"/>.</returns>
-		public static bool GetHasDragHandle(BindableObject bindable) => (bool)bindable.GetValue(HasDragHandleProperty);
+		public static bool GetHasDragHandle(BindableObject bindable) => bindable.GetValue((BindableProperty<bool>)HasDragHandleProperty);
 
 		/// <summary>
 		/// Sets whether the sheet shows a drag handle (the grabber on iOS). The default is <see langword="true"/>.
@@ -154,14 +154,14 @@ namespace Microsoft.Maui.Controls
 		/// <param name="bindable">The page.</param>
 		/// <param name="value"><see langword="true"/> to show a drag handle.</param>
 		/// <remarks>The platform can still hide the handle, for example on iOS when the sheet is full screen in compact height.</remarks>
-		public static void SetHasDragHandle(BindableObject bindable, bool value) => bindable.SetValue(HasDragHandleProperty, value);
+		public static void SetHasDragHandle(BindableObject bindable, bool value) => bindable.SetValue((BindableProperty<bool>)HasDragHandleProperty, value);
 
 		/// <summary>
 		/// Gets whether the user can dismiss the sheet.
 		/// </summary>
 		/// <param name="bindable">The page.</param>
 		/// <returns><see langword="true"/> if the user can dismiss the sheet; otherwise, <see langword="false"/>.</returns>
-		public static bool GetIsDismissible(BindableObject bindable) => (bool)bindable.GetValue(IsDismissibleProperty);
+		public static bool GetIsDismissible(BindableObject bindable) => bindable.GetValue((BindableProperty<bool>)IsDismissibleProperty);
 
 		/// <summary>
 		/// Sets whether the user can dismiss the sheet by swiping it down, tapping outside it, or pressing the system back button.
@@ -173,14 +173,14 @@ namespace Microsoft.Maui.Controls
 		/// This never prevents <see cref="INavigation.PopModalAsync()"/>. When it is <see langword="false"/>, provide a way to close the sheet.
 		/// A <see cref="NavigationPage"/> in the sheet still navigates back on the system back button.
 		/// </remarks>
-		public static void SetIsDismissible(BindableObject bindable, bool value) => bindable.SetValue(IsDismissibleProperty, value);
+		public static void SetIsDismissible(BindableObject bindable, bool value) => bindable.SetValue((BindableProperty<bool>)IsDismissibleProperty, value);
 
 		/// <summary>
 		/// Gets the radius of the sheet's top corners.
 		/// </summary>
 		/// <param name="bindable">The page.</param>
 		/// <returns>The radius in device-independent units, or -1 for the platform default.</returns>
-		public static double GetCornerRadius(BindableObject bindable) => (double)bindable.GetValue(CornerRadiusProperty);
+		public static double GetCornerRadius(BindableObject bindable) => bindable.GetValue((BindableProperty<double>)CornerRadiusProperty);
 
 		/// <summary>
 		/// Sets the radius of the sheet's top corners. The default is -1, which uses the platform's radius.
@@ -193,7 +193,7 @@ namespace Microsoft.Maui.Controls
 			if (!IsValidCornerRadius(value))
 				throw new ArgumentException("The corner radius must be -1 or a finite value of at least 0.", nameof(value));
 
-			bindable.SetValue(CornerRadiusProperty, value);
+			bindable.SetValue((BindableProperty<double>)CornerRadiusProperty, value);
 		}
 
 		/// <summary>Gets whether <paramref name="page"/> is a modal page that is presented as a native bottom sheet.</summary>
