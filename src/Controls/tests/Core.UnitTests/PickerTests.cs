@@ -1405,6 +1405,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return handler;
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MutatingIncomingPickerItemsDuringRebindingDoesNotWriteToPreviousSelection(bool attachHandler)
+		{
+			var previous = new PickerSelectionContext(new[] { "Apple" }, "Apple") { Caption = "First" };
+			var items = new ObservableCollection<string> { "Banana", "Orange" };
+			var next = new PickerSelectionContext(items, "Banana") { Caption = "Second" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = previous;
+			var handler = attachHandler ? AttachPickerReloadHandler(picker) : null;
+
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(1);
+			};
+			picker.BindingContext = next;
+
+			Assert.Equal("Banana", Assert.Single(picker.Items));
+			Assert.Equal("Banana", picker.SelectedItem);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("Apple", previous.SelectedItem);
+			Assert.Equal(0, previous.ChangedItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
+			handler?.Received(1).UpdateValue(nameof(IPicker.Items));
+		}
+
+		[Fact]
+		public void RemovingSelectionDuringRebindingDoesNotSelectAnAdjacentItem()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker { ItemsSource = items };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(items) { Caption = "First" };
+			picker.SelectedIndex = 0;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(items) { Caption = "Second" };
+
+			Assert.Equal("B", Assert.Single(picker.Items));
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+		}
+
 		// https://github.com/dotnet/maui/issues/41308
 		[Fact]
 		public void SelectionStillFlowsToViewModelAfterBindingContextChanges()
